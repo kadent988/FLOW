@@ -554,3 +554,19 @@ Owner: cap on duplicates changed to 21. `maxCells` is 22 (it includes the main c
 
 **Tested:** `npm test` 170 pass. Headless screenshots of ORIGIN (group, level 4, close-up at 2x) and HUNT; no page errors; 100 fps (the cap) with a GPU. Software-mode timings were noisy this time (the old look alone measured 4.7–14 ms); the grain adds roughly 1–3 ms there.
 **Not tested:** the look and frame rate on the owner's machine.
+
+### 2026-12-02 (22) — Cell designer; ORIGIN's cells made by procedural generation as liquid blobs (branch `painter`)
+
+**Owner requests:** a cell editor like the fish designer, with every cell designed by procedural generation; cells more blobby, not keeping one shape for the whole type, morphing like a blob of liquid.
+
+**Implemented**
+- `src/core/painting/CellDesign.ts` (pure, tested): a seed makes a species for each role (player, prey, hunter, food): colours (each layer forced to differ from the one under it), spots, skin thickness, how far the body sits out of register, nucleus size, number of parts and granules, hunters' spikes. Individuals vary colours slightly and each has its own moment in the liquid.
+- **Liquid outlines:** the rim is a sum of 3–5 slow waves (mostly 2–3 bulges, one that lets the mass drip to one side). Each wave's size rises and falls and its position drifts, so a cell never settles into one shape. The body inside lags the skin by a fraction of a second (it sloshes); moving cells pull into a teardrop. The nucleus is its own small blob; parts drift around inside and change shape. Food drops and enemies are liquid too.
+- The background's blues are a design as well (four colour families; number, width and lace of the pours).
+- `src/stages/origin/CellSeeds.ts`: locked seeds (`player, prey, hunter, food, pours`), browser overrides, and a small library of species and individuals. ORIGIN draws from it.
+- **Cell designer, `?stage=cells`** (`src/stages/painter/CellDesigner.ts`): the selected kind follows the mouse over the background; a row shows the player at levels 0–4 plus a hungry duplicate, or eight individuals of prey, hunters or food. Keys as in the fish designer: ←/→ kind, R new design, U undo, V new individuals, [ ] player level, L lock (save in the browser + copy the seeds to paste into `CellSeeds.ts`), X forget saved seeds.
+- Level-4 cilia are now fine, curved, soft hairs, so they no longer look like a hunter's spikes.
+- All of this is proposal except what the owner asked for (designer, procedural, blobby, morphing). The locked default seeds are placeholders for the owner to choose.
+
+**Tested:** `npm test` 177 pass (7 new in `tests/cells.test.mjs`: same seed same design, layers differ, only hunters have spikes, individuals vary, the outline keeps changing over 30 s yet stays a sane blob and moves smoothly frame to frame, stretch along the heading, parts stay inside). Headless screenshots: designer for each kind, a rerolled player and background, the same cell 2.5 s apart (clearly different shape), ORIGIN in play; no page errors. Software-mode frame cost in ORIGIN with 11 cells at level 3 and ~60 enemies on screen: about 8 ms painted vs 5 ms for the old look (HUNT's busy scene is about 10 ms in the same test).
+**Not tested:** how the liquid motion feels (speed and size of the morphing), and the frame rate on the owner's machine.

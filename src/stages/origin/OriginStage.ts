@@ -7,6 +7,7 @@ import { drawCell } from './CellRenderer.js';
 import { drawEnemy } from './EnemyRenderer.js';
 import { FishTransition } from './FishTransition.js';
 import { OriginSim, type Cell, type SimEvent } from './OriginSim.js';
+import { CellLibrary, loadCellSeeds } from './CellSeeds.js';
 import { paintedCell, paintedEnemy, paintedNutrient, paintedOriginBackground, paintedWake } from './PaintedOrigin.js';
 
 interface Ring {
@@ -130,8 +131,13 @@ export class OriginStage implements PlayableStage {
   private time = 0;
   private showMarker = false; // the cursor circle is off by default (M toggles it)
   private showDebug = false;
-  /** Test look painted like HUNT (proposal); P switches back to the older look. */
+  /** Painted look like HUNT (proposal, owner asked for it matte); P switches back to the older look. */
   private painted = true;
+  /** The painted species, from the seeds locked in CellSeeds.ts or saved by the cell designer. */
+  private cells = new CellLibrary(loadCellSeeds());
+  /** Nutrients have no ids; each gets one the first time it is drawn, so it keeps its own shape. */
+  private foodIds = new WeakMap<object, number>();
+  private nextFoodId = 1;
   private width: number;
   private height: number;
   private lastEatSound = -1;
@@ -300,13 +306,13 @@ export class OriginStage implements PlayableStage {
 
     for (const enemy of this.sim.enemies) {
       if (!this.visible(enemy.x, enemy.y, enemy.radius * 3)) continue;
-      if (this.painted) paintedEnemy(ctx, enemy, this.time, scale);
+      if (this.painted) paintedEnemy(ctx, enemy, this.time, scale, this.cells.individual(enemy.kind, enemy.id));
       else drawEnemy(ctx, enemy, this.time, scale);
     }
 
     const readyPulse = this.sim.groupReady ? 0.5 + 0.5 * Math.sin(this.time * 4) : 0;
     const living = this.sim.cells.filter((cell) => cell.state !== 'dying');
-    if (this.painted) for (const cell of living) paintedWake(ctx, this.wake.points(cell.id), cell.radius, cell.isMain, cell.id);
+    if (this.painted) for (const cell of living) paintedWake(ctx, this.wake.points(cell.id), cell.radius, cell.isMain, cell.id, this.cells.individual('player', cell.id), this.cells.pour.base);
     else this.wake.draw(ctx, living, scale);
     const maxSpeed = this.handling.params.maxSpeed * this.handling.scale;
     const order = [...this.sim.cells].sort((a, b) => Number(a.isMain) - Number(b.isMain));
@@ -315,7 +321,7 @@ export class OriginStage implements PlayableStage {
       const heading = cell.isMain ? hs.heading : Math.atan2(cell.vy, cell.vx);
       const stretch = cell.isMain ? Math.min(1, hs.speedNorm) * 0.6 : Math.min(1, Math.hypot(cell.vx, cell.vy) / (maxSpeed * 0.8));
       const look = { level: this.sim.visualLevel, time: this.time, scale, heading, stretch, readyPulse };
-      if (this.painted) paintedCell(ctx, cell, look);
+      if (this.painted) paintedCell(ctx, cell, look, cell.isMain ? this.cells.design('player') : this.cells.individual('player', cell.id));
       else drawCell(ctx, cell, look);
     }
 
@@ -481,7 +487,7 @@ export class OriginStage implements PlayableStage {
   /** Screen-space background: a gradient plus out-of-focus specks on two parallax layers, generated endlessly from a grid. */
   private drawBackground(ctx: CanvasRenderingContext2D, w: number, h: number): void {
     if (this.painted) {
-      paintedOriginBackground(ctx, w, h, this.camX, this.camY, this.uiScale);
+      paintedOriginBackground(ctx, w, h, this.camX, this.camY, this.uiScale, this.cells.pour);
       return;
     }
     const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.hypot(w, h) * 0.6);
@@ -531,7 +537,12 @@ export class OriginStage implements PlayableStage {
       // The margin covers the whole halo, so nutrients slide in from the edge instead of popping in.
       if (!this.visible(n.x, n.y, r * 5)) continue;
       if (this.painted) {
-        paintedNutrient(ctx, n, r);
+        let id = this.foodIds.get(n);
+        if (id === undefined) {
+          id = this.nextFoodId++;
+          this.foodIds.set(n, id);
+        }
+        paintedNutrient(ctx, n, r, this.time, id, this.cells.individual('food', id));
         continue;
       }
       const pulse = 1 + 0.2 * Math.sin(n.phase * 3);

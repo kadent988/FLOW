@@ -1,37 +1,70 @@
 /**
- * TEST LOOK (proposal): ORIGIN painted in HUNT's style, leaning more on the second reference (shiny,
- * saturated blue enamel pours). The background is two baked tiles of poured paint, with the round
- * "cells" that real paint pours make; cells, enemies and food are grainy matte paint drawn live, so they
- * keep their wobble and stretch. The older look stays in CellRenderer.ts / EnemyRenderer.ts (key P).
+ * ORIGIN painted in HUNT's procedural-painter style (owner: matte and grainy, not glossy). Everything is
+ * made from seeds (CellSeeds.ts, designed in ?stage=cells): the background is two baked tiles of
+ * poured blue paint with the round "cells" real pours make; cells, enemies and food are blobs of liquid
+ * paint drawn live, whose outlines keep morphing (CellDesign.ts). The older look stays in
+ * CellRenderer.ts / EnemyRenderer.ts (key P).
  *
  * Expression only: nothing here changes the rules.
  */
+import { cellOutline, drift, liquidBlob, type CellDesign, type PourDesign } from '../../core/painting/CellDesign.js';
 import type { Pt } from '../../core/painting/FishDesign.js';
 import { GRAIN, blob, grainTile, grit, makeTexture, smoothPath, type Texture } from '../../core/painting/Painter.js';
 import { ribbon } from '../../core/painting/PaintTrail.js';
 import { PAINT, desaturate, mix, rgba, type PaintName, type Rgb } from '../../core/painting/Palette.js';
-import { Rng, noise1 } from '../../core/painting/Random.js';
-import type { CellDrawOptions } from './CellRenderer.js';
-import type { Cell, Enemy } from './OriginSim.js';
+import { Rng, mixSeed, noise1 } from '../../core/painting/Random.js';
 
 const P = (n: PaintName): Rgb => [...PAINT[n]] as Rgb;
 
-/** Deep blue under everything. */
-export const ORIGIN_BASE: Rgb = [12, 24, 78];
-const ULTRA: Rgb = [34, 52, 188];
-const DEEP_BLUE: Rgb = [18, 34, 120];
-const PALE_BLUE: Rgb = [120, 170, 246];
+/** What the drawing needs to know about a player cell (OriginSim's Cell has all of these). */
+export interface CellLike {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  alpha: number;
+  hunger: number;
+  isMain: boolean;
+}
+
+/** What the drawing needs to know about an enemy (OriginSim's Enemy has all of these). */
+export interface EnemyLike {
+  id: number;
+  kind: 'prey' | 'hunter';
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  alpha: number;
+  pulse: number;
+}
+
+export interface CellLook {
+  /** Complexity level, 0 to 4: how many kinds of parts are shown inside. */
+  level: number;
+  time: number;
+  /** Pixels per screen unit. */
+  scale: number;
+  heading: number;
+  /** 0..1 */
+  stretch: number;
+  /** 0..1 shared "ready to reorganize" pulse, or 0. */
+  readyPulse: number;
+}
 
 /** Where the light comes from (top left): the pale side of a pour, the lighter dab on a drop of food. */
 const LIGHT_X = -0.38;
 const LIGHT_Y = -0.42;
 
-// --- Background: poured enamel --------------------------------------------------------------------
+// --- Background: poured paint ----------------------------------------------------------------------
 
 /** Size of the tile being painted (units); the far layer uses a bigger tile so it repeats less visibly. */
 const TILES = [2000, 1200];
 let TILE = 1200;
-/** Baked background tiles, one per layer, and the size they were painted for. */
+/** Baked background tiles, one per layer, and what they were painted for. */
 const tiles: ({ key: string; tex: Texture; pattern: CanvasPattern | null } | undefined)[] = [];
 /** Largest tile side in pixels; above this the tile is stretched instead (slower without a GPU). */
 const MAX_TILE_PX = 2048;
@@ -61,13 +94,13 @@ function flowLine(r: Rng, seed: number, steps: number, stepLen: number): Pt[] {
 }
 
 /** A pour: a wide ribbon of one colour, a paler dry streak along one side, and sometimes a lace of round cells. */
-function pour(ctx: CanvasRenderingContext2D, r: Rng, seed: number, c: Rgb, half: number, cellsToo: boolean): void {
+function pour(ctx: CanvasRenderingContext2D, r: Rng, seed: number, c: Rgb, half: number, cellsToo: boolean, laces: Rgb[]): void {
   const line = flowLine(r, seed, r.int(10, 22), r.range(30, 55));
   const n = line.length - 1;
   const width = (i: number): number => half * Math.pow(Math.sin((Math.PI * (i + 0.4)) / (n + 0.8)), 0.6) * (1 + 0.4 * noise1(seed + 3, i * 0.7));
   const body = ribbon(line, width);
-  // The sheen sits on the side toward the light.
-  const sheenLine = line.map((p, i) => {
+  // The pale streak sits on the side toward the light.
+  const paleLine = line.map((p, i) => {
     const a = line[Math.max(0, i - 1)] as Pt;
     const b = line[Math.min(n, i + 1)] as Pt;
     const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
@@ -79,7 +112,7 @@ function pour(ctx: CanvasRenderingContext2D, r: Rng, seed: number, c: Rgb, half:
     }
     return { x: p.x + nx * width(i) * 0.55, y: p.y + ny * width(i) * 0.55 };
   });
-  const sheen = ribbon(sheenLine, (i) => width(i) * 0.12 * (1 + 0.8 * noise1(seed + 9, i * 1.3)) * (i > 1 && i < n - 1 ? 1 : 0.2));
+  const pale = ribbon(paleLine, (i) => width(i) * 0.12 * (1 + 0.8 * noise1(seed + 9, i * 1.3)) * (i > 1 && i < n - 1 ? 1 : 0.2));
   const holes: { x: number; y: number; s: number; k: number }[] = [];
   if (cellsToo) {
     const count = r.int(6, 18);
@@ -88,17 +121,18 @@ function pour(ctx: CanvasRenderingContext2D, r: Rng, seed: number, c: Rgb, half:
       holes.push({ x: p.x + r.wobble() * half * 0.6, y: p.y + r.wobble() * half * 0.6, s: r.range(3, 14), k });
     }
   }
-  const lace = r.pick([P('white'), PALE_BLUE, P('sky'), P('navy')]);
+  const lace = r.pick(laces);
   wrap2((dx, dy) => {
     const box = 60 * 22 + half;
-    if (line[0]!.x + dx > TILE + box || line[0]!.x + dx < -box || line[0]!.y + dy > TILE + box || line[0]!.y + dy < -box) return;
+    const p0 = line[0] as Pt;
+    if (p0.x + dx > TILE + box || p0.x + dx < -box || p0.y + dy > TILE + box || p0.y + dy < -box) return;
     ctx.fillStyle = rgba(c, 1);
     ctx.beginPath();
     smoothPath(ctx, shifted(body, dx, dy));
     ctx.fill();
     ctx.fillStyle = rgba(mix(c, [190, 196, 200], 0.22), 0.4);
     ctx.beginPath();
-    smoothPath(ctx, shifted(sheen, dx, dy));
+    smoothPath(ctx, shifted(pale, dx, dy));
     ctx.fill();
     for (const h of holes) {
       ctx.fillStyle = rgba(lace, 0.85);
@@ -113,30 +147,28 @@ function pour(ctx: CanvasRenderingContext2D, r: Rng, seed: number, c: Rgb, half:
   });
 }
 
-function pourTile(layer: number, res: number): Texture {
+function pourTile(layer: number, res: number, d: PourDesign): Texture {
   TILE = TILES[layer] ?? 1200;
   // A whole number of pixels across, so the pattern wraps without a seam.
   const { tex, ctx } = makeTexture(TILE, TILE, Math.max(64, Math.round(TILE * res)) / TILE);
-  const r = new Rng(6100 + layer * 97);
+  const r = new Rng(mixSeed(d.seed, 6100, layer));
   if (layer === 0) {
-    ctx.fillStyle = rgba(ORIGIN_BASE, 1);
+    ctx.fillStyle = rgba(d.base, 1);
     ctx.fillRect(0, 0, TILE, TILE);
-    const colours: Rgb[] = [P('cobalt'), ULTRA, DEEP_BLUE, P('navy'), mix(P('sky'), DEEP_BLUE, 0.45), P('slate'), [24, 64, 160]];
-    for (let i = 0; i < 95; i++) pour(ctx, r, 6200 + i * 13, desaturate(r.pick(colours), 0.2), r.range(30, 110), r.chance(0.3));
-    // Far away: pushed back into the deep blue.
-    ctx.fillStyle = rgba(ORIGIN_BASE, 0.62);
+    for (let i = 0; i < d.count; i++) pour(ctx, r, mixSeed(d.seed, 6200, i), desaturate(r.pick(d.colours), 0.2), r.range(d.width[0], d.width[1]), r.chance(d.laceChance), d.lace);
+    // Far away: pushed back into the deep base colour.
+    ctx.fillStyle = rgba(d.base, 0.62);
     ctx.fillRect(0, 0, TILE, TILE);
-    grit(ctx, TILE, TILE, 6101, 0.9);
+    grit(ctx, TILE, TILE, mixSeed(d.seed, 1), 0.9);
   } else {
-    const colours: Rgb[] = [P('cobalt'), ULTRA, PALE_BLUE, P('sky'), DEEP_BLUE];
-    for (let i = 0; i < 6; i++) pour(ctx, r, 6900 + i * 17, desaturate(mix(r.pick(colours), ORIGIN_BASE, 0.62), 0.2), r.range(10, 26), false);
-    grit(ctx, TILE, TILE, 6102, 0.9);
+    for (let i = 0; i < 6; i++) pour(ctx, r, mixSeed(d.seed, 6900, i), desaturate(mix(r.pick(d.nearColours), d.base, 0.62), 0.2), r.range(10, 26), false, d.lace);
+    grit(ctx, TILE, TILE, mixSeed(d.seed, 2), 0.9);
   }
   return tex;
 }
 
 /** The background in screen space: a far pour tile and a sparse near one, each with its own parallax. */
-export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number, h: number, camX: number, camY: number, scale: number): void {
+export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number, h: number, camX: number, camY: number, scale: number, d: PourDesign): void {
   // Device pixels per CSS pixel right now (screen density times the automatic resolution).
   const px = Math.abs(ctx.getTransform().a) || 1;
   for (const [layer, parallax, size] of [
@@ -146,15 +178,14 @@ export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number
     const units = (TILES[layer] ?? 1200) * size;
     // Painted at exactly the size it is shown, so the pattern is copied, not stretched.
     const side = Math.max(64, Math.min(MAX_TILE_PX, Math.round(units * scale * px)));
-    const key = `${side}`;
+    const key = `${side}:${d.seed}`;
     let t = tiles[layer];
     if (!t || t.key !== key) {
-      const tex = pourTile(layer, side / (TILES[layer] ?? 1200));
+      const tex = pourTile(layer, side / (TILES[layer] ?? 1200), d);
       t = { key, tex, pattern: ctx.createPattern(tex.canvas, 'repeat') };
       tiles[layer] = t;
     }
     if (!t.pattern) continue;
-    // A repeating pattern wraps cleanly at the tile edges (no seams); shifts are whole device pixels.
     // Drawn in raw device pixels with whole-pixel shifts, so it is a straight copy at any resolution.
     const k = side < MAX_TILE_PX ? 1 : (units * scale * px) / t.tex.canvas.width;
     t.pattern.setTransform(new DOMMatrix([k, 0, 0, k, Math.round(-camX * parallax * px), Math.round(-camY * parallax * px)]));
@@ -198,262 +229,210 @@ function grainOver(ctx: CanvasRenderingContext2D, pts: Pt[], x: number, y: numbe
   ctx.globalAlpha = was;
 }
 
-// --- Cells ---------------------------------------------------------------------------------------
+function fill(ctx: CanvasRenderingContext2D, pts: Pt[], c: Rgb, alpha = 1): void {
+  ctx.fillStyle = rgba(c, alpha);
+  ctx.beginPath();
+  smoothPath(ctx, pts);
+  ctx.fill();
+}
 
-const POINTS = 22;
-const MEMBRANE: Rgb = P('cream');
-const BODY: Rgb = P('turquoise');
+// --- The liquid body shared by every cell ----------------------------------------------------------
 
-/** The player's cells as grainy paint: a cream skin, turquoise body, painted parts inside. */
-export function paintedCell(ctx: CanvasRenderingContext2D, cell: Cell, o: CellDrawOptions): void {
+interface Body {
+  skin: Pt[];
+  /** Places a point given in the cell's own frame (stretched along the heading, x forward). */
+  place: (lx: number, ly: number) => Pt;
+}
+
+/**
+ * Paint a blob of liquid: a dark rim so it reads on the pours, the skin, and the body inside it lagging
+ * a moment behind (so it sloshes) and a little out of register. Returns the skin outline.
+ */
+function liquid(ctx: CanvasRenderingContext2D, d: CellDesign, x: number, y: number, r: number, heading: number, stretch: number, t: number, tone: (c: Rgb) => Rgb, shiver = 0): Body {
+  const base = { x, y, r, heading, stretch, shiver };
+  // Fewer points when it is small on screen (a few pixels across needs no 22-point outline).
+  const m = ctx.getTransform();
+  const n = Math.max(8, Math.min(22, Math.round(r * Math.hypot(m.a, m.b) * 0.9)));
+  fill(ctx, cellOutline(d, d.lobes, { ...base, k: 1.1, t: t - 0.05, points: n }), P('navy'), 0.55);
+  const skin = cellOutline(d, d.lobes, { ...base, t, points: n });
+  fill(ctx, skin, tone(d.skin));
+  const off = d.offset * r;
+  const inner = cellOutline(d, d.lobes, { ...base, x: x + off * 0.8, y: y - off * 0.6, k: 1 - d.skinWidth, t: t - d.slosh, points: n });
+  fill(ctx, inner, tone(d.body));
+  const sx = 1 + 0.5 * stretch;
+  const sq = 1 / Math.sqrt(sx);
+  const cos = Math.cos(heading);
+  const sin = Math.sin(heading);
+  const place = (lx: number, ly: number): Pt => ({ x: x + lx * sx * cos - ly * sq * sin, y: y + lx * sx * sin + ly * sq * cos });
+  return { skin, place };
+}
+
+/** Marks on the body, drifting slowly with the liquid. */
+function spots(ctx: CanvasRenderingContext2D, d: CellDesign, b: Body, r: number, t: number, tone: (c: Rgb) => Rgb): void {
+  for (const [i, s] of d.spots.entries()) {
+    const a = s.a + noise1(mixSeed(d.seed, i, 13), t * 0.15) * 0.7;
+    const p = b.place(Math.cos(a) * s.d * r * (1 - d.skinWidth), Math.sin(a) * s.d * r * (1 - d.skinWidth));
+    fill(ctx, liquidBlob(p.x, p.y, s.s * r, s.s * r * 0.8, mixSeed(d.seed, i, 14), t, 0.3, 7, a), tone(d.spotColour));
+  }
+}
+
+// --- Player cells --------------------------------------------------------------------------------
+
+/** One of the player's cells, from its design: liquid skin and body, parts inside by level, grain. */
+export function paintedCell(ctx: CanvasRenderingContext2D, cell: CellLike, o: CellLook, d: CellDesign): void {
   const hunger = cell.isMain ? 0 : cell.hunger;
   const alpha = cell.alpha * (1 - 0.45 * hunger);
   if (alpha <= 0.01) return;
   const r = cell.radius * (1 - 0.12 * hunger) * (1 + 0.06 * o.readyPulse);
-  const t = o.time * (1 + 2.5 * hunger * hunger) + cell.id * 1.7;
-  const stretch = 1 + 0.5 * o.stretch;
-  const squeeze = 1 / Math.sqrt(stretch);
-  const cos = Math.cos(o.heading);
-  const sin = Math.sin(o.heading);
-  const place = (lx: number, ly: number): Pt => {
-    const px = lx * stretch;
-    const py = ly * squeeze;
-    return { x: cell.x + px * cos - py * sin, y: cell.y + px * sin + py * cos };
-  };
-  // A hungry cell's paint goes grey and thin.
-  const tone = (c: Rgb): Rgb => desaturate(c, 0.75 * hunger);
-
+  // Hungry cells' liquid runs faster and shivers; their paint goes grey.
+  const t = o.time * (1 + 1.5 * hunger * hunger) + cell.id * 7.3;
+  const tone = (c: Rgb): Rgb => desaturate(cell.isMain ? c : mix(c, d.body, 0.08), 0.75 * hunger);
   ctx.save();
   ctx.globalAlpha = alpha;
-  const outline = (k: number, seed: number): Pt[] => {
-    const pts: Pt[] = [];
-    for (let i = 0; i < POINTS; i++) {
-      const a = (i / POINTS) * Math.PI * 2;
-      const w = k * (1 + 0.05 * Math.sin(t * 2.1 + a * 3) + 0.03 * Math.sin(t * 3.3 - a * 5) + 0.035 * noise1(cell.id * 7 + seed, i * 0.8));
-      pts.push(place(Math.cos(a) * r * w, Math.sin(a) * r * w));
-    }
-    return pts;
-  };
-  // A dark rim under the skin, so the cell reads on any part of the pour.
-  ctx.fillStyle = rgba(P('navy'), 0.55);
-  ctx.beginPath();
-  smoothPath(ctx, outline(1.1, 1));
-  ctx.fill();
-  const skin = outline(1, 2);
-  ctx.fillStyle = rgba(tone(cell.isMain ? MEMBRANE : mix(MEMBRANE, BODY, 0.2)), 1);
-  ctx.beginPath();
-  smoothPath(ctx, skin);
-  ctx.fill();
-  // The body, not quite in register with the skin.
-  const off = place(r * 0.04, -r * 0.03);
-  ctx.save();
-  ctx.translate(off.x - cell.x, off.y - cell.y);
-  ctx.fillStyle = rgba(tone(cell.isMain ? BODY : mix(BODY, P('teal'), 0.25)), 1);
-  ctx.beginPath();
-  smoothPath(ctx, outline(0.8, 3));
-  ctx.fill();
-  ctx.restore();
-
-  insides(ctx, cell, r, o, t, place, tone);
-  grainOver(ctx, skin, cell.x, cell.y, r, GRAIN * (1 + hunger));
+  const b = liquid(ctx, d, cell.x, cell.y, r, o.heading, o.stretch, t, tone, 0.03 * hunger);
+  spots(ctx, d, b, r, t, tone);
+  insides(ctx, d, cell, r, o, t, b, tone);
+  grainOver(ctx, b.skin, cell.x, cell.y, r, GRAIN * (1 + hunger));
   ctx.restore();
 }
 
-function insides(ctx: CanvasRenderingContext2D, cell: Cell, r: number, o: CellDrawOptions, t: number, place: (x: number, y: number) => Pt, tone: (c: Rgb) => Rgb): void {
+function insides(ctx: CanvasRenderingContext2D, d: CellDesign, cell: CellLike, r: number, o: CellLook, t: number, b: Body, tone: (c: Rgb) => Rgb): void {
   const level = Math.min(4, Math.max(0, o.level));
-  const id = cell.id;
-  const cosH = Math.cos(o.heading);
-  const sinH = Math.sin(o.heading);
-  const lag = (cell.vx * cosH + cell.vy * sinH) * 0.012;
+  const inner = r * (1 - d.skinWidth);
+  const seed = mixSeed(d.seed, cell.id);
+  const lag = (cell.vx * Math.cos(o.heading) + cell.vy * Math.sin(o.heading)) * 0.012;
 
   if (level >= 4) {
-    // Cilia: short pulled strokes of cream around the skin.
-    ctx.fillStyle = rgba(tone(MEMBRANE), 0.9);
-    for (let i = 0; i < 18; i++) {
-      const a = (i / 18) * Math.PI * 2;
-      const sway = Math.sin(t * 3 + i) * 0.2;
-      const a0 = place(Math.cos(a) * r * 0.98, Math.sin(a) * r * 0.98);
-      const a1 = place(Math.cos(a + sway) * r * 1.28, Math.sin(a + sway) * r * 1.28);
-      ctx.beginPath();
-      smoothPath(ctx, ribbon([a0, { x: (a0.x + a1.x) / 2, y: (a0.y + a1.y) / 2 }, a1], (k) => r * 0.035 * [1, 0.7, 0.15][k]!));
-      ctx.fill();
+    // Cilia: fine, soft hairs waving round the rim (thin and curved, so they never read as a hunter's spikes).
+    const n = 22;
+    for (let i = 0; i < n; i++) {
+      const p0 = b.skin[Math.floor((i / n) * b.skin.length)] as Pt;
+      const dx = p0.x - cell.x;
+      const dy = p0.y - cell.y;
+      const l = Math.hypot(dx, dy) || 1;
+      const sway = Math.sin(t * 3 + i) * 0.35;
+      const ux = (dx / l) * Math.cos(sway) - (dy / l) * Math.sin(sway);
+      const uy = (dx / l) * Math.sin(sway) + (dy / l) * Math.cos(sway);
+      const len = r * 0.2;
+      const bend = Math.sin(t * 4 + i * 1.3) * len * 0.35;
+      const line = [p0, { x: p0.x + ux * len * 0.5 - uy * bend, y: p0.y + uy * len * 0.5 + ux * bend }, { x: p0.x + ux * len, y: p0.y + uy * len }];
+      fill(ctx, ribbon(line, (k) => r * 0.016 * ([1, 0.8, 0.3][k] ?? 0.3)), tone(mix(d.skin, d.body, 0.3)), 0.6);
     }
   }
   if (level >= 3) {
-    // Folds: two ribbons of cobalt paint curling around the nucleus.
-    ctx.fillStyle = rgba(tone(P('cobalt')), 0.9);
+    // Folds: two ribbons curling round the nucleus, their curl changing with the liquid.
     for (let k = 0; k < 2; k++) {
       const line: Pt[] = [];
       for (let i = 0; i <= 10; i++) {
         const a = (i / 10) * Math.PI * 1.3 + k * Math.PI + t * 0.15;
-        const d = r * (0.5 + 0.06 * Math.sin(i * 1.3 + t * 1.5));
-        line.push(place(Math.cos(a) * d, Math.sin(a) * d));
+        const dd = inner * (0.6 + 0.08 * noise1(seed + k, i * 0.5 + t * 0.4));
+        line.push(b.place(Math.cos(a) * dd, Math.sin(a) * dd));
       }
-      ctx.beginPath();
-      smoothPath(ctx, ribbon(line, (i) => r * 0.05 * Math.sin((Math.PI * (i + 0.5)) / 11) * (1 + 0.4 * noise1(id + k, i))));
-      ctx.fill();
+      fill(ctx, ribbon(line, (i) => r * 0.05 * Math.sin((Math.PI * (i + 0.5)) / 11) * (1 + 0.4 * noise1(seed + k, i + t * 0.3))), tone(d.fold), 0.9);
     }
   }
+  const parts = Math.round((d.parts * level) / 4);
   if (level >= 2) {
-    for (let k = 0; k < 2; k++) {
-      const a = k * 3.1 + t * 0.12 + id;
-      const p = place(Math.cos(a) * r * 0.5, Math.sin(a) * r * 0.5);
-      ctx.fillStyle = rgba(tone(PALE_BLUE), 1);
-      ctx.beginPath();
-      smoothPath(ctx, blob(p.x, p.y, r * 0.17, r * 0.15, id * 5 + k, 0.25, 8));
-      ctx.fill();
+    for (let k = 0; k < Math.max(1, Math.floor(parts / 2)); k++) {
+      const q = drift(seed, 40 + k, t, 0.35, 0.65);
+      const p = b.place(Math.cos(q.a) * q.d * inner, Math.sin(q.a) * q.d * inner);
+      fill(ctx, liquidBlob(p.x, p.y, r * 0.17, r * 0.15, mixSeed(seed, 41, k), t, 0.3, 8), tone(d.partB));
     }
   }
   if (level >= 1) {
-    const count = 2 + level;
-    for (let k = 0; k < count; k++) {
-      const a = k * 2.1 + t * (0.22 + k * 0.03) + id * 0.5;
-      const d = r * (0.42 + (0.2 * ((k * 3) % 4)) / 4);
-      const p = place(Math.cos(a) * d, Math.sin(a) * d);
-      ctx.fillStyle = rgba(tone(P('orange')), 1);
-      ctx.beginPath();
-      smoothPath(ctx, blob(p.x, p.y, r * 0.14, r * 0.07, id * 11 + k, 0.25, 8, a + 1));
-      ctx.fill();
-      ctx.fillStyle = rgba(tone(P('vermilion')), 1);
-      ctx.beginPath();
-      smoothPath(ctx, blob(p.x, p.y, r * 0.08, r * 0.022, id * 11 + k + 5, 0.3, 6, a + 1));
-      ctx.fill();
+    for (let k = 0; k < Math.max(2, parts); k++) {
+      const q = drift(seed, 60 + k, t, 0.35, 0.75);
+      const p = b.place(Math.cos(q.a) * q.d * inner, Math.sin(q.a) * q.d * inner);
+      fill(ctx, liquidBlob(p.x, p.y, r * 0.14, r * 0.07, mixSeed(seed, 61, k), t, 0.3, 8, q.a + 1), tone(d.partA));
+      fill(ctx, liquidBlob(p.x, p.y, r * 0.08, r * 0.022, mixSeed(seed, 62, k), t, 0.3, 6, q.a + 1), tone(mix(d.partA, P('ink'), 0.35)));
     }
   }
-  ctx.fillStyle = rgba(tone(P('lemon')), 1);
-  for (let k = 0; k < 4; k++) {
-    const a = k * 1.9 + t * 0.3 + id;
-    const d = r * (0.55 + (0.2 * ((k * 7) % 5)) / 5);
-    const p = place(Math.cos(a) * d, Math.sin(a) * d);
-    ctx.beginPath();
-    smoothPath(ctx, blob(p.x, p.y, r * 0.06 + 0.8 * o.scale, r * 0.05 + 0.8 * o.scale, id + k * 3, 0.3, 6));
-    ctx.fill();
+  for (let k = 0; k < d.granules; k++) {
+    const q = drift(seed, 80 + k, t * 1.3, 0.45, 0.85);
+    const p = b.place(Math.cos(q.a) * q.d * inner, Math.sin(q.a) * q.d * inner);
+    fill(ctx, blob(p.x, p.y, r * 0.055 + 0.7 * o.scale, r * 0.045 + 0.7 * o.scale, seed + k * 3, 0.3, 6), tone(d.granule));
   }
-  // The nucleus: a dab of plum with a cobalt heart, lagging behind motion.
-  const n = place(-lag * 0.4, 0);
-  const nr = r * (0.3 + 0.03 * level);
-  ctx.fillStyle = rgba(tone(P('plum')), 1);
-  ctx.beginPath();
-  smoothPath(ctx, blob(n.x, n.y, nr, nr * 0.92, id * 3 + 1, 0.18, 9, t * 0.1));
-  ctx.fill();
-  ctx.fillStyle = rgba(tone(level >= 4 ? P('pink') : P('cobalt')), 1);
-  ctx.beginPath();
-  smoothPath(ctx, blob(n.x + nr * 0.12, n.y + nr * 0.08, nr * 0.5, nr * 0.45, id * 3 + 2, 0.25, 8));
-  ctx.fill();
+  // The nucleus: its own small blob of liquid, lagging behind motion.
+  const n = b.place(-lag * 0.4 + noise1(seed, t * 0.2) * r * 0.06, noise1(seed + 1, t * 0.2) * r * 0.06);
+  const nr = r * (d.nucleusSize + 0.025 * level);
+  fill(ctx, cellOutline(d, d.nucleusLobes, { x: n.x, y: n.y, r: nr, heading: o.heading, stretch: 0, t: t * 0.8, points: 12 }), tone(d.nucleus));
+  fill(ctx, liquidBlob(n.x + nr * 0.12, n.y + nr * 0.08, nr * 0.5, nr * 0.45, seed + 2, t, 0.3, 8), tone(level >= 4 ? d.spotColour : d.heart));
 }
 
 // --- Wakes -----------------------------------------------------------------------------------------
 
 /** Behind a moving cell: a short tapering ribbon of poured paint that thins away (it does not fade). */
-export function paintedWake(ctx: CanvasRenderingContext2D, pts: readonly { x: number; y: number }[], radius: number, isMain: boolean, id: number): void {
+export function paintedWake(ctx: CanvasRenderingContext2D, pts: readonly { x: number; y: number }[], radius: number, isMain: boolean, id: number, d: CellDesign, base: Rgb): void {
   if (pts.length < 3) return;
   const n = pts.length - 1;
   const half = (i: number): number => radius * (isMain ? 0.42 : 0.3) * Math.pow(i / n, 1.6) * (1 + 0.35 * noise1(id * 13, i * 0.6));
-  ctx.fillStyle = rgba(isMain ? mix(BODY, ORIGIN_BASE, 0.25) : mix(BODY, ORIGIN_BASE, 0.45), 0.9);
-  ctx.beginPath();
-  smoothPath(ctx, ribbon(pts as Pt[], half));
-  ctx.fill();
+  fill(ctx, ribbon(pts as Pt[], half), mix(d.body, base, isMain ? 0.3 : 0.5), 0.9);
 }
 
 // --- Enemies ---------------------------------------------------------------------------------------
 
 /**
- * Prey: soft pink blobs with a yellow yolk. Hunters: dark spiky paint with a hot streak inside and a
- * white eye with a red pupil, like HUNT's predators (danger reads from the spikes and the eye, not colour).
+ * Prey and hunters are liquid blobs too, from their own designs. Hunters carry spikes on the rim and a
+ * white eye with a red pupil looking where they go, like HUNT's predators (danger reads from the spikes
+ * and the eye, not colour). The hot streak inside a hunter glows as it pulses.
  */
-export function paintedEnemy(ctx: CanvasRenderingContext2D, e: Enemy, time: number, scale: number): void {
+export function paintedEnemy(ctx: CanvasRenderingContext2D, e: EnemyLike, time: number, scale: number, d: CellDesign): void {
   if (e.alpha <= 0.01) return;
   const r = e.radius * (1 + 0.1 * e.pulse);
   const heading = Math.atan2(e.vy, e.vx);
-  const t = time * (e.kind === 'hunter' ? 1.6 : 2.4) + e.id * 1.3;
+  const speed = Math.hypot(e.vx, e.vy);
+  const stretch = Math.min(0.6, speed / (300 * scale));
+  const t = time * (e.kind === 'hunter' ? 0.9 : 1.2) + e.id * 5.1;
+  const same = (c: Rgb): Rgb => c;
   ctx.save();
   ctx.globalAlpha = e.alpha;
-  if (e.kind === 'prey') {
-    const pts: Pt[] = [];
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
-      const w = 1 + 0.08 * Math.sin(t * 2 + a * 3) + 0.06 * noise1(e.id, i);
-      pts.push({ x: e.x + Math.cos(a) * r * w, y: e.y + Math.sin(a) * r * w });
-    }
-    ctx.fillStyle = rgba(P('navy'), 0.45);
-    ctx.beginPath();
-    smoothPath(ctx, pts.map((p) => ({ x: e.x + (p.x - e.x) * 1.12, y: e.y + (p.y - e.y) * 1.12 })));
-    ctx.fill();
-    ctx.fillStyle = rgba(P('pink'), 1);
-    ctx.beginPath();
-    smoothPath(ctx, pts);
-    ctx.fill();
-    ctx.fillStyle = rgba(P('yellow'), 1);
-    ctx.beginPath();
-    smoothPath(ctx, blob(e.x + r * 0.05, e.y + r * 0.04, r * 0.34, r * 0.3, e.id, 0.25, 7));
-    ctx.fill();
-    grainOver(ctx, pts, e.x, e.y, r);
-  } else {
-    const pulse = 0.5 + 0.5 * Math.sin(t);
-    const spikes = 12;
-    const pts: Pt[] = [];
-    for (let i = 0; i < spikes * 2; i++) {
-      const a = (i / (spikes * 2)) * Math.PI * 2 + heading * 0.2 + time * 0.15;
-      const long = i % 2 === 0;
-      const len = long ? r * (1.22 + 0.08 * Math.sin(t * 1.5 + i) + 0.08 * noise1(e.id, i)) : r * 0.9;
-      pts.push({ x: e.x + Math.cos(a) * len, y: e.y + Math.sin(a) * len, sharp: long });
-    }
+  if (e.kind === 'hunter') {
+    // Spikes first, so the skin covers their roots.
+    const rim = cellOutline(d, d.lobes, { x: e.x, y: e.y, r, heading, stretch, t, points: d.spikes });
     ctx.fillStyle = rgba(P('ink'), 1);
-    ctx.beginPath();
-    smoothPath(ctx, pts);
-    ctx.fill();
-    ctx.fillStyle = rgba(P('plum'), 1);
-    ctx.beginPath();
-    smoothPath(ctx, blob(e.x, e.y, r * 0.82, r * 0.78, e.id + 3, 0.2, 10));
-    ctx.fill();
-    // A hot streak inside that glows up as it pulses.
-    ctx.fillStyle = rgba(mix(P('vermilion'), P('plum'), 0.6 - 0.6 * pulse), 1);
-    ctx.beginPath();
-    smoothPath(ctx, blob(e.x - r * 0.1, e.y + r * 0.15, r * 0.5, r * 0.2, e.id + 4, 0.35, 9, heading + 0.4));
-    ctx.fill();
+    for (const [i, p] of rim.entries()) {
+      const dx = p.x - e.x;
+      const dy = p.y - e.y;
+      const l = Math.hypot(dx, dy) || 1;
+      const len = r * d.spikeLength * (1 + 0.25 * Math.sin(t * 2 + i) + 0.3 * e.pulse);
+      const w = r * 0.16;
+      ctx.beginPath();
+      ctx.moveTo(p.x - (dy / l) * w, p.y + (dx / l) * w);
+      ctx.lineTo(p.x + (dx / l) * (len + r * 0.05), p.y + (dy / l) * (len + r * 0.05));
+      ctx.lineTo(p.x + (dy / l) * w, p.y - (dx / l) * w);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  const b = liquid(ctx, d, e.x, e.y, r, heading, stretch, t, same);
+  spots(ctx, d, b, r, t, same);
+  if (e.kind === 'prey') {
+    // A yolk: the nucleus, drifting.
+    const n = b.place(noise1(e.id, t * 0.3) * r * 0.12, noise1(e.id + 1, t * 0.3) * r * 0.12);
+    fill(ctx, liquidBlob(n.x, n.y, r * 0.34 * (d.nucleusSize / 0.3), r * 0.3 * (d.nucleusSize / 0.3), e.id, t, 0.3, 7), d.heart);
+  } else {
+    const pulse = 0.5 + 0.5 * Math.sin(t * 1.8);
+    fill(ctx, liquidBlob(e.x - r * 0.1, e.y + r * 0.15, r * 0.5, r * 0.2, e.id + 4, t, 0.35, 9, heading + 0.4), mix(d.heart, d.body, 0.6 - 0.6 * pulse));
     // The eye looks where it is going.
     const ex = e.x + Math.cos(heading) * r * 0.42;
     const ey = e.y + Math.sin(heading) * r * 0.42;
-    ctx.fillStyle = rgba(P('white'), 1);
-    ctx.beginPath();
-    smoothPath(ctx, blob(ex, ey, r * 0.22, r * 0.2, e.id + 5, 0.15, 8));
-    ctx.fill();
+    fill(ctx, blob(ex, ey, r * 0.22, r * 0.2, e.id + 5, 0.15, 8), P('white'));
     ctx.fillStyle = rgba(P('red'), 1);
     ctx.beginPath();
     ctx.arc(ex + Math.cos(heading) * r * 0.06, ey + Math.sin(heading) * r * 0.06, Math.max(1.2 * scale, r * 0.09), 0, Math.PI * 2);
     ctx.fill();
-    grainOver(ctx, pts, e.x, e.y, r);
   }
+  grainOver(ctx, b.skin, e.x, e.y, r);
   ctx.restore();
 }
 
 // --- Food ------------------------------------------------------------------------------------------
 
-/** Each nutrient keeps its own shape while it drifts. */
-const seeds = new WeakMap<object, number>();
-let nextSeed = 1;
-
-/** A nutrient: a matte drop of yellow on a dark rim, gently swelling. */
-export function paintedNutrient(ctx: CanvasRenderingContext2D, n: { x: number; y: number; phase: number }, r: number): void {
-  let seed = seeds.get(n);
-  if (seed === undefined) {
-    seed = nextSeed++;
-    seeds.set(n, seed);
-  }
-  const { x, y, phase } = n;
-  const pulse = 1 + 0.15 * Math.sin(phase * 3);
-  const s = r * 1.5 * pulse;
-  ctx.fillStyle = rgba(P('navy'), 0.6);
-  ctx.beginPath();
-  smoothPath(ctx, blob(x, y, s * 1.3, s * 1.25, seed, 0.2, 7));
-  ctx.fill();
-  ctx.fillStyle = rgba(seed % 3 === 0 ? P('orange') : P('yellow'), 1);
-  ctx.beginPath();
-  smoothPath(ctx, blob(x, y, s, s * 0.92, seed + 1, 0.22, 7));
-  ctx.fill();
-  ctx.fillStyle = rgba(P('lemon'), 0.9);
-  ctx.beginPath();
-  smoothPath(ctx, blob(x + s * LIGHT_X * 0.45, y + s * LIGHT_Y * 0.45, s * 0.42, s * 0.3, seed + 2, 0.35, 6, -0.7));
-  ctx.fill();
+/** A nutrient: a small drop of liquid paint on a dark rim, gently swelling and changing shape. */
+export function paintedNutrient(ctx: CanvasRenderingContext2D, n: { x: number; y: number; phase: number }, r: number, time: number, id: number, d: CellDesign): void {
+  const s = r * 1.5 * (1 + 0.12 * Math.sin(n.phase * 3));
+  const t = time + id * 3.7;
+  fill(ctx, liquidBlob(n.x, n.y, s * 1.3, s * 1.25, id, t, 0.2, 7), P('navy'), 0.6);
+  fill(ctx, cellOutline(d, d.lobes, { x: n.x, y: n.y, r: s, heading: 0, stretch: 0, t, points: 10 }), d.skin);
+  fill(ctx, liquidBlob(n.x + s * LIGHT_X * 0.45, n.y + s * LIGHT_Y * 0.45, s * 0.42, s * 0.3, id + 2, t, 0.35, 6, -0.7), d.body, 0.9);
 }
-

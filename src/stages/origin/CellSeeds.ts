@@ -1,0 +1,92 @@
+/**
+ * ORIGIN's painted species: which seed each kind of cell (and the background) is made from. Seeds are
+ * LOCKED here; the cell designer (?stage=cells) can try new ones and save them in the browser, which
+ * overrides these defaults until they are copied in here. Same pattern as HUNT's PaintedFish.ts.
+ */
+import { cellIndividual, designCell, designPour, type CellDesign, type CellRole, type PourDesign } from '../../core/painting/CellDesign.js';
+import { mixSeed } from '../../core/painting/Random.js';
+
+/** Locked seeds. Paste values from the designer's "Lock" here to make them permanent. */
+export const DEFAULT_CELL_SEEDS = {
+  player: 101,
+  prey: 202,
+  hunter: 303,
+  food: 404,
+  pours: 505,
+};
+
+export type CellSlot = keyof typeof DEFAULT_CELL_SEEDS;
+export type CellSeedTable = Record<CellSlot, number>;
+const STORAGE_KEY = 'flow.cellSeeds';
+
+export function loadCellSeeds(): CellSeedTable {
+  const out = { ...DEFAULT_CELL_SEEDS };
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const saved = JSON.parse(raw) as Partial<CellSeedTable>;
+      for (const k of Object.keys(out) as CellSlot[]) {
+        const v = saved[k];
+        if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
+      }
+    }
+  } catch {
+    // Storage blocked or unreadable: use the locked defaults.
+  }
+  return out;
+}
+
+export function saveCellSeeds(seeds: CellSeedTable): boolean {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(seeds));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearSavedCellSeeds(): void {
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+/** How many slightly different individuals of each species there are. */
+export const CELL_POOL = 8;
+
+export class CellLibrary {
+  private species = new Map<CellRole, CellDesign>();
+  private people = new Map<string, CellDesign>();
+  readonly pour: PourDesign;
+
+  /** `variant` shifts which individuals are made (the designer uses it to show new ones). */
+  constructor(
+    readonly seeds: CellSeedTable,
+    private variant = 0,
+  ) {
+    this.pour = designPour(seeds.pours);
+  }
+
+  design(role: CellRole): CellDesign {
+    let d = this.species.get(role);
+    if (!d) {
+      d = designCell(this.seeds[role], role);
+      this.species.set(role, d);
+    }
+    return d;
+  }
+
+  /** The individual for a cell, enemy or nutrient with this id. */
+  individual(role: CellRole, id: number): CellDesign {
+    const i = Math.abs(Math.floor(id)) % CELL_POOL;
+    const key = `${role}:${i}`;
+    let d = this.people.get(key);
+    if (!d) {
+      d = cellIndividual(this.design(role), mixSeed(i + this.variant * CELL_POOL, 9));
+      this.people.set(key, d);
+    }
+    return d;
+  }
+}
