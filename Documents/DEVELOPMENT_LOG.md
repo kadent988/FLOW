@@ -226,3 +226,55 @@ Use this file to record meaningful implementation progress and decisions. Keep e
 - Duplicates could already divide when fed enough (same rule as the main cell); added a test that pins this.
 
 **Tested:** `npm test` 49 pass (two new tests; three ORIGIN tests updated for the smaller start; one handling test now pins the earlier handling values so it keeps testing precision behaviour). **Not tested:** feel of the camera options, the follower motion, and the new handling defaults in ORIGIN. Needs owner playtest.
+
+### 2026-12-01 — ORIGIN: more follower variants, and first pass of 2E (enemies)
+
+**Owner-requested:** more duplicate variants (sporadic/shifty), kept while moving so they do not all trail behind; "continue with the phase".
+
+**Implemented (all PROPOSALS, not confirmed design)**
+- Two new follower kinds: *sporadic* (darts to a new offset every ~0.5–1.6 s) and *flanker* (holds its place or leads the main cell when moving). Other non-calm kinds trail only 30–80 % as much. `wanderStrength` 0 still gives the rigid formation.
+- 2E first pass, rules in `OriginSim.ts`, numbers in `OriginConfig.ts`, drawing in `EnemyRenderer.ts`:
+  - Level 0 is peaceful. From level 1: **prey** (small, pale, flee from cells that can eat them; eating gives growth, and a duplicate eating one adds 4 to the reorganize meter). From level 2: **hunters** (large, dark, spiked; chase cells they can eat within 420 units, slower than the player).
+  - "Bigger absorbs smaller" (radius ratio 1.15). A hunter eats duplicates; after 3 eaten it divides (max 6 hunters). A hunter touching the **main cell** never kills it: the reorganize meter (unbanked progress) is halved, the hunter backs off, 3 s of protection (dashed ring) follow.
+  - Enemies spawn just outside the screen, are dropped when far behind, and counts rise with level. Sounds and a red edge flash on a bite.
+
+**Tested:** `npm test` 59 pass (new tests for variants and for enemy spawning, eating, fleeing, biting, hunter division). Page loads with no console errors (level 0 only). **Not tested:** how enemies look and feel in play (needs a reorganization first), pacing, difficulty, audio.
+
+**Open questions raised:** is halving the meter the right cost for a bite? Should hunters also threaten at level 1? Can the player outrun a hunter comfortably at the new (slower) handling speed?
+
+### 2026-12-02 — ORIGIN: enemies from level 0, electrons replace the reorganize ring
+
+**Owner-requested:** all enemies (prey and hunters) appear from level 0; remove the reorganize UI ring and replace it with little electrons.
+
+**Implemented:** `enemyStartLevel` and `hunterStartLevel` are now 0 (level 0 targets: 3 prey, 1 hunter). The ring is gone: up to 8 small electrons orbit the main cell on tilted ellipses, one more appearing per eighth of the reorganize meter; when the group is ready they all spin faster and pulse (a proposal; the cue uses motion and brightness, not colour). Test setup now switches enemies off by default so older tests stay about their own rules.
+
+**Tested:** `npm test` 58 pass. **Not tested:** how the electrons read on screen, and whether a level-0 hunter (radius about 2x the starting cell, slower than the player) is too punishing for the first minute. Needs owner playtest.
+
+### 2026-12-02 — ORIGIN: zoom with growth, clustered nutrients, air and wakes, more enemy sizes
+
+**Owner-requested:** electrons on duplicates too and subtler; more enemies of different sizes; camera zooms out slightly as the cell grows (bigger relative to enemies, only a little bigger on screen), with a larger size change; slightly fewer nutrients in clusters; more background; air particles and a visible trail as cells move through air.
+
+**Implemented (numbers are proposals, in `OriginConfig.ts` unless noted)**
+- Electrons: main cell's are smaller and fainter; each duplicate carries up to 4 even smaller ones driven by the same meter.
+- Size: `levelGrowth` 0.35 → 0.8. Camera zoom = (start size / current size)^0.8, min 0.25, eased (constants at the top of `OriginStage.ts`). Zoom also scales the steering mapping, camera edge zone and what is loaded/spawned. Handling `scale` is divided by zoom so the cursor feel stays the same on screen; follower catch-up and wander speeds are scaled the same way.
+- Enemies: sizes now relative to a base that grows only 0.2 per level (so you outgrow them); prey 0.25–0.85 and hunters 0.9–3.0 times the base, biased to the small end; big ones are slower; enemies are 30 % faster per level. More of them: level 0 targets 6 prey and 2 hunters (max 12 / 6).
+- Nutrients: density 8 → 6, in clusters of about 6 (spread 55); regrowth happens inside the chunk's clusters; the first screen always has a cluster nearby (only when density > 0).
+- Background: five parallax layers instead of two. New `AirField.ts`: 260 drifting air particles pushed and dragged by cells and enemies (disturbed ones brighten and streak), plus fading wake ribbons behind cells (`WakeTrails`).
+
+**Tested:** `npm test` 66 pass (new tests for clusters, start cluster, regrowth, size growth, enemy size range, zoom-aware loading, air pushing, air recycling). Page loads without console errors and shows the denser background, nutrient clusters and air at level 0. **Not tested:** the zoom at higher levels (needs several reorganizations), enemy look at different sizes, wake and air feel and performance, whether the zoom/handling scaling feels right. Needs owner playtest.
+
+**Known risk:** because handling scales with zoom, the player gets fast in world terms at high levels; enemy speed rises per level to compensate. Pacing is unverified.
+
+### 2026-12-02 (2) — ORIGIN: scoring by duplicates squared, manual-only reorganize, zoom on reorganize, more duplicate kinds
+
+**Owner-confirmed:** reorganizing never happens automatically; the electrons flash gently when it is possible; a reorganization is worth (duplicates alive)² points (1 → 1, 2 → 4, 3 → 9, 4 → 16, …); a very large total (about 1000) is needed to beat the stage, and the game should not show it (a small number at the bottom is allowed for now); the camera zoom changes only when you reorganize; more enemies.
+
+**Implemented**
+- `autoFirstFuse` off and `autoFuseDelay` infinite by default. Electrons flash together (cubed sine, bigger and brighter) while ready.
+- Points = duplicates² (`finishFuse`); `goal` 1000; `fuseBonus` removed. A temporary `banked / goal` readout sits at the bottom of the screen (`drawPoints`), to be removed before release.
+- Zoom now depends on the reorganization count only (not on growth), easing over a couple of seconds after each reorganize.
+- Proposal: because 1000 points means many reorganizations, size, nutrient supply, reorganize need and enemy size/speed stop rising after `sizeLevelCap` (6) reorganizations (`tier`). Score and level keep counting. Without this the cell would grow without bound.
+- Enemies: level 0 now targets 10 prey and 4 hunters (max 18 / 9; hunter cap 12), spawning every 1.5 s.
+- Duplicate kinds: eight now (calm, shaky, circling, roaming, sporadic, flanker, plus **wobbler** that sways across the direction of travel and **laggard** with a softer, loosely damped spring that swings behind). Circlers hardly trail, so they keep circling at speed; their orbit speed cap rose to 1.8 rad/s.
+
+**Tested:** `npm test` 71 pass (new tests for the squares, no automatic reorganize, the 1000 goal, the size cap and the new kinds; the old banking tests were updated). **Not tested:** how any of it plays: pacing of a 1000-point run (a typical reorganization with 4–8 duplicates is only 16–64 points, so the stage will take roughly 20–50 reorganizations; this may be far too long and needs the owner's feel), whether the zoom pull-back reads well, and the electron flash.

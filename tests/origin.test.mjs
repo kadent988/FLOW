@@ -8,7 +8,7 @@ const MAIN = { x: 500, y: 500, vx: 0, vy: 0, speedNorm: 0, heading: 0 };
  * No nutrients spawn on their own, so tests place them by hand. Reorganizing never happens by itself,
  * and wanderers walk dead straight (wanderTurn 0) unless a test says otherwise.
  */
-const QUIET = { nutrientDensity: 0, nutrientsPerLevel: 0, autoFirstFuse: false, autoFuseDelay: 1e9, wanderTurn: 0 };
+const QUIET = { nutrientDensity: 0, nutrientsPerLevel: 0, autoFirstFuse: false, autoFuseDelay: 1e9, wanderTurn: 0, enemyStartLevel: 99, hunterStartLevel: 99 };
 
 function makeSim(config = {}, seed = 1) {
   const s = new OriginSim(1000, 1000, seed, { ...QUIET, ...config });
@@ -244,7 +244,7 @@ test('once the meter is full the group is ready and clicking reorganizes it into
   assert.equal(s.cells.length, 1);
   assert.equal(s.level, 1);
   assert.equal(s.extraEaten, 0, 'meter resets');
-  assert.equal(s.banked, 38, '25 nutrients x (1 + 0.1 x 5 extra cells) = 37.5, rounded');
+  assert.equal(s.banked, 25, '5 duplicates alive = 5 x 5 points');
   assert.equal(s.phase, 'playing');
   run(s, 1.5);
   assert.ok(s.main.radius > before * 1.3, `${before.toFixed(1)} -> ${s.main.radius.toFixed(1)}`);
@@ -259,7 +259,7 @@ test('cannot reorganize a single cell, even with a full meter', () => {
   assert.equal(s.requestFuse(), false);
 });
 
-test('a bigger group at the moment of reorganizing banks more (a reason to wait)', () => {
+test('points are the number of duplicates squared, so a bigger group is worth far more (a reason to wait)', () => {
   const small = makeSim();
   small.spawnExtra(520, 500);
   fillMeter(small);
@@ -272,7 +272,8 @@ test('a bigger group at the moment of reorganizing banks more (a reason to wait)
   big.step(1 / 60, MAIN);
   big.requestFuse();
   run(big, 1.2);
-  assert.ok(big.banked > small.banked, `${big.banked} vs ${small.banked}`);
+  assert.equal(small.banked, 1, '1 duplicate = 1 point');
+  assert.equal(big.banked, 64, '8 duplicates = 64 points');
 });
 
 test('the need rises with level', () => {
@@ -308,7 +309,7 @@ test('a slow fallback reorganizes if the player never clicks', () => {
 });
 
 test('reaching the goal on a reorganization completes ORIGIN', () => {
-  const s = makeSim({ goal: 6 });
+  const s = makeSim({ goal: 20 });
   for (let i = 0; i < 5; i++) s.spawnExtra(480 + i * 10, 520);
   fillMeter(s);
   s.step(1 / 60, MAIN);
@@ -321,8 +322,9 @@ test('reaching the goal on a reorganization completes ORIGIN', () => {
 });
 
 test('followers trail behind and stretch out when the group moves fast', () => {
-  const still = makeSim();
-  const fast = makeSim();
+  // wanderStrength 0 = the plain formation (with wandering, some followers deliberately keep their place or lead).
+  const still = makeSim({ wanderStrength: 0 });
+  const fast = makeSim({ wanderStrength: 0 });
   for (const s of [still, fast]) for (let i = 0; i < 6; i++) s.spawnExtra(500, 500);
   run(still, 3, { ...MAIN, speedNorm: 0, heading: 0 });
   run(fast, 3, { ...MAIN, speedNorm: 1, heading: 0 });
@@ -452,4 +454,276 @@ test('a duplicate cell that is fed enough divides itself', () => {
   s.step(1 / 60, MAIN);
   assert.equal(s.aliveCount, before + 1);
   assert.ok(s.drainEvents().some((e) => e.type === 'divide'));
+});
+
+test('while moving fast, some followers keep their place or lead instead of all trailing', () => {
+  const s = makeSim({ ...QUIET });
+  for (let i = 0; i < 14; i++) s.spawnExtra(500, 500);
+  run(s, 4, { ...MAIN, speedNorm: 1, heading: 0 });
+  const behind = extras(s).filter((c) => c.x < MAIN.x - 20).length;
+  const notBehind = extras(s).filter((c) => c.x >= MAIN.x - 20).length;
+  assert.ok(behind >= 3, 'some followers should still trail');
+  assert.ok(notBehind >= 3, `some followers should hold their place or lead (${notBehind} did)`);
+});
+
+test('sporadic followers hop to new spots from time to time', () => {
+  const s = makeSim({ ...QUIET });
+  const cells = [];
+  for (let i = 0; i < 15; i++) cells.push(s.spawnExtra(500, 500));
+  const sporadic = cells.filter((c) => c.sporadicAmp > 0);
+  assert.ok(sporadic.length >= 1, 'fifteen followers should include a sporadic one');
+  run(s, 3);
+  const c = sporadic[0];
+  // Count the separate moments it changes direction sharply (a hop) over ten seconds.
+  let hops = 0;
+  let lastDx = 0;
+  let lastDy = 0;
+  let px = c.x;
+  let py = c.y;
+  for (let f = 0; f < 600; f++) {
+    s.step(1 / 60, MAIN);
+    const dx = c.x - px;
+    const dy = c.y - py;
+    px = c.x;
+    py = c.y;
+    if (Math.hypot(dx, dy) > 0.15 && (lastDx !== 0 || lastDy !== 0) && dx * lastDx + dy * lastDy < 0) hops++;
+    lastDx = dx;
+    lastDy = dy;
+  }
+  assert.ok(hops >= 3, `a sporadic follower should keep shifting around (${hops} reversals)`);
+});
+
+// ---- Enemies (proposals) ----
+
+const WITH_ENEMIES = { ...QUIET, enemyStartLevel: 0, hunterStartLevel: 0 };
+
+test('enemies appear from level 0, outside the screen, up to their limits', () => {
+  const s = makeSim(WITH_ENEMIES);
+  run(s, 30);
+  assert.ok(s.enemies.some((e) => e.kind === 'prey'), 'prey should appear at level 0');
+  assert.ok(s.enemies.some((e) => e.kind === 'hunter'), 'hunters should appear at level 0');
+  assert.ok(s.enemies.filter((e) => e.kind === 'prey').length <= s.config.preyMax);
+  assert.ok(s.enemies.filter((e) => e.kind === 'hunter').length <= s.config.hunterMax);
+  const first = makeSim(WITH_ENEMIES);
+  run(first, 3);
+  assert.ok(Math.hypot(first.enemies[0].x - MAIN.x, first.enemies[0].y - MAIN.y) > 500, 'spawns away from the player');
+});
+
+test('enemy numbers can be switched off by setting a later start level', () => {
+  const s = makeSim({ ...QUIET, enemyStartLevel: 99 });
+  run(s, 30);
+  assert.equal(s.enemies.length, 0);
+});
+
+test('the main cell eats a smaller prey it touches', () => {
+  const s = makeSim({ ...QUIET, enemyStartLevel: 99 });
+  const prey = s.spawnEnemy('prey', 500, 500, s.main.radius * 0.5);
+  s.main.growth = 0;
+  s.step(1 / 60, MAIN);
+  assert.ok(prey.dying);
+  assert.ok(s.main.growth > 0.4);
+  assert.ok(s.drainEvents().some((e) => e.type === 'eatEnemy'));
+});
+
+test('prey flee from a cell that could eat them', () => {
+  const s = makeSim({ ...QUIET, enemyStartLevel: 99 });
+  const prey = s.spawnEnemy('prey', 600, 500, s.main.radius * 0.5);
+  const before = Math.hypot(prey.x - 500, prey.y - 500);
+  run(s, 1);
+  assert.ok(Math.hypot(prey.x - 500, prey.y - 500) > before + 30, 'prey should run away');
+});
+
+test('a hunter reaching the main cell costs unbanked progress once, then backs off', () => {
+  const s = makeSim({ ...QUIET, enemyStartLevel: 99 });
+  s.spawnExtra(900, 900);
+  s.extraEaten = 20;
+  const hunter = s.spawnEnemy('hunter', 500, 500, s.main.radius * 2);
+  s.step(1 / 60, MAIN);
+  assert.equal(s.extraEaten, 10);
+  assert.ok(s.drainEvents().some((e) => e.type === 'hurt'));
+  s.step(1 / 60, MAIN);
+  assert.equal(s.extraEaten, 10, 'grace period: no second bite');
+  assert.ok(hunter.backoff > 0);
+  assert.equal(s.main.state, 'follow', 'the main cell is never destroyed');
+});
+
+test('a hunter eats duplicates and divides after eating enough', () => {
+  const s = makeSim({ ...QUIET, enemyStartLevel: 99, hunterDivideAfter: 2 });
+  const hunter = s.spawnEnemy('hunter', 1500, 1500, 40);
+  const a = s.spawnExtra(1500, 1500);
+  const b = s.spawnExtra(1505, 1500);
+  s.step(1 / 60, MAIN);
+  assert.equal(a.state, 'dying');
+  assert.equal(b.state, 'dying');
+  assert.equal(s.enemies.filter((e) => e.kind === 'hunter').length, 2, 'the hunter divided');
+  assert.ok(hunter.eaten === 0);
+});
+
+test('a hunter chases a cell it can eat but not one that is bigger than it', () => {
+  const s = makeSim({ ...QUIET, enemyStartLevel: 99, despawnDistance: 1e9 });
+  const hunter = s.spawnEnemy('hunter', 800, 500, 40);
+  run(s, 1);
+  assert.ok(hunter.x < 800 - 100, 'chases the small main cell');
+  const t = makeSim({ ...QUIET, enemyStartLevel: 99, despawnDistance: 1e9 });
+  t.main.growth = 1;
+  t.level = 4; // the main cell is now large
+  run(t, 1);
+  const small = t.spawnEnemy('hunter', 800, 500, 5);
+  const x0 = small.x;
+  run(t, 1);
+  assert.ok(small.x >= x0 - 120, 'does not rush a cell much bigger than itself');
+});
+
+// ---- Clustered nutrients, bigger size changes, zoom-aware world ----
+import { AirField } from '../dist/stages/origin/AirField.js';
+
+const WITH_NUTRIENTS = { nutrientDensity: 6 };
+
+test('nutrients come in clusters rather than spread evenly', () => {
+  const s = makeSim(WITH_NUTRIENTS, 3);
+  run(s, 1);
+  assert.ok(s.nutrients.length > 20, `only ${s.nutrients.length} nutrients`);
+  let near = 0;
+  for (const a of s.nutrients) {
+    if (s.nutrients.some((b) => b !== a && Math.hypot(a.x - b.x, a.y - b.y) < 80)) near++;
+  }
+  assert.ok(near / s.nutrients.length > 0.85, `only ${near} of ${s.nutrients.length} nutrients have a close neighbour`);
+});
+
+test('every new game has a cluster of nutrients close to the start', () => {
+  for (let seed = 1; seed <= 12; seed++) {
+    const s = makeSim(WITH_NUTRIENTS, seed);
+    const closest = Math.min(...s.nutrients.map((n) => Math.hypot(n.x - 500, n.y - 500)));
+    assert.ok(closest < 400, `seed ${seed}: closest nutrient ${closest.toFixed(0)}`);
+  }
+});
+
+test('eaten nutrients regrow, and only inside clusters', () => {
+  const s = makeSim({ ...WITH_NUTRIENTS, nutrientRespawn: 0.05 }, 5);
+  run(s, 0.2);
+  // The cluster nearest the start: its nutrients, and its centre.
+  const sorted = [...s.nutrients].sort((p, q) => Math.hypot(p.x - 500, p.y - 500) - Math.hypot(q.x - 500, q.y - 500));
+  const first = sorted[0];
+  const cluster = s.nutrients.filter((n) => Math.hypot(n.x - first.x, n.y - first.y) < 120);
+  const cx = cluster.reduce((t, n) => t + n.x, 0) / cluster.length;
+  const cy = cluster.reduce((t, n) => t + n.y, 0) / cluster.length;
+  const inCluster = () => s.nutrients.filter((n) => Math.hypot(n.x - cx, n.y - cy) < 150).length;
+  const nearAnother = (n) => s.nutrients.some((o) => o !== n && Math.hypot(o.x - n.x, o.y - n.y) < 130);
+  const full = inCluster();
+  const before = s.nutrients.length;
+  assert.ok(full >= 3, 'a cluster has several nutrients');
+  // Eat three of them by moving the main cell over each (small hops, so no new chunks load).
+  for (const n of cluster.slice(0, 3)) s.step(1 / 60, { ...MAIN, x: n.x, y: n.y });
+  assert.ok(inCluster() < full, 'some of the cluster was eaten');
+  run(s, 30, { ...MAIN, x: cluster[0].x - 600, y: cluster[0].y });
+  assert.ok(s.nutrients.length >= before - 1, 'the world should refill');
+  assert.ok(s.nutrients.filter(nearAnother).length / s.nutrients.length > 0.85, 'regrown nutrients stay in clusters');
+});
+
+test('the player grows far more per level than enemies do', () => {
+  const s = makeSim();
+  const mainBase = s.mainUnits;
+  s.level = 3;
+  s.main.growth = 0.5;
+  const grownMain = s.mainUnits / mainBase;
+  assert.ok(grownMain > 2, `main only grew x${grownMain.toFixed(2)}`);
+  const t = makeSim({ ...QUIET, enemyStartLevel: 0, hunterStartLevel: 99, preyMax: 40, enemySpawnInterval: 0.05 }, 4);
+  run(t, 5);
+  t.level = 3;
+  const sizesAtLevel3 = [];
+  for (let i = 0; i < 400; i++) {
+    t.step(1 / 60, MAIN);
+    for (const e of t.enemies) sizesAtLevel3.push(e.units);
+  }
+  const maxEnemy = Math.max(...sizesAtLevel3);
+  assert.ok(maxEnemy < t.mainUnits * 2, `enemy ${maxEnemy.toFixed(0)} vs main ${t.mainUnits.toFixed(0)}`);
+});
+
+test('enemies come in a wide range of sizes', () => {
+  const s = makeSim({ ...QUIET, enemyStartLevel: 0, hunterStartLevel: 0, preyMax: 40, preyBase: 30, hunterBase: 12, hunterMax: 20, enemySpawnInterval: 0.05, despawnDistance: 1e9 }, 6);
+  run(s, 20);
+  const sizes = s.enemies.map((e) => e.units);
+  assert.ok(sizes.length > 15);
+  assert.ok(Math.max(...sizes) / Math.min(...sizes) > 4, `size ratio ${(Math.max(...sizes) / Math.min(...sizes)).toFixed(1)}`);
+});
+
+test('zoomed out, more of the world is loaded and enemies spawn further away', () => {
+  const near = makeSim(WITH_NUTRIENTS, 8);
+  const far = makeSim(WITH_NUTRIENTS, 8);
+  far.viewZoom = 0.3;
+  run(far, 1);
+  run(near, 1);
+  const reach = (s) => Math.max(...s.nutrients.map((n) => Math.hypot(n.x - 500, n.y - 500)));
+  assert.ok(reach(far) > reach(near) * 1.5, `far ${reach(far).toFixed(0)} vs near ${reach(near).toFixed(0)}`);
+});
+
+test('air particles are dragged and shoved by something moving through them', () => {
+  const air = new AirField(300, 1);
+  const view = { cx: 0, cy: 0, halfW: 500, halfH: 300 };
+  air.update(0.016, view, [], 1);
+  const p0 = air.particles[0];
+  const body = { x: p0.x, y: p0.y, radius: 20, vx: 900, vy: 0 };
+  const closeBefore = new Set(air.particles.filter((p) => Math.hypot(p.x - body.x, p.y - body.y) < 40));
+  for (let i = 0; i < 4; i++) air.update(0.016, view, [body], 1);
+  const close = air.particles.filter((p) => closeBefore.has(p));
+  const far = air.particles.filter((p) => Math.hypot(p.x - body.x, p.y - body.y) > 300);
+  assert.ok(close.length > 0, 'some air should be near the body');
+  const meanVx = (list) => list.reduce((t, p) => t + p.vx, 0) / list.length;
+  assert.ok(meanVx(close) > 50, `near air moved ${meanVx(close).toFixed(0)}`);
+  assert.ok(Math.abs(meanVx(far)) < 30, 'distant air stays calm');
+  assert.ok(close.some((p) => p.energy > 0.2), 'disturbed air is marked so it can be drawn brighter');
+});
+
+test('the air field keeps its particle count and stays around the view', () => {
+  const air = new AirField(200, 2);
+  for (let i = 0; i < 300; i++) air.update(0.016, { cx: i * 30, cy: 0, halfW: 500, halfH: 300 }, [], 1);
+  assert.equal(air.particles.length, 200);
+  const cx = 299 * 30;
+  const inside = air.particles.filter((p) => Math.abs(p.x - cx) < 650).length;
+  assert.ok(inside > 190, `${inside} of 200 particles near the camera`);
+});
+
+test('2, 3 and 4 duplicates are worth 4, 9 and 16 points', () => {
+  for (const [d, points] of [[2, 4], [3, 9], [4, 16]]) {
+    const t = makeSim();
+    for (let i = 0; i < d; i++) t.spawnExtra(480 + i * 10, 520);
+    fillMeter(t);
+    t.step(1 / 60, MAIN);
+    t.requestFuse();
+    run(t, 1.2);
+    assert.equal(t.banked, points, `${d} duplicates`);
+  }
+});
+
+test('by default the game never reorganizes by itself, however long the group is ready', () => {
+  const t = new OriginSim(1000, 1000, 1, { nutrientDensity: 0, nutrientsPerLevel: 0, wanderTurn: 0, enemyStartLevel: 99, hunterStartLevel: 99, hungerRates: [0] });
+  t.resize(1000, 1000, 1);
+  t.spawnExtra(520, 500);
+  fillMeter(t);
+  run(t, 300);
+  assert.equal(t.groupReady, true);
+  assert.equal(t.level, 0, 'still waiting for the player to click');
+  assert.equal(t.requestFuse(), true);
+});
+
+test('the goal is 1000 points by default', () => {
+  assert.equal(new OriginSim(1000, 1000, 1).config.goal, 1000);
+});
+
+test('size growth stops after the cap, but the level and score keep counting', () => {
+  const t = makeSim();
+  t.level = t.config.sizeLevelCap;
+  const capped = t.mainUnits;
+  t.level = t.config.sizeLevelCap + 10;
+  assert.equal(t.mainUnits, capped);
+  assert.equal(t.tier, t.config.sizeLevelCap);
+});
+
+test('followers show more kinds of movement: some sway, some lag, some keep circling at speed', () => {
+  const t = makeSim({ ...QUIET });
+  const cells = [];
+  for (let i = 0; i < 40; i++) cells.push(t.spawnExtra(500, 500));
+  assert.ok(cells.some((c) => c.wobbleAmp > 0.5), 'a wobbler');
+  assert.ok(cells.some((c) => c.springMul < 0.8), 'a laggard');
+  assert.ok(cells.some((c) => Math.abs(c.orbitSpeed) > 0.8 && c.trailMul < 0.2), 'a circler that keeps circling at speed');
 });

@@ -55,6 +55,20 @@ export class Cell {
   shakeFreq = 0;
   shakePhase = 0;
   distMul = 1;
+  /** Wobblers sway side to side across the direction of travel. */
+  wobbleAmp = 0;
+  wobbleFreq = 3;
+  wobblePhase = 0;
+  /** Laggards follow their slot with a softer spring (below 1), so they swing and lag behind. */
+  springMul = 1;
+  /** How much of the group's trailing-behind-when-fast this cell does (1 = fully, 0 = holds its place). */
+  trailMul = 1;
+  /** Pushes a flanker ahead of the main cell when moving (cell radii at full speed). */
+  lead = 0;
+  /** Sporadic cells jump to a new offset every `sporadicPeriod` seconds. */
+  sporadicAmp = 0;
+  sporadicPeriod = 1;
+  sporadicPhase = 0;
 
   constructor(
     readonly id: number,
@@ -66,6 +80,35 @@ export class Cell {
     this.x = x;
     this.y = y;
     this.radius = radius;
+  }
+}
+
+export type EnemyKind = 'prey' | 'hunter';
+
+/** A cell that is not part of the player's group. Prey are small and flee; hunters are large and eat smaller cells. */
+export class Enemy {
+  vx = 0;
+  vy = 0;
+  radius: number;
+  alpha = 1;
+  dying = false;
+  deathTime = 0;
+  pulse = 0;
+  /** Cells eaten since it last divided (hunters). */
+  eaten = 0;
+  wanderAngle = 0;
+  /** While above 0 a hunter backs off instead of chasing (after hurting the main cell). */
+  backoff = 0;
+  constructor(
+    readonly id: number,
+    readonly kind: EnemyKind,
+    public x: number,
+    public y: number,
+    /** Radius in screen units (multiplied by the screen scale to get pixels). */
+    public units: number,
+    scale: number,
+  ) {
+    this.radius = units * scale;
   }
 }
 
@@ -85,12 +128,19 @@ interface Chunk {
   /** Nutrients currently alive that this chunk spawned. */
   count: number;
   timer: number;
+  /** Cluster centres and the nutrient count the chunk refills up to. */
+  centers: { x: number; y: number; spread: number }[];
+  target: number;
 }
 
 export type SimEvent =
   | { type: 'eat'; x: number; y: number; cellId: number }
   | { type: 'divide'; x: number; y: number }
   | { type: 'starve'; x: number; y: number }
+  | { type: 'eatEnemy'; x: number; y: number }
+  | { type: 'cellEaten'; x: number; y: number }
+  | { type: 'hurt'; x: number; y: number }
+  | { type: 'enemyDivide'; x: number; y: number }
   | { type: 'ready' }
   | { type: 'reattach'; x: number; y: number; fed: boolean }
   | { type: 'fuseStart'; auto: boolean }
@@ -124,6 +174,7 @@ const GOLDEN_ANGLE = 2.399963;
 const SCREEN_AREA_M = 1.8;
 /** Chunks loaded around the main cell, and around every other cell. */
 const LOAD_RADIUS_MAIN = 2;
+const MAX_LOAD_RADIUS = 7;
 const LOAD_RADIUS_EXTRA = 1;
 
 function chunkKey(cx: number, cy: number): number {
@@ -135,13 +186,24 @@ function isDying(cell: Cell): boolean {
   return cell.state === 'dying';
 }
 
+/** Deterministic pseudo-random number in [0, 1) from two integers (no state, so it never disturbs the sim's rng). */
+function hash2(a: number, b: number): number {
+  const v = Math.sin(a * 127.1 + b * 311.7 + 1.234) * 43758.5453;
+  return v - Math.floor(v);
+}
+
 export class OriginSim {
   readonly config: OriginConfig;
   cells: Cell[] = [];
   nutrients: Nutrient[] = [];
+  enemies: Enemy[] = [];
+  /** Seconds the main cell cannot be hurt again (after a hunter reached it). */
+  mainGrace = 0;
+  /** Camera zoom (1 = normal, smaller = zoomed out). Set by the stage; keeps spawning and loading just outside what is visible. */
+  viewZoom = 1;
   /** Reorganizations completed so far. Drives complexity and the difficulty ramp. */
   level = 0;
-  /** Total progress banked across all reorganizations (see config.fuseBonus). */
+  /** Total points banked across all reorganizations (duplicates squared each time). */
   banked = 0;
   phase: SimPhase = 'playing';
   /** True once duplicate cells have absorbed enough nutrients that the player may reorganize. */
@@ -160,6 +222,8 @@ export class OriginSim {
   private fuseTime = 0;
   private firstFuseDone = false;
   private readyTime = 0;
+  private enemyTimer = 0;
+  private startClusterDone = false;
 
   /** width and height only place the main cell at the start; the world has no edges. */
   constructor(width: number, height: number, seed = 1, config: Partial<OriginConfig> = {}) {
@@ -180,6 +244,17 @@ export class OriginSim {
     return n;
   }
 
+  /** Current size of the main cell in screen units, ignoring momentary swelling. */
+  get mainUnits(): number {
+    const c = this.config;
+    return c.baseRadius * (1 + c.levelGrowth * this.tier) * (c.minSizeFrac + (1 - c.minSizeFrac) * this.main.growth);
+  }
+
+  /** Reorganizations that still change size, nutrient supply and enemies (capped by config.sizeLevelCap). */
+  get tier(): number {
+    return Math.min(this.level, this.config.sizeLevelCap);
+  }
+
   /** Visual complexity, capped at the number of designed levels. */
   get visualLevel(): number {
     return Math.min(this.level, 4);
@@ -192,7 +267,7 @@ export class OriginSim {
 
   /** Nutrients the duplicates must absorb before reorganizing is possible. */
   get reorganizeNeed(): number {
-    return this.config.reorganizeNeed + this.config.reorganizeNeedPerLevel * this.level;
+    return this.config.reorganizeNeed + this.config.reorganizeNeedPerLevel * this.tier;
   }
 
   /** How full the reorganize meter is, 0 to 1. */
@@ -203,6 +278,10 @@ export class OriginSim {
   reset(x: number, y: number): void {
     this.cells = [];
     this.nutrients = [];
+    this.enemies = [];
+    this.mainGrace = 0;
+    this.enemyTimer = 0;
+    this.startClusterDone = false;
     this.chunks = new Map();
     this.chunkPx = this.config.chunkSize * this.scale;
     this.extraEaten = 0;
@@ -255,8 +334,9 @@ export class OriginSim {
 
   /**
    * Give a follower its own way of moving so the group does not look like a rigid formation:
-   * calm (stays put), shaky (fast jitter), circling (orbits the main cell, either direction) or
-   * roaming (slow wide drifting). Derived from the id, so the sim's random sequence is untouched.
+   * calm (trails normally), shaky (fast jitter), circling (orbits the main cell, either direction),
+   * roaming (slow wide drifting), sporadic (darts to a new spot every second or so) or flanking (holds
+   * its place or leads the main cell while moving instead of trailing). Derived from the id, so the sim's random sequence is untouched.
    */
   private givePersonality(cell: Cell): void {
     const c = this.config;
@@ -264,7 +344,7 @@ export class OriginSim {
       const v = Math.sin((cell.id + 1) * 127.1 + k * 311.7) * 43758.5453;
       return v - Math.floor(v);
     };
-    const kind = Math.floor(h(1) * 4);
+    const kind = Math.floor(h(1) * 8); // 0 calm, 1 shaky, 2 circling, 3 roaming, 4 sporadic, 5 flanker, 6 wobbler, 7 laggard
     const w = c.wanderStrength;
     cell.roamPhaseX = h(2) * Math.PI * 2;
     cell.roamPhaseY = h(3) * Math.PI * 2;
@@ -277,6 +357,18 @@ export class OriginSim {
     // Every cell has a little of each; its kind makes one of them stand out.
     cell.roamAmp = c.roamMax * w * (kind === 3 ? 0.6 + 0.4 * h(10) : 0.12);
     cell.shakeAmp = c.shakeMax * w * (kind === 1 ? 0.6 + 0.4 * h(11) : 0.06);
+    // Calm cells trail like a normal group; the others partly or fully keep their place while moving.
+    // Circlers keep circling at speed (they hardly trail); laggards trail more than a calm cell.
+    const trail = kind === 0 ? 1 : kind === 5 ? 0.05 : kind === 2 ? 0.1 : kind === 7 ? 1.5 : 0.3 + 0.5 * h(14);
+    cell.trailMul = 1 - (1 - trail) * Math.min(1, w);
+    cell.wobbleAmp = c.wobbleMax * w * (kind === 6 ? 0.6 + 0.4 * h(20) : 0.04);
+    cell.wobbleFreq = 2 + 2.5 * h(21);
+    cell.wobblePhase = h(22) * Math.PI * 2;
+    cell.springMul = kind === 7 ? 1 - Math.min(1, w) * (0.35 + 0.35 * h(23)) : 1;
+    cell.lead = kind === 5 ? c.leadMax * w * (h(15) < 0.5 ? 0.2 : 0.4 + 0.6 * h(16)) : 0;
+    cell.sporadicAmp = kind === 4 ? c.sporadicMax * w * (0.6 + 0.4 * h(17)) : 0;
+    cell.sporadicPeriod = 0.5 + 1.1 * h(18);
+    cell.sporadicPhase = h(19) * 10;
     cell.orbitSpeed = kind === 2 ? c.orbitSpeedMax * w * (0.5 + 0.5 * h(12)) * (h(13) < 0.5 ? -1 : 1) : c.orbitSpeedMax * w * 0.08 * (h(13) - 0.5);
   }
 
@@ -291,6 +383,7 @@ export class OriginSim {
     mainCell.vy = main.vy;
 
     this.updateNutrients(dt);
+    this.stepEnemies(dt, this.phase === 'playing');
 
     if (this.phase === 'complete') {
       this.updateRadii(dt);
@@ -338,12 +431,12 @@ export class OriginSim {
   /** Radius for a cell at this growth: half size right after dividing, full size when ready to divide again. */
   private targetRadius(growth: number): number {
     const c = this.config;
-    const full = c.baseRadius * (1 + c.levelGrowth * this.level);
+    const full = c.baseRadius * (1 + c.levelGrowth * this.tier);
     return full * (c.minSizeFrac + (1 - c.minSizeFrac) * growth) * this.scale;
   }
 
   private divisionCost(): number {
-    return this.config.divisionCostBase + this.config.divisionCostPerLevel * this.level;
+    return this.config.divisionCostBase + this.config.divisionCostPerLevel * this.tier;
   }
 
   // --- Infinite nutrient world -------------------------------------------------------------
@@ -356,7 +449,7 @@ export class OriginSim {
   private chunkExpected(): number {
     const c = this.config;
     const area = this.chunkArea();
-    return c.nutrientDensity * area + (c.nutrientsPerLevel * this.level * area) / SCREEN_AREA_M;
+    return c.nutrientDensity * area + (c.nutrientsPerLevel * this.tier * area) / SCREEN_AREA_M;
   }
 
   private chunkRng(cx: number, cy: number): () => number {
@@ -366,24 +459,44 @@ export class OriginSim {
 
   private loadChunk(cx: number, cy: number): void {
     const key = chunkKey(cx, cy);
-    const chunk: Chunk = { cx, cy, count: 0, timer: 0 };
+    const chunk: Chunk = { cx, cy, count: 0, timer: 0, centers: [], target: 0 };
     this.chunks.set(key, chunk);
     const rng = this.chunkRng(cx, cy);
-    const expected = this.chunkExpected();
-    const n = Math.floor(expected) + (rng() < expected - Math.floor(expected) ? 1 : 0);
+    const c = this.config;
     const main = this.cells[0];
     const avoid = this.targetRadius(1) * 3;
+    // Nutrients come in clusters: the expected number per chunk is the same as before, but gathered.
+    const clusters = this.chunkExpected() / c.clusterSize;
+    let n = Math.floor(clusters) + (rng() < clusters - Math.floor(clusters) ? 1 : 0);
+    const spread = c.clusterSpread * this.scale;
+    const centers: { x: number; y: number; spread: number }[] = [];
     for (let i = 0; i < n; i++) {
-      let x = 0;
-      let y = 0;
-      for (let tries = 0; tries < 6; tries++) {
-        x = (cx + rng()) * this.chunkPx;
-        y = (cy + rng()) * this.chunkPx;
-        if (!main || Math.hypot(x - main.x, y - main.y) > avoid) break;
-      }
-      this.nutrients.push({ x, y, vx: 0, vy: 0, phase: rng() * 6.28, chunk: key });
-      chunk.count++;
+      centers.push({ x: (cx + 0.1 + 0.8 * rng()) * this.chunkPx, y: (cy + 0.1 + 0.8 * rng()) * this.chunkPx, spread });
     }
+    // The very first screen always has a cluster close by, so a new game never starts in an empty sea.
+    if (main && !this.startClusterDone && this.chunkExpected() > 0 && Math.floor(main.x / this.chunkPx) === cx && Math.floor(main.y / this.chunkPx) === cy) {
+      const a = rng() * Math.PI * 2;
+      centers.push({ x: main.x + Math.cos(a) * 260 * this.scale, y: main.y + Math.sin(a) * 260 * this.scale, spread });
+      n++;
+      this.startClusterDone = true;
+    }
+    for (const center of centers) {
+      const size = Math.max(2, Math.round(c.clusterSize * (0.6 + 0.8 * rng())));
+      for (let i = 0; i < size; i++) {
+        const a = rng() * Math.PI * 2;
+        const d = center.spread * Math.sqrt(rng());
+        let x = center.x + Math.cos(a) * d;
+        let y = center.y + Math.sin(a) * d;
+        if (main && Math.hypot(x - main.x, y - main.y) <= avoid) {
+          x = center.x + Math.cos(a + Math.PI) * d;
+          y = center.y + Math.sin(a + Math.PI) * d;
+        }
+        this.nutrients.push({ x, y, vx: 0, vy: 0, phase: rng() * 6.28, chunk: key });
+        chunk.count++;
+      }
+      chunk.target += size;
+    }
+    chunk.centers = centers;
   }
 
   /** Keep chunks near every living cell loaded (more around the main cell), and drop far ones. */
@@ -392,7 +505,8 @@ export class OriginSim {
     const keep = new Set<number>();
     for (const cell of this.cells) {
       if (cell.state === 'dying') continue;
-      const r = cell.isMain ? LOAD_RADIUS_MAIN : LOAD_RADIUS_EXTRA;
+      // Zoomed out, more of the world is visible, so load further around the main cell.
+      const r = cell.isMain ? Math.min(MAX_LOAD_RADIUS, Math.max(LOAD_RADIUS_MAIN, Math.ceil(1 + 1 / Math.max(0.2, this.viewZoom)))) : LOAD_RADIUS_EXTRA;
       const cx = Math.floor(cell.x / this.chunkPx);
       const cy = Math.floor(cell.y / this.chunkPx);
       for (let dx = -(r + 1); dx <= r + 1; dx++) {
@@ -424,10 +538,9 @@ export class OriginSim {
     this.updateChunks();
 
     // Respawn: each loaded chunk refills slowly up to its target.
-    const target = Math.round(this.chunkExpected());
     const interval = c.nutrientRespawn * (SCREEN_AREA_M / this.chunkArea());
     for (const [key, chunk] of this.chunks) {
-      if (chunk.count >= target) {
+      if (chunk.count >= chunk.target || chunk.centers.length === 0) {
         chunk.timer = 0;
         continue;
       }
@@ -459,8 +572,12 @@ export class OriginSim {
     let x = 0;
     let y = 0;
     for (let tries = 0; tries < 6; tries++) {
-      x = (chunk.cx + this.rng()) * this.chunkPx;
-      y = (chunk.cy + this.rng()) * this.chunkPx;
+      // Regrow inside one of the chunk's clusters.
+      const center = chunk.centers[Math.floor(this.rng() * chunk.centers.length)] as { x: number; y: number; spread: number };
+      const a = this.rng() * Math.PI * 2;
+      const d = center.spread * Math.sqrt(this.rng());
+      x = center.x + Math.cos(a) * d;
+      y = center.y + Math.sin(a) * d;
       if (!mainCell || Math.hypot(x - mainCell.x, y - mainCell.y) > avoid) break;
     }
     this.nutrients.push({ x, y, vx: 0, vy: 0, phase: this.rng() * 6.28, chunk: key });
@@ -516,17 +633,32 @@ export class OriginSim {
     // Stretch along the direction of travel and trail behind when moving fast.
     const ux = Math.cos(main.heading);
     const uy = Math.sin(main.heading);
-    const s = Math.min(1, main.speedNorm);
+    const sFull = Math.min(1, main.speedNorm);
+    const s = sFull * cell.trailMul;
     const along = ox * ux + oy * uy;
     const perpX = ox - along * ux;
     const perpY = oy - along * uy;
-    const stretched = along * (1 + c.stretchGain * s) - c.backShift * r * s;
+    const stretched = along * (1 + c.stretchGain * s) - c.backShift * r * s + cell.lead * r * sFull;
     ox = perpX + ux * stretched;
     oy = perpY + uy * stretched;
     // Personal wandering: slow roaming plus a fast shake.
     const t = this.time;
     ox += r * (cell.roamAmp * Math.sin(t * cell.roamFreqX + cell.roamPhaseX) + cell.shakeAmp * Math.sin(t * cell.shakeFreq + cell.shakePhase));
     oy += r * (cell.roamAmp * Math.sin(t * cell.roamFreqY + cell.roamPhaseY) + cell.shakeAmp * Math.cos(t * cell.shakeFreq * 1.13 + cell.shakePhase));
+    // Wobble: sway across the direction of travel, more when moving.
+    if (cell.wobbleAmp > 0) {
+      const sway = cell.wobbleAmp * r * Math.sin(t * cell.wobbleFreq + cell.wobblePhase) * (0.4 + 0.6 * sFull);
+      ox += -uy * sway;
+      oy += ux * sway;
+    }
+    // Sporadic: hop to a new spot every so often (the follow spring makes it a quick dart).
+    if (cell.sporadicAmp > 0) {
+      const epoch = Math.floor(t / cell.sporadicPeriod + cell.sporadicPhase);
+      const a = hash2(cell.id, epoch) * Math.PI * 2;
+      const d = cell.sporadicAmp * (0.3 + 0.7 * hash2(cell.id + 77, epoch));
+      ox += Math.cos(a) * d * r;
+      oy += Math.sin(a) * d * r;
+    }
     return { x: main.x + ox, y: main.y + oy };
   }
 
@@ -535,11 +667,11 @@ export class OriginSim {
     if (cell.state === 'follow') {
       cell.orbitAngle += cell.orbitSpeed * dt;
       const slot = this.slotPosition(cell, main);
-      const k = c.followSpring;
-      const damping = 2 * Math.sqrt(k);
+      const k = c.followSpring * cell.springMul;
+      const damping = 2 * Math.sqrt(k) * (cell.springMul < 1 ? 0.55 : 1); // laggards are loosely damped, so they swing
       cell.vx += (k * (slot.x - cell.x) - damping * cell.vx) * dt;
       cell.vy += (k * (slot.y - cell.y) - damping * cell.vy) * dt;
-      const cap = c.followCap * this.scale;
+      const cap = c.followCap * this.scale / Math.max(0.2, this.viewZoom);
       const sp = Math.hypot(cell.vx, cell.vy);
       if (sp > cap) {
         cell.vx *= cap / sp;
@@ -547,7 +679,7 @@ export class OriginSim {
       }
     } else {
       // Wandering: a random walk. The cell does not seek food; it may bump into some.
-      const speed = c.forageSpeed * this.scale;
+      const speed = (c.forageSpeed * this.scale) / Math.max(0.2, this.viewZoom);
       cell.wanderAngle += (this.rng() - 0.5) * 2 * c.wanderTurn * Math.sqrt(dt);
       const wantX = Math.cos(cell.wanderAngle) * speed;
       const wantY = Math.sin(cell.wanderAngle) * speed;
@@ -579,6 +711,184 @@ export class OriginSim {
         this.events.push({ type: 'eat', x: n.x, y: n.y, cellId: cell.id });
       }
     }
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Enemies (proposals). Bigger cells eat smaller ones. Level 0 has none; prey appear first, then hunters.
+
+  /** Reference enemy size (screen units) at the current level. It grows more slowly than the player, so you outgrow enemies. */
+  private enemyBaseUnits(): number {
+    return this.config.baseRadius * (1 + this.config.enemyLevelGrowth * this.tier);
+  }
+
+  /** Bigger enemies are slower; higher levels are faster. */
+  private enemySpeedFactor(e: Enemy): number {
+    const ratio = e.units / this.config.baseRadius;
+    return Math.min(1.25, Math.max(0.55, 1.3 - 0.3 * ratio)) * (1 + this.config.enemySpeedPerLevel * this.tier);
+  }
+
+  private enemyTargets(): { prey: number; hunters: number } {
+    const c = this.config;
+    if (this.tier < c.enemyStartLevel) return { prey: 0, hunters: 0 };
+    const prey = Math.min(c.preyMax, c.preyBase + c.preyPerLevel * (this.tier - c.enemyStartLevel));
+    const hunters = this.tier < c.hunterStartLevel ? 0 : Math.min(c.hunterMax, c.hunterBase + c.hunterPerLevel * (this.tier - c.hunterStartLevel) * 0.5);
+    return { prey, hunters: Math.floor(hunters) };
+  }
+
+  /** Add an enemy. Used when spawning, dividing, and by tests. */
+  spawnEnemy(kind: EnemyKind, x: number, y: number, units: number): Enemy {
+    const e = new Enemy(this.nextId++, kind, x, y, units, this.scale);
+    e.wanderAngle = this.rng() * Math.PI * 2;
+    this.enemies.push(e);
+    return e;
+  }
+
+  private stepEnemies(dt: number, interact: boolean): void {
+    const c = this.config;
+    const m = this.main;
+    this.mainGrace = Math.max(0, this.mainGrace - dt);
+
+    // Spawn up to the target counts, just outside the screen, and drop those left far behind.
+    const zoomOut = 1 / Math.max(0.2, this.viewZoom);
+    this.enemies = this.enemies.filter((e) => (e.dying ? e.alpha > 0 : Math.hypot(e.x - m.x, e.y - m.y) < c.despawnDistance * this.scale * zoomOut));
+    if (interact) {
+      const target = this.enemyTargets();
+      const prey = this.enemies.filter((e) => !e.dying && e.kind === 'prey').length;
+      const hunters = this.enemies.filter((e) => !e.dying && e.kind === 'hunter').length;
+      this.enemyTimer = Math.max(0, this.enemyTimer - dt);
+      if (this.enemyTimer <= 0 && (prey < target.prey || hunters < target.hunters)) {
+        const kind: EnemyKind = hunters < target.hunters && (prey >= target.prey || this.rng() < 0.4) ? 'hunter' : 'prey';
+        const [lo, hi] = kind === 'prey' ? c.preySize : c.hunterSize;
+        // Biased toward the small end, so there are many small cells and a few giants.
+        const units = this.enemyBaseUnits() * (lo + (hi - lo) * Math.pow(this.rng(), 1.6));
+        const a = this.rng() * Math.PI * 2;
+        const dist = c.spawnDistance * this.scale * zoomOut;
+        this.spawnEnemy(kind, m.x + Math.cos(a) * dist, m.y + Math.sin(a) * dist, units);
+        this.enemyTimer = c.enemySpawnInterval;
+      }
+    }
+
+    const players = this.cells.filter((p) => p.state !== 'dying');
+    for (const e of [...this.enemies]) {
+      if (e.dying) {
+        e.deathTime += dt;
+        e.alpha = Math.max(0, 1 - e.deathTime / c.deathDuration);
+        e.radius *= 1 - 0.8 * dt;
+        continue;
+      }
+      e.pulse = Math.max(0, e.pulse - dt * 3);
+      e.backoff = Math.max(0, e.backoff - dt);
+      e.radius += (e.units * this.scale - e.radius) * (1 - Math.exp(-8 * dt));
+      this.moveEnemy(e, players, dt);
+      if (interact) this.enemyContacts(e, players);
+    }
+  }
+
+  private moveEnemy(e: Enemy, players: Cell[], dt: number): void {
+    const c = this.config;
+    const sc = this.scale * this.enemySpeedFactor(e);
+    const wanderSpeed = (e.kind === 'prey' ? c.preyWanderSpeed : c.hunterWanderSpeed) * sc;
+    e.wanderAngle += (this.rng() - 0.5) * 2 * 1.5 * Math.sqrt(dt);
+    let wantX = Math.cos(e.wanderAngle) * wanderSpeed;
+    let wantY = Math.sin(e.wanderAngle) * wanderSpeed;
+
+    if (e.kind === 'prey') {
+      // Flee from the nearest cell that could eat it.
+      let best: Cell | undefined;
+      let bestD = c.preyFleeRange * this.scale;
+      for (const p of players) {
+        if (p.radius < e.radius * c.eatRatio) continue;
+        const d = Math.hypot(p.x - e.x, p.y - e.y);
+        if (d < bestD) {
+          bestD = d;
+          best = p;
+        }
+      }
+      if (best) {
+        const a = Math.atan2(e.y - best.y, e.x - best.x);
+        wantX = Math.cos(a) * c.preyFleeSpeed * sc;
+        wantY = Math.sin(a) * c.preyFleeSpeed * sc;
+      }
+    } else if (e.backoff > 0) {
+      // Backing off after a bite: head away from the main cell.
+      const a = Math.atan2(e.y - this.main.y, e.x - this.main.x);
+      wantX = Math.cos(a) * c.hunterWanderSpeed * 1.5 * sc;
+      wantY = Math.sin(a) * c.hunterWanderSpeed * 1.5 * sc;
+    } else {
+      // Chase the nearest cell it can eat, if one is in sight.
+      let best: Cell | undefined;
+      let bestD = c.hunterSight * this.scale;
+      for (const p of players) {
+        if (e.radius < p.radius * c.eatRatio) continue;
+        const d = Math.hypot(p.x - e.x, p.y - e.y);
+        if (d < bestD) {
+          bestD = d;
+          best = p;
+        }
+      }
+      if (best) {
+        const a = Math.atan2(best.y - e.y, best.x - e.x);
+        wantX = Math.cos(a) * c.hunterChaseSpeed * sc;
+        wantY = Math.sin(a) * c.hunterChaseSpeed * sc;
+        e.wanderAngle = a;
+      }
+    }
+    const blend = 1 - Math.exp(-4 * dt);
+    e.vx += (wantX - e.vx) * blend;
+    e.vy += (wantY - e.vy) * blend;
+    e.x += e.vx * dt;
+    e.y += e.vy * dt;
+  }
+
+  /** Bigger eats smaller when they touch. A hunter reaching the main cell costs unbanked progress instead of ending the run. */
+  private enemyContacts(e: Enemy, players: Cell[]): void {
+    const c = this.config;
+    for (const p of players) {
+      if (e.dying) return;
+      if (p.state === 'dying') continue;
+      const d = Math.hypot(p.x - e.x, p.y - e.y);
+      if (p.radius >= e.radius * c.eatRatio && d <= p.radius) {
+        // The player's cell eats the enemy.
+        e.dying = true;
+        e.deathTime = 0;
+        p.pulse = 1;
+        p.growth = Math.min(1, p.growth + c.preyGrowth * (e.kind === 'prey' ? 1 : 2));
+        if (!p.isMain) {
+          this.extraEaten += c.preyNutrients;
+          p.hunger = Math.max(0, p.hunger - c.eatRelief);
+        }
+        this.events.push({ type: 'eatEnemy', x: e.x, y: e.y });
+      } else if (e.radius >= p.radius * c.eatRatio && d <= e.radius) {
+        if (p.isMain) {
+          if (this.mainGrace > 0) continue;
+          this.mainGrace = c.hurtGrace;
+          this.extraEaten = Math.floor(this.extraEaten * (1 - c.hurtLoss));
+          e.backoff = c.hurtGrace;
+          e.pulse = 1;
+          this.events.push({ type: 'hurt', x: p.x, y: p.y });
+        } else {
+          p.state = 'dying';
+          p.deathTime = 0;
+          e.pulse = 1;
+          e.eaten++;
+          this.events.push({ type: 'cellEaten', x: p.x, y: p.y });
+          if (e.kind === 'hunter' && e.eaten >= c.hunterDivideAfter) this.divideHunter(e);
+        }
+      }
+    }
+  }
+
+  private divideHunter(e: Enemy): void {
+    const hunters = this.enemies.filter((o) => !o.dying && o.kind === 'hunter').length;
+    e.eaten = 0;
+    if (hunters >= this.config.hunterCap) return;
+    const a = this.rng() * Math.PI * 2;
+    const half = e.units * 0.85;
+    e.units = half;
+    const d = this.spawnEnemy('hunter', e.x + Math.cos(a) * e.radius, e.y + Math.sin(a) * e.radius, half);
+    d.radius = e.radius;
+    d.pulse = 1;
+    this.events.push({ type: 'enemyDivide', x: e.x, y: e.y });
   }
 
   private tryDivide(cell: Cell): void {
@@ -685,7 +995,9 @@ export class OriginSim {
 
   private finishFuse(): void {
     const count = this.aliveCount;
-    const value = Math.round(this.extraEaten * (1 + this.config.fuseBonus * (count - 1)));
+    // Points are the number of duplicates squared: 1 duplicate = 1, 2 = 4, 3 = 9, 4 = 16, ...
+    const duplicates = count - 1;
+    const value = duplicates * duplicates;
     this.banked += value;
     this.level += 1;
     this.extraEaten = 0;

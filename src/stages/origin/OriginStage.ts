@@ -2,7 +2,9 @@ import type { AudioManager } from '../../core/audio/AudioManager.js';
 import { HandlingModel, type HandlingParams } from '../../core/handling/HandlingModel.js';
 import type { MouseInput } from '../../core/input/MouseInput.js';
 import type { PlayableStage } from '../Stage.js';
+import { AirField, WakeTrails, type Body } from './AirField.js';
 import { drawCell } from './CellRenderer.js';
+import { drawEnemy } from './EnemyRenderer.js';
 import { OriginSim, type Cell, type SimEvent } from './OriginSim.js';
 
 interface Ring {
@@ -43,6 +45,11 @@ function hash2(ix: number, iy: number, k: number): number {
  * Keys: M pointer marker, G debug text, R restart.
  */
 /** Camera follow (proposals): a gentle constant drift, plus a pull that grows toward the edge. */
+/** Camera zoom: it zooms out as the main cell grows so the cell looks only a little bigger on screen. */
+const ZOOM_EXPONENT = 0.8; // 1 = the cell would stay exactly the same size on screen; 0 = no zoom
+const MIN_ZOOM = 0.25;
+const ZOOM_RATE = 0.8; // per second, how quickly the zoom eases toward its target
+const ELECTRONS = 8; // electrons shown around the main cell when the reorganize meter is full
 const CAMERA_BASE_RATE = 0.8; // per second, when the cell is near the centre
 const CAMERA_EDGE_RATE = 14; // extra per second at offset = CAMERA_EDGE_REACH
 const CAMERA_EDGE_REACH = 0.7; // fraction of half the shorter screen side that counts as "at the edge"
@@ -98,7 +105,7 @@ export class OriginStage implements PlayableStage {
   private steerY = 0;
   readonly handling: HandlingModel;
   readonly sim: OriginSim;
-  static readonly help: string[] = ['Click to reorganize once the group is ready (the ring around your cell fills as the duplicates eat)', '<b>R</b> restart · <b>G</b> debug text · <b>M</b> pointer marker', '<b>H</b> hide this panel · add <b>?stage=sandbox</b> to the address for the handling test bed'];
+  static readonly help: string[] = ['Click to reorganize once the group is ready (little electrons orbit your cell as the duplicates eat; all eight, spinning fast, means ready)', '<b>R</b> restart · <b>G</b> debug text · <b>M</b> pointer marker', '<b>H</b> hide this panel · add <b>?stage=sandbox</b> to the address for the handling test bed'];
 
   private rings: Ring[] = [];
   private specks: Speck[] = [];
@@ -106,6 +113,12 @@ export class OriginStage implements PlayableStage {
   private camX = 0;
   private camY = 0;
   private flash = 0;
+  /** Camera zoom (1 = normal, below 1 = zoomed out) and pixels per screen unit (without zoom). */
+  private zoom = 1;
+  private uiScale = 1;
+  private readonly air = new AirField();
+  private readonly wake = new WakeTrails();
+  private hurtFlash = 0;
   private time = 0;
   private showMarker = true;
   private showDebug = false;
@@ -139,20 +152,29 @@ export class OriginStage implements PlayableStage {
     this.width = width;
     this.height = height;
     const scale = Math.min(width, height) / 1000;
-    this.handling.scale = scale;
+    this.uiScale = scale;
+    this.handling.scale = scale / this.zoom;
     this.sim.resize(width, height, scale);
   }
 
   update(dt: number): void {
     this.time += dt;
-    const scale = this.handling.scale;
+    const scale = this.uiScale;
+    // Zoom out as the main cell grows (the cell gets much bigger in the world, a little bigger on screen).
+    const c = this.sim.config;
+    // The zoom only changes when you reorganize (growth between reorganizations does not move it).
+    const targetZoom = Math.min(1, Math.max(MIN_ZOOM, Math.pow(1 / (1 + c.levelGrowth * this.sim.tier), ZOOM_EXPONENT)));
+    this.zoom += (targetZoom - this.zoom) * (1 - Math.exp(-ZOOM_RATE * dt));
+    this.sim.viewZoom = this.zoom;
+    // Keep the handling feeling the same on screen: distances and speeds grow as the world gets bigger on screen.
+    this.handling.scale = this.uiScale / this.zoom;
     // The pointer is a screen position; steer toward the world point under it.
     // Normally the target is the world point under the pointer. With steeringIgnoresCamera it is
     // only re-read when the mouse moves, so camera scrolling alone never changes the steering.
     const pointerMoved = this.input.x !== this.lastPointerX || this.input.y !== this.lastPointerY;
     if (pointerMoved || !this.camera.steeringIgnoresCamera) {
-      this.steerX = this.camX + this.input.x - this.width / 2;
-      this.steerY = this.camY + this.input.y - this.height / 2;
+      this.steerX = this.camX + (this.input.x - this.width / 2) / this.zoom;
+      this.steerY = this.camY + (this.input.y - this.height / 2) / this.zoom;
       this.lastPointerX = this.input.x;
       this.lastPointerY = this.input.y;
     }
@@ -173,6 +195,7 @@ export class OriginStage implements PlayableStage {
     }
     this.specks = this.specks.filter((p) => p.age < p.duration);
     this.flash = Math.max(0, this.flash - dt * 1.6);
+    this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2.2);
     // The camera always drifts gently toward the main cell, and pulls harder the nearer the cell
     // is to the screen edge (follow rate grows with the square of the offset), so it never lets
     // the cell leave the screen.
@@ -185,33 +208,51 @@ export class OriginStage implements PlayableStage {
       this.camY = s.y;
     } else if (this.camera.mode === 'edge') {
       // Completely still until the cell is within edgeZone of the screen edge.
-      const hx = (this.width / 2) * (1 - this.camera.edgeZone);
-      const hy = (this.height / 2) * (1 - this.camera.edgeZone);
+      const hx = (this.width / 2 / this.zoom) * (1 - this.camera.edgeZone);
+      const hy = (this.height / 2 / this.zoom) * (1 - this.camera.edgeZone);
       const targetX = Math.abs(dx) > hx ? s.x - Math.sign(dx) * hx : this.camX;
       const targetY = Math.abs(dy) > hy ? s.y - Math.sign(dy) * hy : this.camY;
       const follow = 1 - Math.exp(-this.camera.catchUp * dt);
       this.camX += (targetX - this.camX) * follow;
       this.camY += (targetY - this.camY) * follow;
     } else {
-      const half = Math.min(this.width, this.height) / 2;
+      const half = Math.min(this.width, this.height) / 2 / this.zoom;
       const n = Math.min(1.5, Math.hypot(dx, dy) / (half * CAMERA_EDGE_REACH));
       const rate = CAMERA_BASE_RATE + CAMERA_EDGE_RATE * n * n;
       const follow = 1 - Math.exp(-rate * dt);
       this.camX += dx * follow;
       this.camY += dy * follow;
     }
+
+    // Air particles are pushed aside by everything that moves; cells leave wakes.
+    const bodies: Body[] = [];
+    const wakeCells: { id: number; x: number; y: number }[] = [];
+    for (const cell of this.sim.cells) {
+      if (cell.state === 'dying') continue;
+      bodies.push({ x: cell.x, y: cell.y, radius: cell.radius, vx: cell.vx, vy: cell.vy });
+      wakeCells.push(cell);
+    }
+    for (const e of this.sim.enemies) if (!e.dying) bodies.push({ x: e.x, y: e.y, radius: e.radius, vx: e.vx, vy: e.vy });
+    this.air.update(dt, { cx: this.camX, cy: this.camY, halfW: this.width / 2 / this.zoom, halfH: this.height / 2 / this.zoom }, bodies, scale);
+    this.wake.update(wakeCells);
   }
 
   render(ctx: CanvasRenderingContext2D, width: number, height: number): void {
-    const scale = this.handling.scale;
+    const scale = this.uiScale;
     this.drawBackground(ctx, width, height);
     ctx.save();
-    ctx.translate(Math.round(width / 2 - this.camX), Math.round(height / 2 - this.camY));
+    ctx.translate(width / 2, height / 2);
+    ctx.scale(this.zoom, this.zoom);
+    ctx.translate(-this.camX, -this.camY);
+    this.air.draw(ctx, scale);
     this.drawNutrients(ctx, scale);
     this.drawTethers(ctx);
 
+    for (const enemy of this.sim.enemies) drawEnemy(ctx, enemy, this.time, scale);
+
     const readyPulse = this.sim.groupReady ? 0.5 + 0.5 * Math.sin(this.time * 4) : 0;
-    const maxSpeed = this.handling.params.maxSpeed * scale;
+    this.wake.draw(ctx, this.sim.cells.filter((cell) => cell.state !== 'dying'), scale);
+    const maxSpeed = this.handling.params.maxSpeed * this.handling.scale;
     const order = [...this.sim.cells].sort((a, b) => Number(a.isMain) - Number(b.isMain));
     for (const cell of order) {
       const hs = this.handling.state;
@@ -221,7 +262,8 @@ export class OriginStage implements PlayableStage {
     }
 
     this.drawEffects(ctx);
-    this.drawReadyRing(ctx, scale);
+    this.drawElectrons(ctx, scale);
+    this.drawGraceRing(ctx, scale);
     ctx.restore();
 
     if (this.showMarker) {
@@ -232,12 +274,21 @@ export class OriginStage implements PlayableStage {
       ctx.stroke();
     }
 
+    if (this.hurtFlash > 0) {
+      const g = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.35, width / 2, height / 2, Math.max(width, height) * 0.75);
+      g.addColorStop(0, 'rgba(255, 70, 60, 0)');
+      g.addColorStop(1, `rgba(255, 70, 60, ${0.5 * this.hurtFlash})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, width, height);
+    }
+
     if (this.flash > 0) {
       ctx.fillStyle = `rgba(220, 255, 245, ${0.35 * this.flash})`;
       ctx.fillRect(0, 0, width, height);
     }
 
     if (this.sim.phase === 'complete') this.drawComplete(ctx, width, height, scale);
+    this.drawPoints(ctx, width, height);
     if (this.showDebug) this.drawDebug(ctx, height);
   }
 
@@ -245,7 +296,7 @@ export class OriginStage implements PlayableStage {
 
   /** Is a world point inside (or near) the visible area? Used so off-screen events stay silent. */
   private visible(x: number, y: number, margin = 0): boolean {
-    return Math.abs(x - this.camX) < this.width / 2 + margin && Math.abs(y - this.camY) < this.height / 2 + margin;
+    return Math.abs(x - this.camX) < this.width / 2 / this.zoom + margin && Math.abs(y - this.camY) < this.height / 2 / this.zoom + margin;
   }
 
   private onEvent(event: SimEvent, scale: number): void {
@@ -264,6 +315,30 @@ export class OriginStage implements PlayableStage {
         if (!this.visible(event.x, event.y)) break;
         this.addRing(event.x, event.y, 0.6, 10 * scale, 70 * scale, 0.8, 2.5 * scale, '170,255,235');
         a.playTone({ freq: 300, endFreq: 480, duration: 0.2, gain: 0.2 });
+        break;
+      }
+      case 'eatEnemy': {
+        if (!this.visible(event.x, event.y)) break;
+        this.addRing(event.x, event.y, 0.45, 6 * scale, 40 * scale, 0.9, 2.5 * scale, '255,225,160');
+        a.playTone({ freq: 420, endFreq: 760, duration: 0.18, gain: 0.16 });
+        break;
+      }
+      case 'cellEaten': {
+        if (!this.visible(event.x, event.y, 200)) break;
+        this.addRing(event.x, event.y, 0.5, 6 * scale, 50 * scale, 0.8, 2.5 * scale, '255,110,90');
+        a.playTone({ freq: 260, endFreq: 110, duration: 0.3, gain: 0.16, type: 'sawtooth' });
+        break;
+      }
+      case 'hurt': {
+        this.hurtFlash = 1;
+        this.addRing(event.x, event.y, 0.7, 10 * scale, 110 * scale, 0.9, 3 * scale, '255,90,80');
+        a.playTone({ freq: 180, endFreq: 60, duration: 0.45, gain: 0.25, type: 'sawtooth' });
+        break;
+      }
+      case 'enemyDivide': {
+        if (!this.visible(event.x, event.y, 200)) break;
+        this.addRing(event.x, event.y, 0.6, 10 * scale, 80 * scale, 0.7, 2.5 * scale, '255,110,90');
+        a.playTone({ freq: 200, endFreq: 320, duration: 0.25, gain: 0.14, type: 'square' });
         break;
       }
       case 'starve': {
@@ -318,6 +393,7 @@ export class OriginStage implements PlayableStage {
         this.rings = [];
         this.specks = [];
         this.flash = 0;
+        this.hurtFlash = 0;
         break;
       }
       case 'g':
@@ -339,10 +415,14 @@ export class OriginStage implements PlayableStage {
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
 
-    const scale = this.handling.scale;
+    const scale = this.uiScale;
+    // Distant to near: big soft blobs, then smaller and sharper specks. More layers = a deeper background.
     const layers = [
-      { parallax: 0.25, tile: 420, size: 34, alpha: 0.05, k: 1 },
-      { parallax: 0.55, tile: 300, size: 18, alpha: 0.06, k: 2 },
+      { parallax: 0.08, tile: 560, size: 70, alpha: 0.035, k: 5 },
+      { parallax: 0.18, tile: 380, size: 40, alpha: 0.05, k: 1 },
+      { parallax: 0.32, tile: 260, size: 22, alpha: 0.06, k: 2 },
+      { parallax: 0.5, tile: 190, size: 12, alpha: 0.075, k: 3 },
+      { parallax: 0.75, tile: 140, size: 6, alpha: 0.09, k: 4 },
     ];
     for (const layer of layers) {
       const tile = layer.tile * scale;
@@ -354,7 +434,7 @@ export class OriginStage implements PlayableStage {
       const ny = Math.ceil(h / tile) + 3;
       for (let ix = x0; ix < x0 + nx; ix++) {
         for (let iy = y0; iy < y0 + ny; iy++) {
-          if (hash2(ix, iy, layer.k) < 0.35) continue;
+          if (hash2(ix, iy, layer.k) < 0.25) continue;
           const px = (ix + hash2(ix, iy, layer.k + 10)) * tile - ox;
           const py = (iy + hash2(ix, iy, layer.k + 20)) * tile - oy;
           const r = (layer.size * (0.3 + hash2(ix, iy, layer.k + 30))) * scale;
@@ -392,7 +472,7 @@ export class OriginStage implements PlayableStage {
   /** A thin line from the main cell to each foraging cell; it thins and fades as hunger grows. */
   private drawTethers(ctx: CanvasRenderingContext2D): void {
     const m = this.sim.main;
-    const scale = this.handling.scale;
+    const scale = this.uiScale;
     for (const cell of this.sim.cells) {
       if (cell.isMain || cell.state !== 'forage') continue;
       const strength = 1 - cell.hunger;
@@ -427,29 +507,87 @@ export class OriginStage implements PlayableStage {
     }
   }
 
-  /** A thin ring around the main cell that fills as the duplicates absorb nutrients, and pulses when reorganizing is possible. */
-  private drawReadyRing(ctx: CanvasRenderingContext2D, scale: number): void {
+  /** TEMPORARY (development): the score at the bottom of the screen. The finished game should not show it. */
+  private drawPoints(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+    ctx.save();
+    ctx.font = `${Math.round(13 * this.uiScale)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(200, 235, 230, 0.45)';
+    ctx.fillText(`${this.sim.banked} / ${this.sim.config.goal}`, w / 2, h - 14 * this.uiScale);
+    ctx.restore();
+  }
+
+  /** A faint pulsing ring while the main cell cannot be hurt again (after a bite). */
+  private drawGraceRing(ctx: CanvasRenderingContext2D, scale: number): void {
+    if (this.sim.mainGrace <= 0) return;
+    const m = this.sim.main;
+    const pulse = 0.5 + 0.5 * Math.sin(this.time * 10);
+    ctx.strokeStyle = `rgba(255, 255, 255, ${0.25 + 0.3 * pulse})`;
+    ctx.lineWidth = 2 * scale;
+    ctx.setLineDash([6 * scale, 6 * scale]);
+    ctx.beginPath();
+    ctx.arc(m.x, m.y, m.radius * 1.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  /**
+   * Little electrons orbit the cells instead of a UI ring. On the main cell one more appears for
+   * each eighth of the reorganize meter; each duplicate carries a few smaller, fainter ones. When
+   * the group is ready they all speed up and pulse. (Proposal.)
+   */
+  private drawElectrons(ctx: CanvasRenderingContext2D, scale: number): void {
     const sim = this.sim;
     if (sim.phase !== 'playing' || sim.aliveCount < 2) return;
     const meter = sim.reorganizeMeter;
     if (meter <= 0) return;
-    const m = sim.main;
-    const r = m.radius * 1.9 + 4 * scale;
-    const pulse = sim.groupReady ? 0.5 + 0.5 * Math.sin(this.time * 4) : 0;
-    ctx.lineCap = 'round';
-    ctx.lineWidth = (2 + 1.5 * pulse) * scale;
-    ctx.strokeStyle = `rgba(200, 255, 240, ${0.18 + 0.2 * meter + 0.4 * pulse})`;
-    ctx.beginPath();
-    ctx.arc(m.x, m.y, r, -Math.PI / 2, -Math.PI / 2 + meter * Math.PI * 2);
-    ctx.stroke();
-    ctx.lineCap = 'butt';
+    const ready = sim.groupReady;
+    for (const cell of sim.cells) {
+      if (cell.state === 'dying') continue;
+      if (cell.isMain) this.drawOrbit(ctx, cell, ELECTRONS, meter, ready, scale, 1);
+      else this.drawOrbit(ctx, cell, 4, meter, ready, scale, 0.55);
+    }
+  }
+
+  /** Electrons on tilted orbits around one cell. `strength` scales their size and brightness (1 = main cell). */
+  private drawOrbit(ctx: CanvasRenderingContext2D, cell: Cell, count: number, meter: number, ready: boolean, scale: number, strength: number): void {
+    // When ready, all electrons flash gently together.
+    const pulse = ready ? Math.pow(0.5 + 0.5 * Math.sin(this.time * 5), 3) : 0;
+    const speed = ready ? 3.2 : 1.4;
+    for (let i = 0; i < count; i++) {
+      const fill = Math.min(1, Math.max(0, meter * count - i)); // 0 = not yet, 1 = fully arrived
+      if (fill <= 0) continue;
+      const tilt = (i / count) * Math.PI + 0.3 + cell.id * 0.7;
+      const rx = cell.radius * (1.6 + 0.18 * (i % 3)) + 2 * scale;
+      const ry = rx * 0.5;
+      const ang = this.time * speed * (i % 2 === 0 ? 1 : -1) + i * 2.1 + cell.id;
+      const ex = Math.cos(ang) * rx;
+      const ey = Math.sin(ang) * ry;
+      const x = cell.x + ex * Math.cos(tilt) - ey * Math.sin(tilt);
+      const y = cell.y + ex * Math.sin(tilt) + ey * Math.cos(tilt);
+      const size = (1.5 + 1.0 * pulse) * scale * (0.5 + 0.5 * fill) * (0.6 + 0.4 * strength);
+      const bright = strength * 0.7;
+      const glow = ctx.createRadialGradient(x, y, 0, x, y, size * 3.2);
+      glow.addColorStop(0, `rgba(210, 255, 245, ${(0.35 + 0.55 * pulse) * fill * bright})`);
+      glow.addColorStop(1, 'rgba(210, 255, 245, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(x, y, size * 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(235, 255, 250, ${(0.5 + 0.4 * fill) * bright})`;
+      ctx.beginPath();
+      ctx.arc(x, y, size, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   private drawComplete(ctx: CanvasRenderingContext2D, w: number, h: number, scale: number): void {
     const m: Cell = this.sim.main;
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 1.5);
     ctx.save();
-    ctx.translate(Math.round(w / 2 - this.camX), Math.round(h / 2 - this.camY));
+    ctx.translate(w / 2, h / 2);
+    ctx.scale(this.zoom, this.zoom);
+    ctx.translate(-this.camX, -this.camY);
     const g = ctx.createRadialGradient(m.x, m.y, m.radius, m.x, m.y, m.radius * (4 + 2 * pulse));
     g.addColorStop(0, 'rgba(200, 255, 240, 0.35)');
     g.addColorStop(1, 'rgba(200, 255, 240, 0)');

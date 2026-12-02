@@ -19,7 +19,7 @@ Open http://localhost:5173 (it opens the ORIGIN prototype; add `?stage=sandbox` 
 
 ## ORIGIN prototype (Phase 2, in progress)
 
-Move the mouse to steer your cell through an endless world. Cells eat nutrients and divide into two half-size cells. Extras get hungry and wander off at random; bring them back by getting close, or they may find food on their own. Once the duplicates have eaten enough (the ring around your cell fills), **click** to reorganize the group into one larger cell and bank progress. Audio starts after your first click.
+Move the mouse to steer your cell through an endless world. Cells eat nutrients and divide into two half-size cells. Extras get hungry and wander off at random; bring them back by getting close, or they may find food on their own. Once the duplicates have eaten enough (little electrons orbit your cell as they eat; all eight spinning fast means ready), **click** to reorganize the group into one larger cell and bank progress. Audio starts after your first click.
 
 | Key | Action |
 |---|---|
