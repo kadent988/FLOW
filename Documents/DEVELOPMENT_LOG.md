@@ -6,7 +6,7 @@ Use this file to record meaningful implementation progress and decisions. Keep e
 
 - Phase 0 (project foundation) complete: the project owner confirmed audio plays, the baseline Git commit exists (branch `master`), and the repo is in GitHub Desktop.
 - Phase 1 (handling prototype): the owner playtested three rounds and set the final values as defaults (see round 3). The owner said they may revisit it later.
-- Phase 2 (ORIGIN) milestone 1 (roadmap 2A–2D: cells, nutrients, division, hunger, reorganizing) is built and automatically tested but NOT playtested by a human. Enemies (2E) and the cell-to-fish transition (2F) are not built.
+- Phase 2 (ORIGIN) milestone 1 (roadmap 2A–2D: cells, nutrients, division, hunger, reorganizing) is built and automatically tested but NOT playtested by a human beyond the owner's first look. Revision 1 (owner feedback) is in; see the entry below. Enemies (2E) and the cell-to-fish transition (2F) are not built.
 - Core concept, shared rules, ORIGIN, BREATHE, CIVILIZATION, and ALONE are substantially defined.
 - HUNT and EXPANSION have the most open questions and are the next design topics.
 
@@ -148,6 +148,35 @@ Use this file to record meaningful implementation progress and decisions. Keep e
 **Known issues:** `src/stages/BootStage.ts` is no longer used and can be deleted by hand. Extreme handling slider combinations can still ring (see round 2).
 
 **Next:** Owner playtest of ORIGIN milestone 1 (does the loop feel good; is the reorganize decision meaningful; is pacing right). Then enemies (2E) and the cell-to-fish transition (2F).
+
+### 2026-12-01 — Phase 2 milestone 1, revision 1 (owner feedback after first look)
+
+**Owner asked for:** smaller starting cell; an unlimited, procedural map in every direction; reorganizing only after duplicate cells have absorbed a certain amount of nutrients; both cells half size when a cell divides, larger after reorganizing; hungry cells wander randomly instead of locking onto food, eventually die, rejoin if they happen to eat, and reattach if the player comes close enough.
+
+**Implemented**
+- **Smaller start:** full-grown level-0 radius 18 (was 24 plus swell); the main cell starts at three-quarters of that (13.5).
+- **Infinite world:** nutrients are generated per 600-unit chunk from a seed, so the same place has the same nutrients. Chunks near any living cell stay loaded (more around the main cell); far chunks are dropped and may regrow if revisited. The camera follows the main cell with a little lag; the pointer steers toward the world point under it. The background is an endless two-layer parallax of specks. Off-screen events stay silent.
+- **Half size on dividing:** the parent and daughter both drop to half size and grow back to full as they eat. Full size now grows with level (+35% per level), so a reorganized cell is clearly bigger; it also starts at 60% growth so it never shrinks below an unreorganized full cell.
+- **Gated reorganizing:** the meter counts nutrients absorbed by duplicate (non-main) cells since the last reorganization. Click only works once it reaches the need (25 at level 0, +5 per level) and at least one duplicate is alive. A ring around the main cell fills as the meter fills and pulses when ready. Banked value = nutrients absorbed by duplicates × (1 + 0.1 × (cells − 1)), so a bigger group at the moment of reorganizing is worth more.
+- **Wandering:** hungry cells (55%) walk a random path at 120 units/s; they do not seek food and do not know where it is. If one eats, it rejoins the group. If the player's main cell gets within about 110 units (or 4 main radii) after it has wandered 2.5 s, it reattaches, then will not wander off again for 6 s. Otherwise it starves at full hunger.
+- Removed: screen-edge clamping, the "6 cells ready" cue, the 4-cell first fusion, and the cap fallback.
+- Formation spacing widened (1.5 → 2.5 radii) so duplicates sweep a wider band and actually reach nutrients the main cell misses. With the old spacing the main cell ate nearly everything and the meter hardly moved (bot: 3 nutrients by duplicates in 80 s).
+
+**Tested**
+- 47 automated tests pass (adds: half-size division, regrowth, wandering ignores food, wandering is random, reattach by proximity and the grace period, minimum wander time, meter gating, only duplicates fill the meter, no edges in any direction, bounded memory when travelling far, same seed same world, regrowth per chunk).
+- Headless browser run (no errors): a bot travelled several thousand units in a few directions; screenshots show the small start cell, an endless background and half-size duplicates spread wide around the main cell.
+
+**Balance (bot, not a human)**
+- Defaults now: need 25 (+5 per level), goal 400, spacing 2.5. A nutrient-chasing bot finishes in about 4.5–5 minutes, reorganizing about 5 times; target for a human is about 10 minutes. The bot does not chase wandering cells and never lets any starve in these runs, so hunger is barely exercised.
+
+**Not tested (needs the owner)**
+- Feel, camera lag, how readable the world is while travelling fast, the ring cue, audio, real pacing, and whether wandering and reattaching feel good to manage.
+
+**Proposals, not confirmed design (flagged):** the filling ring around the main cell; value formula; need and goal numbers; reattach distance and grace time; 60% growth after reorganizing; unloading far chunks (nutrients far away regrow when revisited); the first reorganization being automatic when first possible (an existing proposal, kept).
+
+**Open question:** waiting to reorganize currently only changes how many nutrients are banked at once and how soon the level (and hunger) rises; it does not pay extra by itself. Decide after playtest, ideally together with the enemies.
+
+**Next:** Owner playtest of this revision; then enemies (2E) and the cell-to-fish transition (2F).
 
 ### 2026-12-01 — Initial design discussion
 

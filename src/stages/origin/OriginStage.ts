@@ -28,27 +28,30 @@ interface Speck {
   size: number;
 }
 
-interface Bokeh {
-  x: number;
-  y: number;
-  r: number;
-  vx: number;
-  vy: number;
-  phase: number;
+/** Cheap deterministic hash to [0, 1) for placing background specks on an endless grid. */
+function hash2(ix: number, iy: number, k: number): number {
+  let h = (Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(k, 2147483647)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
 }
 
 /**
  * ORIGIN prototype (roadmap Phase 2, milestone 1: sections 2A-2D).
+ * The world is endless: the camera follows the main cell, and the pointer steers toward a point in
+ * the world. Everything below is drawn in world coordinates unless noted.
  * Keys: M pointer marker, G debug text, R restart.
  */
 export class OriginStage implements PlayableStage {
   readonly handling: HandlingModel;
   readonly sim: OriginSim;
-  static readonly help: string[] = ['Click to reorganize the group', '<b>R</b> restart · <b>G</b> debug text · <b>M</b> pointer marker', '<b>H</b> hide this panel · add <b>?stage=sandbox</b> to the address for the handling test bed'];
+  static readonly help: string[] = ['Click to reorganize once the group is ready (the ring around your cell fills as the duplicates eat)', '<b>R</b> restart · <b>G</b> debug text · <b>M</b> pointer marker', '<b>H</b> hide this panel · add <b>?stage=sandbox</b> to the address for the handling test bed'];
 
   private rings: Ring[] = [];
   private specks: Speck[] = [];
-  private bokeh: Bokeh[] = [];
+  /** Camera centre in world coordinates. */
+  private camX = 0;
+  private camY = 0;
   private flash = 0;
   private time = 0;
   private showMarker = true;
@@ -66,15 +69,12 @@ export class OriginStage implements PlayableStage {
   ) {
     this.width = width;
     this.height = height;
-    this.handling = new HandlingModel(width / 2, height / 2, params);
-    this.handling.reset(width / 2, height / 2);
-    this.sim = new OriginSim(width, height, Math.floor(Math.random() * 1e9));
+    // The world starts at (0, 0) and has no edges.
+    this.handling = new HandlingModel(0, 0, params);
+    this.handling.reset(0, 0);
+    this.sim = new OriginSim(0, 0, Math.floor(Math.random() * 1e9));
     this.resize(width, height);
-    this.sim.reset(width / 2, height / 2);
-
-    for (let i = 0; i < 46; i++) {
-      this.bokeh.push({ x: Math.random(), y: Math.random(), r: 4 + Math.random() * 26, vx: (Math.random() - 0.5) * 0.004, vy: (Math.random() - 0.5) * 0.004, phase: Math.random() * 6.28 });
-    }
+    this.sim.reset(0, 0);
 
     input.onClick((button) => {
       if (button === 0) this.sim.requestFuse();
@@ -93,8 +93,8 @@ export class OriginStage implements PlayableStage {
   update(dt: number): void {
     this.time += dt;
     const scale = this.handling.scale;
-    this.handling.update(dt, this.input.x, this.input.y);
-    this.keepMainOnScreen();
+    // The pointer is a screen position; steer toward the world point under it.
+    this.handling.update(dt, this.camX + this.input.x - this.width / 2, this.camY + this.input.y - this.height / 2);
 
     const s = this.handling.state;
     this.sim.step(dt, { x: s.x, y: s.y, vx: s.vx, vy: s.vy, speedNorm: s.speedNorm, heading: s.heading });
@@ -111,15 +111,17 @@ export class OriginStage implements PlayableStage {
     }
     this.specks = this.specks.filter((p) => p.age < p.duration);
     this.flash = Math.max(0, this.flash - dt * 1.6);
-    for (const b of this.bokeh) {
-      b.x = (b.x + b.vx * dt + 1) % 1;
-      b.y = (b.y + b.vy * dt + 1) % 1;
-    }
+    // The camera follows the main cell with a little lag.
+    const follow = 1 - Math.exp(-10 * dt);
+    this.camX += (s.x - this.camX) * follow;
+    this.camY += (s.y - this.camY) * follow;
   }
 
   render(ctx: CanvasRenderingContext2D, width: number, height: number): void {
     const scale = this.handling.scale;
     this.drawBackground(ctx, width, height);
+    ctx.save();
+    ctx.translate(Math.round(width / 2 - this.camX), Math.round(height / 2 - this.camY));
     this.drawNutrients(ctx, scale);
     this.drawTethers(ctx);
 
@@ -134,6 +136,8 @@ export class OriginStage implements PlayableStage {
     }
 
     this.drawEffects(ctx);
+    this.drawReadyRing(ctx, scale);
+    ctx.restore();
 
     if (this.showMarker) {
       ctx.strokeStyle = 'rgba(220, 245, 240, 0.35)';
@@ -154,29 +158,16 @@ export class OriginStage implements PlayableStage {
 
   // ---------------------------------------------------------------------------------------
 
-  private keepMainOnScreen(): void {
-    const s = this.handling.state;
-    const r = this.sim.main.radius;
-    if (s.x < r) {
-      s.x = r;
-      s.vx = Math.max(0, s.vx);
-    } else if (s.x > this.width - r) {
-      s.x = this.width - r;
-      s.vx = Math.min(0, s.vx);
-    }
-    if (s.y < r) {
-      s.y = r;
-      s.vy = Math.max(0, s.vy);
-    } else if (s.y > this.height - r) {
-      s.y = this.height - r;
-      s.vy = Math.min(0, s.vy);
-    }
+  /** Is a world point inside (or near) the visible area? Used so off-screen events stay silent. */
+  private visible(x: number, y: number, margin = 0): boolean {
+    return Math.abs(x - this.camX) < this.width / 2 + margin && Math.abs(y - this.camY) < this.height / 2 + margin;
   }
 
   private onEvent(event: SimEvent, scale: number): void {
     const a = this.audio;
     switch (event.type) {
       case 'eat': {
+        if (!this.visible(event.x, event.y)) break;
         this.addRing(event.x, event.y, 0.35, 4 * scale, 16 * scale, 0.7, 1.5 * scale, '255,235,150');
         if (this.time - this.lastEatSound > 0.06) {
           this.lastEatSound = this.time;
@@ -185,17 +176,24 @@ export class OriginStage implements PlayableStage {
         break;
       }
       case 'divide': {
+        if (!this.visible(event.x, event.y)) break;
         this.addRing(event.x, event.y, 0.6, 10 * scale, 70 * scale, 0.8, 2.5 * scale, '170,255,235');
         a.playTone({ freq: 300, endFreq: 480, duration: 0.2, gain: 0.2 });
         break;
       }
       case 'starve': {
+        if (!this.visible(event.x, event.y, 200)) break;
         for (let i = 0; i < 10; i++) {
           const ang = Math.random() * Math.PI * 2;
           const sp = (30 + Math.random() * 80) * scale;
           this.specks.push({ x: event.x, y: event.y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, age: 0, duration: 0.9, size: (1.5 + Math.random() * 2) * scale });
         }
         a.playTone({ freq: 200, endFreq: 80, duration: 0.5, gain: 0.14, type: 'triangle' });
+        break;
+      }
+      case 'reattach': {
+        this.addRing(event.x, event.y, 0.5, 6 * scale, 40 * scale, 0.7, 2 * scale, '170,255,235');
+        if (this.visible(event.x, event.y)) a.playTone({ freq: 520, endFreq: 780, duration: 0.15, gain: 0.1 });
         break;
       }
       case 'ready': {
@@ -230,6 +228,8 @@ export class OriginStage implements PlayableStage {
         const s = this.handling.state;
         this.sim.reset(s.x, s.y);
         this.resize(this.width, this.height);
+        this.camX = s.x;
+        this.camY = s.y;
         this.rings = [];
         this.specks = [];
         this.flash = 0;
@@ -246,25 +246,49 @@ export class OriginStage implements PlayableStage {
 
   // --- Drawing ---------------------------------------------------------------------------
 
+  /** Screen-space background: a gradient plus out-of-focus specks on two parallax layers, generated endlessly from a grid. */
   private drawBackground(ctx: CanvasRenderingContext2D, w: number, h: number): void {
     const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.hypot(w, h) * 0.6);
     g.addColorStop(0, '#0b2230');
     g.addColorStop(1, '#040a12');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
-    // Out-of-focus specks drifting in the liquid.
-    for (const b of this.bokeh) {
-      const a = 0.05 + 0.03 * Math.sin(this.time * 0.5 + b.phase);
-      ctx.fillStyle = `rgba(140, 220, 220, ${a})`;
-      ctx.beginPath();
-      ctx.arc(b.x * w, b.y * h, b.r * this.handling.scale, 0, Math.PI * 2);
-      ctx.fill();
+
+    const scale = this.handling.scale;
+    const layers = [
+      { parallax: 0.25, tile: 420, size: 34, alpha: 0.05, k: 1 },
+      { parallax: 0.55, tile: 300, size: 18, alpha: 0.06, k: 2 },
+    ];
+    for (const layer of layers) {
+      const tile = layer.tile * scale;
+      const ox = this.camX * layer.parallax - w / 2;
+      const oy = this.camY * layer.parallax - h / 2;
+      const x0 = Math.floor(ox / tile) - 1;
+      const y0 = Math.floor(oy / tile) - 1;
+      const nx = Math.ceil(w / tile) + 3;
+      const ny = Math.ceil(h / tile) + 3;
+      for (let ix = x0; ix < x0 + nx; ix++) {
+        for (let iy = y0; iy < y0 + ny; iy++) {
+          if (hash2(ix, iy, layer.k) < 0.35) continue;
+          const px = (ix + hash2(ix, iy, layer.k + 10)) * tile - ox;
+          const py = (iy + hash2(ix, iy, layer.k + 20)) * tile - oy;
+          const r = (layer.size * (0.3 + hash2(ix, iy, layer.k + 30))) * scale;
+          const phase = hash2(ix, iy, layer.k + 40) * 6.28;
+          const a = layer.alpha * (0.6 + 0.4 * Math.sin(this.time * 0.5 + phase));
+          ctx.fillStyle = `rgba(140, 220, 220, ${a})`;
+          ctx.beginPath();
+          ctx.arc(px, py, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
   }
 
   private drawNutrients(ctx: CanvasRenderingContext2D, scale: number): void {
     const r = this.sim.config.nutrientRadius * scale;
+    const margin = r * 5;
     for (const n of this.sim.nutrients) {
+      if (!this.visible(n.x, n.y, margin)) continue;
       const pulse = 1 + 0.2 * Math.sin(n.phase * 3);
       const halo = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, r * 4);
       halo.addColorStop(0, 'rgba(255, 235, 150, 0.45)');
@@ -318,9 +342,29 @@ export class OriginStage implements PlayableStage {
     }
   }
 
+  /** A thin ring around the main cell that fills as the duplicates absorb nutrients, and pulses when reorganizing is possible. */
+  private drawReadyRing(ctx: CanvasRenderingContext2D, scale: number): void {
+    const sim = this.sim;
+    if (sim.phase !== 'playing' || sim.aliveCount < 2) return;
+    const meter = sim.reorganizeMeter;
+    if (meter <= 0) return;
+    const m = sim.main;
+    const r = m.radius * 1.9 + 4 * scale;
+    const pulse = sim.groupReady ? 0.5 + 0.5 * Math.sin(this.time * 4) : 0;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = (2 + 1.5 * pulse) * scale;
+    ctx.strokeStyle = `rgba(200, 255, 240, ${0.18 + 0.2 * meter + 0.4 * pulse})`;
+    ctx.beginPath();
+    ctx.arc(m.x, m.y, r, -Math.PI / 2, -Math.PI / 2 + meter * Math.PI * 2);
+    ctx.stroke();
+    ctx.lineCap = 'butt';
+  }
+
   private drawComplete(ctx: CanvasRenderingContext2D, w: number, h: number, scale: number): void {
     const m: Cell = this.sim.main;
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 1.5);
+    ctx.save();
+    ctx.translate(Math.round(w / 2 - this.camX), Math.round(h / 2 - this.camY));
     const g = ctx.createRadialGradient(m.x, m.y, m.radius, m.x, m.y, m.radius * (4 + 2 * pulse));
     g.addColorStop(0, 'rgba(200, 255, 240, 0.35)');
     g.addColorStop(1, 'rgba(200, 255, 240, 0)');
@@ -328,6 +372,7 @@ export class OriginStage implements PlayableStage {
     ctx.beginPath();
     ctx.arc(m.x, m.y, m.radius * 6, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
     ctx.fillStyle = 'rgba(220, 245, 240, 0.55)';
     ctx.font = `${Math.round(14 * Math.max(0.8, scale))}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
@@ -338,9 +383,9 @@ export class OriginStage implements PlayableStage {
     const sim = this.sim;
     const extras = sim.cells.filter((c) => !c.isMain && c.state !== 'dying');
     const lines = [
-      `level ${sim.level} · cells ${sim.aliveCount}/${sim.config.maxCells} · banked ${sim.banked}/${sim.config.goal} · ${sim.phase}${sim.groupReady ? ' · READY' : ''}`,
-      `nutrients ${sim.nutrients.length} · weight ${this.handling.state.weight.toFixed(2)}`,
-      `hunger: ${extras.map((c) => `${c.hunger.toFixed(2)}${c.state === 'forage' ? 'f' : ''}`).join(' ') || '-'}`,
+      `level ${sim.level} · cells ${sim.aliveCount}/${sim.config.maxCells} · banked ${sim.banked}/${sim.config.goal} · meter ${sim.extraEaten}/${sim.reorganizeNeed} · ${sim.phase}${sim.groupReady ? ' · READY' : ''}`,
+      `world (${Math.round(sim.main.x)}, ${Math.round(sim.main.y)}) · nutrients loaded ${sim.nutrients.length} · weight ${this.handling.state.weight.toFixed(2)}`,
+      `hunger: ${extras.map((c) => `${c.hunger.toFixed(2)}${c.state === 'forage' ? 'w' : ''}`).join(' ') || '-'}`,
     ];
     ctx.fillStyle = 'rgba(220, 245, 240, 0.7)';
     ctx.font = '12px ui-monospace, Consolas, monospace';

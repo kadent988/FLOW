@@ -4,9 +4,14 @@ import { DEFAULT_ORIGIN, type OriginConfig } from './OriginConfig.js';
  * ORIGIN's rules, with no drawing code so they can be tested. The main cell is steered by the
  * shared handling model; this simulation moves everything else.
  *
- * Loop: cells absorb nutrients -> a full cell divides -> extra cells follow the main cell in a
- * formation, get hungry, drift off to forage, may starve -> the player clicks to reorganize,
- * fusing the group into one larger, more complex cell and banking progress.
+ * The world is infinite: nutrients are generated per chunk from a seed, and chunks near any cell
+ * are kept loaded.
+ *
+ * Loop: cells absorb nutrients -> a full cell divides into two half-size cells -> extra cells follow
+ * the main cell in a formation, get hungry, wander off at random (they do not seek food), may
+ * starve, may rejoin by eating or by being reached -> once the extras have absorbed enough
+ * nutrients, the player can click to reorganize, fusing the group into one larger, more complex
+ * cell and banking progress.
  */
 
 export type CellState = 'follow' | 'forage' | 'dying';
@@ -33,6 +38,11 @@ export class Cell {
   fuseFromY = 0;
   /** Slot index in the formation (followers only). */
   slot = 0;
+  /** Wandering direction and time spent wandering (cells in the 'forage' state). */
+  wanderAngle = 0;
+  wanderTime = 0;
+  /** While above 0 the cell will not start wandering. */
+  graceTime = 0;
 
   constructor(
     readonly id: number,
@@ -53,6 +63,16 @@ export interface Nutrient {
   vx: number;
   vy: number;
   phase: number;
+  /** Key of the chunk that spawned it (absent for nutrients added by tests). */
+  chunk?: number;
+}
+
+interface Chunk {
+  cx: number;
+  cy: number;
+  /** Nutrients currently alive that this chunk spawned. */
+  count: number;
+  timer: number;
 }
 
 export type SimEvent =
@@ -60,6 +80,7 @@ export type SimEvent =
   | { type: 'divide'; x: number; y: number }
   | { type: 'starve'; x: number; y: number }
   | { type: 'ready' }
+  | { type: 'reattach'; x: number; y: number; fed: boolean }
   | { type: 'fuseStart'; auto: boolean }
   | { type: 'fuse'; x: number; y: number; count: number; value: number; level: number; banked: number; final: boolean };
 
@@ -87,6 +108,15 @@ function mulberry32(seed: number): () => number {
 }
 
 const GOLDEN_ANGLE = 2.399963;
+/** Area of a typical screen in millions of square screen units. */
+const SCREEN_AREA_M = 1.8;
+/** Chunks loaded around the main cell, and around every other cell. */
+const LOAD_RADIUS_MAIN = 2;
+const LOAD_RADIUS_EXTRA = 1;
+
+function chunkKey(cx: number, cy: number): number {
+  return (cx + 32768) * 65536 + (cy + 32768);
+}
 
 /** A function (not an inline comparison) so TypeScript does not narrow a state that updateHunger may change. */
 function isDying(cell: Cell): boolean {
@@ -102,27 +132,27 @@ export class OriginSim {
   /** Total progress banked across all reorganizations (see config.fuseBonus). */
   banked = 0;
   phase: SimPhase = 'playing';
-  /** True while the group is large enough that reorganizing is invited. */
+  /** True once duplicate cells have absorbed enough nutrients that the player may reorganize. */
   groupReady = false;
+  /** Nutrients absorbed by duplicate (non-main) cells since the last reorganization. */
+  extraEaten = 0;
   time = 0;
 
-  private width: number;
-  private height: number;
   private scale = 1;
+  private chunkPx = 600;
+  private chunks = new Map<number, Chunk>();
+  private seed: number;
   private rng: () => number;
   private nextId = 0;
   private events: SimEvent[] = [];
-  private nutrientTimer = 0;
   private fuseTime = 0;
   private firstFuseDone = false;
   private readyTime = 0;
-  private capTime = 0;
-  private spawnedFirstNutrients = false;
 
+  /** width and height only place the main cell at the start; the world has no edges. */
   constructor(width: number, height: number, seed = 1, config: Partial<OriginConfig> = {}) {
     this.config = { ...DEFAULT_ORIGIN, ...config };
-    this.width = width;
-    this.height = height;
+    this.seed = seed;
     this.rng = mulberry32(seed);
     this.reset(width / 2, height / 2);
   }
@@ -148,30 +178,43 @@ export class OriginSim {
     return Math.min(1, this.banked / this.config.goal);
   }
 
+  /** Nutrients the duplicates must absorb before reorganizing is possible. */
+  get reorganizeNeed(): number {
+    return this.config.reorganizeNeed + this.config.reorganizeNeedPerLevel * this.level;
+  }
+
+  /** How full the reorganize meter is, 0 to 1. */
+  get reorganizeMeter(): number {
+    return Math.min(1, this.extraEaten / this.reorganizeNeed);
+  }
+
   reset(x: number, y: number): void {
     this.cells = [];
     this.nutrients = [];
+    this.chunks = new Map();
+    this.chunkPx = this.config.chunkSize * this.scale;
+    this.extraEaten = 0;
     this.level = 0;
     this.banked = 0;
     this.phase = 'playing';
     this.groupReady = false;
     this.time = 0;
     this.events = [];
-    this.nutrientTimer = 0;
     this.fuseTime = 0;
     this.firstFuseDone = false;
     this.readyTime = 0;
-    this.capTime = 0;
-    this.spawnedFirstNutrients = false;
     this.nextId = 0;
-    this.cells.push(new Cell(this.nextId++, true, x, y, this.targetRadius(0)));
+    const main = new Cell(this.nextId++, true, x, y, 0);
+    main.growth = this.config.startGrowth;
+    main.radius = this.targetRadius(main.growth);
+    this.cells.push(main);
   }
 
-  /** Set the screen size and pixels-per-screen-unit scale. */
-  resize(width: number, height: number, scale: number): void {
-    this.width = width;
-    this.height = height;
+  /** Set the pixels-per-screen-unit scale. Before the world has started, this also fixes the chunk size. */
+  resize(_width: number, _height: number, scale: number): void {
     this.scale = scale;
+    if (this.chunks.size === 0) this.chunkPx = this.config.chunkSize * scale;
+    if (this.time === 0) this.main.radius = this.targetRadius(this.main.growth);
   }
 
   /** Events since the last call (eaten, divided, starved, ready, fused). */
@@ -181,16 +224,16 @@ export class OriginSim {
     return out;
   }
 
-  /** Player click: start reorganizing, if there is a group to fuse. Returns whether it started. */
+  /** Player click: start reorganizing, if the duplicates have absorbed enough. Returns whether it started. */
   requestFuse(): boolean {
-    if (this.phase !== 'playing' || this.aliveCount < 2) return false;
+    if (this.phase !== 'playing' || !this.groupReady) return false;
     this.startFuse(false);
     return true;
   }
 
   /** Add a follower cell. Used for divisions, and by tests. */
   spawnExtra(x: number, y: number, vx = 0, vy = 0): Cell {
-    const cell = new Cell(this.nextId++, false, x, y, this.targetRadius(0) * 0.6);
+    const cell = new Cell(this.nextId++, false, x, y, this.targetRadius(0));
     cell.vx = vx;
     cell.vy = vy;
     this.cells.push(cell);
@@ -245,7 +288,6 @@ export class OriginSim {
     }
 
     this.separate();
-    this.clampToScreen();
     this.cells = this.cells.filter((cell) => cell.state !== 'dying' || cell.alpha > 0);
     this.updateRadii(dt);
     this.updateReadiness(dt);
@@ -253,39 +295,110 @@ export class OriginSim {
 
   // ---------------------------------------------------------------------------------------
 
+  /** Radius for a cell at this growth: half size right after dividing, full size when ready to divide again. */
   private targetRadius(growth: number): number {
     const c = this.config;
-    const base = c.baseRadius + c.radiusPerLevel * this.level + c.radiusPerProgress * this.progress;
-    return base * this.scale * (1 + c.growthSwell * growth);
+    const full = c.baseRadius * (1 + c.levelGrowth * this.level);
+    return full * (c.minSizeFrac + (1 - c.minSizeFrac) * growth) * this.scale;
   }
 
   private divisionCost(): number {
     return this.config.divisionCostBase + this.config.divisionCostPerLevel * this.level;
   }
 
-  private nutrientTarget(): number {
+  // --- Infinite nutrient world -------------------------------------------------------------
+
+  private chunkArea(): number {
+    return (this.config.chunkSize * this.config.chunkSize) / 1_000_000;
+  }
+
+  /** Expected nutrients per chunk right now (rises with level). */
+  private chunkExpected(): number {
     const c = this.config;
-    const areaUnits = (this.width * this.height) / (this.scale * this.scale) / 1_000_000;
-    return Math.round(c.nutrientDensity * areaUnits + c.nutrientsPerLevel * this.level);
+    const area = this.chunkArea();
+    return c.nutrientDensity * area + (c.nutrientsPerLevel * this.level * area) / SCREEN_AREA_M;
+  }
+
+  private chunkRng(cx: number, cy: number): () => number {
+    const h = (Math.imul(cx, 73856093) ^ Math.imul(cy, 19349663) ^ Math.imul(this.seed | 0, 83492791)) >>> 0;
+    return mulberry32(h);
+  }
+
+  private loadChunk(cx: number, cy: number): void {
+    const key = chunkKey(cx, cy);
+    const chunk: Chunk = { cx, cy, count: 0, timer: 0 };
+    this.chunks.set(key, chunk);
+    const rng = this.chunkRng(cx, cy);
+    const expected = this.chunkExpected();
+    const n = Math.floor(expected) + (rng() < expected - Math.floor(expected) ? 1 : 0);
+    const main = this.cells[0];
+    const avoid = this.targetRadius(1) * 3;
+    for (let i = 0; i < n; i++) {
+      let x = 0;
+      let y = 0;
+      for (let tries = 0; tries < 6; tries++) {
+        x = (cx + rng()) * this.chunkPx;
+        y = (cy + rng()) * this.chunkPx;
+        if (!main || Math.hypot(x - main.x, y - main.y) > avoid) break;
+      }
+      this.nutrients.push({ x, y, vx: 0, vy: 0, phase: rng() * 6.28, chunk: key });
+      chunk.count++;
+    }
+  }
+
+  /** Keep chunks near every living cell loaded (more around the main cell), and drop far ones. */
+  private updateChunks(): void {
+    const need = new Set<number>();
+    const keep = new Set<number>();
+    for (const cell of this.cells) {
+      if (cell.state === 'dying') continue;
+      const r = cell.isMain ? LOAD_RADIUS_MAIN : LOAD_RADIUS_EXTRA;
+      const cx = Math.floor(cell.x / this.chunkPx);
+      const cy = Math.floor(cell.y / this.chunkPx);
+      for (let dx = -(r + 1); dx <= r + 1; dx++) {
+        for (let dy = -(r + 1); dy <= r + 1; dy++) {
+          const key = chunkKey(cx + dx, cy + dy);
+          keep.add(key);
+          if (Math.abs(dx) <= r && Math.abs(dy) <= r) need.add(key);
+        }
+      }
+    }
+    for (const key of need) {
+      if (this.chunks.has(key)) continue;
+      const cx = Math.floor(key / 65536) - 32768;
+      const cy = (key % 65536) - 32768;
+      this.loadChunk(cx, cy);
+    }
+    let dropped = false;
+    for (const key of this.chunks.keys()) {
+      if (!keep.has(key)) {
+        this.chunks.delete(key);
+        dropped = true;
+      }
+    }
+    if (dropped) this.nutrients = this.nutrients.filter((n) => n.chunk === undefined || this.chunks.has(n.chunk));
   }
 
   private updateNutrients(dt: number): void {
     const c = this.config;
-    const target = this.nutrientTarget();
+    this.updateChunks();
 
-    if (!this.spawnedFirstNutrients) {
-      this.spawnedFirstNutrients = true;
-      for (let i = 0; i < target; i++) this.spawnNutrient();
-    }
-
-    this.nutrientTimer += dt;
-    while (this.nutrientTimer >= c.nutrientRespawn) {
-      this.nutrientTimer -= c.nutrientRespawn;
-      if (this.nutrients.length < target) this.spawnNutrient();
+    // Respawn: each loaded chunk refills slowly up to its target.
+    const target = Math.round(this.chunkExpected());
+    const interval = c.nutrientRespawn * (SCREEN_AREA_M / this.chunkArea());
+    for (const [key, chunk] of this.chunks) {
+      if (chunk.count >= target) {
+        chunk.timer = 0;
+        continue;
+      }
+      chunk.timer += dt;
+      if (chunk.timer >= interval) {
+        chunk.timer = 0;
+        this.spawnNutrient(key, chunk);
+      }
     }
 
     const drift = c.nutrientDrift * this.scale;
-    const margin = 20 * this.scale;
     for (const n of this.nutrients) {
       n.phase += dt;
       n.vx += (this.rng() - 0.5) * drift * 8 * dt;
@@ -297,38 +410,57 @@ export class OriginSim {
       }
       n.x += n.vx * dt;
       n.y += n.vy * dt;
-      if (n.x < margin || n.x > this.width - margin) n.vx = -n.vx;
-      if (n.y < margin || n.y > this.height - margin) n.vy = -n.vy;
-      n.x = Math.min(this.width - margin, Math.max(margin, n.x));
-      n.y = Math.min(this.height - margin, Math.max(margin, n.y));
     }
   }
 
-  private spawnNutrient(): void {
-    const margin = 30 * this.scale;
-    const avoid = this.targetRadius(0) * 3;
+  private spawnNutrient(key: number, chunk: Chunk): void {
+    const avoid = this.targetRadius(1) * 3;
     const mainCell = this.main;
     let x = 0;
     let y = 0;
     for (let tries = 0; tries < 6; tries++) {
-      x = margin + this.rng() * (this.width - 2 * margin);
-      y = margin + this.rng() * (this.height - 2 * margin);
+      x = (chunk.cx + this.rng()) * this.chunkPx;
+      y = (chunk.cy + this.rng()) * this.chunkPx;
       if (!mainCell || Math.hypot(x - mainCell.x, y - mainCell.y) > avoid) break;
     }
-    this.nutrients.push({ x, y, vx: 0, vy: 0, phase: this.rng() * 6.28 });
+    this.nutrients.push({ x, y, vx: 0, vy: 0, phase: this.rng() * 6.28, chunk: key });
+    chunk.count++;
   }
 
   private updateHunger(cell: Cell, rate: number, dt: number): void {
     const c = this.config;
     cell.hunger = Math.min(1, cell.hunger + rate * dt);
+    cell.graceTime = Math.max(0, cell.graceTime - dt);
     if (cell.hunger >= 1) {
       cell.state = 'dying';
       cell.deathTime = 0;
       this.events.push({ type: 'starve', x: cell.x, y: cell.y });
       return;
     }
-    if (cell.state === 'follow' && cell.hunger >= c.driftStart) cell.state = 'forage';
-    else if (cell.state === 'forage' && cell.hunger <= c.rejoinBelow) cell.state = 'follow';
+    if (cell.state === 'follow') {
+      if (cell.hunger >= c.driftStart && cell.graceTime <= 0) this.startWandering(cell);
+    } else if (cell.state === 'forage') {
+      cell.wanderTime += dt;
+      const m = this.main;
+      const reach = Math.max(c.reattachRadius * this.scale, m.radius * 4);
+      if (cell.hunger <= c.rejoinBelow) this.rejoin(cell, true);
+      else if (cell.wanderTime >= c.minWander && Math.hypot(cell.x - m.x, cell.y - m.y) <= reach) this.rejoin(cell, false);
+    }
+  }
+
+  private startWandering(cell: Cell): void {
+    const m = this.main;
+    cell.state = 'forage';
+    cell.wanderTime = 0;
+    cell.wanderAngle = Math.atan2(cell.y - m.y, cell.x - m.x) + (this.rng() - 0.5) * 1.6;
+  }
+
+  private rejoin(cell: Cell, fed: boolean): void {
+    cell.state = 'follow';
+    cell.graceTime = this.config.reattachGrace;
+    cell.wanderTime = 0;
+    cell.pulse = 1;
+    this.events.push({ type: 'reattach', x: cell.x, y: cell.y, fed });
   }
 
   private slotPosition(cell: Cell, main: MainInput): { x: number; y: number } {
@@ -369,33 +501,11 @@ export class OriginSim {
         cell.vy *= cap / sp;
       }
     } else {
-      // Foraging: head for the nearest nutrient in range, otherwise wander away from the group.
+      // Wandering: a random walk. The cell does not seek food; it may bump into some.
       const speed = c.forageSpeed * this.scale;
-      let tx = 0;
-      let ty = 0;
-      let best = c.forageSearch * this.scale;
-      let found = false;
-      for (const n of this.nutrients) {
-        const d = Math.hypot(n.x - cell.x, n.y - cell.y);
-        if (d < best) {
-          best = d;
-          tx = n.x - cell.x;
-          ty = n.y - cell.y;
-          found = true;
-        }
-      }
-      let wantX: number;
-      let wantY: number;
-      if (found) {
-        wantX = (tx / best) * speed;
-        wantY = (ty / best) * speed;
-      } else {
-        const ax = cell.x - this.main.x;
-        const ay = cell.y - this.main.y;
-        const al = Math.hypot(ax, ay) || 1;
-        wantX = (ax / al) * speed * 0.5;
-        wantY = (ay / al) * speed * 0.5;
-      }
+      cell.wanderAngle += (this.rng() - 0.5) * 2 * c.wanderTurn * Math.sqrt(dt);
+      const wantX = Math.cos(cell.wanderAngle) * speed;
+      const wantY = Math.sin(cell.wanderAngle) * speed;
       const blend = 1 - Math.exp(-6 * dt);
       cell.vx += (wantX - cell.vx) * blend;
       cell.vy += (wantY - cell.vy) * blend;
@@ -413,6 +523,11 @@ export class OriginSim {
       if (!n) continue;
       if (Math.hypot(n.x - cell.x, n.y - cell.y) <= reach) {
         this.nutrients.splice(i, 1);
+        if (n.chunk !== undefined) {
+          const chunk = this.chunks.get(n.chunk);
+          if (chunk) chunk.count = Math.max(0, chunk.count - 1);
+        }
+        if (!cell.isMain) this.extraEaten++;
         cell.growth = Math.min(1, cell.growth + 1 / cost);
         cell.pulse = 1;
         if (!cell.isMain) cell.hunger = Math.max(0, cell.hunger - c.eatRelief);
@@ -427,7 +542,9 @@ export class OriginSim {
     cell.pulse = 1;
     const angle = this.rng() * Math.PI * 2;
     const kick = 350 * this.scale;
-    this.spawnExtra(cell.x, cell.y, Math.cos(angle) * kick, Math.sin(angle) * kick);
+    // Both cells end up half size: the parent shrinks (growth 0) and the daughter starts at the parent's current size, then shrinks too.
+    const daughter = this.spawnExtra(cell.x, cell.y, Math.cos(angle) * kick, Math.sin(angle) * kick);
+    daughter.radius = cell.radius;
     this.events.push({ type: 'divide', x: cell.x, y: cell.y });
   }
 
@@ -462,27 +579,6 @@ export class OriginSim {
     }
   }
 
-  private clampToScreen(): void {
-    for (const cell of this.cells) {
-      if (cell.isMain) continue;
-      const r = cell.radius;
-      if (cell.x < r) {
-        cell.x = r;
-        cell.vx = Math.abs(cell.vx);
-      } else if (cell.x > this.width - r) {
-        cell.x = this.width - r;
-        cell.vx = -Math.abs(cell.vx);
-      }
-      if (cell.y < r) {
-        cell.y = r;
-        cell.vy = Math.abs(cell.vy);
-      } else if (cell.y > this.height - r) {
-        cell.y = this.height - r;
-        cell.vy = -Math.abs(cell.vy);
-      }
-    }
-  }
-
   private updateRadii(dt: number): void {
     const ease = 1 - Math.exp(-8 * dt);
     for (const cell of this.cells) {
@@ -497,21 +593,19 @@ export class OriginSim {
 
   private updateReadiness(dt: number): void {
     const c = this.config;
-    const alive = this.aliveCount;
-
-    const ready = alive >= c.readyCells;
+    const ready = this.aliveCount >= 2 && this.extraEaten >= this.reorganizeNeed;
     if (ready && !this.groupReady) this.events.push({ type: 'ready' });
     this.groupReady = ready;
     this.readyTime = ready ? this.readyTime + dt : 0;
-    this.capTime = alive >= c.maxCells ? this.capTime + dt : 0;
+    if (!ready) return;
 
-    // First reorganization is automatic so the player sees what it looks like.
-    if (!this.firstFuseDone && this.level === 0 && alive >= c.firstFuseCells) {
+    // The first reorganization is automatic so the player sees what it looks like.
+    if (c.autoFirstFuse && !this.firstFuseDone && this.level === 0) {
       this.startFuse(true);
       return;
     }
     // Slow fallback so no one gets stuck with a huge, starving group.
-    if (this.readyTime >= c.autoFuseDelay || this.capTime >= c.capFuseDelay) this.startFuse(true);
+    if (this.readyTime >= c.autoFuseDelay) this.startFuse(true);
   }
 
   private startFuse(auto: boolean): void {
@@ -546,16 +640,17 @@ export class OriginSim {
 
   private finishFuse(): void {
     const count = this.aliveCount;
-    const value = Math.round(count * (1 + this.config.fuseBonus * (count - 1)));
+    const value = Math.round(this.extraEaten * (1 + this.config.fuseBonus * (count - 1)));
     this.banked += value;
     this.level += 1;
+    this.extraEaten = 0;
     const mainCell = this.main;
     this.cells = [mainCell];
-    mainCell.growth = 0;
-    mainCell.pulse = 1;
+    // The reorganized cell is a bigger, more complex cell (see targetRadius), already well grown.
+    mainCell.growth = this.config.fuseGrowth;
+    mainCell.pulse = 1.6;
     this.groupReady = false;
     this.readyTime = 0;
-    this.capTime = 0;
     const final = this.banked >= this.config.goal;
     this.phase = final ? 'complete' : 'playing';
     this.events.push({ type: 'fuse', x: mainCell.x, y: mainCell.y, count, value, level: this.level, banked: this.banked, final });
