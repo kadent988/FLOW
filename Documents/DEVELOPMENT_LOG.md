@@ -570,3 +570,16 @@ Owner: cap on duplicates changed to 21. `maxCells` is 22 (it includes the main c
 
 **Tested:** `npm test` 177 pass (7 new in `tests/cells.test.mjs`: same seed same design, layers differ, only hunters have spikes, individuals vary, the outline keeps changing over 30 s yet stays a sane blob and moves smoothly frame to frame, stretch along the heading, parts stay inside). Headless screenshots: designer for each kind, a rerolled player and background, the same cell 2.5 s apart (clearly different shape), ORIGIN in play; no page errors. Software-mode frame cost in ORIGIN with 11 cells at level 3 and ~60 enemies on screen: about 8 ms painted vs 5 ms for the old look (HUNT's busy scene is about 10 ms in the same test).
 **Not tested:** how the liquid motion feels (speed and size of the morphing), and the frame rate on the owner's machine.
+
+### 2026-12-02 (23) — Cells far more blobby; ORIGIN camera slightly closer (branch `painter`)
+
+**Owner requests:** way more blobby; the camera very slightly closer.
+
+**Implemented**
+- Bigger, broader rim waves (most have 2–3 bulges; total swell 0.55–0.75 of the radius for the player and prey, 0.4–0.55 for hunters and food), and each wave stays at least half its size. Deep pinches flatten softly instead of cutting into the middle.
+- **Pseudopods (my addition, proposal):** 1–3 per player or prey species (0–2 for hunters, 0–1 for food): bulges that push out of the rim, slide round it and pull back in, out about half the time.
+- Spots, parts, granules and folds now follow the rim, so they move with the liquid and never poke out of a pinch.
+- Camera: new `cameraCloser: 1.12` in `OriginConfig.ts` multiplies ORIGIN's zoom at every level (start, after reorganizing, after `R`). Handling feel on screen is unchanged (it is already scaled by the zoom).
+
+**Tested:** `npm test` 177 pass (cell tests' bounds widened for the bigger swell: rim 0.42–2.4 of the radius). Headless time-lapse of one cell over 4.5 s (pear, bean, rounded shapes), the prey lineup, ORIGIN in play; zoom measured at 1.12 at the start and after `R`; no page errors.
+**Not tested:** whether this much movement is pleasant or distracting in play; whether 1.12 is the closeness the owner meant.

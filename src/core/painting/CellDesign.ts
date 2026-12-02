@@ -25,6 +25,21 @@ export interface Lobe {
   breath: number;
 }
 
+/**
+ * A pseudopod: a bulge that pushes out of the rim, slides round it and pulls back in, like an amoeba
+ * reaching. It is out about half the time.
+ */
+export interface Pod {
+  /** Where it starts (radians) and how fast it slides round the rim. */
+  at: number;
+  drift: number;
+  /** Angular width of the bulge (radians) and how far it reaches at most (fraction of the radius). */
+  width: number;
+  amp: number;
+  /** How quickly it pushes out and pulls back (noise cycles per second). */
+  breath: number;
+}
+
 export interface Spot {
   /** Polar position inside the body (angle, fraction of the radius) and size (fraction of the radius). */
   a: number;
@@ -49,6 +64,7 @@ export interface CellDesign {
   spotColour: Rgb;
   /** The liquid: waves around the rim, and how much the inside lags behind the skin (seconds). */
   lobes: Lobe[];
+  pods: Pod[];
   slosh: number;
   /** Skin thickness (fraction of the radius) and how far the body is out of register with it. */
   skinWidth: number;
@@ -94,7 +110,7 @@ function pickApart(r: Rng, names: PaintName[], from: Rgb[]): Rgb {
 
 function lobes(r: Rng, count: number, total: number): Lobe[] {
   // Mostly broad waves (2-3 bulges): a blob of liquid, not a gear.
-  const freqs = [2, 2, 3, 3, 4, 5];
+  const freqs = [2, 2, 2, 3, 3, 4];
   const out: Lobe[] = [];
   let sum = 0;
   for (let i = 0; i < count; i++) {
@@ -106,10 +122,24 @@ function lobes(r: Rng, count: number, total: number): Lobe[] {
       amp: w,
       phase: r.float() * Math.PI * 2,
       speed: r.range(0.15, 0.9) * (r.chance(0.5) ? 1 : -1),
-      breath: r.range(0.08, 0.35),
+      breath: r.range(0.12, 0.45),
     });
   }
   for (const l of out) l.amp = (l.amp / sum) * total * (l.freq >= 5 ? 0.45 : 1);
+  return out;
+}
+
+function pods(r: Rng, count: number, reach: number): Pod[] {
+  const out: Pod[] = [];
+  for (let i = 0; i < count; i++) {
+    out.push({
+      at: r.float() * Math.PI * 2,
+      drift: r.range(0.1, 0.5) * (r.chance(0.5) ? 1 : -1),
+      width: r.range(0.35, 0.75),
+      amp: reach * r.range(0.6, 1),
+      breath: r.range(0.1, 0.3),
+    });
+  }
   return out;
 }
 
@@ -123,7 +153,8 @@ export function designCell(seed: number, role: CellRole): CellDesign {
   const spotCount = role === 'food' ? 0 : r.int(0, role === 'player' ? 3 : 5);
   const spots: Spot[] = [];
   for (let i = 0; i < spotCount; i++) spots.push({ a: r.float() * Math.PI * 2, d: r.range(0.35, 0.7), s: r.range(0.06, 0.16) });
-  const liquid = role === 'food' ? r.range(0.2, 0.3) : role === 'hunter' ? r.range(0.2, 0.3) : r.range(0.22, 0.36);
+  // How much the rim swells and pinches (owner: way more blobby).
+  const liquid = role === 'food' ? r.range(0.4, 0.55) : role === 'hunter' ? r.range(0.4, 0.55) : r.range(0.55, 0.75);
   const nucleus = pickApart(r, role === 'hunter' ? ['ink', 'navy', 'plum'] : ['plum', 'cobalt', 'slate', 'rose', 'navy'], role === 'hunter' ? [] : [body]);
   return {
     role,
@@ -140,6 +171,7 @@ export function designCell(seed: number, role: CellRole): CellDesign {
     spots,
     spotColour: P(r.pick(role === 'hunter' ? ['vermilion', 'rose', 'orange'] : brights)),
     lobes: lobes(r, r.int(3, 5), liquid),
+    pods: pods(r, role === 'food' ? r.int(0, 1) : role === 'hunter' ? r.int(0, 2) : r.int(1, 3), role === 'food' ? 0.3 : 0.5),
     slosh: r.range(0.15, 0.45),
     skinWidth: role === 'hunter' ? r.range(0.1, 0.16) : r.range(0.14, 0.28),
     offset: r.range(0.02, 0.07),
@@ -163,6 +195,7 @@ export function cellIndividual(d: CellDesign, seed: number): CellDesign {
     spotColour: shade(d.spotColour),
     spots: d.spots.map((s) => ({ a: s.a + r.wobble() * 0.6, d: s.d, s: s.s * r.range(0.8, 1.2) })),
     lobes: d.lobes.map((l) => ({ ...l, phase: r.float() * Math.PI * 2, amp: l.amp * r.range(0.8, 1.2), speed: l.speed * r.range(0.8, 1.25) })),
+    pods: d.pods.map((p) => ({ ...p, at: r.float() * Math.PI * 2, amp: p.amp * r.range(0.8, 1.2) })),
     nucleusLobes: d.nucleusLobes.map((l) => ({ ...l, phase: r.float() * Math.PI * 2 })),
     spikes: d.spikes > 0 ? Math.max(5, d.spikes + r.int(-2, 2)) : 0,
   };
@@ -172,8 +205,20 @@ export function cellIndividual(d: CellDesign, seed: number): CellDesign {
  * How far the rim reaches at angle `a` (local, relative to the cell's heading) at time `t`, as a
  * fraction of the radius. Each wave's size rises and falls on its own, so the shape never settles.
  */
-export function rimAt(lobesIn: readonly Lobe[], seed: number, a: number, t: number): number {
-  return rimFrom(lobeState(lobesIn, seed, t), lobesIn, a);
+export function rimAt(lobesIn: readonly Lobe[], seed: number, a: number, t: number, podsIn: readonly Pod[] = []): number {
+  return rimFrom(lobeState(lobesIn, seed, t), lobesIn, a, podState(podsIn, seed, t));
+}
+
+/** Each pod's centre angle, reach right now and width (it is out only while its noise is high). */
+function podState(podsIn: readonly Pod[], seed: number, t: number): Float64Array {
+  const out = new Float64Array(podsIn.length * 3);
+  for (let i = 0; i < podsIn.length; i++) {
+    const p = podsIn[i] as Pod;
+    out[i * 3] = p.at + p.drift * t + noise1(mixSeed(seed, i, 71), t * 0.15) * 1.2;
+    out[i * 3 + 1] = p.amp * Math.min(1, Math.max(0, noise1(mixSeed(seed, i, 73), t * p.breath) * 1.6 - 0.15));
+    out[i * 3 + 2] = p.width;
+  }
+  return out;
 }
 
 /** Each wave's size and offset at time t: they do not depend on the angle, so an outline works them out once. */
@@ -181,16 +226,30 @@ function lobeState(lobesIn: readonly Lobe[], seed: number, t: number): Float64Ar
   const out = new Float64Array(lobesIn.length * 2);
   for (let i = 0; i < lobesIn.length; i++) {
     const l = lobesIn[i] as Lobe;
-    out[i * 2] = l.amp * (0.25 + 0.75 * (0.5 + 0.5 * noise1(mixSeed(seed, i, 31), t * l.breath)));
+    out[i * 2] = l.amp * (0.45 + 0.55 * (0.5 + 0.5 * noise1(mixSeed(seed, i, 31), t * l.breath)));
     out[i * 2 + 1] = l.phase + l.speed * t + noise1(mixSeed(seed, i, 47), t * l.breath * 0.7) * 1.5;
   }
   return out;
 }
 
-function rimFrom(state: Float64Array, lobesIn: readonly Lobe[], a: number): number {
+function rimFrom(state: Float64Array, lobesIn: readonly Lobe[], a: number, pods?: Float64Array): number {
   let v = 1;
   for (let i = 0; i < lobesIn.length; i++) v += (state[i * 2] as number) * Math.sin((lobesIn[i] as Lobe).freq * a + (state[i * 2 + 1] as number));
-  return Math.max(0.55, v);
+  if (pods) {
+    for (let i = 0; i < pods.length; i += 3) {
+      const reach = pods[i + 1] as number;
+      if (reach <= 0) continue;
+      // Shortest angle to the pod's centre, then a rounded bump.
+      let da = (a - (pods[i] as number)) % (Math.PI * 2);
+      if (da > Math.PI) da -= Math.PI * 2;
+      if (da < -Math.PI) da += Math.PI * 2;
+      const x = da / (pods[i + 2] as number);
+      v += reach * Math.exp(-x * x);
+    }
+  }
+  // Deep pinches flatten out softly instead of cutting into the middle.
+  if (v < 0.6) v = 0.6 - (0.6 - v) * 0.35;
+  return Math.max(0.42, v);
 }
 
 export interface OutlineOptions {
@@ -220,9 +279,11 @@ export function cellOutline(d: CellDesign, lobesIn: readonly Lobe[], o: OutlineO
   const k = o.k ?? 1;
   const out: Pt[] = [];
   const state = lobeState(lobesIn, d.seed, o.t);
+  // Pods belong to the cell's own rim, not to the nucleus (which passes its own lobes).
+  const podsNow = lobesIn === d.lobes && d.pods.length > 0 ? podState(d.pods, d.seed, o.t) : undefined;
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2;
-    let w = k * rimFrom(state, lobesIn, a);
+    let w = k * rimFrom(state, lobesIn, a, podsNow);
     if (o.shiver) w += o.shiver * Math.sin(o.t * 13 + a * 5);
     // Moving: the back swells a little and the front narrows, like a drop being pulled along.
     w *= 1 - 0.12 * o.stretch * Math.cos(a);

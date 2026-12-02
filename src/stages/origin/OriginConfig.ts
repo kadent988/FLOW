@@ -145,6 +145,8 @@ export interface OriginConfig {
   divideShootSpeed: number;
   /** How strongly the camera zooms out as the cell grows (1 = cell stays the same size on screen, 0 = no zoom). Nutrients grow with it. */
   zoomExponent: number;
+  /** The camera's base closeness: above 1 is closer (everything bigger on screen). Owner: very slightly closer. */
+  cameraCloser: number;
   /** Only enemies within this many spawn distances of the main cell count toward the target, so the area around you stays populated as you travel. */
   enemyActiveRange: number;
   /** Every enemy divides by itself this often (random in this range of seconds), if its kind is below its cap. */
@@ -260,6 +262,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   preyCap: 220,
   divideShootSpeed: 900,
   zoomExponent: 0.8,
+  cameraCloser: 1.12,
   hunterWanderSpeed: 70,
   hunterChaseSpeed: 360,
   hunterSight: 420,

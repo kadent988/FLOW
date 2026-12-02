@@ -7,7 +7,7 @@
  *
  * Expression only: nothing here changes the rules.
  */
-import { cellOutline, drift, liquidBlob, type CellDesign, type PourDesign } from '../../core/painting/CellDesign.js';
+import { cellOutline, drift, liquidBlob, rimAt, type CellDesign, type PourDesign } from '../../core/painting/CellDesign.js';
 import type { Pt } from '../../core/painting/FishDesign.js';
 import { GRAIN, blob, grainTile, grit, makeTexture, smoothPath, type Texture } from '../../core/painting/Painter.js';
 import { ribbon } from '../../core/painting/PaintTrail.js';
@@ -271,7 +271,8 @@ function liquid(ctx: CanvasRenderingContext2D, d: CellDesign, x: number, y: numb
 function spots(ctx: CanvasRenderingContext2D, d: CellDesign, b: Body, r: number, t: number, tone: (c: Rgb) => Rgb): void {
   for (const [i, s] of d.spots.entries()) {
     const a = s.a + noise1(mixSeed(d.seed, i, 13), t * 0.15) * 0.7;
-    const p = b.place(Math.cos(a) * s.d * r * (1 - d.skinWidth), Math.sin(a) * s.d * r * (1 - d.skinWidth));
+    const reach = s.d * r * (1 - d.skinWidth) * rimAt(d.lobes, d.seed, a, t - d.slosh, d.pods);
+    const p = b.place(Math.cos(a) * reach, Math.sin(a) * reach);
     fill(ctx, liquidBlob(p.x, p.y, s.s * r, s.s * r * 0.8, mixSeed(d.seed, i, 14), t, 0.3, 7, a), tone(d.spotColour));
   }
 }
@@ -301,6 +302,8 @@ function insides(ctx: CanvasRenderingContext2D, d: CellDesign, cell: CellLike, r
   const inner = r * (1 - d.skinWidth);
   const seed = mixSeed(d.seed, cell.id);
   const lag = (cell.vx * Math.cos(o.heading) + cell.vy * Math.sin(o.heading)) * 0.012;
+  // How far the body reaches at an angle right now: parts follow the liquid so they never poke out of a pinch.
+  const rim = (a: number): number => rimAt(d.lobes, d.seed, a, t - d.slosh, d.pods);
 
   if (level >= 4) {
     // Cilia: fine, soft hairs waving round the rim (thin and curved, so they never read as a hunter's spikes).
@@ -325,7 +328,7 @@ function insides(ctx: CanvasRenderingContext2D, d: CellDesign, cell: CellLike, r
       const line: Pt[] = [];
       for (let i = 0; i <= 10; i++) {
         const a = (i / 10) * Math.PI * 1.3 + k * Math.PI + t * 0.15;
-        const dd = inner * (0.6 + 0.08 * noise1(seed + k, i * 0.5 + t * 0.4));
+        const dd = inner * rim(a) * (0.6 + 0.08 * noise1(seed + k, i * 0.5 + t * 0.4));
         line.push(b.place(Math.cos(a) * dd, Math.sin(a) * dd));
       }
       fill(ctx, ribbon(line, (i) => r * 0.05 * Math.sin((Math.PI * (i + 0.5)) / 11) * (1 + 0.4 * noise1(seed + k, i + t * 0.3))), tone(d.fold), 0.9);
@@ -335,21 +338,21 @@ function insides(ctx: CanvasRenderingContext2D, d: CellDesign, cell: CellLike, r
   if (level >= 2) {
     for (let k = 0; k < Math.max(1, Math.floor(parts / 2)); k++) {
       const q = drift(seed, 40 + k, t, 0.35, 0.65);
-      const p = b.place(Math.cos(q.a) * q.d * inner, Math.sin(q.a) * q.d * inner);
+      const p = b.place(Math.cos(q.a) * q.d * inner * rim(q.a), Math.sin(q.a) * q.d * inner * rim(q.a));
       fill(ctx, liquidBlob(p.x, p.y, r * 0.17, r * 0.15, mixSeed(seed, 41, k), t, 0.3, 8), tone(d.partB));
     }
   }
   if (level >= 1) {
     for (let k = 0; k < Math.max(2, parts); k++) {
       const q = drift(seed, 60 + k, t, 0.35, 0.75);
-      const p = b.place(Math.cos(q.a) * q.d * inner, Math.sin(q.a) * q.d * inner);
+      const p = b.place(Math.cos(q.a) * q.d * inner * rim(q.a), Math.sin(q.a) * q.d * inner * rim(q.a));
       fill(ctx, liquidBlob(p.x, p.y, r * 0.14, r * 0.07, mixSeed(seed, 61, k), t, 0.3, 8, q.a + 1), tone(d.partA));
       fill(ctx, liquidBlob(p.x, p.y, r * 0.08, r * 0.022, mixSeed(seed, 62, k), t, 0.3, 6, q.a + 1), tone(mix(d.partA, P('ink'), 0.35)));
     }
   }
   for (let k = 0; k < d.granules; k++) {
     const q = drift(seed, 80 + k, t * 1.3, 0.45, 0.85);
-    const p = b.place(Math.cos(q.a) * q.d * inner, Math.sin(q.a) * q.d * inner);
+    const p = b.place(Math.cos(q.a) * q.d * inner * rim(q.a), Math.sin(q.a) * q.d * inner * rim(q.a));
     fill(ctx, blob(p.x, p.y, r * 0.055 + 0.7 * o.scale, r * 0.045 + 0.7 * o.scale, seed + k * 3, 0.3, 6), tone(d.granule));
   }
   // The nucleus: its own small blob of liquid, lagging behind motion.

@@ -56,21 +56,21 @@ test('the outline is a liquid: it keeps changing shape over time but stays a san
       for (let t = 0; t < 30; t += 0.5) {
         const shape = [];
         for (let i = 0; i < 24; i++) {
-          const v = rimAt(d.lobes, d.seed, (i / 24) * Math.PI * 2, t);
+          const v = rimAt(d.lobes, d.seed, (i / 24) * Math.PI * 2, t, d.pods);
           lo = Math.min(lo, v);
           hi = Math.max(hi, v);
           shape.push(v);
         }
         shapes.push(shape);
       }
-      assert.ok(lo >= 0.55 && hi <= 1.8, `${role} ${seed}: rim ${lo.toFixed(2)}..${hi.toFixed(2)}`);
+      assert.ok(lo >= 0.42 && hi <= 2.4, `${role} ${seed}: rim ${lo.toFixed(2)}..${hi.toFixed(2)}`);
       // Over half a minute the shape moves clearly away from how it started.
       const diff = Math.max(...shapes.slice(6).map((sh) => Math.max(...shapes[0].map((v, i) => Math.abs(v - sh[i])))));
       assert.ok(diff > 0.07, `${role} ${seed}: shape barely changed (${diff.toFixed(3)})`);
       // And it moves smoothly: no jumps between frames a 60th of a second apart.
       for (let i = 0; i < 24; i++) {
         const a = (i / 24) * Math.PI * 2;
-        assert.ok(Math.abs(rimAt(d.lobes, d.seed, a, 5) - rimAt(d.lobes, d.seed, a, 5 + 1 / 60)) < 0.03);
+        assert.ok(Math.abs(rimAt(d.lobes, d.seed, a, 5, d.pods) - rimAt(d.lobes, d.seed, a, 5 + 1 / 60, d.pods)) < 0.04);
       }
     }
   }
@@ -82,7 +82,7 @@ test('outline points sit around the centre at about the radius, and stretch alon
   assert.equal(pts.length, 22);
   for (const p of pts) {
     const dist = Math.hypot(p.x - 100, p.y - 50);
-    assert.ok(dist > 20 * 0.5 && dist < 20 * 1.9);
+    assert.ok(dist > 20 * 0.4 && dist < 20 * 2.4);
   }
   const wide = (s) => {
     const q = cellOutline(d, d.lobes, { x: 0, y: 0, r: 20, heading: 0, stretch: s, t: 3, points: 40 });

@@ -157,6 +157,7 @@ export class OriginStage implements PlayableStage {
     this.handling = new HandlingModel(0, 0, params);
     this.handling.reset(0, 0);
     this.sim = new OriginSim(0, 0, Math.floor(Math.random() * 1e9));
+    this.zoom = this.sim.config.cameraCloser;
     this.resize(width, height);
     this.sim.reset(0, 0);
 
@@ -198,7 +199,7 @@ export class OriginStage implements PlayableStage {
     // Zoom out as the main cell grows (the cell gets much bigger in the world, a little bigger on screen).
     const c = this.sim.config;
     // The zoom only changes when you reorganize (growth between reorganizations does not move it).
-    const targetZoom = Math.min(1, Math.max(MIN_ZOOM, Math.pow(1 / (1 + c.levelGrowth * this.sim.tier), c.zoomExponent)));
+    const targetZoom = c.cameraCloser * Math.min(1, Math.max(MIN_ZOOM, Math.pow(1 / (1 + c.levelGrowth * this.sim.tier), c.zoomExponent)));
     // During the ending the camera pulls far out; otherwise it eases to the zoom for the current level.
     if (this.ending) this.zoom = Math.max(0.0005, this.endZoom * this.ending.zoomFactor());
     else this.zoom += (targetZoom - this.zoom) * (1 - Math.exp(-ZOOM_RATE * dt));
@@ -467,7 +468,7 @@ export class OriginStage implements PlayableStage {
         this.flash = 0;
         this.hurtFlash = 0;
         this.ending = null;
-        this.zoom = 1;
+        this.zoom = this.sim.config.cameraCloser;
         break;
       }
       case 'g':
