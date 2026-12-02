@@ -621,3 +621,15 @@ Owner: cap on duplicates changed to 21. `maxCells` is 22 (it includes the main c
 
 **Tested:** `npm test` 177 pass. Headless screenshots: HUNT sky with the camera held high (sun visible, clouds in front), ORIGIN in play; no page errors.
 **Not tested:** by the owner in play.
+
+### 2026-12-02 (27) — ORIGIN: balance bot check; CLAUDE.md brought up to date
+
+**Owner request:** continue with the phase.
+
+**Where Phase 2 stands:** every build step (2A–2F) is in, and ORIGIN is fully painted. The exit criteria need the owner's playtest of the whole loop; that is the remaining step.
+
+**Bot check (scratchpad script, not kept in the repo):** a simple bot steers to the nearest food or edible prey, swerves away from hunters bigger than the main cell, and reorganizes once the group has N duplicates (N = 2, 4, 7, 10, 15; seeds 1–3; up to 30 minutes each). Result: hunters ate about 15 duplicates a minute; in 2 of 3 seeds the bot never filled the first meter (25 nutrients eaten by duplicates) in 30 minutes; seed 3 finished at N = 2 and 4 in about 12–13 minutes (8 and 12 reorganizations). With N ≥ 7 it never reorganized. The bot does nothing to protect its group, so this says level 0 *may* be very hard, not that it is. **No numbers were changed** (the enemy density was set by the owner).
+
+**Docs:** CLAUDE.md section 6 rewritten to the current, owner-confirmed rules (it still described the old automatic first reorganize, ring cue and goal 400); next steps and the header updated; branch is now `main`.
+
+**Tested:** `npm test` 177 pass (no code changes).

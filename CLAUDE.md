@@ -2,7 +2,7 @@
 
 FLOW is a 2D, mouse-controlled, stage-based browser game about the progression of life, civilization, and creation. You are the project's designer-collaborator and implementer. Read this file first, then `Documents/GAME_DESIGN.md` (design source of truth), `Documents/DEVELOPMENT_ROADMAP.md` (plan), and `Documents/DEVELOPMENT_LOG.md` (what was built, tested, decided, and what is open). `Documents/CLAUDE.md` is the older project-instruction document; this file supersedes it and contains the same rules.
 
-Last updated: 2026-12-01. State: Phase 0 and 1 done, Phase 2 (ORIGIN) milestone 1 built and revised once, not yet playtested by the owner in its latest form.
+Last updated: 2026-12-02. State: Phase 0 and 1 done; Phase 2 ORIGIN fully built and painted (awaiting the owner playtest); Phase 3 HUNT milestone 1 built and painted. Work is on `main`.
 
 ---
 
@@ -133,27 +133,24 @@ Planned folders (create only when a phase needs them): `src/stages/{breathe,civi
 Owner's goal: small movements almost pinpoint and easy; fast, far movements heavier, with a little flow, never too exact.
 **Known limitation:** at extreme slider combinations the flow can ring/circle the target (turn limiter blocks straight-line reversal). Not seen near defaults; not changed to avoid altering the tuned feel.
 
-## 6. ORIGIN — current implementation (Phase 2, milestone 1, revision 1)
+## 6. ORIGIN — current rules (Phase 2, all build steps 2A–2F done)
 
-Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts` (all of these are **proposals** unless the owner said otherwise below).
+Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts`. The development log (entries 1–9 and 20–26) has the history; this is the state as of 2026-12-02.
 
-**Owner-confirmed behaviours (from playtest feedback):** small start cell; endless procedural map in every direction; reorganizing allowed only after duplicate cells have absorbed enough nutrients; on dividing both cells are half size, a reorganized cell is larger; hungry cells wander randomly (they do not lock onto food), eventually die, rejoin the group if they happen to eat, and reattach if the player gets close enough.
+**Owner-confirmed:** small start cell; endless procedural map; enemies (prey and hunters) from level 0, constantly around the player (also ahead when travelling), of many sizes, dividing fairly easily, sometimes in clumps; giants always giant on screen; reorganizing is **never automatic**; duplicates gently flash ("electrons") when it is possible; a reorganization scores **(duplicates alive)²**; the goal is **1000** points and is not shown (a small number at the bottom is allowed for now); up to **21 duplicates** (`maxCells` 22); the camera zoom changes only when you reorganize; nutrients never appear on screen; hungry duplicates wander, die, rejoin if they eat, reattach if the main cell comes close; painted look (procedural liquid cells from `?stage=cells`, three-layer pour background) replaces the old one (P shows the old one).
 
-**Mechanics as built**
-- **Endless world:** nutrients generated per 600-unit chunk from a seed (same seed → same world); chunks around every living cell stay loaded (radius 2 around the main cell, 1 around others); far chunks are dropped and regrow if revisited. Camera follows the main cell (lag rate 10/s); the pointer steers toward the world point under it. Background = endless two-layer parallax specks from a hashed grid.
-- **Size:** full-grown level-0 radius 18; main starts at growth 0.5 (13.5). A fresh cell is `minSizeFrac` 0.5 of full size and grows to full as it eats; full size grows 35% per level. After reorganizing the main cell sets growth to 0.6 at the new level (so it is larger than any earlier cell).
-- **Eating/dividing:** every cell absorbs nutrients it touches; a full cell divides (cost 6 + 1/level nutrients), both cells go to half size, up to 16 cells. Followers sit in golden-angle formation slots (spacing 2.5 radii so duplicates sweep a wide band), stretch along heading, trail at speed.
-- **Hunger (duplicates only; main never hungry):** rate by level `[0, 1/70, 1/50, 1/40, 1/35]` per s. At 0.55 a follower starts **wandering** (random walk at 120 u/s, `wanderTurn` 2.5, ignores food). Eating relieves 0.6 hunger; if hunger ≤ 0.25 it rejoins. If the main cell comes within max(110 units, 4 main radii) after the cell has wandered ≥ 2.5 s it reattaches, then cannot wander again for 6 s. At hunger 1 it starves (dying fade).
-- **Reorganize meter:** counts nutrients absorbed by non-main cells since the last reorganization. Click works only when `extraEaten ≥ 25 + 5·level` and at least one duplicate is alive. A thin ring around the main cell fills with the meter and pulses when ready (proposed cue). **First reorganization is automatic** the moment it becomes possible (teaching, proposed); slow fallback auto-reorganizes 45 s after ready.
-- **Reorganizing:** extras converge on the main cell over 0.9 s, banked += round(extraEaten × (1 + 0.1 × (cells − 1))), level++, group collapses to one larger, more complex cell (visual complexity levels 0–4: nucleus; mitochondria; vacuoles; ER ribbons; cilia + nucleolus). Complete at banked ≥ 400 (placeholder end screen: "ORIGIN prototype complete…").
-- **Expression:** membrane wobble/stretch, glow, hungry cells dim/shrink/wobble faster, dashed thinning tether lines to wandering cells, synced ready pulse, rings/flash effects, synthesized placeholder SFX (eat, divide, starve, ready, reattach, fuse start, fuse). Off-screen events are silent. Audio only starts after the first click (browser rule).
-- **Keys:** `R` restart, `G` debug text, `M` pointer marker, `H` tuning panel. Click = reorganize.
-
-**Balance so far (bot only, not a human):** a nutrient-chasing bot finishes in ~4.5–5 min (≈5 reorganizations); target is ~10 min for a human. Scripts used for this lived in `/tmp` and were not kept; recreate a simple bot against `HandlingModel` + `OriginSim` if you need to re-balance.
+**Mechanics as built (numbers are proposals unless confirmed above)**
+- Eating/dividing: cells absorb nutrients and smaller enemies (`eatRatio` 1.15); a full cell divides; followers sit in a formation behind the main cell.
+- Hunger (duplicates only): rates by level `[0, 1/56, 1/40, 1/32, 1/28]`; wandering starts at 0.4 hunger; reattach within 110 units after 2.5 s of wandering.
+- Reorganize: possible once duplicates have eaten `25 + 15·level` (the meter); a click fuses the group (0.9 s); level +1, size grows (cap `sizeLevelCap` 6), more complex cell visuals (0–4).
+- Hunters chase within 420 units; reaching the main cell halves the meter (`hurtLoss` 0.5, 3 s grace); they eat duplicates and divide after 2 meals.
+- Ending (2F): the final cell bursts into small cells that flow into HUNT's painted fish while the camera pulls far out; click continues into HUNT.
+- Camera effects (proposals): kick on divide/reorganize, shake on hurt/cell eaten/reorganize, slight pull-out at speed.
 
 ### Open ORIGIN questions
-- **The central decision is not yet meaningful:** waiting to reorganize only banks more at once and delays level-up (hunger/need rise with level); it doesn't pay extra by itself. Decide after playtest and enemies (options: stronger group-size reward, difficulty tied to group size, risk from enemies making waiting dangerous).
-- Number of cycles, nutrient types/density, whether the player can absorb smaller enemies, what happens when a larger enemy reaches the main cell, final visual cues, how easy it is to find/retrieve wandering cells off-screen.
+- **Owner playtest of the whole loop** (exit criteria): understandable without text, enjoyable, legible, stable over several cycles.
+- **Difficulty at level 0 (bot finding, 2026-12-02):** a simple food-chasing, hunter-dodging bot lost about 15 duplicates a minute to hunters and in 2 of 3 seeds never filled the first meter in 30 minutes (one seed finished in about 12–13 minutes). A human protects the group far better than this bot, so this is a warning, not a verdict.
+- Whether the squared score makes "when to reorganize" a real decision (waiting = bigger square but more cells lost).
 
 ## 7. Status
 
@@ -176,10 +173,10 @@ Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts` (all of 
 
 ## 8. Next steps (in order)
 
-1. **Owner playtest** of ORIGIN revision 1. Collect feedback on: feel of eating/dividing, camera lag while travelling fast, whether the ring cue reads without being a HUD, how easy it is to bring wandering cells back, pacing, and whether the reorganize timing decision matters.
-2. Act on feedback; tune `OriginConfig.ts` (balance with a bot, then re-check by the owner).
-3. **2E:** enemy cells ("bigger absorbs smaller", enemies can divide and may absorb the player's cells), with a gradual threat ramp across cycles (e.g. cycle 1 almost none → hunger → passive enemies → hunting/dividing enemies). Resolve the open "when to reorganize" tension alongside this.
-4. **2F:** final click-triggered reorganization → cell-to-fish transition during an outward zoom (proposed: final cell divides rapidly, small cells flow into a fish silhouette while the camera pulls back; nothing carries over into HUNT).
+1. **Owner playtest of painted ORIGIN** (whole loop, start to the fish). Collect: difficulty at level 0 (see the bot finding in section 6), whether waiting to reorganize feels like a real choice, pacing toward 1000, the camera effects, frame rate.
+2. Act on feedback; tune `OriginConfig.ts` (a balance bot lives only in the session scratchpad; recreate one against `HandlingModel` + `OriginSim` if needed).
+3. HUNT: abilities and upgrades beyond burst, the ending (design questions for the owner, one at a time).
+4. Earth globe technical spike (Canvas 2D first; ask before any library).
 5. Meet ORIGIN's exit criteria (loop understandable without text, enjoyable, legible, stable over several cycles) **before** extensive work on later stages.
 6. Run the **Earth globe technical spike** (Canvas 2D vs WebGL); discuss and get approval before adopting any library. Can run alongside Phase 3.
 7. Then Phase 3 HUNT → 4 BREATHE → 5 CIVILIZATION → 6 EXPANSION → 7 ALONE → 8 integration/polish (shared transition pattern, identical handling everywhere, consistent feedback language, final music, pacing to target lengths, performance, accessibility options such as sensitivity and effect controls, full playtest).
