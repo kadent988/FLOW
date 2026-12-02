@@ -2,6 +2,7 @@ import { AudioManager } from './core/audio/AudioManager.js';
 import { installErrorHandling, reportError } from './core/errors/ErrorHandler.js';
 import { MouseInput } from './core/input/MouseInput.js';
 import { Renderer } from './core/rendering/Renderer.js';
+import { ResolutionGovernor } from './core/rendering/ResolutionGovernor.js';
 import { HuntStage } from './stages/hunt/HuntStage.js';
 import { OriginStage, loadCameraSettings } from './stages/origin/OriginStage.js';
 import { FishDesigner } from './stages/painter/FishDesigner.js';
@@ -98,6 +99,7 @@ function start(): void {
     snap.height = canvas.height;
     snap.getContext('2d')?.drawImage(canvas, 0, 0);
     fade = { image: snap, t: 0 };
+    governor.reset();
     stage.dispose?.();
     stage = makeStage(id);
     afterCreate?.(stage);
@@ -115,13 +117,19 @@ function start(): void {
 
   let last = performance.now();
   let running = true;
+  // Lowers the resolution while frames are being dropped (proposal; shown next to the fps).
+  const governor = new ResolutionGovernor();
+  window.addEventListener('resize', () => governor.reset());
+  document.addEventListener('visibilitychange', () => governor.reset());
   const frame = (now: number) => {
     if (!running) return;
     const dt = Math.min(MAX_FRAME_SECONDS, (now - last) / 1000);
+    const scale = governor.frame((now - last) / 1000);
+    if (scale !== null) renderer.setResolutionScale(scale);
     last = now;
     fpsFrames++;
     if (now - fpsStart >= 500) {
-      fpsLabel.textContent = `${Math.round((fpsFrames * 1000) / (now - fpsStart))} fps`;
+      fpsLabel.textContent = `${Math.round((fpsFrames * 1000) / (now - fpsStart))} fps${renderer.resolutionScale < 1 ? ` · ${Math.round(renderer.resolutionScale * 100)}% res` : ''}`;
       fpsFrames = 0;
       fpsStart = now;
     }

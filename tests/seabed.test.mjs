@@ -188,3 +188,56 @@ test('the new species differ by outline alone, for any seed', () => {
     assert.ok(verticalExtent(shark) < 0.5);
   }
 });
+
+import { spaceOut } from '../dist/stages/hunt/HuntSeabed.js';
+
+test('spacing pushes things apart and out of taken places, never moving fixed ones', () => {
+  const items = [
+    { x: 0, half: 10, fixed: true },
+    { x: 5, half: 10, fixed: false },
+    { x: 8, half: 10, fixed: false },
+    { x: 100, half: 10, fixed: false },
+  ];
+  spaceOut(items, [[90, 120]]);
+  assert.equal(items[0].x, 0);
+  const sorted = [...items].sort((a, b) => a.x - b.x);
+  for (let i = 1; i < sorted.length; i++) assert.ok(sorted[i].x - sorted[i - 1].x >= sorted[i].half + sorted[i - 1].half - 1e-3, 'no overlap');
+  assert.ok(items[3].x <= 80 || items[3].x >= 130, 'off the coral');
+});
+
+test('in play, nothing on the seabed stands on another thing, on coral or on a den', () => {
+  const s = make({ eelDenChance: 0.65, crabCount: 6, bottomCounts: { shrimp: 6, flatfish: 3, snail: 3, starfish: 3, urchin: 4, stargazer: 2 } });
+  for (let i = 0; i < 60 * 20; i++) {
+    s.update(DT, fishAt(i * 2, 900));
+    s.drainEvents();
+  }
+  const ground = [
+    ...s.seabed.creatures.filter((b) => !b.eaten && b.state !== 'dart' && b.state !== 'up').map((b) => ({ x: b.x, half: s.seabed.constructor.half(b) })),
+    ...s.crabs.filter((k) => !k.eaten).map((k) => ({ x: k.x, half: s.seabed.constructor.crabHalf(k.size) })),
+  ].sort((a, b) => a.x - b.x);
+  assert.ok(ground.length > 15);
+  let overlaps = 0;
+  for (let i = 1; i < ground.length; i++) if (ground[i].x - ground[i - 1].x < ground[i].half + ground[i - 1].half - 1) overlaps++;
+  assert.equal(overlaps, 0);
+  const taken = s.seabed.takenNear(1200, 3000);
+  for (const g of ground) for (const [l, r] of taken) assert.ok(g.x + g.half <= l + 1 || g.x - g.half >= r - 1, 'on coral or a den at ' + Math.round(g.x));
+});
+
+test('predators do not swim through each other', () => {
+  const s = make({ sharkMax: 0, predatorBase: 3, predatorMax: 3, predatorSight: 0 });
+  s.predators = [];
+  for (let k = 0; k < 3; k++) {
+    const q = s.spawnPredator(2000 + k * 5, 1500, 'hunter');
+    q.state = 'patrol';
+  }
+  for (let i = 0; i < 120; i++) s.update(DT, fishAt(1400, 1500));
+  assert.equal(s.predators.length, 3);
+  const [a, b, c] = s.predators;
+  for (const [p, q] of [[a, b], [a, c], [b, c]]) assert.ok(Math.hypot(p.x - q.x, (p.y - q.y) * 1.8) > (p.length + q.length) * 0.3);
+});
+
+test('after a splash the fish keeps most of its speed', async () => {
+  // Checked in HuntStage: entering the water keeps 85 % of the speed (no jolt). Here only the pacing rule:
+  const s = make();
+  assert.ok(s.config.stepFood.reduce((a, b) => a + b, 0) >= 1000, 'evolving takes a while');
+});

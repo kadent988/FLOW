@@ -188,7 +188,8 @@ test('schools come in several kinds, each with its own food value', () => {
 });
 
 test('crabs walk on the seabed, flee from the fish, and are worth eating', () => {
-  const s = makeSim({ preyCount: 0, predatorBase: 0, predatorPerStep: 0, crabCount: 0 });
+  const s = makeSim({ preyCount: 0, predatorBase: 0, predatorPerStep: 0, crabCount: 0, sharkMax: 0, eelDenChance: 0, bottomCounts: { shrimp: 0, flatfish: 0, snail: 0, starfish: 0, urchin: 0, stargazer: 0 } });
+  s.seabed.coralIn = () => null; // open ground, nothing in the way
   const crab = s.spawnCrab(false, 300);
   for (let i = 0; i < 120; i++) {
     s.update(1 / 60, { ...FISH, x: -1200 });

@@ -9,21 +9,21 @@
  * multiplies the current globalAlpha, because the ending fades the ocean out.
  */
 import type { Pt } from '../../core/painting/FishDesign.js';
-import { GRAIN, applyGrain, blob, grainTile, makeTexture, paintCoral, pull, smoothPath, solid, type Texture } from '../../core/painting/Painter.js';
+import { GRAIN, applyGrain, blob, makeTexture, paintCoral, pull, smoothPath, solid, type Texture } from '../../core/painting/Painter.js';
 import { ribbon } from '../../core/painting/PaintTrail.js';
-import { PAINT, glossLight, mix, rgba, richShade, type PaintName, type Rgb } from '../../core/painting/Palette.js';
+import { PAINT, desaturate, glossLight, mix, rgba, richShade, type PaintName, type Rgb } from '../../core/painting/Palette.js';
 import { Rng, mixSeed, noise1 } from '../../core/painting/Random.js';
 import { hash2, maxWave, sandAt, type OceanFrame } from './OceanRenderer.js';
 
 /** Water from the surface down. */
 const WATER: readonly [number, Rgb][] = [
-  [0, [17, 104, 116]],
-  [0.1, [13, 80, 102]],
-  [0.35, [11, 56, 88]],
-  [0.7, [10, 38, 70]],
-  [1, [8, 27, 54]],
+  [0, [14, 88, 100]],
+  [0.1, [11, 66, 86]],
+  [0.35, [9, 45, 72]],
+  [0.7, [8, 30, 56]],
+  [1, [6, 20, 42]],
 ];
-const DEEP: Rgb = [8, 27, 54];
+const DEEP: Rgb = [6, 20, 42];
 
 const P = (n: PaintName): Rgb => [...PAINT[n]] as Rgb;
 
@@ -39,16 +39,6 @@ function waterColour(y: number): Rgb {
     if (y <= b) return mix(ca, cb, Math.max(0, (y - a) / (b - a)));
   }
   return DEEP;
-}
-
-const grainCache = new WeakMap<CanvasRenderingContext2D, CanvasPattern | null>();
-function grainPattern(ctx: CanvasRenderingContext2D): CanvasPattern | null {
-  let p = grainCache.get(ctx);
-  if (p === undefined) {
-    p = ctx.createPattern(grainTile(), 'repeat');
-    grainCache.set(ctx, p);
-  }
-  return p;
 }
 
 /** Textures painted once. Sizes are in screen units; `u` decides how sharp they need to be. */
@@ -161,44 +151,6 @@ export function paintedSky(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
 
 // --- Water ---------------------------------------------------------------------------------------
 
-const WASH = 1100;
-
-/** A see-through tile of broad brush strokes, lighter and darker than the water under it. */
-function washTile(u: number): Texture {
-  return bake('wash', u, (res) => {
-    const { tex, ctx } = makeTexture(WASH, WASH, whole(WASH, res * 0.6));
-    const r = new Rng(771);
-    for (let i = 0; i < 150; i++) {
-      const x = r.float() * WASH;
-      const y = r.float() * WASH;
-      const len = r.range(110, 420);
-      const h = r.range(8, 46);
-      const lean = r.wobble() * 60;
-      const light = r.chance(0.5);
-      const c: Rgb = light ? r.pick([[40, 150, 170], [60, 110, 200], [30, 170, 150]] as Rgb[]) : [4, 10, 34];
-      const a = light ? r.range(0.05, 0.13) : r.range(0.08, 0.2);
-      for (const dy of [-WASH, 0, WASH]) {
-        if (y + dy < -140 || y + dy > WASH + 140) continue;
-        wrapped(WASH, (dx) => {
-          if (x + dx > WASH || x + dx + len < 0) return;
-          pull(ctx, [0, 0.25, 0.5, 0.75, 1].map((k) => ({ x: x + dx + len * k, y: y + dy + lean * k + 24 * noise1(i, k * 3) })), h, c, 600 + i, a);
-        });
-      }
-    }
-    return tex;
-  });
-}
-
-let washFor: Texture | null = null;
-let washFill: CanvasPattern | null = null;
-function washPattern(ctx: CanvasRenderingContext2D, t: Texture): CanvasPattern | null {
-  if (washFor !== t) {
-    washFor = t;
-    washFill = ctx.createPattern(t.canvas, 'repeat');
-  }
-  return washFill;
-}
-
 /** Is x (pixels) on top of an eel's den? */
 function onDen(o: OceanFrame, x: number): boolean {
   return (o.dens ?? []).some((d) => Math.abs(d - x) < 135 * o.u);
@@ -227,29 +179,16 @@ export function paintedWater(ctx: CanvasRenderingContext2D, o: OceanFrame): void
   ctx.fill();
   if (wide(o)) return;
 
-  const top = Math.max(v.y0, maxWave(u));
-  const t = washTile(u);
-  const w = WASH * u;
-  const sx = o.camX * 0.72 + o.time * 4 * u;
-  const sy = v.y0 * 0.45;
-  // As a repeating pattern, so the tiles meet without visible lines.
-  const wash = washPattern(ctx, t);
-  if (wash && bottom > top) {
-    const k = w / t.canvas.width;
-    wash.setTransform(new DOMMatrix([k, 0, 0, k, sx, sy]));
-    ctx.fillStyle = wash;
-    ctx.fillRect(v.x0, top, v.x1 - v.x0, bottom - top);
-  }
   if (v.y0 > o.depth * 0.75) return;
 
   // A few broad blades of light from above: barely there at first, clear at the top step.
-  const cell = 520 * u;
+  const cell = 640 * u;
   for (let i = Math.floor((v.x0 - 900 * u) / cell); i <= Math.ceil(v.x1 / cell); i++) {
-    if (hash2(i, 3, 141) < 0.45) continue;
+    if (hash2(i, 3, 141) < 0.55) continue;
     const x = (i + hash2(i, 3, 142)) * cell + Math.sin(o.time * 0.16 + i) * 50 * u;
     const bw = (60 + 130 * hash2(i, 3, 143)) * u;
     const len = o.depth * (0.3 + 0.4 * hash2(i, 3, 144));
-    ctx.fillStyle = `rgba(120, 225, 215, ${(0.035 + 0.06 * o.bright) * (0.7 + 0.3 * Math.sin(o.time * 0.4 + i * 2))})`;
+    ctx.fillStyle = `rgba(120, 225, 215, ${(0.025 + 0.06 * o.bright) * (0.7 + 0.3 * Math.sin(o.time * 0.4 + i * 2))})`;
     ctx.beginPath();
     smoothPath(ctx, [
       { x, y: 10 * u, sharp: true },
@@ -268,9 +207,10 @@ const REF_W = 1400;
 const REF_H = 300;
 
 /** Ragged sideways diamonds of reflected light: crowded and pale at the top, sparse and dark below. */
-function reflectionTile(u: number, layer: number): Texture {
-  return bake(`reflect${layer}`, u, (res) => {
+function reflectionTile(u: number): Texture {
+  return bake('reflect', u, (res) => {
     const { tex, ctx } = makeTexture(REF_W, REF_H, whole(REF_W, res));
+    for (const layer of [0, 1]) {
     const r = new Rng(5150 + layer * 17);
     const near: Rgb[] = layer === 0 ? [[38, 150, 146], [24, 128, 130], [30, 112, 150], [58, 170, 150]] : [P('cream'), [255, 190, 206], [120, 222, 200], [86, 190, 170], [250, 226, 170]];
     const n = layer === 0 ? 120 : 78;
@@ -302,6 +242,7 @@ function reflectionTile(u: number, layer: number): Texture {
         }
       });
     }
+    }
     applyGrain(ctx, REF_W, REF_H, GRAIN * 0.8);
     return tex;
   });
@@ -313,11 +254,11 @@ export function paintedReflections(ctx: CanvasRenderingContext2D, o: OceanFrame)
   const u = o.u;
   if (v.y0 > (REF_H + 80) * u || wide(o)) return;
   ctx.save();
-  for (const layer of [0, 1]) {
-    const t = reflectionTile(u, layer);
-    const drift = (layer === 0 ? 7 : -13) * o.time;
-    const strip = 28;
-    const hgt = REF_H * (layer === 0 ? 1 : 0.8 + 0.25 * o.bright);
+  {
+    const t = reflectionTile(u);
+    const drift = 8 * o.time;
+    const strip = 80;
+    const hgt = REF_H;
     const i0 = Math.floor(v.x0 / u / strip);
     const i1 = Math.ceil(v.x1 / u / strip);
     for (let i = i0; i < i1; i++) {
@@ -326,7 +267,7 @@ export function paintedReflections(ctx: CanvasRenderingContext2D, o: OceanFrame)
       if (sx < 0) sx += REF_W;
       const ya = o.surface(x * u) + 2 * u;
       const yb = o.surface((x + strip) * u) + 2 * u;
-      const w = strip + 0.8;
+      const w = strip + 1.5;
       ctx.save();
       ctx.transform(1, (yb - ya) / (strip * u), 0, 1, x * u, ya);
       const first = Math.min(w, t.canvas.width / t.res - sx);
@@ -420,8 +361,8 @@ function mound(ctx: CanvasRenderingContext2D, i: number, row: number, sand: (x: 
   const rx = r.range(140, 260) * (1 + row * 0.1);
   const ry = r.range(90, 190) * (1 + row * 0.12);
   const top = sand(cx) - 34 + row * 125 + r.wobble() * 26;
-  const dim = Math.min(0.9, 0.24 + row * 0.18);
-  const shade = (n: PaintName): Rgb => mix(P(n), DEEP, dim);
+  const dim = Math.min(0.92, 0.5 + row * 0.14);
+  const shade = (n: PaintName): Rgb => mix(desaturate(P(n), 0.3), DEEP, dim);
   const seed = r.int(0, 1e6);
   const dome = (k: number, dx = 0, sd = 0): Pt[] => {
     const out: Pt[] = [];
@@ -505,7 +446,7 @@ function paintChunk(o: OceanFrame, index: number): { tex: Texture; top: number; 
   const i1 = Math.ceil((x0 + CHUNK) / 14) + 2;
   const line: Pt[] = [];
   for (let i = i0; i <= i1; i++) line.push({ x: i * 14, y: sand(i * 14) + 2 });
-  ctx.fillStyle = rgba(mix(P('cream'), DEEP, 0.12), 1);
+  ctx.fillStyle = rgba(mix(P('cream'), DEEP, 0.42), 1);
   ctx.beginPath();
   smoothPath(ctx, ribbon(line, (i) => Math.max(0.2, 4.5 + 8 * noise1(88, (i + i0) * 0.21))));
   ctx.fill();
@@ -599,7 +540,7 @@ function weed(ctx: CanvasRenderingContext2D, o: OceanFrame, x: number, y: number
   ctx.fill();
 }
 
-const KELP: Rgb[] = [[22, 150, 90], [70, 168, 60], [14, 122, 104], [132, 186, 48], [30, 104, 66]];
+const KELP: Rgb[] = [[22, 150, 90], [70, 168, 60], [14, 122, 104], [132, 186, 48], [30, 104, 66]].map((c) => mix(c as Rgb, DEEP, 0.42));
 
 export function paintedKelp(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
   if (wide(o)) return;
@@ -677,25 +618,37 @@ function fanCoral(seed: number, res: number): Texture {
   return tex;
 }
 
+/** Darken a baked texture toward the deep water, so it sits behind the creatures. */
+function pushBack(t: Texture, amount: number): Texture {
+  const c = t.canvas.getContext('2d');
+  if (!c) return t;
+  c.save();
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.globalCompositeOperation = 'source-atop';
+  c.fillStyle = rgba(DEEP, amount);
+  c.fillRect(0, 0, t.canvas.width, t.canvas.height);
+  c.restore();
+  return t;
+}
+
 export function paintedCoral(ctx: CanvasRenderingContext2D, o: OceanFrame, seed: number): void {
   const v = o.view;
   const u = o.u;
   if (v.y1 < o.depth - 1000 * u || wide(o)) return;
-  const cell = 115 * u;
+  if (!o.coralIn || !o.reefCell) return;
+  const cell = o.reefCell;
   for (let i = Math.floor(v.x0 / cell) - 2; i <= Math.ceil(v.x1 / cell) + 2; i++) {
-    const reef = Math.sin(i * 0.19) * 0.5 + 0.5;
-    if (hash2(i, 2, 191) > 0.18 + 0.6 * reef) continue;
-    const x = (i + hash2(i, 2, 192)) * cell;
+    const spot = o.coralIn(i);
+    if (!spot) continue;
+    const x = spot.x;
     const y = sandAt(o, x) + 9 * u;
-    if (onDen(o, x)) continue;
     if (y < v.y0 - 250 * u) continue;
-    const k = Math.floor(hash2(i, 2, 193) * 4);
-    const kind = hash2(i, 2, 194);
-    const t = bake(`coral:${seed}:${kind < 0.5 ? 'f' : kind < 0.75 ? 'l' : 'b'}${k}`, u, (res) => (kind < 0.5 ? fingerCoral(seed + k, res) : kind < 0.75 ? fanCoral(seed + k, res) : paintCoral(seed + k, 220)));
-    const s = (75 + 120 * hash2(i, 2, 195)) * u;
+    const { k, kind } = spot;
+    const t = bake(`coral:${seed}:${kind < 0.5 ? 'f' : kind < 0.75 ? 'l' : 'b'}${k}`, u, (res) => pushBack(kind < 0.5 ? fingerCoral(seed + k, res) : kind < 0.75 ? fanCoral(seed + k, res) : paintCoral(seed + k, 220), 0.32));
+    const s = spot.size;
     ctx.save();
     ctx.translate(x, y);
-    ctx.transform(hash2(i, 2, 196) < 0.5 ? -1 : 1, 0, Math.sin(o.time * 0.6 + i) * 0.03, 1, 0, 0);
+    ctx.transform(spot.flip ? -1 : 1, 0, Math.sin(o.time * 0.6 + i) * 0.03, 1, 0, 0);
     ctx.drawImage(t.canvas, -s / 2, -s, s, s);
     ctx.restore();
   }
@@ -708,9 +661,9 @@ export function paintedGrass(ctx: CanvasRenderingContext2D, o: OceanFrame): void
   if (v.y1 < o.depth - 900 * u || wide(o)) return;
   const cell = 62 * u;
   for (const [c, k] of [
-    [[20, 128, 96] as Rgb, 201],
-    [[146, 190, 50] as Rgb, 202],
-    [[226, 110, 150] as Rgb, 203],
+    [mix([20, 128, 96], DEEP, 0.35), 201],
+    [mix([146, 190, 50], DEEP, 0.45), 202],
+    [mix([226, 110, 150], DEEP, 0.45), 203],
   ] as [Rgb, number][]) {
     ctx.fillStyle = rgba(c, 1);
     ctx.beginPath();
@@ -802,16 +755,6 @@ export function paintedJellyfish(ctx: CanvasRenderingContext2D, o: OceanFrame): 
   }
 }
 
-/** Grain over plain water colour, very lightly, so nothing on screen is perfectly smooth. Screen space. */
-export function paintedFinish(ctx: CanvasRenderingContext2D, w: number, h: number): void {
-  const g = grainPattern(ctx);
-  if (!g) return;
-  ctx.save();
-  ctx.globalAlpha *= 0.1;
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, w, h);
-  ctx.restore();
-}
 
 // --- Dens ----------------------------------------------------------------------------------------------------
 

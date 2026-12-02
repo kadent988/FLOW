@@ -11,12 +11,11 @@ import { STARGAZER_TAIL } from '../../core/painting/Creatures.js';
 import { drawBent, simpleSpine, smoothPath, type Spine, type Texture } from '../../core/painting/Painter.js';
 import { ribbon } from '../../core/painting/PaintTrail.js';
 import { HuntSim, type Crab, type HuntEvent, type Predator, type Prey } from './HuntSim.js';
-import type { BottomCreature, Eel } from './HuntSeabed.js';
+import { REEF_CELL, type BottomCreature, type Eel } from './HuntSeabed.js';
 import {
   drawDen,
   paintedCoral,
   paintedFar,
-  paintedFinish,
   paintedGrass,
   paintedJellyfish,
   paintedKelp,
@@ -337,9 +336,13 @@ export class HuntStage implements PlayableStage {
       // Breaking the surface: a leap.
       if (s.y < this.surface(s.x)) {
         if (diving) {
-          // A ripple passed over it: stay under.
-          s.y = this.surface(s.x) + 1;
-          s.vy = Math.max(0, s.vy);
+          // Just back in: the splash's own ripple must not drag it about. Only the regular waves keep it
+          // under, and gently.
+          const calm = surfaceAt(s.x, this.time, this.uiScale) + 2 * this.uiScale;
+          if (s.y < calm) {
+            s.y += (calm - s.y) * Math.min(1, dt * 20);
+            s.vy = Math.max(0, s.vy);
+          }
         } else this.leap(vx, vy, worldScale);
       }
     }
@@ -462,9 +465,9 @@ export class HuntStage implements PlayableStage {
     this.airborne = false;
     const surface = this.surface(s.x);
     s.y = surface + 1;
-    // Some speed is lost hitting the water; the handling carries on from there.
-    s.vx = this.airVx * 0.6;
-    s.vy = this.airVy * 0.6;
+    // A little speed is lost hitting the water; the handling carries on from there without a jolt.
+    s.vx = this.airVx * 0.85;
+    s.vy = this.airVy * 0.85;
     this.sinceSplash = 0;
     this.diveDir = Math.abs(this.airVx) > 20 * this.uiScale ? Math.sign(this.airVx) : this.diveDir;
     this.splash(s.x, surface, Math.hypot(this.airVx, this.airVy) / this.handling.scale);
@@ -515,7 +518,7 @@ export class HuntStage implements PlayableStage {
   private updateTrails(dt: number, effort: number): void {
     const sim = this.sim;
     // Out of the water the brush is lifted.
-    this.playerTrail.update(this.fish.tail, sim.fishLength, this.airborne || this.ending ? 0 : effort, dt);
+    this.playerTrail.update(this.fish.tail, sim.fishLength, this.airborne || this.ending || this.sinceSplash < 0.35 ? 0 : effort, dt);
     const live = new Set<number>();
     const of = (id: number, small: boolean): FishTrail => {
       live.add(id);
@@ -672,6 +675,8 @@ export class HuntStage implements PlayableStage {
       quality: this.quality,
       pushers: this.pushers,
       dens: this.sim.seabed.eels.map((e) => e.x),
+      coralIn: (i) => this.sim.seabed.coralIn(i),
+      reefCell: REEF_CELL * scale,
     };
     if (planet < 1) {
       ctx.save();
@@ -736,8 +741,7 @@ export class HuntStage implements PlayableStage {
 
     if (planet < 1) {
       // Darker corners, and a little darker overall the deeper the camera is.
-      if (this.painted) paintedFinish(ctx, width, height);
-      drawVignette(ctx, width, height, Math.min(1, Math.max(0, this.camY / this.sim.depth)) * (1 - planet) * (this.painted ? 0.2 : 1));
+      if (!this.painted) drawVignette(ctx, width, height, Math.min(1, Math.max(0, this.camY / this.sim.depth)) * (1 - planet));
     }
     if (this.hurt > 0) {
       const g = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.35, width / 2, height / 2, Math.max(width, height) * 0.75);

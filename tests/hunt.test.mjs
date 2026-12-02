@@ -168,6 +168,7 @@ test('regressing at the first step loses progress but no step', () => {
 test('the top step is announced once and the fish stops evolving there', () => {
   const s = makeSim();
   s.step = s.topStep - 1;
+  s.food = s.foodNeeded - 6;
   const events = [];
   for (let i = 0; i < 40; i++) {
     preyAtMouth(s);

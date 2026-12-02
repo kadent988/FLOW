@@ -494,3 +494,30 @@ Owner: cap on duplicates changed to 21. `maxCells` is 22 (it includes the main c
 - **HUNT is far too fast.** A simple bot that swims straight at the nearest prey reaches the top step in 8–13 s, with or without the new dangers (the target for the stage is about 15 min). A person will be slower, but the food needed per step is clearly too low, and sharks and groupers hardly get time to matter. Not changed; needs a decision.
 - The designer still shows the older leafy kelp; HUNT's ribbon kelp does not use the kelp seed. The coral seed is used.
 - The painted planet in the ending is still the old smooth one.
+
+### 2026-12-02 (19) — HUNT: speed, darker and simpler ocean, spacing on the seabed, smoother splash, slower evolution (branch )
+
+**Owner requests:** slow evolution down; the game runs at about 17 fps on the owner's machine, aim for 100+; background slightly darker and simpler; creatures on the seabed easier to see, with everything else pushed into the background; no enemies on top of each other or on decorations; a small glitch right after falling back into the water.
+
+**Speed (implemented, measured headless only)**
+- Measured with Chrome's software renderer, which is the closest stand-in for a machine where drawing is slow. One HUNT frame took about 17 ms to draw at 1x before (the water's brush texture ~8 ms, surface reflections ~5 ms, screen-wide grain ~2.4 ms, vignette ~2 ms). Now about 7 ms for the ocean and 10 ms with a busy scene.
+- Removed the brush-wash texture over the water, the screen-wide grain, and the painted mode's vignette. Merged the two reflection layers into one, drawn in wider strips. Bent fish use fewer slices when they are small on screen.
+- **Automatic resolution (proposal):** when frames are being dropped, the canvas resolution drops in steps (85 %, 72 %, 60 %, 50 %) and climbs back when there is room. The fps label shows e.g. "60 fps · 72% res". Sharpness on very high-DPI screens is now capped at 2x. Files:  (pure, tested), .
+- Not known: the owner's real frame rate. If it is still low, Chrome may be drawing without the graphics card (check chrome://gpu, or Settings → System → use graphics acceleration).
+
+**Look (my choices, proposals):** the water is darker. The painted mounds, kelp, grass and coral are darkened and less saturated so they sit behind the creatures, which keep their full colour. Coral is less dense.
+
+**Spacing (implemented):** coral placement is now part of the rules (), so the drawing and the rules agree. Creatures and crabs appear only where there is room, never on coral or a den. When they meet they are pushed apart; a walker turns round. Urchins and stargazers never move. Predators in open water are eased apart (a lunge is never pushed). Fewer things on the bottom: shrimp 6, snails 3, starfish 3, urchins 4, crabs 6.
+
+**Splash glitch (implemented):** measured cause: on entering the water the fish lost 40 % of its speed at once, then sped up again within 0.1 s. It was also dragged along by the dip of its own splash ripple, and its paint trail restarted while the tail was still in the air. Now it keeps 85 % of its speed, only the regular waves keep it under (gently), and the trail starts 0.35 s after entry. The speed now changes smoothly (logged frame by frame).
+
+**Evolution (implemented, numbers are proposals):** food per step 10/14/18/24 → 150/250/350/450; prey around the fish 70 → 45. The bot (swims straight at the nearest prey) now reaches the top step in 3.2–4.3 min (was 8–13 s); a person should take noticeably longer. Target for the stage is about 15 min.
+
+**Tested:** Unknown command: "test"
+
+
+Did you mean this?
+  npm test # Test a package
+To see a list of supported npm commands, run:
+  npm help 170 pass (new: spacing rules, nothing on the seabed overlapping after 20 s of play, predators kept apart, the resolution steps, evolution takes a while). Headless screenshots of surface, mid-water and seabed; ending zoom-out at 100 fps; no page errors.
+**Not tested:** the frame rate and feel on the owner's machine; whether the splash now looks smooth; real pacing with a person playing.

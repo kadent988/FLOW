@@ -42,6 +42,10 @@ export interface OceanFrame {
   quality: number;
   /** Eel dens in view (x, pixels): nothing grows on top of them. */
   dens?: number[];
+  /** The coral in a seabed cell (pixels), shared with the rules so creatures keep off it. */
+  coralIn?: (i: number) => { x: number; size: number; k: number; kind: number; flip: boolean } | null;
+  /** Width of a coral cell (pixels). */
+  reefCell?: number;
 }
 
 export function hash2(ix: number, iy: number, k: number): number {

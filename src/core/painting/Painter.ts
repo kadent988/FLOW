@@ -526,17 +526,14 @@ export interface Spine {
  * the fish deeper (or thinner) without changing its length.
  */
 export function drawBent(ctx: CanvasRenderingContext2D, tex: Texture, spine: Spine, alpha = 1, subdivide = 3, thick = 1): void {
-  const pts = subdivide > 1 ? smoothSpine(spine.pts, subdivide) : spine.pts;
+  if (spine.pts.length < 2 || alpha <= 0.01) return;
+  // Slices are kept at least about 16 device pixels long: small or distant fish use fewer of them.
+  const m = ctx.getTransform();
+  const px = Math.hypot(m.a, m.b) || 1;
+  const { pts, cum } = resample(subdivide > 1 ? smoothSpine(spine.pts, subdivide) : spine.pts, 16 / px);
   const n = pts.length;
-  if (n < 2 || alpha <= 0.01) return;
-  const cum = [0];
-  for (let i = 1; i < n; i++) {
-    const a = pts[i - 1] as Pt;
-    const b = pts[i] as Pt;
-    cum.push((cum[i - 1] as number) + Math.hypot(a.x - b.x, a.y - b.y));
-  }
   const total = cum[n - 1] as number;
-  if (total <= 0) return;
+  if (n < 2 || total <= 0) return;
   const k = total / tex.w; // world units per texture unit
   const res = tex.res;
   // Where the spine turns sharply, slices overlap more so the outside of the bend does not open up.
@@ -569,6 +566,30 @@ export function drawBent(ctx: CanvasRenderingContext2D, tex: Texture, spine: Spi
     ctx.restore();
   }
   ctx.restore();
+}
+
+/** Points along a line no closer than `minStep` (except the ends), with their distance along it. */
+function resample(pts: Pt[], minStep: number): { pts: Pt[]; cum: number[] } {
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push((cum[i - 1] as number) + Math.hypot((pts[i] as Pt).x - (pts[i - 1] as Pt).x, (pts[i] as Pt).y - (pts[i - 1] as Pt).y));
+  const total = cum[cum.length - 1] as number;
+  const want = Math.max(2, Math.min(pts.length, Math.floor(total / minStep) + 1));
+  if (want >= pts.length) return { pts, cum };
+  const out: Pt[] = [pts[0] as Pt];
+  const outCum = [0];
+  let j = 1;
+  for (let k = 1; k < want - 1; k++) {
+    const d = (total * k) / (want - 1);
+    while (j < pts.length - 1 && (cum[j] as number) < d) j++;
+    const a = pts[j - 1] as Pt;
+    const b = pts[j] as Pt;
+    const t = ((d - (cum[j - 1] as number)) / ((cum[j] as number) - (cum[j - 1] as number) || 1));
+    out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+    outCum.push(d);
+  }
+  out.push(pts[pts.length - 1] as Pt);
+  outCum.push(total);
+  return { pts: out, cum: outCum };
 }
 
 /** Catmull-Rom points between the spine joints, so slices turn in small steps (no gaps on curves). */

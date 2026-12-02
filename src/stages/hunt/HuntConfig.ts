@@ -188,7 +188,7 @@ export interface HuntConfig {
 export const DEFAULT_HUNT: Readonly<HuntConfig> = {
   fishLength: 90,
   lengthPerStep: 0.25,
-  stepFood: [10, 14, 18, 24],
+  stepFood: [150, 250, 350, 450],
   mouthReach: 0.12,
 
   burstUnlockStep: 1,
@@ -205,7 +205,7 @@ export const DEFAULT_HUNT: Readonly<HuntConfig> = {
   recoveryTime: 4,
   regressKeep: 0.25,
 
-  preyCount: 70,
+  preyCount: 45,
   schoolSize: [6, 14],
   preyLength: [0.18, 0.3],
   preyGrowthPerStep: 0.15,
@@ -222,7 +222,7 @@ export const DEFAULT_HUNT: Readonly<HuntConfig> = {
     { kind: 'seahorse', weight: 1, length: [0.42, 0.52], school: [1, 2], food: 3, flee: 0.3, heal: 0.3, cruise: 0.15, low: true },
   ],
 
-  crabCount: 8,
+  crabCount: 6,
   crabSize: [0.38, 0.55],
   crabSpeed: 40,
   crabFleeRange: 220,
@@ -263,7 +263,7 @@ export const DEFAULT_HUNT: Readonly<HuntConfig> = {
   eelRest: 2.2,
   eelDamage: 0.3,
 
-  bottomCounts: { shrimp: 9, flatfish: 3, snail: 4, starfish: 4, urchin: 5, stargazer: 2 },
+  bottomCounts: { shrimp: 6, flatfish: 3, snail: 3, starfish: 3, urchin: 4, stargazer: 2 },
   bottomSize: { shrimp: [0.3, 0.4], flatfish: [0.75, 0.95], snail: [0.36, 0.5], starfish: [0.36, 0.55], urchin: [0.42, 0.66], stargazer: [0.9, 1.15] },
   shrimpFlickRange: 170,
   shrimpFood: 1,

@@ -349,7 +349,7 @@ export class HuntSim {
     this.updateCrabs(dt, fish);
     const airborne = this.isAirborne(fish);
     const far = (this.config.despawnFactor * this.viewHalfW * this.scale) / Math.max(0.2, this.viewZoom);
-    this.seabed.update(dt, { x: fish.x, y: fish.y, vx: fish.vx, vy: fish.vy, heading: fish.heading, length: this.fishLength, vulnerable: !airborne && this.recovery <= 0, airborne }, far * 0.95, this.seabedFresh);
+    this.seabed.update(dt, { x: fish.x, y: fish.y, vx: fish.vx, vy: fish.vy, heading: fish.heading, length: this.fishLength, vulnerable: !airborne && this.recovery <= 0, airborne }, far * 0.95, this.seabedFresh, this.crabs);
     this.seabedFresh = false;
     this.eatPrey(fish);
   }
@@ -396,7 +396,13 @@ export class HuntSim {
     guard = 0;
     while (count('shark') < this.sharkTarget() && guard++ < 10) this.spawnPredator(undefined, undefined, 'shark');
     guard = 0;
-    while (this.crabs.filter((k) => !k.eaten).length < c.crabCount && guard++ < 20) this.spawnCrab(first);
+    while (this.crabs.filter((k) => !k.eaten).length < c.crabCount && guard++ < 20) {
+      // Only where there is room on the ground (otherwise tried again next frame).
+      const want = first ? this.fishX + (this.rng() * 2 - 1) * this.spawnRadius() * 1.4 : this.ringPoint().x;
+      const at = this.seabed.freeX(want, Seabed.crabHalf(c.fishLength * this.scale * c.crabSize[1]), this.crabs);
+      if (at === null) break;
+      this.spawnCrab(first, at);
+    }
   }
 
   private pickSpecies(): PreySpecies {
@@ -422,6 +428,7 @@ export class HuntSim {
     }
     const [lo, hi] = c.crabSize;
     const size = c.fishLength * this.scale * (lo + (hi - lo) * this.rng());
+    at = this.seabed.freeX(at, Seabed.crabHalf(size), this.crabs) ?? at; // squeezed in if there is no room: pushed aside
     const crab: Crab = { id: this.nextId++, x: at, y: this.floorAt(at) - size * 0.3, size, vx: 0, timer: this.rng() * 2, fear: 0, eaten: false, alpha: 1 };
     this.crabs.push(crab);
     return crab;
@@ -740,6 +747,30 @@ export class HuntSim {
       }
 
       this.checkBite(q, fish);
+    }
+    this.keepPredatorsApart();
+  }
+
+  /** Predators do not swim through each other: overlapping bodies are eased apart (a lunge is never pushed). */
+  private keepPredatorsApart(): void {
+    const list = this.predators;
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const a = list[i] as Predator;
+        const b = list[j] as Predator;
+        const dx = b.x - a.x;
+        const dy = (b.y - a.y) * 1.8; // bodies are long and low
+        const d = Math.hypot(dx, dy) || 1;
+        const need = (a.length + b.length) * 0.42;
+        if (d >= need) continue;
+        const push = (need - d) * 0.5;
+        const sa = a.state === 'lunge' ? 0 : b.state === 'lunge' ? 1 : 0.5;
+        a.x -= (dx / d) * push * 2 * sa;
+        a.y -= ((dy / d) * push * 2 * sa) / 1.8;
+        b.x += (dx / d) * push * 2 * (1 - sa);
+        b.y += ((dy / d) * push * 2 * (1 - sa)) / 1.8;
+        for (const q of [a, b]) q.y = this.clampBand(q.x, q.y);
+      }
     }
   }
 

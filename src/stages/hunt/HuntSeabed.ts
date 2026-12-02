@@ -15,6 +15,78 @@ import type { HuntConfig } from './HuntConfig.js';
 export type BottomKind = 'shrimp' | 'flatfish' | 'snail' | 'starfish' | 'urchin' | 'stargazer';
 export const BOTTOM_KINDS: readonly BottomKind[] = ['shrimp', 'flatfish', 'snail', 'starfish', 'urchin', 'stargazer'];
 
+/** One piece of coral standing on the seabed (pixels): where it is and how wide it stands. */
+export interface CoralSpot {
+  x: number;
+  /** Drawn size (the coral fills about two thirds of this width). */
+  size: number;
+  /** Which painting (0..3) and which kind (0 to 1: finger, fan, branching), and whether it is mirrored. */
+  k: number;
+  kind: number;
+  flip: boolean;
+}
+
+/** Spacing of coral cells (units). */
+export const REEF_CELL = 150;
+
+/** Something on the seabed that keeps its distance: centre x, half its width, and whether it can be pushed. */
+export interface Spaced {
+  x: number;
+  half: number;
+  fixed: boolean;
+}
+
+/**
+ * Push things on the seabed apart so none stands on another, and out of the places taken by coral or a
+ * den. Fixed things are never moved (they are placed apart when they appear). Returns how far each item
+ * was moved.
+ */
+export function spaceOut(items: Spaced[], blocked: readonly [number, number][]): number[] {
+  const moved = items.map(() => 0);
+  const order = items.map((_, i) => i);
+  for (let round = 0; round < 20; round++) {
+    let changed = false;
+    order.sort((a, b) => (items[a] as Spaced).x - (items[b] as Spaced).x);
+    {
+      for (let k = 0; k < order.length; k++) {
+        const ia = order[k] as number;
+        const a = items[ia] as Spaced;
+        for (let j = k + 1; j < order.length; j++) {
+          const ib = order[j] as number;
+          const b = items[ib] as Spaced;
+          const gap = a.half + b.half - Math.abs(b.x - a.x);
+          if (b.x - a.x > a.half + b.half + 400) break;
+          if (gap <= 1e-6 || (a.fixed && b.fixed)) continue;
+          changed = true;
+          const dir = b.x >= a.x ? 1 : -1;
+          const share = a.fixed ? 0 : b.fixed ? 1 : 0.5;
+          a.x -= dir * gap * share;
+          b.x += dir * gap * (1 - share);
+          moved[ia] = (moved[ia] as number) - dir * gap * share;
+          moved[ib] = (moved[ib] as number) + dir * gap * (1 - share);
+        }
+      }
+    }
+    for (const [i, it] of items.entries()) {
+      if (it.fixed) continue;
+      for (const [l, r] of blocked) {
+        if (it.x + it.half <= l + 1e-6 || it.x - it.half >= r - 1e-6) continue;
+        changed = true;
+        const to = it.x < (l + r) / 2 ? l - it.half : r + it.half;
+        moved[i] = (moved[i] as number) + to - it.x;
+        it.x = to;
+      }
+    }
+    if (!changed) break;
+  }
+  return moved;
+}
+
+/** Does [x - half, x + half] touch any of the spans? */
+export function overlaps(x: number, half: number, spans: readonly [number, number][]): boolean {
+  return spans.some(([l, r]) => x + half > l && x - half < r);
+}
+
 export type BottomState = 'idle' | 'hidden' | 'dart' | 'windup' | 'up' | 'down' | 'rest';
 
 export interface BottomCreature {
@@ -86,6 +158,9 @@ export function distToFish(f: { x: number; y: number; heading: number }, length:
 }
 
 /** Fixed pseudo-random number in [0, 1) for a den cell. */
+/** Half the width of a den's rocks (units). */
+const DEN_HALF = 120;
+
 function cellHash(i: number, k: number): number {
   const v = Math.sin(i * 127.1 + k * 311.7 + 4.7) * 43758.5453;
   return v - Math.floor(v);
@@ -95,6 +170,8 @@ export class Seabed {
   eels: Eel[] = [];
   creatures: BottomCreature[] = [];
   private prickCooldown = 0;
+  /** Coral and dens near the fish, as [left, right] spans (pixels); refreshed every update. */
+  blocked: [number, number][] = [];
 
   constructor(private world: SeabedWorld) {}
 
@@ -109,11 +186,98 @@ export class Seabed {
     return { x: e.x + Math.cos(e.aim) * e.out, y: e.y + Math.sin(e.aim) * e.out };
   }
 
-  update(dt: number, fish: SeabedFish, reach: number, first: boolean): void {
-    this.populate(fish.x, reach, first);
+  update(dt: number, fish: SeabedFish, reach: number, first: boolean, crabs: { x: number; y: number; size: number; vx: number; eaten: boolean }[] = []): void {
+    this.blocked = this.takenNear(fish.x, reach * 1.25);
+    this.populate(fish.x, reach, first, crabs);
     for (const e of this.eels) this.updateEel(e, fish, dt);
     this.prickCooldown = Math.max(0, this.prickCooldown - dt);
     for (const b of this.creatures) this.updateCreature(b, fish, dt);
+    this.keepApart(crabs);
+  }
+
+  // --- Room on the seabed ----------------------------------------------------------------------------
+
+  /** Half the width a creature takes up on the ground (pixels). */
+  static half(b: { kind: BottomKind; size: number }): number {
+    return b.size * (b.kind === 'stargazer' ? 0.62 : b.kind === 'flatfish' ? 0.6 : 0.55);
+  }
+
+  /** Half the width a crab takes up (it is drawn 1.5 times its size wide). */
+  static crabHalf(size: number): number {
+    return size * 0.7;
+  }
+
+  /** The coral in a cell of the seabed, or null; always the same, and never on a den. */
+  coralIn(i: number): CoralSpot | null {
+    const u = this.world.scale;
+    const reef = Math.sin(i * 0.19) * 0.5 + 0.5;
+    if (cellHash(i, 11) > 0.08 + 0.5 * reef) return null;
+    const x = (i + cellHash(i, 12)) * REEF_CELL * u;
+    const cell = this.world.config.eelDenSpacing * u;
+    const c = Math.floor(x / cell);
+    for (const d of [c - 1, c, c + 1]) {
+      const den = this.denIn(d);
+      if (den !== null && Math.abs(den - x) < DEN_HALF * u + 60 * u) return null;
+    }
+    return { x, size: (75 + 110 * cellHash(i, 15)) * u, k: Math.floor(cellHash(i, 13) * 4), kind: cellHash(i, 14), flip: cellHash(i, 16) < 0.5 };
+  }
+
+  /** Places taken by coral and dens between x - reach and x + reach. */
+  takenNear(x: number, reach: number): [number, number][] {
+    const u = this.world.scale;
+    const out: [number, number][] = [];
+    const cell = REEF_CELL * u;
+    for (let i = Math.floor((x - reach) / cell); i <= Math.ceil((x + reach) / cell); i++) {
+      const c = this.coralIn(i);
+      if (c) out.push([c.x - c.size * 0.3, c.x + c.size * 0.3]);
+    }
+    const dc = this.world.config.eelDenSpacing * u;
+    for (let i = Math.floor((x - reach) / dc); i <= Math.ceil((x + reach) / dc); i++) {
+      const d = this.denIn(i);
+      if (d !== null) out.push([d - DEN_HALF * u, d + DEN_HALF * u]);
+    }
+    return out;
+  }
+
+  /** A free place on the ground near x for something half as wide as `half`, or null if none nearby. */
+  freeX(x: number, half: number, crabs: { x: number; size: number; eaten: boolean }[] = []): number | null {
+    const taken: [number, number][] = [...this.blocked];
+    for (const b of this.creatures) if (!b.eaten) taken.push([b.x - Seabed.half(b), b.x + Seabed.half(b)]);
+    for (const k of crabs) if (!k.eaten) taken.push([k.x - Seabed.crabHalf(k.size), k.x + Seabed.crabHalf(k.size)]);
+    for (let t = 0; t < 30; t++) {
+      const at = x + (t % 2 ? 1 : -1) * Math.ceil(t / 2) * half * 1.6;
+      if (!overlaps(at, half * 1.15, taken)) return at;
+    }
+    return null;
+  }
+
+  /** Nothing on the ground stands on another thing, on coral or on a den. */
+  private keepApart(crabs: { x: number; y: number; size: number; vx: number; eaten: boolean }[]): void {
+    const ground = this.creatures.filter((b) => !b.eaten && b.state !== 'dart' && b.state !== 'up');
+    const live = crabs.filter((k) => !k.eaten);
+    const items: Spaced[] = [
+      ...ground.map((b) => ({ x: b.x, half: Seabed.half(b), fixed: b.kind === 'urchin' || b.kind === 'stargazer' })),
+      ...live.map((k) => ({ x: k.x, half: Seabed.crabHalf(k.size), fixed: false })),
+    ];
+    const moved = spaceOut(items, this.blocked);
+    ground.forEach((b, i) => {
+      const m = moved[i] as number;
+      if (m === 0) return;
+      b.x = (items[i] as Spaced).x;
+      b.y = this.world.floorAt(b.x) + (b.y - this.world.floorAt(b.x - m));
+      // Walking into something: turn round.
+      if (b.vx !== 0 && Math.sign(m) !== Math.sign(b.vx) && b.state !== 'dart') {
+        b.vx = -b.vx;
+        b.dir = b.vx > 0 ? 1 : -1;
+      }
+    });
+    live.forEach((k, j) => {
+      const m = moved[ground.length + j] as number;
+      if (m === 0) return;
+      k.x = (items[ground.length + j] as Spaced).x;
+      k.y = this.world.floorAt(k.x) - k.size * 0.3;
+      if (k.vx !== 0 && Math.sign(m) !== Math.sign(k.vx)) k.vx = -k.vx;
+    });
   }
 
   /** Every predator here backs off (after a regression). */
@@ -139,7 +303,7 @@ export class Seabed {
     return (cell + 0.2 + 0.6 * cellHash(cell, 2)) * c.eelDenSpacing * this.world.scale;
   }
 
-  private populate(fishX: number, reach: number, first: boolean): void {
+  private populate(fishX: number, reach: number, first: boolean, crabs: { x: number; size: number; eaten: boolean }[]): void {
     const w = this.world;
     const c = w.config;
     const cell = c.eelDenSpacing * w.scale;
@@ -155,15 +319,21 @@ export class Seabed {
       let have = 0;
       for (const b of this.creatures) if (b.kind === kind && !b.eaten) have++;
       for (let guard = 0; have < want && guard < 20; guard++, have++) {
-        this.spawn(kind, first ? fishX + (w.rng() * 2 - 1) * reach * 0.8 : w.offscreenX());
+        const [lo, hi] = c.bottomSize[kind];
+        const at = this.freeX(first ? fishX + (w.rng() * 2 - 1) * reach * 0.8 : w.offscreenX(), Seabed.half({ kind, size: c.fishLength * w.scale * hi }), crabs);
+        if (at === null) continue; // no room there now: tried again later
+        void lo;
+        this.spawn(kind, at, crabs);
       }
     }
   }
 
-  spawn(kind: BottomKind, x: number): BottomCreature {
+  spawn(kind: BottomKind, x: number, crabs: { x: number; size: number; eaten: boolean }[] = []): BottomCreature {
     const w = this.world;
     const [lo, hi] = w.config.bottomSize[kind];
     const size = w.config.fishLength * w.scale * (lo + (hi - lo) * w.rng());
+    // A free spot near where it was meant to go (if there is none, it squeezes in and is pushed aside).
+    x = this.freeX(x, Seabed.half({ kind, size }), crabs) ?? x;
     const b: BottomCreature = {
       id: w.newId(),
       kind,
