@@ -24,6 +24,24 @@ function colour(r: Rng, names: readonly PaintName[]): Rgb {
   return [...PAINT[r.pick(names)]] as Rgb;
 }
 
+/** Share of individuals that wear their own colours instead of the species colours chosen in the painter. */
+const COLOUR_VARIANT_SHARE = 0.65;
+
+/**
+ * Colours for one individual. Individual 0 (and about a third of the rest) wear the species colours
+ * set in the painter; the others draw their own from the same lists, so a species shows several colour
+ * variants. The species generator is always advanced, so the painter's choice never shifts, and a
+ * separate generator is used so the individual's shape stays the same.
+ */
+function tinter(seed: number, individual: number, salt: number): (r: Rng, names: readonly PaintName[]) => Rgb {
+  const v = new Rng(mixSeed(seed, individual, salt));
+  const own = individual !== 0 && v.chance(COLOUR_VARIANT_SHARE);
+  return (r, names) => {
+    const species = colour(r, names);
+    return own ? colour(v, names) : species;
+  };
+}
+
 function dab(ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number, c: Rgb, seed: number, rough = 0.35, angle = 0): void {
   ctx.fillStyle = rgba(c, 1);
   ctx.beginPath();
@@ -54,9 +72,10 @@ function spots(ctx: CanvasRenderingContext2D, shape: Pt[], box: { x: number; y: 
 export function paintSeahorse(seed: number, individual = 0, height = 180, res = 1.5): Texture {
   const r = new Rng(mixSeed(seed, 1201));
   const q = new Rng(mixSeed(seed, individual, 1202));
-  const base = colour(r, ['yellow', 'orange', 'vermilion', 'pink', 'turquoise', 'lemon', 'rose']);
-  const second = colour(r, BRIGHTS);
-  const fin = colour(r, BRIGHTS);
+  const tint = tinter(seed, individual, 1203);
+  const base = tint(r, ['yellow', 'orange', 'vermilion', 'pink', 'turquoise', 'lemon', 'rose']);
+  const second = tint(r, BRIGHTS);
+  const fin = tint(r, BRIGHTS);
   const belly = r.range(0.085, 0.13) * (1 + q.wobble() * 0.1);
   const neck = r.range(0.035, 0.05);
   const snout = r.range(0.13, 0.2);
@@ -123,6 +142,7 @@ export function paintSeahorse(seed: number, individual = 0, height = 180, res = 
 export function paintCritter(kind: CritterKind, seed: number, individual = 0, pose = 0, width = 100, res = 1.5): Texture {
   const r = new Rng(mixSeed(seed, 1300 + kind.length * 7 + kind.charCodeAt(1)));
   const q = new Rng(mixSeed(seed, individual, 1301));
+  const tint = tinter(seed, individual, 1302);
   const W = width;
   const H = kind === 'urchin' ? W * 0.72 : kind === 'stargazer' ? W * (0.75 + STARGAZER_TAIL) : kind === 'flatfish' ? W * 0.4 : W * 0.7;
   const { tex, ctx } = makeTexture(W, H, res);
@@ -132,8 +152,8 @@ export function paintCritter(kind: CritterKind, seed: number, individual = 0, po
   const P = (x: number, y: number): Pt => ({ x: cx + x * W, y: foot - y * W });
   switch (kind) {
     case 'crab': {
-      const base = colour(r, ['red', 'vermilion', 'orange', 'rose']);
-      const mark = colour(r, ['cream', 'yellow', 'cobalt', 'pink']);
+      const base = tint(r, ['red', 'vermilion', 'orange', 'rose']);
+      const mark = tint(r, ['cream', 'yellow', 'cobalt', 'pink']);
       const step = pose ? 1 : -1;
       for (const side of [-1, 1]) {
         for (let i = 0; i < 3; i++) {
@@ -153,8 +173,8 @@ export function paintCritter(kind: CritterKind, seed: number, individual = 0, po
       break;
     }
     case 'shrimp': {
-      const base = colour(r, ['pink', 'vermilion', 'orange', 'rose', 'lemon']);
-      const mark = colour(r, ['red', 'cream', 'cobalt', 'rose']);
+      const base = tint(r, ['pink', 'vermilion', 'orange', 'rose', 'lemon']);
+      const mark = tint(r, ['red', 'cream', 'cobalt', 'rose']);
       const spine: Pt[] = [];
       for (let i = 0; i <= 10; i++) {
         const t = i / 10;
@@ -186,10 +206,10 @@ export function paintCritter(kind: CritterKind, seed: number, individual = 0, po
       break;
     }
     case 'snail': {
-      const shellC = colour(r, ['yellow', 'cobalt', 'rose', 'turquoise', 'orange', 'cream']);
-      let swirl = colour(r, BRIGHTS);
+      const shellC = tint(r, ['yellow', 'cobalt', 'rose', 'turquoise', 'orange', 'cream']);
+      let swirl = tint(r, BRIGHTS);
       if (swirl[0] === shellC[0] && swirl[1] === shellC[1]) swirl = [...PAINT.plum] as Rgb;
-      const foot = colour(r, ['pink', 'lemon', 'cream', 'leaf']);
+      const foot = tint(r, ['pink', 'lemon', 'cream', 'leaf']);
       solid(ctx, [P(-0.38, 0.01), P(-0.2, 0.09), P(0.1, 0.11), P(0.24, 0.17), P(0.29, 0.28), P(0.36, 0.29), P(0.4, 0.2), P(0.37, 0.07), P(0.3, 0.005), P(0, 0.0)], foot, sd, W);
       for (const k of [0, 1]) {
         limb(ctx, [P(0.33 + k * 0.03, 0.27), P(0.35 + k * 0.05, 0.37), P(0.36 + k * 0.08, 0.42 - k * 0.03)], W * 0.01, W * 0.007, foot, sd + k);
@@ -207,8 +227,8 @@ export function paintCritter(kind: CritterKind, seed: number, individual = 0, po
       break;
     }
     case 'starfish': {
-      const base = colour(r, ['red', 'orange', 'rose', 'cobalt', 'yellow', 'vermilion']);
-      const mark = colour(r, ['cream', 'lemon', 'pink', 'turquoise']);
+      const base = tint(r, ['red', 'orange', 'rose', 'cobalt', 'yellow', 'vermilion']);
+      const mark = tint(r, ['cream', 'lemon', 'pink', 'turquoise']);
       const pts: Pt[] = [];
       const arms = r.chance(0.8) ? 5 : 6;
       for (let i = 0; i < arms * 2; i++) {
@@ -225,7 +245,7 @@ export function paintCritter(kind: CritterKind, seed: number, individual = 0, po
     }
     case 'urchin': {
       // Danger by outline: nothing else on the bottom is all points.
-      const base = colour(r, ['ink', 'plum', 'cobalt']);
+      const base = tint(r, ['ink', 'plum', 'cobalt']);
       const n = 27;
       for (let i = 0; i < n; i++) {
         const a = Math.PI * (1.04 + (0.92 * i) / (n - 1)) + q.wobble() * 0.1;
@@ -239,8 +259,8 @@ export function paintCritter(kind: CritterKind, seed: number, individual = 0, po
       break;
     }
     case 'flatfish': {
-      const base = colour(r, ['cream', 'orange', 'moss', 'lemon', 'teal']);
-      const mark = colour(r, ['vermilion', 'cobalt', 'green', 'rose', 'turquoise']);
+      const base = tint(r, ['cream', 'orange', 'moss', 'lemon', 'teal']);
+      const mark = tint(r, ['vermilion', 'cobalt', 'green', 'rose', 'turquoise']);
       const n = 16;
       const top = Array.from({ length: n }, (_, i) => P(-0.3 + (0.68 * i) / (n - 1), 0.05 + 0.2 * Math.pow(Math.sin((Math.PI * (i + 0.7)) / (n + 0.6)), 0.75) * (1 + 0.2 * noise1(sd, i * 0.9))));
       const fringe = top.map((p, i) => ({ x: p.x, y: p.y - W * (0.02 + 0.02 * hashy(sd, i)), sharp: i % 2 === 0 }));
@@ -258,8 +278,8 @@ export function paintCritter(kind: CritterKind, seed: number, individual = 0, po
     }
     case 'stargazer': {
       // A wide upturned face. Buried, only the eyes and the teeth show.
-      const base = colour(r, ['plum', 'moss', 'slate', 'teal']);
-      const mark = colour(r, ['cream', 'vermilion', 'yellow']);
+      const base = tint(r, ['plum', 'moss', 'slate', 'teal']);
+      const mark = tint(r, ['cream', 'vermilion', 'yellow']);
       const open = pose ? 1 : 0.15;
       const body = [P(-0.38, 0), P(-0.41, 0.2), P(-0.35, 0.4), { ...P(-0.27, 0.5 + 0.1 * open), sharp: true }, P(-0.16, 0.45 - 0.17 * open), P(0.02, 0.43 - 0.22 * open), P(0.18, 0.45 - 0.17 * open), { ...P(0.28, 0.51 + 0.1 * open), sharp: true }, P(0.36, 0.38), P(0.4, 0.18), P(0.35, -0.04), P(0.2, -0.3), P(0.09, -0.5), { ...P(0.15, -0.63), sharp: true }, P(0, -0.57), { ...P(-0.16, -0.62), sharp: true }, P(-0.09, -0.48), P(-0.22, -0.28)];
       if (pose) {

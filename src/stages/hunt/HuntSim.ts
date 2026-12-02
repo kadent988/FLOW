@@ -125,6 +125,9 @@ export interface Predator {
   wanderAngle: number;
   /** Killed (by the spike or the barb); removed at the end of the step. */
   dead?: boolean;
+  /** Spike hits taken so far, and seconds before it can be hit again. */
+  wounds?: number;
+  hitGap?: number;
 }
 
 export type HuntEvent =
@@ -140,7 +143,7 @@ export type HuntEvent =
   | { type: 'unlock'; ability: 'burst' }
   | { type: 'primed'; x: number; y: number }
   | { type: 'upgrade'; x: number; y: number; attribute: Attribute; level: number; kill?: boolean }
-  | { type: 'stab'; x: number; y: number; species: PredatorSpecies | 'nipper' }
+  | { type: 'stab'; x: number; y: number; species: PredatorSpecies | 'nipper'; killed: boolean }
   | { type: 'barb'; x: number; y: number }
   | { type: 'nip'; x: number; y: number }
   | { type: 'curl'; x: number; y: number }
@@ -860,6 +863,7 @@ export class HuntSim {
     const sc = this.scale;
     for (const q of this.predators) {
       if (q.dead) continue;
+      if (q.hitGap) q.hitGap = Math.max(0, q.hitGap - dt);
       const hp = this.huntParams(q.species);
       const dx = fish.x - q.x;
       const dy = fish.y - q.y;
@@ -987,7 +991,7 @@ export class HuntSim {
     const dx = tail.x - q.x;
     const dy = tail.y - q.y;
     const t = Math.max(0, Math.min(1, ((x - q.x) * dx + (y - q.y) * dy) / (dx * dx + dy * dy || 1)));
-    const half = q.length * (q.species === 'eel' ? 0.035 : q.species === 'shark' ? 0.09 : 0.08);
+    const half = q.length * (q.species === 'eel' ? 0.027 : q.species === 'shark' ? 0.09 : 0.08);
     return Math.max(0, Math.hypot(x - (q.x + dx * t), y - (q.y + dy * t)) - half);
   }
 
@@ -1005,8 +1009,10 @@ export class HuntSim {
   }
 
   /**
-   * Spike (nipper upgrade): ramming any hostile fish with the spike, fast enough, kills it, in any state
-   * (a lunge too, if the spike lands first). Owner: "you should be able to kill anything with the spike".
+   * Spike (nipper upgrade): ramming any hostile fish with the spike, fast enough, wounds it, in any state
+   * (a lunge too, if the spike lands first). Each kind takes a set number of hits (owner: predator 3,
+   * shark 5). Wounded, most enemies flee for a moment; a shark turns and strikes straight back, so it is
+   * hard to kill without the curl or the burst to get out of the way.
    */
   private checkStab(q: Predator, fish: FishInput): void {
     if (this.levels.stab <= 0 || this.isAirborne(fish)) return;
@@ -1027,9 +1033,27 @@ export class HuntSim {
         break;
       }
     }
-    if (!hit) return;
-    this.events.push({ type: 'stab', x: hx, y: hy, species: q.species });
-    this.kill(q, true);
+    if (!hit || (q.hitGap ?? 0) > 0) return;
+    const c = this.config;
+    q.wounds = (q.wounds ?? 0) + 1;
+    q.hitGap = c.stabHitGap;
+    const killed = q.wounds >= c.stabHits[q.species];
+    this.events.push({ type: 'stab', x: hx, y: hy, species: q.species, killed });
+    if (killed) {
+      this.kill(q, true);
+      return;
+    }
+    if (q.species === 'shark') {
+      // It whips round at once and bites back.
+      q.heading = Math.atan2(fish.y - q.y, fish.x - q.x);
+      q.state = 'windup';
+      q.timer = c.sharkCounterWindup;
+      q.speed = 0;
+    } else {
+      q.state = 'sated';
+      q.timer = c.stabFlee;
+      q.speed *= 0.3;
+    }
   }
 
   /** Barb (stingray kill): anything whose jaws reach the back half of the fish is stung to death. */

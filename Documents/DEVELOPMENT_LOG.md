@@ -671,3 +671,26 @@ Owner: cap on duplicates changed to 21. `maxCells` is 22 (it includes the main c
 **Tested:** `npm test` 197 pass. Burst tests rewritten for the speed unlock (and that the burst is kept through regression). New tests: every food source picks its upgrade, caps (abilities 3, boosts 5), swift/tough/growth/vitality effects, curl blocks and recharges, a predator glances off a curled fish, the spike kills all four enemy kinds and each teaches a different ability, it kills mid-lunge but needs speed, jaws and menace, shock, barb, eels and rays bite, rays stay near the seabed. Older HUNT tests switch the new enemies off. Headless screenshots at 2x: the curled fish, the ray, the swimming eel, a spike kill (rings and specks); no page errors.
 **Not tested:** everything about feel and balance: whether the spike is now too strong, whether the curl window is long enough to use on reaction, whether eels and rays are fair, whether the kill abilities are noticeable in play, and whether the marks read at normal zoom.
 **Open:** are these the right kill abilities (they are my picks)? Should kill abilities also be bought or levelled another way? The den eels and seabed attackers (stargazer, urchin) cannot be speared yet.
+
+### 2026-12-02 (30) — HUNT spike hits per enemy, shark strikes back, more fish, colour variants; ORIGIN hurt hitch
+
+**Owner requests:** the spike is too strong; hits should depend on the creature: predator 3, shark about 5. Sharks should be hard to kill without the curl or the burst, because a shark attacks right after you hit it. Eels slightly skinnier. Is there a 100 fps cap? The frame drop when ORIGIN hunters hurt you is still there. Double the fish population. Small creatures (shrimp, seahorses, crabs and so on) should come in several colour variations, not only the one chosen in the painter.
+
+**Implemented**
+- **Spike hits (owner: predator 3, shark 5; eel 2 and ray 2 are proposals):** each ram wounds once (an enemy cannot be hit again for 0.6 s). The last hit kills and teaches the kill ability as before. A wounded predator, eel or ray flees for 2.5 s (proposal). A wounded **shark** turns to face the fish and winds up a bite at once (0.15 s), so the player has to curl or burst away. A wound shows a small ring and specks; a kill shows the big ring and plays a thud. Numbers are in `HuntConfig.ts` (`stabHits`, `stabFlee`, `sharkCounterWindup`, `stabHitGap`).
+- **Swimming eels are thinner:** drawn at 72 % thickness, with a thinner hit body.
+- **Population doubled:** schooling prey 45 → 90, crabs 6 → 12, and seabed life doubled (shrimp 12, flatfish 6, snails 6, starfish 6, urchins 8, stargazers 4). Seahorses and groupers come from the prey count, so they double too.
+- **Colour variants:** for seahorses and every seabed creature (crab, shrimp, flatfish, snail, starfish, urchin, stargazer), individual 0 and about a third of the others wear the painter's colours. The rest draw their own colours from the same colour lists. Shapes and the painter's choice do not change.
+- **ORIGIN hurt hitch (three likely causes, all addressed):**
+  - The screen shake is now a slow, small sway (it was a fast jitter, which can read as stutter).
+  - The red hurt edge is painted once at quarter size and stretched (it was a full-screen gradient every frame).
+  - When the automatic resolution changes, a background tile at the new size is painted between frames while the old tile is shown stretched (it was painted inside the frame).
+- **100 fps:** there is no cap in the game. Frames come from the browser's `requestAnimationFrame`. A bare frame counter with no game code also counts 100 a second on this machine, even in headless Chrome. So the limit comes from the browser or the display refresh rate (check the monitor's Hz in Windows display settings and the browser's settings).
+
+**Tested:** `npm test` 199 pass. New tests check the hits per kind (3/5/2/2), that one ram counts once, that a wounded predator flees, and that a wounded shark winds up and bites a fish that stays put. Kill-ability tests use one-hit settings. Headless at 2x:
+- HUNT starts with about 100 prey, 12 crabs and 37 seabed creatures, at 100 fps.
+- In ORIGIN, the worst frame render through a hunter hit was 6.9 ms, and the screenshot of the hurt edge looks right.
+- No page errors.
+
+**Not tested:** whether the hitch the owner sees is gone (it never showed in headless, so this needs the owner's machine). Also untested: shark fight feel and balance, whether doubled fish costs fps on the owner's machine, and how the colour variants look in play (no close-up screenshot of them yet).
+**Open:** eel and ray hit counts; whether wounded enemies should show their wounds.

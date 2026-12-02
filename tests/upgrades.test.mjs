@@ -201,10 +201,10 @@ test('without the spike, ramming an enemy does nothing to it', () => {
   assert.ok(!q.dead);
 });
 
-test('the spike kills any enemy in one ram, and each kind teaches its own ability', () => {
+test('a spike kill of each kind teaches its own ability', () => {
   const learned = new Set();
   for (const kind of ['hunter', 'shark', 'eel', 'ray']) {
-    const s = makeSim();
+    const s = makeSim({ stabHits: { hunter: 1, shark: 1, eel: 1, ray: 1 } });
     s.levels.stab = 1;
     const q = enemyAhead(s, kind);
     const food = s.food;
@@ -221,8 +221,49 @@ test('the spike kills any enemy in one ram, and each kind teaches its own abilit
   assert.equal(learned.size, 4, 'four different abilities');
 });
 
-test('the spike also kills a lunging predator, but needs some speed', () => {
+test('each kind takes its own number of hits: predator 3, shark 5', () => {
+  for (const [kind, hits] of [['hunter', 3], ['shark', 5], ['eel', 2], ['ray', 2]]) {
+    const s = makeSim();
+    s.levels.stab = 3;
+    const q = enemyAhead(s, kind);
+    for (let i = 1; i <= hits; i++) {
+      assert.ok(!q.dead, kind + ' alive before hit ' + i);
+      q.hitGap = 0;
+      q.state = 'patrol';
+      q.x = s.fishLength * 0.12;
+      q.y = kind === 'ray' ? Y : Y + q.length * 0.3;
+      q.heading = Math.PI / 2;
+      s.update(1 / 60, FAST);
+      assert.equal(q.wounds, i, kind + ' hit ' + i);
+    }
+    assert.ok(q.dead, kind + ' dies on hit ' + hits);
+  }
+});
+
+test('one ram counts once; a wounded predator flees, a wounded shark strikes back', () => {
   const s = makeSim();
+  s.levels.stab = 1;
+  const q = enemyAhead(s);
+  s.update(1 / 60, FAST);
+  s.update(1 / 60, FAST);
+  assert.equal(q.wounds, 1, 'not hit twice by the same ram');
+  assert.equal(q.state, 'sated');
+  const t = makeSim();
+  t.levels.stab = 1;
+  const k = enemyAhead(t, 'shark');
+  t.update(1 / 60, FAST);
+  assert.equal(k.wounds, 1);
+  assert.equal(k.state, 'windup', 'the shark winds up to bite back at once');
+  let bitten = false;
+  for (let i = 0; i < 60 && !bitten; i++) {
+    t.update(1 / 60, FISH);
+    bitten = t.drainEvents().some((e) => e.type === 'bite');
+  }
+  assert.ok(bitten, 'and bites a fish that stays put');
+});
+
+test('the spike also kills a lunging predator, but needs some speed', () => {
+  const s = makeSim({ stabHits: { hunter: 1, shark: 1, eel: 1, ray: 1 } });
   s.levels.stab = 1;
   const q = enemyAhead(s);
   s.update(1 / 60, { ...FISH, speedNorm: 0.1 });

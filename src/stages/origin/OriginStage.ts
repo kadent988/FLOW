@@ -132,6 +132,7 @@ export class OriginStage implements PlayableStage {
   private readonly air = new AirField();
   private readonly wake = new WakeTrails();
   private hurtFlash = 0;
+  private vignetteCanvas: HTMLCanvasElement | null = null;
   /** The ending animation (cells flow into a fish while the camera pulls out); null until ORIGIN is complete. */
   private ending: FishTransition | null = null;
   private endZoom = 1;
@@ -322,13 +323,35 @@ export class OriginStage implements PlayableStage {
     this.wake.update(wakeCells);
   }
 
+  /** A red edge for the hurt flash, painted once per screen shape at a quarter size. */
+  private vignette(width: number, height: number): HTMLCanvasElement {
+    const w = Math.max(16, Math.round(width / 4));
+    const h = Math.max(16, Math.round(height / 4));
+    let c = this.vignetteCanvas;
+    if (!c || c.width !== w || c.height !== h) {
+      c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const g2 = c.getContext('2d');
+      if (g2) {
+        const g = g2.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.max(w, h) * 0.75);
+        g.addColorStop(0, 'rgba(255, 70, 60, 0)');
+        g.addColorStop(1, 'rgba(255, 70, 60, 1)');
+        g2.fillStyle = g;
+        g2.fillRect(0, 0, w, h);
+      }
+      this.vignetteCanvas = c;
+    }
+    return c;
+  }
+
   render(ctx: CanvasRenderingContext2D, width: number, height: number): void {
     const scale = this.uiScale;
     this.drawBackground(ctx, width, height);
     ctx.save();
-    // Shake: a smooth wobble (not random jumps), strongest right after a hit.
-    const amp = this.shake * this.shake * 14 * scale;
-    ctx.translate(width / 2 + noise1(11, this.time * 22) * amp, height / 2 + noise1(12, this.time * 22) * amp);
+    // Shake: a slow, small sway strongest right after a hit (a fast jitter read as the game stuttering).
+    const amp = this.shake * this.shake * 6 * scale;
+    ctx.translate(width / 2 + noise1(11, this.time * 7) * amp, height / 2 + noise1(12, this.time * 7) * amp);
     ctx.scale(this.view, this.view);
     ctx.translate(-this.camX, -this.camY);
     this.air.draw(ctx, scale);
@@ -378,11 +401,12 @@ export class OriginStage implements PlayableStage {
     }
 
     if (this.hurtFlash > 0) {
-      const g = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.35, width / 2, height / 2, Math.max(width, height) * 0.75);
-      g.addColorStop(0, 'rgba(255, 70, 60, 0)');
-      g.addColorStop(1, `rgba(255, 70, 60, ${0.5 * this.hurtFlash})`);
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, width, height);
+      // The red edge is painted once, small (it is a soft gradient), and stretched over the screen.
+      const v = this.vignette(width, height);
+      ctx.save();
+      ctx.globalAlpha = 0.5 * this.hurtFlash;
+      ctx.drawImage(v, 0, 0, width, height);
+      ctx.restore();
     }
 
     if (this.flash > 0) {

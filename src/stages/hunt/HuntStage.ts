@@ -1072,7 +1072,8 @@ export class HuntStage implements PlayableStage {
       thick = 0.88;
       reshape(spine, 1.1, 0, 0);
     }
-    drawBent(ctx, this.paint.predator(q.id, strike, slot), spine, 1, 3, thick);
+    // Swimming eels are drawn thinner than the den eels they share a design with (owner: "slightly skinnier").
+    drawBent(ctx, this.paint.predator(q.id, strike, slot), spine, 1, 3, q.species === 'eel' ? thick * 0.72 : thick);
   }
 
   /**
@@ -1744,11 +1745,11 @@ export class HuntStage implements PlayableStage {
         break;
       }
       case 'stab': {
-        this.addRing(e.x, e.y, 0.9, 6 * scale, 160 * scale, 0.9, 3 * scale, '255,235,215');
-        for (let i = 0; i < 22; i++) this.addSpeck(e.x, e.y, 200, 0.8, 2.4, '230,90,80', scale);
-        this.hurt = Math.max(this.hurt, 0.15);
+        // A wound: a small ring and a few specks; a kill: a big ring, many specks and a low thud.
+        this.addRing(e.x, e.y, e.killed ? 0.9 : 0.45, 6 * scale, (e.killed ? 160 : 70) * scale, 0.9, 3 * scale, '255,235,215');
+        for (let i = 0; i < (e.killed ? 22 : 9); i++) this.addSpeck(e.x, e.y, e.killed ? 200 : 130, 0.8, 2.4, '230,90,80', scale);
         a.playTone({ freq: 620, endFreq: 220, duration: 0.18, gain: 0.14, type: 'square' });
-        a.playTone({ freq: 180, endFreq: 60, duration: 0.6, gain: 0.14, type: 'triangle', delay: 0.05 });
+        if (e.killed) a.playTone({ freq: 180, endFreq: 60, duration: 0.6, gain: 0.14, type: 'triangle', delay: 0.05 });
         break;
       }
       case 'barb': {

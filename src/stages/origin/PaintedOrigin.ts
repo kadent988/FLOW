@@ -72,6 +72,8 @@ let TILE = 1200;
 type Tile = { tex: Texture; pattern: CanvasPattern | null };
 const tiles: Map<string, Tile>[] = [];
 const KEEP_SIZES = 4;
+/** Tile sizes waiting to be painted between frames. */
+const pending = new Set<string>();
 /** Largest tile side in pixels; above this the tile is stretched instead (slower without a GPU). */
 const MAX_TILE_PX = 2048;
 
@@ -270,14 +272,31 @@ export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number
       kept.delete(key);
       kept.set(key, t);
     } else {
-      const tex = pourTile(layer, side / (TILES[layer] ?? 1200), d);
-      t = { tex, pattern: ctx.createPattern(tex.canvas, 'repeat') };
-      kept.set(key, t);
-      if (kept.size > KEEP_SIZES) kept.delete(kept.keys().next().value as string);
+      const bake = (): Tile => {
+        const tex = pourTile(layer, side / (TILES[layer] ?? 1200), d);
+        const made = { tex, pattern: ctx.createPattern(tex.canvas, 'repeat') };
+        kept.set(key, made);
+        if (kept.size > KEEP_SIZES) kept.delete(kept.keys().next().value as string);
+        return made;
+      };
+      // A new size (the automatic resolution changed): painting it takes tens of milliseconds, which
+      // showed as a hitch. Keep drawing the last tile, stretched, and paint the new one between frames.
+      const old = [...kept.values()].pop();
+      if (old && old.tex.canvas.width > 0) {
+        t = old;
+        if (!pending.has(key + layer)) {
+          pending.add(key + layer);
+          setTimeout(() => {
+            pending.delete(key + layer);
+            if (!kept.has(key)) bake();
+          }, 30 + layer * 40);
+        }
+      } else t = bake();
     }
     if (!t.pattern) continue;
-    // Drawn in raw device pixels with whole-pixel shifts, so it is a straight copy at any resolution.
-    const k = side < MAX_TILE_PX ? 1 : (units * scale * px) / t.tex.canvas.width;
+    // Drawn in raw device pixels with whole-pixel shifts, so it is a straight copy at any resolution
+    // (stretched only above the largest tile, or while a new size is being painted).
+    const k = side < MAX_TILE_PX && t.tex.canvas.width === side ? 1 : (units * scale * px) / t.tex.canvas.width;
     const f = shrink >= 1 ? 1 : Math.pow(Math.max(1e-3, shrink), 0.35 + 0.2 * layer);
     const tx = Math.round(-camX * parallax * px);
     const ty = Math.round(-camY * parallax * px);

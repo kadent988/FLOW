@@ -106,6 +106,13 @@ export interface HuntConfig {
   stabSpeedPerLevel: number;
   /** Food for a kill. */
   stabKillFood: number;
+  /** Spike hits each enemy takes before it dies (owner: predator 3, shark 5; eel and ray are proposals). */
+  stabHits: { hunter: number; shark: number; eel: number; ray: number };
+  /** After a hit that does not kill: most enemies flee this long; a shark turns and strikes back after this short wind-up. */
+  stabFlee: number;
+  sharkCounterWindup: number;
+  /** An enemy cannot be hit again this soon (one ram counts once). */
+  stabHitGap: number;
   /** Jaws (shark kill): the mouth reaches this much further per level. */
   jawsPerLevel: number;
   /** Menace (predator kill): hunters see the fish this much later per level. */
@@ -307,6 +314,10 @@ export const DEFAULT_HUNT: Readonly<HuntConfig> = {
   stabSpeed: 0.3,
   stabSpeedPerLevel: 0.07,
   stabKillFood: 12,
+  stabHits: { hunter: 3, shark: 5, eel: 2, ray: 2 },
+  stabFlee: 2.5,
+  sharkCounterWindup: 0.15,
+  stabHitGap: 0.6,
   jawsPerLevel: 0.35,
   menacePerLevel: 0.2,
   shockStun: 4,
@@ -349,7 +360,7 @@ export const DEFAULT_HUNT: Readonly<HuntConfig> = {
   recoveryTime: 4,
   regressKeep: 0.25,
 
-  preyCount: 45,
+  preyCount: 90,
   schoolSize: [6, 14],
   preyLength: [0.18, 0.3],
   preyGrowthPerStep: 0.15,
@@ -367,7 +378,7 @@ export const DEFAULT_HUNT: Readonly<HuntConfig> = {
     { kind: 'seahorse', weight: 1, length: [0.42, 0.52], school: [1, 2], food: 3, flee: 0.3, heal: 0.3, cruise: 0.15, low: true, upgrade: 'vitality' },
   ],
 
-  crabCount: 6,
+  crabCount: 12,
   crabSize: [0.38, 0.55],
   crabSpeed: 40,
   crabFleeRange: 220,
@@ -408,7 +419,7 @@ export const DEFAULT_HUNT: Readonly<HuntConfig> = {
   eelRest: 2.2,
   eelDamage: 0.3,
 
-  bottomCounts: { shrimp: 6, flatfish: 3, snail: 3, starfish: 3, urchin: 4, stargazer: 2 },
+  bottomCounts: { shrimp: 12, flatfish: 6, snail: 6, starfish: 6, urchin: 8, stargazer: 4 },
   bottomSize: { shrimp: [0.3, 0.4], flatfish: [0.75, 0.95], snail: [0.36, 0.5], starfish: [0.36, 0.55], urchin: [0.42, 0.66], stargazer: [0.9, 1.15] },
   shrimpFlickRange: 170,
   shrimpFood: 1,
