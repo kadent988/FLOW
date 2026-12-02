@@ -1,7 +1,11 @@
 import { AudioManager } from './core/audio/AudioManager.js';
 import { installErrorHandling, reportError } from './core/errors/ErrorHandler.js';
+import { MouseInput } from './core/input/MouseInput.js';
 import { Renderer } from './core/rendering/Renderer.js';
-import { BootStage } from './stages/BootStage.js';
+import { OriginStage } from './stages/origin/OriginStage.js';
+import { HandlingSandbox } from './stages/sandbox/HandlingSandbox.js';
+import type { PlayableStage } from './stages/Stage.js';
+import { TuningPanel, loadSavedParams } from './ui/TuningPanel.js';
 
 const MAX_FRAME_SECONDS = 0.1;
 
@@ -15,20 +19,32 @@ function start(): void {
 
   const renderer = new Renderer(canvas);
   const audio = new AudioManager();
-  const stage = new BootStage();
+  const input = new MouseInput(canvas);
+  // The page opens ORIGIN. Add ?stage=sandbox to the address for the handling test bed.
+  const useSandbox = new URLSearchParams(window.location.search).get('stage') === 'sandbox';
+  const params = loadSavedParams();
+  const stage: PlayableStage = useSandbox
+    ? new HandlingSandbox(input, renderer.width, renderer.height, params)
+    : new OriginStage(input, audio, renderer.width, renderer.height, params);
   renderer.onResize((w, h) => stage.resize(w, h));
 
-  // Audio needs a user gesture; the first click enables it and plays the test sound.
-  canvas.addEventListener('pointerdown', () => {
-    audio
-      .unlock()
-      .then(() => {
-        stage.audioReady = audio.unlocked;
-        audio.playTestSound();
-        stage.ping();
-      })
-      .catch((err) => reportError(err, 'Audio'));
+  const panel = new TuningPanel({
+    params: stage.handling.params,
+    help: useSandbox ? HandlingSandbox.help : OriginStage.help,
   });
+  if (!useSandbox) panel.toggle(); // Start hidden in ORIGIN; press H to tune.
+  window.addEventListener('keydown', (e) => {
+    if (e.key.toLowerCase() === 'h' && !e.ctrlKey && !e.metaKey && !e.altKey) panel.toggle();
+  });
+
+  // Browsers only allow audio after a user gesture; unlock it on the first click.
+  window.addEventListener(
+    'pointerdown',
+    () => {
+      audio.unlock().catch((err) => reportError(err, 'Audio'));
+    },
+    { once: true },
+  );
 
   let last = performance.now();
   let running = true;
@@ -39,6 +55,7 @@ function start(): void {
     try {
       stage.update(dt);
       stage.render(renderer.ctx, renderer.width, renderer.height);
+      panel.setWeight(stage.handling.state.weight);
     } catch (err) {
       running = false; // Stop the loop so one bug does not flood the console.
       reportError(err, 'Game loop');
@@ -49,7 +66,7 @@ function start(): void {
   requestAnimationFrame(frame);
 
   // Exposed for console debugging during development.
-  (window as unknown as { flow: unknown }).flow = { audio, renderer, stage };
+  (window as unknown as { flow: unknown }).flow = { audio, renderer, input, stage };
 }
 
 try {

@@ -1,0 +1,200 @@
+// Deterministic tests for the shared handling model. Run with `npm test` (builds first).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { HandlingModel, DEFAULT_HANDLING } from '../dist/core/handling/HandlingModel.js';
+
+/** Run the model for `seconds` at a fixed frame rate toward a fixed or scripted target. */
+function run(model, seconds, fps, target) {
+  const dt = 1 / fps;
+  const frames = Math.round(seconds * fps);
+  for (let i = 0; i < frames; i++) {
+    const t = typeof target === 'function' ? target(i * dt) : target;
+    model.update(dt, t.x, t.y);
+  }
+}
+
+test('settles on a stationary target and stops', () => {
+  const m = new HandlingModel(0, 0);
+  run(m, 6, 60, { x: 600, y: 300 });
+  assert.ok(Math.hypot(m.state.x - 600, m.state.y - 300) < 2, 'ends at the target');
+  assert.ok(m.state.speed < 5, 'ends at rest');
+});
+
+test('never exceeds top speed', () => {
+  const m = new HandlingModel(0, 0);
+  const maxV = DEFAULT_HANDLING.maxSpeed * m.scale;
+  let peak = 0;
+  for (let i = 0; i < 600; i++) {
+    m.update(1 / 60, i % 120 < 60 ? 5000 : -3000, i % 90 < 45 ? 2000 : -2000);
+    peak = Math.max(peak, m.state.speed);
+  }
+  assert.ok(peak <= maxV * 1.0001, `peak ${peak} within top speed ${maxV}`);
+  assert.ok(peak > maxV * 0.5, 'actually reached a high speed in the test');
+});
+
+test('does not react instantly: velocity builds up gradually', () => {
+  const m = new HandlingModel(0, 0);
+  m.update(1 / 60, 2000, 0);
+  const maxV = DEFAULT_HANDLING.maxSpeed * m.scale;
+  assert.ok(m.state.speed > 0, 'starts moving');
+  assert.ok(m.state.speed < maxV * 0.2, 'but not at full speed after one frame');
+});
+
+test('fast motion cannot reverse direction instantly (turn limit)', () => {
+  const m = new HandlingModel(0, 0);
+  run(m, 1, 60, { x: 40000, y: 0 }); // far target: reach high speed heading +x
+  assert.ok(m.state.vx > 0 && m.state.speed > 1000, `speed before flip ${m.state.speed}`);
+  const heading0 = Math.atan2(m.state.vy, m.state.vx);
+  m.update(1 / 60, -40000, 0); // pointer jumps directly behind
+  const heading1 = Math.atan2(m.state.vy, m.state.vx);
+  const turned = Math.abs(Math.atan2(Math.sin(heading1 - heading0), Math.cos(heading1 - heading0)));
+  assert.ok(turned <= DEFAULT_HANDLING.turnRate / 60 + 1e-6, `turned ${turned} rad in one frame`);
+  assert.ok(m.state.vx > 0, 'still carrying forward momentum');
+});
+
+test('lower turn rate gives a wider arc', () => {
+  const sharp = new HandlingModel(0, 0, { turnRate: 12 });
+  const wide = new HandlingModel(0, 0, { turnRate: 2 });
+  for (const m of [sharp, wide]) {
+    run(m, 1.5, 60, { x: 4000, y: 0 });
+    run(m, 0.3, 60, { x: 0, y: 4000 }); // sudden right-angle request, checked mid-turn
+  }
+  // Mid-turn, the sharper-turning flow has swung further toward straight down (+y).
+  assert.ok(sharp.state.vy > wide.state.vy, 'higher turn rate turns more');
+});
+
+test('frame rate barely changes the result (60 vs 144 vs 30 fps)', () => {
+  const path = (t) => ({ x: 500 + 300 * Math.cos(t * 2), y: 400 + 200 * Math.sin(t * 3) });
+  const end = {};
+  for (const fps of [30, 60, 144]) {
+    const m = new HandlingModel(500, 400);
+    run(m, 3, fps, path);
+    end[fps] = { x: m.state.x, y: m.state.y };
+  }
+  const d60_144 = Math.hypot(end[60].x - end[144].x, end[60].y - end[144].y);
+  const d30_144 = Math.hypot(end[30].x - end[144].x, end[30].y - end[144].y);
+  assert.ok(d60_144 < 12, `60 vs 144 fps differ by ${d60_144.toFixed(2)} px`);
+  assert.ok(d30_144 < 30, `30 vs 144 fps differ by ${d30_144.toFixed(2)} px`);
+});
+
+test('same inputs give identical results (deterministic)', () => {
+  const a = new HandlingModel(10, 10);
+  const b = new HandlingModel(10, 10);
+  const path = (t) => ({ x: 300 + 200 * Math.sin(t * 4), y: 300 + 100 * Math.cos(t * 5) });
+  run(a, 2, 60, path);
+  run(b, 2, 60, path);
+  assert.equal(a.state.x, b.state.x);
+  assert.equal(a.state.y, b.state.y);
+});
+
+test('handling scales with screen size (same feel on a bigger screen)', () => {
+  const small = new HandlingModel(0, 0);
+  small.scale = 1;
+  const big = new HandlingModel(0, 0);
+  big.scale = 2;
+  run(small, 2, 60, { x: 500, y: 250 });
+  run(big, 2, 60, { x: 1000, y: 500 }); // same target, doubled
+  assert.ok(Math.abs(big.state.x - small.state.x * 2) < 0.5);
+  assert.ok(Math.abs(big.state.y - small.state.y * 2) < 0.5);
+});
+
+test('ignores zero or negative time steps', () => {
+  const m = new HandlingModel(5, 5);
+  m.update(0, 100, 100);
+  m.update(-1, 100, 100);
+  assert.equal(m.state.x, 5);
+  assert.equal(m.state.y, 5);
+});
+
+// --- Weight: pinpoint small movements, heavier big ones ---------------------------------
+
+/** Frames until the flow is within 2 px of a target `jump` pixels away and nearly stopped. */
+function settleTime(params, jump) {
+  const m = new HandlingModel(500, 500, params);
+  m.update(1 / 60, 500, 500);
+  for (let i = 1; i <= 180; i++) {
+    m.update(1 / 60, 500 + jump, 500);
+    if (Math.hypot(m.state.x - 500 - jump, m.state.y - 500) < 2 && m.state.speed < 20) return i / 60;
+  }
+  return Infinity;
+}
+
+/** Steady-state distance behind a pointer moving at constant speed. */
+function lagBehind(params, pointerSpeed) {
+  const m = new HandlingModel(0, 0, params);
+  let t = 0;
+  for (let i = 0; i < 240; i++) {
+    t += 1 / 60;
+    m.update(1 / 60, pointerSpeed * t, 0);
+  }
+  return pointerSpeed * t - m.state.x;
+}
+
+test('small slow movements are much tighter with precision', () => {
+  const loose = lagBehind({ precision: 0 }, 200);
+  const tight = lagBehind({ precision: 0.75 }, 200);
+  assert.ok(tight < loose * 0.5, `lag ${tight.toFixed(1)} px vs ${loose.toFixed(1)} px without precision`);
+  assert.ok(settleTime({ precision: 0.75 }, 30) < settleTime({ precision: 0 }, 30) * 0.7, 'small jump settles faster');
+});
+
+test('big fast movements feel the same regardless of precision (heavy end)', () => {
+  const a = lagBehind({ precision: 0, heavyRange: 300 }, 1800);
+  const b = lagBehind({ precision: 1, heavyRange: 300 }, 1800);
+  assert.ok(Math.abs(a - b) / a < 0.03, `lag ${a.toFixed(0)} vs ${b.toFixed(0)} px`);
+});
+
+test('weight is heavy for a big flick, light after settling, and rises instantly', () => {
+  const m = new HandlingModel(500, 500);
+  m.update(1 / 60, 500, 500);
+  assert.ok(m.state.weight < 0.05, 'light when idle');
+  m.update(1 / 60, 1400, 500); // big flick
+  assert.ok(m.state.weight > 0.95, `heavy at once (${m.state.weight.toFixed(2)})`);
+  for (let i = 0; i < 20; i++) m.update(1 / 60, 1400, 500);
+  assert.ok(m.state.weight > 0.3, 'still partly heavy shortly after (a landing stays heavy)');
+  for (let i = 0; i < 180; i++) m.update(1 / 60, 1400, 500);
+  assert.ok(m.state.weight < 0.05, `light again once settled (${m.state.weight.toFixed(2)})`);
+});
+
+test('a fast sweep of small distance still counts as heavy (pointer speed matters)', () => {
+  const m = new HandlingModel(500, 500);
+  for (let i = 0; i < 60; i++) m.update(1 / 60, 500 + 100 * Math.sin(i * 0.9), 500); // ~5000 px/s wiggle
+  assert.ok(m.state.weight > 0.5, `weight ${m.state.weight.toFixed(2)}`);
+});
+
+/** Peak overshoot (px) past a target `jump` pixels away, and how many clear (>1 px) side changes follow the first approach. */
+function overshoot(params, jump) {
+  const m = new HandlingModel(0, 0, params);
+  m.update(1 / 60, 0, 0);
+  let past = 0;
+  let crossings = 0;
+  let side = -1; // which side of the target it was last clearly on
+  for (let i = 0; i < 180; i++) {
+    m.update(1 / 60, jump, 0);
+    const err = m.state.x - jump;
+    past = Math.max(past, err);
+    if (Math.abs(err) > 1) {
+      // Only count clear (more than 1 px) swings from one side to the other.
+      const now = err > 0 ? 1 : -1;
+      if (now !== side) crossings++;
+      side = now;
+    }
+  }
+  crossings -= 1; // the first approach from the starting side is not an overshoot
+  return { past, crossings };
+}
+
+test('full precision lands without overshoot on small and medium jumps', () => {
+  for (const jump of [20, 40, 100]) {
+    const { past } = overshoot({ precision: 1 }, jump);
+    assert.ok(past < 1, `jump ${jump}: overshoot ${past.toFixed(2)} px`);
+  }
+});
+
+test('aggressive settings do not ring around the target (at most one overshoot)', () => {
+  // Very low ease distance with very high speed CAN ring; see the dev log. This is the aggressive but sane zone.
+  const extreme = { precision: 1, maxSpeed: 3000, arriveRadius: 150, acceleration: 30000, turnRate: 30 };
+  for (const jump of [20, 100, 300, 800]) {
+    const { crossings } = overshoot(extreme, jump);
+    assert.ok(crossings <= 1, `jump ${jump}: ${crossings} crossings`);
+  }
+});

@@ -3,6 +3,8 @@ export const STAGE_ORDER = ['origin', 'hunt', 'breathe', 'civilization', 'expans
 
 export type StageId = (typeof STAGE_ORDER)[number];
 
+import type { HandlingModel } from '../core/handling/HandlingModel.js';
+
 /** Minimal contract every stage (and the Phase 0 boot scene) implements. */
 export interface Stage {
   /** Advance the simulation. dt is in seconds. */
@@ -11,4 +13,10 @@ export interface Stage {
   render(ctx: CanvasRenderingContext2D, width: number, height: number): void;
   /** Called when the canvas size changes. */
   resize?(width: number, height: number): void;
+}
+
+/** A stage the player steers with the shared handling model. */
+export interface PlayableStage extends Stage {
+  readonly handling: HandlingModel;
+  resize(width: number, height: number): void;
 }

@@ -65,6 +65,29 @@ export class AudioManager {
     });
   }
 
+  /**
+   * Play a short synthesized tone (placeholder sound effects until real ones exist).
+   * Does nothing until audio has been unlocked by a click.
+   */
+  playTone(options: { freq: number; endFreq?: number; duration: number; gain?: number; type?: OscillatorType; delay?: number }): void {
+    if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+    const ctx = this.ctx;
+    const start = ctx.currentTime + (options.delay ?? 0);
+    const end = start + options.duration;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = options.type ?? 'sine';
+    osc.frequency.setValueAtTime(options.freq, start);
+    if (options.endFreq) osc.frequency.exponentialRampToValueAtTime(options.endFreq, end);
+    const peak = options.gain ?? 0.2;
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(peak, start + Math.min(0.02, options.duration / 3));
+    gain.gain.exponentialRampToValueAtTime(0.0001, end);
+    osc.connect(gain).connect(this.master);
+    osc.start(start);
+    osc.stop(end + 0.02);
+  }
+
   /** Load a sound effect file so it can be played by name. */
   async loadSfx(name: string, url: string): Promise<void> {
     if (!this.ctx) throw new Error('Call unlock() before loading sound effects.');

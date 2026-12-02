@@ -4,8 +4,9 @@ Use this file to record meaningful implementation progress and decisions. Keep e
 
 ## Current status
 
-- Phase 0 (project foundation) implemented except the Git baseline commit, which the project owner still needs to make. See the 2026-12-01 Phase 0 entry for what was and was not verified.
-- Phase 1 (FLOW handling prototype) is next.
+- Phase 0 (project foundation) complete: the project owner confirmed audio plays, the baseline Git commit exists (branch `master`), and the repo is in GitHub Desktop.
+- Phase 1 (handling prototype): the owner playtested three rounds and set the final values as defaults (see round 3). The owner said they may revisit it later.
+- Phase 2 (ORIGIN) milestone 1 (roadmap 2A–2D: cells, nutrients, division, hunger, reorganizing) is built and automatically tested but NOT playtested by a human. Enemies (2E) and the cell-to-fish transition (2F) are not built.
 - Core concept, shared rules, ORIGIN, BREATHE, CIVILIZATION, and ALONE are substantially defined.
 - HUNT and EXPANSION have the most open questions and are the next design topics.
 
@@ -42,7 +43,7 @@ Use this file to record meaningful implementation progress and decisions. Keep e
 - Structure: `src/core/{audio,rendering,errors}`, `src/stages/` (stage contract plus a `BootStage` placeholder scene), `assets/audio/{sfx,music}`. `input/`, `handling/`, `trails/`, `transitions/` and `ui/` are deliberately not created yet; they arrive with the phases that need them.
 - Audio layer: Web Audio unlocked on first click, synthesized test sound, `loadSfx`/`playSfx`, and a per-stage music slot table (`MUSIC_TRACKS` in `AudioManager.ts`) with crossfade playback. Slots are empty until tracks exist.
 - Error handling: window error and unhandled-rejection handlers, a visible error overlay, and a game loop that stops on the first frame error.
-- `.gitignore` and `.gitattributes` added. The Git repository and baseline commit are NOT done yet: Claude's tools are not allowed to write to `.git` on the project owner's machine, so the owner runs `git init -b main`, `git add -A`, `git commit -m "Phase 0: project foundation"` once. Update this entry when done.
+- `.gitignore` and `.gitattributes` added. Claude's tools cannot write to `.git` on the owner's machine, so the owner makes all commits (the baseline commit is done; branch is `master`).
 
 **Tested (by running it)**
 - `tsc --noEmit` and `tsc` build: 0 errors.
@@ -58,7 +59,95 @@ Use this file to record meaningful implementation progress and decisions. Keep e
 - Docs stay in `Documents/` rather than the repo root shown in the roadmap's suggested structure.
 - No bundler yet. Revisit if the project needs asset imports, many modules, or production minification.
 
+**Owner-verified:** the test sound plays on the owner's machine; baseline commit exists.
+
 **Next:** Phase 1, the shared handling prototype (mouse tracking, handling model, reusable trail system).
+
+### 2026-12-01 — Phase 1: handling prototype (built, not yet playtested)
+
+**Implemented**
+- `core/handling/HandlingModel.ts`: the one shared model. A point mass steers toward the pointer: desired speed eases down inside an "ease distance"; velocity can only change by a limited acceleration (momentum); direction of travel can only rotate at a limited turn rate (sharp changes carve arcs); gentle drag; hard top speed. Five tunable parameters: max speed, acceleration, ease distance, drag, turn rate.
+- Parameters are in "screen units" (1/1000 of the shorter screen side, times `scale`) so the handling should feel the same on different screen sizes. Drag and turn rate are not scaled.
+- Updates are sub-stepped (max 1/120 s), which keeps behaviour nearly independent of frame rate without needing render interpolation.
+- `core/input/MouseInput.ts`: pointer position, held buttons, release callbacks, right-click menu suppressed on the canvas.
+- `core/trails/Trail.ts`: reusable trail with a fading mode and a permanent mode (marks painted onto an offscreen layer), plus off. Intended to be the base for BREATHE/CIVILIZATION/EXPANSION/ALONE traces.
+- `core/expression/Form.ts`: the expression interface. Placeholder forms in `stages/sandbox/forms/`: cell (membrane stretches with speed, nucleus lags), fish (chain-following spine bends with turns), star (flaring core, corona). All three are driven by the same handling.
+- `stages/sandbox/HandlingSandbox.ts` and `ui/TuningPanel.ts`: test bed with live sliders (saved in browser localStorage), reset, copy-values, and key controls (see README). The panel is a developer tool, not game UI.
+- `tests/handling.test.mjs` (run with `npm test`).
+- `BootStage.ts` from Phase 0 is no longer used by `main.ts`; it can be deleted.
+
+**Tested (by running it)**
+- 9 automated tests pass: settles on a stationary target; never exceeds top speed; velocity builds gradually; fast motion cannot reverse direction in one frame; lower turn rate gives a wider arc; 60 vs 144 fps end within 12 px and 30 vs 144 within 30 px on a 3 s test path; identical inputs give identical results; scales correctly with screen size; ignores zero/negative time steps.
+- Headless Chromium with scripted mouse paths: all three forms and all trail modes render without console errors; slider values persist across reload; `H` hides the panel; resize updates the screen scale. Screenshots checked by eye for rendering (trail beading found and fixed).
+
+**Not tested**
+- **Feel.** Nothing here shows whether the default numbers feel responsive, fluid or satisfying. Defaults are first guesses. This needs the owner's hands on a real mouse.
+- Real-mouse behaviour at high polling rates, high-refresh monitors, and very small or very large windows.
+- Performance on lower-end hardware.
+- Whether the forms read well as stand-ins for their stages (they are placeholders).
+
+**Decisions**
+- Steering model (desired velocity, limited acceleration, limited turn rate) chosen as the simplest thing that gives momentum and arcs. Not a physics sim.
+- Persistent trails keep pixel positions on window resize rather than rescaling.
+
+**Open questions (for the owner after playtesting)**
+- Which parameter values feel right? (Round 1 values adopted; see playtest notes. Still tuning.)
+- Should the pointer marker be visible in the real game, or only the flow's own form?
+- Should there be a maximum distance the flow can lag behind the pointer?
+
+**Playtest round 1 (owner)**
+- Owner tuned by hand and reported these "pretty good" values: max speed 1950, acceleration 12000, ease distance 170, drag 0, turn rate 20. These are now the defaults. Previous defaults felt "a little floaty".
+- Owner's direction: high max speed, high acceleration and high turn rate; ease distance neither too low nor too high; drag hard to notice; very easy to control with little delay behind the cursor, but not exact, so some flow remains. Owner wants to try slightly more acceleration and turn rate.
+- Acceleration and turn rate were at the slider maximums, so ranges were widened (acceleration to 30000, turn rate to 40, max speed to 3000).
+- Measured (model only, 1000 px-tall screen): steady-state lag behind a cursor moving at constant speed is about 7.5% of cursor speed (75 px at 1000 px/s). It comes from ease distance divided by max speed, not from acceleration or turn rate. Raising acceleration or turn rate changes how snappy starts and turns feel, not this lag.
+- One test (turn rate arc) assumed the old defaults and was re-timed to check mid-turn; all 9 tests pass.
+
+**Playtest round 2 (owner)**
+- Owner tuned again: max speed 2150, acceleration 16100, ease distance 215, drag 1.5, turn rate 30 ("a little better"). Now the HEAVY-movement defaults.
+- Owner's direction: small movements almost pinpoint and very easy to control; the quicker the mouse moves and the further it goes, the more drag and heavier it should feel.
+- Design change inside the handling model (not an architecture change): added a `weight` (0 light to 1 heavy) that depends on how far the pointer is from the flow and how fast the pointer is moving. It rises instantly and relaxes over about a third of a second, so a big movement stays heavy through its landing. At weight 0 the handling is tighter: response up to 4x quicker, acceleration up to 2.5x higher, no drag, turn limit doubled. Two new parameters: `precision` (0 to 1, default 0.75) sets how much tighter the light feel is; `heavyRange` (default 350 screen units) sets how big a movement must be to count as fully heavy. The original five sliders now describe the heavy feel. The panel shows a live "Weight now" bar.
+- Measured on the model (1000 px screen): lag behind a pointer moving at 200 px/s fell from about 18 px to 4 px; a 30-unit jump settles in 0.15 s instead of 0.28 s; lag behind a 1500 px/s pointer is unchanged (about 134 px), so big movements keep the heavy feel.
+- `HandlingState` gained `weight`, so forms can use it for expression later.
+- Owner's saved slider values load as before; the two new parameters take their defaults.
+- 15 tests pass (6 new: precision tightens small moves, heavy end unaffected by precision, weight rises instantly and relaxes, fast small sweeps count as heavy, no overshoot on small and medium jumps at full precision, no ringing in the aggressive-but-sane zone). One older test's setup was adjusted for the faster defaults.
+- **Known limitation:** at extreme slider combinations (for example ease distance below about 100 together with very high speed or acceleration, or heavy range 1200 with precision 1 and a low turn rate) the flow can overshoot and circle the target for a second or two, because the turn limit stops it reversing in a straight line. Not seen near the defaults. A model change (turn limit applied only to the sideways part of steering) could remove it but would alter the feel the owner has been tuning, so it was not made.
+
+**Not tested:** feel of the weight behaviour (needs the owner's hands); the default `precision` and `heavyRange` are first guesses.
+
+**Next:** Owner playtest of the weighted handling; tune precision, heavy range and the heavy values; revise until the Phase 1 exit criteria are met, then Phase 2 (ORIGIN).
+
+### 2026-12-01 — Phase 1 playtest round 3 (owner)
+- Final values set as defaults: maxSpeed 2150, acceleration 16100, arriveRadius 215, drag 1.2, turnRate 30, precision 0.5, heavyRange 600. The owner said they liked them and may return to tune later.
+- One older test pinned `heavyRange: 300` because it depended on the previous default.
+
+### 2026-12-01 — Phase 2 milestone 1: ORIGIN cell loop (built, not playtested)
+
+**Scope:** roadmap 2A–2D. Enemies/threat ramp (2E) and the cell-to-fish transition (2F) are NOT built. The page now opens ORIGIN; `?stage=sandbox` opens the Phase 1 handling test bed.
+
+**Implemented**
+- `OriginSim` (pure, seedable, no DOM) holds the rules; `OriginStage` draws and plays effects; `CellRenderer` draws cells; all numbers live in `OriginConfig.ts`.
+- Nutrients drift and respawn. Every cell eats nutrients it touches; a full cell divides (cost rises with level), up to 16 cells. Followers sit in formation slots behind the main cell and stretch with speed.
+- Hunger affects extra cells only. At 55% hunger a cell drifts off to forage; below 25% it rejoins; at full hunger it starves. The main cell is never hungry.
+- Click (with 2+ cells) reorganizes: extras converge, progress is banked permanently, the group collapses to the main cell, and the cell gains a complexity level (nucleus, mitochondria, vacuoles, ER, cilia). Banked value = count × (1 + 0.1 × (count − 1)).
+- Teaching: first reorganization is automatic at 4 cells; a ready cue (synced pulse) at 6 cells; fallbacks auto-reorganize 40 s after ready, or 6 s at the cell cap.
+- Stage completes at banked 45. Complete screen is a placeholder message. Keys: R restart, G debug text, M pointer marker, H tuning panel (hidden by default in ORIGIN).
+- Synthesized placeholder sounds (eat, divide, starve, ready, reorganize). Audio starts after the first click.
+
+**Tested**
+- 35 automated tests pass (15 handling, 20 ORIGIN rules). A headless-browser smoke run loaded the stage with no errors.
+
+**Not tested (needs the owner)**
+- Feel of the loop, visuals, audio, and real pacing. Headless runs cannot judge these.
+
+**Balance findings (bot, not a human)**
+- A scripted nutrient-chasing bot, using the final defaults and a goal around 45, finishes in roughly 3–6 minutes depending on when it reorganizes. The design target is about 10 minutes for humans; humans are slower than the bot, so this is a first estimate.
+- **Open problem:** in the bot runs, reorganizing early (4–5 cells) was as good or better than waiting. The "when to reorganize" decision is therefore weak so far. Options: a stronger reward for bigger groups, difficulty tied to group size, or leave it until enemies exist (waiting is meant to be risky and rewarded). Not decided.
+
+**Proposals, not confirmed design:** all numbers in `OriginConfig.ts`; the visual/sound details above; the group-size bonus; the goal of 45.
+
+**Known issues:** `src/stages/BootStage.ts` is no longer used and can be deleted by hand. Extreme handling slider combinations can still ring (see round 2).
+
+**Next:** Owner playtest of ORIGIN milestone 1 (does the loop feel good; is the reorganize decision meaningful; is pacing right). Then enemies (2E) and the cell-to-fish transition (2F).
 
 ### 2026-12-01 — Initial design discussion
 
