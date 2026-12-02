@@ -28,7 +28,7 @@ Move the mouse to steer your cell through an endless world. Cells eat nutrients 
 | `M` | Show or hide the pointer marker |
 | `H` | Show or hide the tuning panel (hidden by default here) |
 | `F` | Show or hide the frame-rate counter |
-| `1` / `2` / `3` | Development: ORIGIN from the start / ORIGIN's ending (click to dive into HUNT) / HUNT |
+| `1` / `2` / `3` / `4` | Development: ORIGIN from the start / ORIGIN's ending (click to dive into HUNT) / HUNT / HUNT's ending |
 
 Enemies and the cell-to-fish transition are not built yet.
 

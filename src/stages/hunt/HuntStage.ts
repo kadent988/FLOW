@@ -6,15 +6,32 @@ import type { CameraSettings } from '../origin/OriginStage.js';
 import type { PlayableStage, StageId } from '../Stage.js';
 import { FishBody, mixRgb, type FishLook } from './FishRenderer.js';
 import { HuntEnding, PLANET_UNITS } from './HuntEnding.js';
-import { HuntSim, type HuntEvent, type Predator, type Prey } from './HuntSim.js';
+import { HuntSim, type Crab, type HuntEvent, type Predator, type Prey } from './HuntSim.js';
 import { IDLE_KINDS, ballistic, idleTarget, leapSpeed, type IdleKind } from './Motion.js';
+import {
+  drawCoral,
+  drawFar,
+  drawJellyfish,
+  drawKelp,
+  drawSeabed,
+  drawShoals,
+  drawSky,
+  drawSnow,
+  drawSurfaceLine,
+  drawVignette,
+  drawWater,
+  hash2,
+  surfaceAt,
+  type OceanFrame,
+  type View,
+} from './OceanRenderer.js';
 
 /**
  * HUNT (Phase 3): the player is a fish in an endless ocean, seen from the side. The surface is at
  * the top (leap out and fall back in) and the seabed at the bottom (coral, kelp, sand). Hunt small
  * schooling prey to evolve; avoid predators that stalk, wind up and lunge; health is the fish's
  * vibrancy. Rules live in HuntSim; this class draws, plays sounds, moves the camera, and handles the
- * leap, the idle swimming and the ending.
+ * leap, the idle swimming and the ending. The ocean itself is drawn by OceanRenderer.
  *
  * Keys: R restart, G debug text, M pointer marker.
  */
@@ -52,17 +69,6 @@ interface Bubble {
   phase: number;
 }
 
-type View = { x0: number; x1: number; y0: number; y1: number };
-
-function hash2(ix: number, iy: number, k: number): number {
-  let h = (Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(k, 2147483647)) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
-}
-
-const ZOOM_EXPONENT = 0.7;
-const ZOOM_RATE = 0.8;
 /** Gravity in the air (screen units per second squared), and the smallest hop when breaking the surface. */
 const GRAVITY = 2600;
 const MIN_HOP = 260;
@@ -72,13 +78,12 @@ const IDLE_SPELL = 7;
 
 const VIVID = '255,150,70';
 const DULL = '112,120,130';
-const CORAL = ['230,110,140', '240,150,80', '170,110,210', '230,200,95', '120,200,190'];
 
 export class HuntStage implements PlayableStage {
   static readonly help: string[] = [
     'Swim into small fish to eat them and evolve. Predators wind up, then lunge in a straight line: swerve.',
     'After the first evolution: <b>left click</b> = burst (the outline brightens when it is ready). Swim up through the surface to leap.',
-    'At the top step: leap out of the water and click in mid-air.',
+    'At the top step: leap out of the water and click in mid-air. Dev keys: 3 HUNT, 4 HUNT ending.',
     '<b>R</b> restart · <b>G</b> debug text · <b>M</b> pointer marker',
   ];
   readonly handling: HandlingModel;
@@ -125,6 +130,8 @@ export class HuntStage implements PlayableStage {
   private endZoom = 1;
   private endFishX = 0;
   private endFishY = 0;
+  /** Development shortcut (key 4): leap by itself and start the ending at the top of the leap. */
+  private autoEnd = false;
 
   constructor(
     private input: MouseInput,
@@ -149,6 +156,25 @@ export class HuntStage implements PlayableStage {
     this.audio.playMusic('hunt');
   }
 
+  /**
+   * Development shortcut (key 4): the fish at the top step, rising toward the surface; it leaps by
+   * itself and the ending starts at the top of the leap.
+   */
+  skipToEnding(): void {
+    const s = this.handling.state;
+    this.sim.step = this.sim.topStep;
+    const y = 220 * this.uiScale;
+    this.handling.reset(s.x, y);
+    this.fish.reset(s.x, y, -Math.PI / 3, this.sim.fishLength);
+    this.camY = 0;
+    // Launch straight into a leap.
+    this.airborne = true;
+    this.airVx = 300 * this.uiScale;
+    this.airVy = -1500 * this.uiScale;
+    this.handling.state.y = -2;
+    this.autoEnd = true;
+  }
+
   dispose(): void {
     window.removeEventListener('keydown', this.keyHandler);
   }
@@ -167,13 +193,12 @@ export class HuntStage implements PlayableStage {
     this.time += dt;
     const scale = this.uiScale;
     const sim = this.sim;
-    const c = sim.config;
     if (this.ending) {
       this.ending.update(dt);
       this.zoom = this.endZoom * this.ending.zoomFactor();
     } else {
-      const targetZoom = Math.pow(1 / (1 + c.lengthPerStep * sim.step), ZOOM_EXPONENT);
-      this.zoom += (targetZoom - this.zoom) * (1 - Math.exp(-ZOOM_RATE * dt));
+      // The camera does not zoom out as the fish evolves (owner request); only the fish changes.
+      this.zoom += (1 - this.zoom) * (1 - Math.exp(-2 * dt));
     }
     sim.viewZoom = Math.max(this.zoom, 0.05);
     const worldScale = this.uiScale / Math.max(this.zoom, 0.05); // pixels per unit, as seen on screen
@@ -204,8 +229,8 @@ export class HuntStage implements PlayableStage {
       s.vy = vy = body.vy;
       s.heading = Math.atan2(body.vy, body.vx);
       // The player-chosen moment: at the top step, a click in mid-air ends HUNT.
-      if (pressed && sim.step >= sim.topStep) this.startEnding();
-      else if (s.y >= 0 && body.vy > 0) this.splashDown();
+      if ((pressed && sim.step >= sim.topStep) || (this.autoEnd && body.vy >= 0)) this.startEnding();
+      else if (s.y >= surfaceAt(s.x, this.time, this.uiScale) && body.vy > 0) this.splashDown();
     } else {
       // Normal swimming: steer to the pointer, or idle when the mouse has been left alone.
       let tx = this.camX + (this.input.x - this.width / 2) / this.zoom;
@@ -223,17 +248,17 @@ export class HuntStage implements PlayableStage {
       vx = s.vx + sim.burstVx;
       vy = s.vy + sim.burstVy;
       // The seabed stops the fish.
-      const floor = sim.depth - sim.fishLength * 0.2;
+      const floor = sim.floorAt(s.x) - sim.fishLength * 0.2;
       if (s.y > floor) {
         s.y = floor;
         if (s.vy > 0) s.vy = 0;
       }
       // Breaking the surface: a leap.
-      if (s.y < 0) this.leap(vx, vy, worldScale);
+      if (s.y < surfaceAt(s.x, this.time, this.uiScale)) this.leap(vx, vy, worldScale);
     }
 
     const maxV = this.handling.params.maxSpeed * worldScale;
-    sim.update(dt, { x: s.x, y: s.y, vx, vy, speedNorm: Math.min(1.5, Math.hypot(vx, vy) / maxV), heading: s.heading });
+    sim.update(dt, { x: s.x, y: s.y, vx, vy, speedNorm: Math.min(1.5, Math.hypot(vx, vy) / maxV), heading: s.heading, airborne: this.airborne || !!this.ending });
     for (const e of sim.drainEvents()) this.onEvent(e, scale);
 
     const burst = Math.hypot(sim.burstVx, sim.burstVy) / (maxV || 1);
@@ -284,30 +309,32 @@ export class HuntStage implements PlayableStage {
     this.airVy = leapSpeed(vy, MIN_HOP * worldScale);
     this.sim.burstVx = 0;
     this.sim.burstVy = 0;
-    s.y = Math.min(s.y, -1);
-    this.splash(s.x, Math.hypot(vx, vy) / worldScale);
+    const surface = surfaceAt(s.x, this.time, this.uiScale);
+    s.y = Math.min(s.y, surface - 1);
+    this.splash(s.x, surface, Math.hypot(vx, vy) / worldScale);
   }
 
   private splashDown(): void {
     const s = this.handling.state;
     this.airborne = false;
-    s.y = 1;
+    const surface = surfaceAt(s.x, this.time, this.uiScale);
+    s.y = surface + 1;
     // Some speed is lost hitting the water; the handling carries on from there.
     s.vx = this.airVx * 0.6;
     s.vy = this.airVy * 0.35;
-    this.splash(s.x, Math.hypot(this.airVx, this.airVy) / this.handling.scale);
+    this.splash(s.x, surface, Math.hypot(this.airVx, this.airVy) / this.handling.scale);
   }
 
-  private splash(x: number, speedUnits: number): void {
+  private splash(x: number, y: number, speedUnits: number): void {
     const scale = this.uiScale;
     const strength = Math.min(1, speedUnits / 900);
     for (let i = 0; i < 10 + 18 * strength; i++) {
       const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.6;
       const sp = (150 + 400 * strength * Math.random()) * scale;
-      this.specks.push({ x, y: -2, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, age: 0, duration: 1.1, size: (1.5 + 2 * Math.random()) * scale, rgb: '225,245,255', falls: true });
+      this.specks.push({ x, y: y - 2, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, age: 0, duration: 1.1, size: (1.5 + 2 * Math.random()) * scale, rgb: '225,245,255', falls: true });
     }
-    for (let i = 0; i < 8; i++) this.addBubble(x + (Math.random() - 0.5) * 40 * scale, 20 * scale + Math.random() * 40 * scale, 1.5 + Math.random() * 3);
-    this.addRing(x, 0, 0.6, 6 * scale, 70 * scale * (0.5 + strength), 0.6, 2 * scale, '225,245,255');
+    for (let i = 0; i < 8; i++) this.addBubble(x + (Math.random() - 0.5) * 40 * scale, y + 20 * scale + Math.random() * 40 * scale, 1.5 + Math.random() * 3);
+    this.addRing(x, y, 0.6, 6 * scale, 70 * scale * (0.5 + strength), 0.6, 2 * scale, '225,245,255');
     this.audio.playTone({ freq: 500, endFreq: 140, duration: 0.25, gain: 0.08 + 0.08 * strength, type: 'triangle' });
   }
 
@@ -346,7 +373,7 @@ export class HuntStage implements PlayableStage {
     const g = GRAVITY * worldScale;
     for (const p of this.specks) {
       p.age += dt;
-      if (p.falls && p.y < 0) p.vy += g * dt;
+      if (p.falls && p.y < surfaceAt(p.x, this.time, this.uiScale)) p.vy += g * dt;
       else {
         p.vx *= Math.exp(-2 * dt);
         p.vy *= Math.exp(-2 * dt);
@@ -354,7 +381,7 @@ export class HuntStage implements PlayableStage {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
     }
-    this.specks = this.specks.filter((p) => p.age < p.duration && !(p.falls && p.y > 4 && p.vy > 0));
+    this.specks = this.specks.filter((p) => p.age < p.duration && !(p.falls && p.y > surfaceAt(p.x, this.time, this.uiScale) + 4 && p.vy > 0));
     this.hurt = Math.max(0, this.hurt - dt * 2);
     this.glowFlash = Math.max(0, this.glowFlash - dt * 1.2);
 
@@ -364,7 +391,10 @@ export class HuntStage implements PlayableStage {
       // Seabed vents are fixed places, so bubbles rise in columns.
       const cell = 260 * this.uiScale;
       const cx = Math.floor((this.camX - halfW + Math.random() * halfW * 2) / cell);
-      if (hash2(cx, 7, 3) < 0.4) this.addBubble((cx + 0.5) * cell + (Math.random() - 0.5) * 12 * this.uiScale, this.sim.depth - 30 * this.uiScale, 1 + Math.random() * 3);
+      if (hash2(cx, 7, 3) < 0.4) {
+        const bx = (cx + 0.5) * cell + (Math.random() - 0.5) * 12 * this.uiScale;
+        this.addBubble(bx, this.sim.floorAt(bx) - 20 * this.uiScale, 1 + Math.random() * 3);
+      }
     }
     if (!this.airborne && !this.ending && Math.random() < dt * 0.4) {
       const s = this.handling.state;
@@ -375,7 +405,7 @@ export class HuntStage implements PlayableStage {
       b.y += b.vy * dt;
       b.x += Math.sin(this.time * 3 + b.phase) * 12 * this.uiScale * dt;
     }
-    this.bubbles = this.bubbles.filter((b) => b.y > 0 && Math.abs(b.x - this.camX) < halfW * 2);
+    this.bubbles = this.bubbles.filter((b) => b.y > surfaceAt(b.x, this.time, this.uiScale) + 2 && Math.abs(b.x - this.camX) < halfW * 2);
   }
 
   private addBubble(x: number, y: number, r: number): void {
@@ -394,7 +424,9 @@ export class HuntStage implements PlayableStage {
       const u = Math.min(1, Math.max(0, (2.2 * h - onScreen) / (2.2 * h - 0.33 * h)));
       const k = u * u * (3 - 2 * u);
       this.camX = this.endFishX;
-      this.camY = this.endFishY + (R - this.endFishY) * k;
+      // ...but never so far down that the top of the planet (the sea surface) leaves the upper part of the screen.
+      const keepTop = (0.3 * this.height) / Math.max(this.zoom, 1e-6);
+      this.camY = Math.min(this.endFishY + (R - this.endFishY) * k, Math.max(this.endFishY, keepTop));
       return;
     }
     const dx = x - this.camX;
@@ -440,15 +472,27 @@ export class HuntStage implements PlayableStage {
     ctx.translate(-this.camX, -this.camY);
 
     const view = this.viewRect();
+    const ocean: OceanFrame = {
+      time: this.time,
+      u: scale,
+      depth: this.sim.depth,
+      floorAt: (x) => this.sim.floorAt(x),
+      camX: this.camX,
+      view,
+      bright: this.sim.step >= this.sim.topStep ? 1 : 0,
+    };
     if (planet < 1) {
       ctx.save();
       ctx.globalAlpha = 1 - planet;
-      this.drawSky(ctx, view);
-      this.drawWater(ctx, view);
-      this.drawFarLayer(ctx, view);
-      this.drawSeabed(ctx, view);
-      this.drawKelp(ctx, view, 1, 1);
-      this.drawCoral(ctx, view);
+      drawSky(ctx, ocean);
+      drawWater(ctx, ocean);
+      drawFar(ctx, ocean);
+      drawShoals(ctx, ocean);
+      drawSnow(ctx, ocean);
+      drawJellyfish(ctx, ocean);
+      drawSeabed(ctx, ocean);
+      drawKelp(ctx, ocean, 1, 1);
+      drawCoral(ctx, ocean);
       ctx.restore();
     }
     if (planet > 0) this.drawPlanet(ctx, planet);
@@ -458,15 +502,20 @@ export class HuntStage implements PlayableStage {
       ctx.globalAlpha = 1 - planet / 0.6;
       this.drawPlankton(ctx, scale);
       this.drawBubbles(ctx);
+      for (const k of this.sim.crabs) if (this.visible(k.x, k.y, k.size * 2)) this.drawCrab(ctx, k);
       for (const p of this.sim.prey) if (this.visible(p.x, p.y, p.length * 2)) this.drawPrey(ctx, p);
       for (const q of this.sim.predators) if (this.visible(q.x, q.y, q.length * 1.5)) this.drawPredator(ctx, q, scale);
-      this.drawSurface(ctx, view);
+      drawSurfaceLine(ctx, ocean);
       ctx.restore();
     }
     this.drawPlayer(ctx, scale);
     this.drawEffects(ctx);
     ctx.restore();
 
+    if (planet < 1) {
+      // Darker corners, and a little darker overall the deeper the camera is.
+      drawVignette(ctx, width, height, Math.min(1, Math.max(0, this.camY / this.sim.depth)) * (1 - planet));
+    }
     if (this.hurt > 0) {
       const g = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.35, width / 2, height / 2, Math.max(width, height) * 0.75);
       g.addColorStop(0, 'rgba(255, 60, 50, 0)');
@@ -499,287 +548,12 @@ export class HuntStage implements PlayableStage {
     return Math.abs(x - this.camX) < this.width / 2 / this.zoom + margin && Math.abs(y - this.camY) < this.height / 2 / this.zoom + margin;
   }
 
-  private drawSky(ctx: CanvasRenderingContext2D, v: View): void {
-    if (v.y0 >= 0) return;
-    const g = ctx.createLinearGradient(0, v.y0, 0, 0);
-    g.addColorStop(0, 'rgb(120, 180, 225)');
-    g.addColorStop(1, 'rgb(210, 235, 245)');
-    ctx.fillStyle = g;
-    ctx.fillRect(v.x0, v.y0, v.x1 - v.x0, -v.y0);
-    // The sun, stronger once the fish has reached the top step.
-    const top = this.sim.step >= this.sim.topStep;
-    const sx = this.camX + (v.x1 - v.x0) * 0.25;
-    const sy = Math.min(-60 * this.uiScale, v.y0 + (v.y1 - v.y0) * 0.12);
-    const r = (top ? 260 : 160) * this.uiScale;
-    const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, r);
-    sg.addColorStop(0, `rgba(255, 250, 225, ${top ? 0.95 : 0.7})`);
-    sg.addColorStop(0.25, `rgba(255, 240, 200, ${top ? 0.5 : 0.3})`);
-    sg.addColorStop(1, 'rgba(255, 240, 200, 0)');
-    ctx.fillStyle = sg;
-    ctx.beginPath();
-    ctx.arc(sx, sy, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  /** Water: lighter near the surface, deep blue below, with slanting shafts of light from above. */
-  private drawWater(ctx: CanvasRenderingContext2D, v: View): void {
-    const depth = this.sim.depth;
-    const top = Math.max(0, v.y0);
-    const bottom = Math.min(depth + 400 * this.uiScale, v.y1);
-    if (bottom <= top) return;
-    const g = ctx.createLinearGradient(0, 0, 0, depth);
-    g.addColorStop(0, 'rgb(46, 140, 170)');
-    g.addColorStop(0.25, 'rgb(20, 85, 125)');
-    g.addColorStop(0.6, 'rgb(9, 45, 80)');
-    g.addColorStop(1, 'rgb(4, 20, 42)');
-    ctx.fillStyle = g;
-    ctx.fillRect(v.x0, top, v.x1 - v.x0, bottom - top);
-
-    // Light shafts: anchored to the surface, swaying slowly; stronger at the top step.
-    const shaftStrength = this.sim.step >= this.sim.topStep ? 0.12 : 0.07;
-    const cell = 220 * this.uiScale;
-    const i0 = Math.floor((v.x0 - depth * 0.4) / cell);
-    const i1 = Math.ceil(v.x1 / cell);
-    for (let i = i0; i <= i1; i++) {
-      if (hash2(i, 3, 41) < 0.45) continue;
-      const x = (i + hash2(i, 3, 42)) * cell + Math.sin(this.time * 0.25 + i) * 30 * this.uiScale;
-      const w = (20 + 60 * hash2(i, 3, 43)) * this.uiScale;
-      const len = depth * (0.35 + 0.35 * hash2(i, 3, 44));
-      const slant = len * 0.35;
-      const a = shaftStrength * (0.6 + 0.4 * Math.sin(this.time * 0.6 + i * 2));
-      const lg = ctx.createLinearGradient(0, 0, 0, len);
-      lg.addColorStop(0, `rgba(200, 240, 255, ${a})`);
-      lg.addColorStop(1, 'rgba(200, 240, 255, 0)');
-      ctx.fillStyle = lg;
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x + w, 0);
-      ctx.lineTo(x + w * 2.2 + slant, len);
-      ctx.lineTo(x + slant, len);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-
-  /** Distant reef and rocks near the seabed, moving more slowly than the foreground (parallax). */
-  private drawFarLayer(ctx: CanvasRenderingContext2D, v: View): void {
-    const depth = this.sim.depth;
-    if (v.y1 < depth * 0.5) return;
-    const p = 0.5;
-    const shift = this.camX * (1 - p);
-    ctx.fillStyle = 'rgba(8, 36, 58, 0.85)';
-    const cell = 300 * this.uiScale;
-    const i0 = Math.floor((v.x0 - shift) / cell) - 1;
-    const i1 = Math.ceil((v.x1 - shift) / cell) + 1;
-    ctx.beginPath();
-    ctx.moveTo(v.x0 - cell, depth + 500 * this.uiScale);
-    for (let i = i0; i <= i1; i++) {
-      const x = i * cell + shift;
-      const h = (80 + 220 * hash2(i, 9, 51)) * this.uiScale;
-      ctx.lineTo(x, depth - h);
-      ctx.lineTo(x + cell * 0.5, depth - h * (0.6 + 0.4 * hash2(i, 9, 52)));
-    }
-    ctx.lineTo(v.x1 + cell, depth + 500 * this.uiScale);
-    ctx.closePath();
-    ctx.fill();
-    this.drawKelp(ctx, v, p, 0.45);
-  }
-
-  private sandTop(x: number): number {
-    const u = this.uiScale;
-    return this.sim.depth - (35 + 14 * Math.sin(x / (170 * u)) + 9 * Math.sin(x / (61 * u) + 2)) * u;
-  }
-
-  private drawSeabed(ctx: CanvasRenderingContext2D, v: View): void {
-    const depth = this.sim.depth;
-    if (v.y1 < depth - 80 * this.uiScale) return;
-    const step = 20 * this.uiScale;
-    const g = ctx.createLinearGradient(0, depth - 60 * this.uiScale, 0, depth + 300 * this.uiScale);
-    g.addColorStop(0, 'rgb(96, 88, 66)');
-    g.addColorStop(1, 'rgb(28, 26, 22)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    const start = Math.floor(v.x0 / step) * step - step;
-    ctx.moveTo(start, v.y1 + 10);
-    for (let x = start; x <= v.x1 + step; x += step) ctx.lineTo(x, this.sandTop(x));
-    ctx.lineTo(v.x1 + step, v.y1 + 10);
-    ctx.closePath();
-    ctx.fill();
-    // Pebbles.
-    const cell = 50 * this.uiScale;
-    for (let i = Math.floor(v.x0 / cell); i <= Math.ceil(v.x1 / cell); i++) {
-      if (hash2(i, 5, 61) < 0.6) continue;
-      const x = (i + hash2(i, 5, 62)) * cell;
-      const r = (3 + 7 * hash2(i, 5, 63)) * this.uiScale;
-      ctx.fillStyle = `rgba(${hash2(i, 5, 64) < 0.5 ? '70,66,58' : '120,112,90'}, 0.9)`;
-      ctx.beginPath();
-      ctx.ellipse(x, this.sandTop(x) + r * 0.4, r, r * 0.6, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  /** Kelp stalks rising from the seabed, swaying. `parallax` < 1 draws a distant, dimmer layer. */
-  private drawKelp(ctx: CanvasRenderingContext2D, v: View, parallax: number, alpha: number): void {
-    const depth = this.sim.depth;
-    const u = this.uiScale;
-    const shift = this.camX * (1 - parallax);
-    const far = parallax < 1;
-    const cell = (far ? 140 : 110) * u;
-    const i0 = Math.floor((v.x0 - shift) / cell) - 1;
-    const i1 = Math.ceil((v.x1 - shift) / cell) + 1;
-    const k = far ? 71 : 72;
-    for (let i = i0; i <= i1; i++) {
-      if (hash2(i, 1, k) < (far ? 0.55 : 0.68)) continue;
-      const baseX = (i + hash2(i, 1, k + 1)) * cell + shift;
-      const height = depth * (0.25 + 0.45 * hash2(i, 1, k + 2));
-      const baseY = far ? depth - 40 * u : this.sandTop(baseX);
-      if (baseY - height > v.y1 || baseY < v.y0) continue;
-      const segs = 12;
-      const seed = hash2(i, 1, k + 3) * 6.28;
-      const pts: { x: number; y: number }[] = [];
-      for (let j = 0; j <= segs; j++) {
-        const f = j / segs;
-        const sway = Math.sin(this.time * 0.7 + seed + f * 2.2) * 40 * u * f * f + Math.sin(this.time * 1.7 + seed) * 6 * u * f;
-        pts.push({ x: baseX + sway, y: baseY - height * f });
-      }
-      const col = far ? '10,48,52' : mixRgb('40,120,70', '70,140,60', hash2(i, 1, k + 4));
-      ctx.strokeStyle = `rgba(${col}, ${alpha})`;
-      ctx.lineWidth = (far ? 5 : 6) * u;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      pts.forEach((p, j) => (j === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-      ctx.stroke();
-      // Leaves along the stalk, alternating sides.
-      ctx.fillStyle = `rgba(${col}, ${alpha * 0.9})`;
-      for (let j = 2; j < segs; j += 1) {
-        const p = pts[j] as { x: number; y: number };
-        const side = j % 2 === 0 ? 1 : -1;
-        const lean = Math.sin(this.time * 0.9 + seed + j) * 0.3;
-        ctx.save();
-        ctx.translate(p.x, p.y);
-        ctx.rotate(side * (0.9 + lean));
-        ctx.beginPath();
-        ctx.ellipse(0, -12 * u, 5 * u, 14 * u, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-    }
-  }
-
-  /** Coral on the seabed: branching coral, sea fans, round brain coral and anemones. */
-  private drawCoral(ctx: CanvasRenderingContext2D, v: View): void {
-    const u = this.uiScale;
-    if (v.y1 < this.sim.depth - 400 * u) return;
-    const cell = 150 * u;
-    for (let i = Math.floor(v.x0 / cell) - 1; i <= Math.ceil(v.x1 / cell) + 1; i++) {
-      if (hash2(i, 2, 81) < 0.35) continue;
-      const x = (i + hash2(i, 2, 82)) * cell;
-      const y = this.sandTop(x);
-      const col = CORAL[Math.floor(hash2(i, 2, 83) * CORAL.length)] ?? '230,110,140';
-      const size = (40 + 60 * hash2(i, 2, 84)) * u;
-      const kind = Math.floor(hash2(i, 2, 85) * 4);
-      ctx.save();
-      ctx.translate(x, y);
-      if (kind === 0) this.branchCoral(ctx, size, col, i);
-      else if (kind === 1) this.fanCoral(ctx, size, col, i);
-      else if (kind === 2) this.brainCoral(ctx, size * 0.5, col);
-      else this.anemone(ctx, size * 0.6, col, i);
-      ctx.restore();
-    }
-  }
-
-  private branchCoral(ctx: CanvasRenderingContext2D, size: number, col: string, seed: number): void {
-    ctx.strokeStyle = `rgba(${col}, 0.9)`;
-    ctx.lineCap = 'round';
-    const branch = (len: number, angle: number, depth: number, k: number): void => {
-      ctx.lineWidth = Math.max(1, len * 0.16);
-      const sway = Math.sin(this.time * 0.8 + seed + k) * 0.04;
-      ctx.rotate(angle + sway);
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(0, -len);
-      ctx.stroke();
-      ctx.translate(0, -len);
-      if (depth > 0) {
-        for (const [j, a] of [-0.5, 0.45].entries()) {
-          ctx.save();
-          branch(len * (0.65 + 0.15 * hash2(seed, k, j + 90)), a, depth - 1, k * 2 + j + 1);
-          ctx.restore();
-        }
-      } else {
-        ctx.fillStyle = `rgba(${mixRgb(col, '255,255,255', 0.3)}, 0.9)`;
-        ctx.beginPath();
-        ctx.arc(0, 0, len * 0.18, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    };
-    branch(size * 0.4, 0, 3, 1);
-  }
-
-  private fanCoral(ctx: CanvasRenderingContext2D, size: number, col: string, seed: number): void {
-    ctx.rotate(Math.sin(this.time * 0.6 + seed) * 0.05);
-    ctx.fillStyle = `rgba(${col}, 0.45)`;
-    ctx.beginPath();
-    ctx.ellipse(0, -size * 0.55, size * 0.55, size * 0.55, 0, Math.PI, Math.PI * 2);
-    ctx.lineTo(size * 0.05, 0);
-    ctx.lineTo(-size * 0.05, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = `rgba(${col}, 0.9)`;
-    ctx.lineWidth = Math.max(1, size * 0.025);
-    for (let k = 0; k <= 8; k++) {
-      const a = Math.PI + (k / 8) * Math.PI;
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(Math.cos(a) * size * 0.55, -size * 0.55 + Math.sin(a) * size * 0.55);
-      ctx.stroke();
-    }
-  }
-
-  private brainCoral(ctx: CanvasRenderingContext2D, r: number, col: string): void {
-    ctx.fillStyle = `rgba(${col}, 0.85)`;
-    ctx.beginPath();
-    ctx.ellipse(0, -r * 0.6, r, r * 0.75, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = `rgba(${mixRgb(col, '0,0,0', 0.35)}, 0.7)`;
-    ctx.lineWidth = Math.max(1, r * 0.06);
-    for (let k = -2; k <= 2; k++) {
-      ctx.beginPath();
-      for (let j = 0; j <= 20; j++) {
-        const sx = -1 + j / 10;
-        const x = sx * r * 0.85 * Math.sqrt(Math.max(0, 1 - (k / 3) ** 2));
-        const y = -r * 0.6 + (k / 3) * r * 0.6 + Math.sin(sx * 9 + k) * r * 0.06;
-        if (j === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    }
-  }
-
-  private anemone(ctx: CanvasRenderingContext2D, size: number, col: string, seed: number): void {
-    ctx.strokeStyle = `rgba(${col}, 0.85)`;
-    ctx.lineCap = 'round';
-    ctx.lineWidth = Math.max(1, size * 0.08);
-    for (let k = 0; k < 9; k++) {
-      const a = -Math.PI / 2 + (k / 8 - 0.5) * 1.8;
-      const sway = Math.sin(this.time * 1.3 + seed + k * 0.7) * size * 0.15;
-      ctx.beginPath();
-      ctx.moveTo(0, -size * 0.2);
-      ctx.quadraticCurveTo(Math.cos(a) * size * 0.5 + sway, -size * 0.2 + Math.sin(a) * size * 0.5, Math.cos(a) * size + sway * 1.5, -size * 0.2 + Math.sin(a) * size);
-      ctx.stroke();
-    }
-    ctx.fillStyle = `rgba(${mixRgb(col, '0,0,0', 0.3)}, 0.9)`;
-    ctx.beginPath();
-    ctx.ellipse(0, -size * 0.1, size * 0.25, size * 0.15, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
   private drawPlankton(ctx: CanvasRenderingContext2D, scale: number): void {
     // Only under water (the field covers the whole view).
     const v = this.viewRect();
     ctx.save();
     ctx.beginPath();
-    ctx.rect(v.x0, 0, v.x1 - v.x0, this.sim.depth);
+    ctx.rect(v.x0, 20 * this.uiScale, v.x1 - v.x0, this.sim.depth);
     ctx.clip();
     this.plankton.draw(ctx, scale);
     ctx.restore();
@@ -800,57 +574,139 @@ export class HuntStage implements PlayableStage {
     }
   }
 
-  /** The surface: a bright, gently moving waterline, with a pale band just under it. */
-  private drawSurface(ctx: CanvasRenderingContext2D, v: View): void {
-    if (v.y0 > 40 * this.uiScale) return;
-    const u = this.uiScale;
-    const wave = (x: number): number => Math.sin(x / (90 * u) + this.time * 1.4) * 4 * u + Math.sin(x / (37 * u) - this.time * 2.1) * 2 * u;
-    const step = 12 * u;
-    const start = Math.floor(v.x0 / step) * step - step;
-    const g = ctx.createLinearGradient(0, 0, 0, 40 * u);
-    g.addColorStop(0, 'rgba(210, 245, 255, 0.35)');
-    g.addColorStop(1, 'rgba(210, 245, 255, 0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(start, 40 * u);
-    for (let x = start; x <= v.x1 + step; x += step) ctx.lineTo(x, wave(x));
-    ctx.lineTo(v.x1 + step, 40 * u);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(235, 252, 255, 0.85)';
-    ctx.lineWidth = 2 * u;
-    ctx.beginPath();
-    ctx.moveTo(start, wave(start));
-    for (let x = start + step; x <= v.x1 + step; x += step) ctx.lineTo(x, wave(x));
-    ctx.stroke();
-  }
-
   private drawPrey(ctx: CanvasRenderingContext2D, p: Prey): void {
     const L = p.length;
     const a = Math.atan2(p.vy, p.vx);
     const flip = Math.cos(a) < 0 ? -1 : 1;
-    const shimmer = 0.75 + 0.25 * Math.sin(this.time * 6 + p.id * 1.3);
+    const speed = Math.hypot(p.vx, p.vy);
     ctx.save();
     ctx.translate(p.x, p.y);
     ctx.rotate(a);
     ctx.scale(1, flip); // keep the back on top
     ctx.globalAlpha *= p.alpha;
-    const wag = Math.sin(this.time * (8 + Math.hypot(p.vx, p.vy) / 40) + p.id) * L * 0.08;
-    ctx.fillStyle = `rgba(${Math.round(190 * shimmer + 40)}, ${Math.round(215 * shimmer + 30)}, 240, 0.92)`;
+    const wag = Math.sin(this.time * (8 + speed / (40 * this.uiScale)) + p.id) * L * 0.08;
+    const tail = (h: number, col: string): void => {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.moveTo(-L * 0.4, 0);
+      ctx.lineTo(-L * 0.7, -h + wag);
+      ctx.lineTo(-L * 0.62, wag * 0.5);
+      ctx.lineTo(-L * 0.7, h + wag);
+      ctx.closePath();
+      ctx.fill();
+    };
+    if (p.kind === 'sardine') {
+      // Small, silver, blue-backed; they flash as they turn.
+      const shimmer = 0.75 + 0.25 * Math.sin(this.time * 6 + p.id * 1.3 + a * 3);
+      const silver = `${Math.round(200 * shimmer + 40)}, ${Math.round(220 * shimmer + 30)}, 245`;
+      tail(L * 0.16, `rgba(${silver}, 0.85)`);
+      ctx.fillStyle = `rgba(${silver}, 0.95)`;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, L * 0.48, L * 0.14, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(50, 90, 140, 0.75)';
+      ctx.beginPath();
+      ctx.ellipse(0, -L * 0.06, L * 0.42, L * 0.06, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (p.kind === 'striped') {
+      // Taller yellow fish with dark bands and a fin on the back.
+      tail(L * 0.2, 'rgba(240, 200, 70, 0.9)');
+      ctx.fillStyle = 'rgba(240, 200, 70, 0.9)';
+      ctx.beginPath();
+      ctx.moveTo(-L * 0.15, -L * 0.18);
+      ctx.lineTo(L * 0.1, -L * 0.32);
+      ctx.lineTo(L * 0.2, -L * 0.16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(248, 214, 84, 0.97)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, L * 0.45, L * 0.22, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(0, 0, L * 0.45, L * 0.22, 0, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.fillStyle = 'rgba(40, 40, 50, 0.7)';
+      for (const sx of [-0.22, 0, 0.2]) ctx.fillRect(sx * L - L * 0.035, -L * 0.25, L * 0.07, L * 0.5);
+      ctx.restore();
+    } else {
+      // Tang: a deep blue oval with a yellow tail and a dark mark.
+      tail(L * 0.2, 'rgba(250, 210, 60, 0.95)');
+      ctx.fillStyle = 'rgba(40, 110, 220, 0.97)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, L * 0.42, L * 0.27, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(15, 30, 60, 0.85)';
+      ctx.lineWidth = L * 0.05;
+      ctx.beginPath();
+      ctx.moveTo(L * 0.25, -L * 0.12);
+      ctx.quadraticCurveTo(-L * 0.05, -L * 0.2, -L * 0.3, L * 0.02);
+      ctx.stroke();
+    }
+    // Eye.
+    ctx.fillStyle = 'rgba(15, 20, 30, 0.95)';
     ctx.beginPath();
-    ctx.ellipse(0, 0, L * 0.5, L * 0.17, 0, 0, Math.PI * 2);
+    ctx.arc(L * 0.3, -L * 0.03, Math.max(0.8, L * 0.045), 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+  }
+
+  /** A crab on the seabed: shell, claws and walking legs. */
+  private drawCrab(ctx: CanvasRenderingContext2D, k: Crab): void {
+    const s = k.size;
+    const walking = Math.abs(k.vx) > 1;
+    const step = walking ? Math.sin(this.time * (k.fear > 0 ? 22 : 10) + k.id) : 0;
+    ctx.save();
+    ctx.translate(k.x, k.y);
+    ctx.globalAlpha *= k.alpha;
+    ctx.strokeStyle = 'rgba(170, 60, 40, 0.95)';
+    ctx.lineWidth = Math.max(1, s * 0.07);
+    ctx.lineCap = 'round';
+    // Legs, three a side, stepping.
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        const phase = (i % 2 === 0 ? 1 : -1) * step;
+        const bx = side * s * (0.18 + i * 0.1);
+        ctx.beginPath();
+        ctx.moveTo(bx, 0);
+        ctx.lineTo(bx + side * s * 0.22, -s * 0.12 + phase * s * 0.06);
+        ctx.lineTo(bx + side * s * 0.3, s * 0.28);
+        ctx.stroke();
+      }
+    }
+    // Claws, raised a little.
+    for (const side of [-1, 1]) {
+      const raise = Math.sin(this.time * 2 + k.id + side) * 0.1;
+      ctx.beginPath();
+      ctx.moveTo(side * s * 0.3, -s * 0.1);
+      ctx.lineTo(side * s * 0.48, -s * (0.32 + raise));
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(214, 84, 54, 0.98)';
+      ctx.beginPath();
+      ctx.ellipse(side * s * 0.52, -s * (0.38 + raise), s * 0.12, s * 0.08, side * 0.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Shell.
+    const g = ctx.createLinearGradient(0, -s * 0.35, 0, s * 0.1);
+    g.addColorStop(0, 'rgba(240, 120, 80, 1)');
+    g.addColorStop(1, 'rgba(170, 60, 40, 1)');
+    ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.moveTo(-L * 0.42, 0);
-    ctx.lineTo(-L * 0.72, -L * 0.18 + wag);
-    ctx.lineTo(-L * 0.72, L * 0.18 + wag);
-    ctx.closePath();
+    ctx.ellipse(0, -s * 0.08, s * 0.36, s * 0.22, 0, 0, Math.PI * 2);
     ctx.fill();
-    // A darker back stripe so they read against bright water.
-    ctx.fillStyle = 'rgba(60, 90, 120, 0.5)';
-    ctx.beginPath();
-    ctx.ellipse(0, -L * 0.07, L * 0.42, L * 0.06, 0, 0, Math.PI * 2);
-    ctx.fill();
+    // Eyes on stalks.
+    ctx.strokeStyle = 'rgba(170, 60, 40, 0.95)';
+    ctx.lineWidth = Math.max(1, s * 0.04);
+    ctx.fillStyle = 'rgba(20, 20, 20, 1)';
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(side * s * 0.08, -s * 0.26);
+      ctx.lineTo(side * s * 0.1, -s * 0.38);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(side * s * 0.1, -s * 0.4, Math.max(0.8, s * 0.045), 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -1142,6 +998,7 @@ export class HuntStage implements PlayableStage {
         this.bubbles = [];
         this.airborne = false;
         this.ending = null;
+        this.autoEnd = false;
         this.idleFor = 0;
         this.predatorBodies.clear();
         this.camY = y;

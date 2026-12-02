@@ -6,6 +6,23 @@
  * playtested. Confirmed design: hunt prey to evolve, avoid predators, regression one step at a
  * time with a recovery window, health shown as the fish's vibrancy (no HUD).
  */
+/** A kind of small schooling fish the player can eat. */
+export interface PreySpecies {
+  kind: PreyKind;
+  /** How often this kind is picked for a new school, relative to the others. */
+  weight: number;
+  /** Length as a fraction of the player's step-0 length (min, max). */
+  length: [number, number];
+  /** School size (min, max). */
+  school: [number, number];
+  /** Food for eating one. */
+  food: number;
+  /** Multiplies the flee speed (bigger, rarer fish are a little quicker). */
+  flee: number;
+}
+
+export type PreyKind = 'sardine' | 'striped' | 'tang';
+
 export interface HuntConfig {
   // --- The player's fish ---
   /** Length of the fish (head to tail tip) at the first evolution step. */
@@ -59,8 +76,21 @@ export interface HuntConfig {
   preyFleeRange: number;
   /** How far a school's members spread around its centre (units). */
   schoolRadius: number;
-  /** Food from one prey. */
+  /** Food from one prey (used when a species does not say). */
   preyFood: number;
+  /** The kinds of schooling fish, and how often each appears. */
+  species: PreySpecies[];
+
+  // --- Crabs (on the seabed) ---
+  /** Crabs kept around the player. */
+  crabCount: number;
+  /** Crab width as a fraction of the player's step-0 length (min, max). */
+  crabSize: [number, number];
+  crabSpeed: number;
+  /** Crabs scuttle away (sideways, along the seabed) when the fish comes this close. */
+  crabFleeRange: number;
+  crabFleeSpeed: number;
+  crabFood: number;
 
   // --- Predators ---
   /** Predators kept around the player: base + perStep x step, at most max. */
@@ -88,8 +118,10 @@ export interface HuntConfig {
   predatorSated: number;
 
   // --- World (seen from the side) ---
-  /** Depth of the ocean: the surface is at y = 0 and the seabed at this depth (units). */
+  /** Greatest depth of the ocean: the surface is at y = 0 and the deepest seabed at this depth (units). */
   depth: number;
+  /** How much the seabed rises and falls (units): ridges and reefs come up to this far above the deepest point. */
+  seabedRelief: number;
   /** Prey and predators keep this far below the surface and above the seabed (units). */
   surfaceMargin: number;
   bottomMargin: number;
@@ -129,6 +161,18 @@ export const DEFAULT_HUNT: Readonly<HuntConfig> = {
   preyFleeRange: 240,
   schoolRadius: 70,
   preyFood: 1,
+  species: [
+    { kind: 'sardine', weight: 5, length: [0.16, 0.22], school: [10, 18], food: 1, flee: 1 },
+    { kind: 'striped', weight: 3, length: [0.26, 0.34], school: [4, 8], food: 2, flee: 1.1 },
+    { kind: 'tang', weight: 2, length: [0.22, 0.28], school: [3, 6], food: 2, flee: 1.15 },
+  ],
+
+  crabCount: 8,
+  crabSize: [0.38, 0.55],
+  crabSpeed: 40,
+  crabFleeRange: 220,
+  crabFleeSpeed: 170,
+  crabFood: 3,
 
   predatorBase: 1,
   predatorPerStep: 0.75,
@@ -145,10 +189,11 @@ export const DEFAULT_HUNT: Readonly<HuntConfig> = {
   predatorRest: 1.8,
   predatorSated: 5,
 
-  depth: 2200,
-  surfaceMargin: 40,
+  depth: 3000,
+  seabedRelief: 700,
+  surfaceMargin: 60,
   bottomMargin: 70,
-  startDepth: 0.3,
+  startDepth: 0.42,
   spawnFactor: 1.6,
   despawnFactor: 3.2,
 };

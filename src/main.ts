@@ -100,12 +100,13 @@ function start(): void {
     panel.setStage(stage.handling.params, helpFor(stage));
     debugHandle.stage = stage;
   };
-  // Development keys: 1 = ORIGIN from the start, 2 = ORIGIN's ending (click after it to dive into HUNT), 3 = HUNT.
+  // Development keys: 1 = ORIGIN from the start, 2 = ORIGIN's ending (click after it to dive into HUNT), 3 = HUNT, 4 = HUNT's ending.
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || useSandbox) return;
     if (e.key === '1') switchTo('origin');
     else if (e.key === '2') switchTo('origin', (s) => (s as OriginStage).skipToEnding());
     else if (e.key === '3') switchTo('hunt');
+    else if (e.key === '4') switchTo('hunt', (s) => (s as HuntStage).skipToEnding());
   });
 
   let last = performance.now();

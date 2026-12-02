@@ -67,7 +67,7 @@ BREATHE + CIVILIZATION form one "Earth chapter" (BREATHE is the prologue; its ve
 | `npm test` | Compile, then run all tests in `tests/` |
 | `npm start` | Serve the existing build |
 
-The page opens ORIGIN. `?stage=hunt` opens HUNT directly; `?stage=sandbox` opens the handling test bed. ORIGIN's ending moves into HUNT on a click. Dev keys: `1` ORIGIN, `2` ORIGIN's ending, `3` HUNT (stages cross-fade). `H` toggles the tuning panel (hidden by default in ORIGIN).
+The page opens ORIGIN. `?stage=hunt` opens HUNT directly; `?stage=sandbox` opens the handling test bed. ORIGIN's ending moves into HUNT on a click. Dev keys: `1` ORIGIN, `2` ORIGIN's ending, `3` HUNT, `4` HUNT's ending (stages cross-fade). `H` toggles the tuning panel (hidden by default in ORIGIN).
 
 ## 4. File structure (actual)
 
@@ -89,7 +89,7 @@ src/core/rendering/Renderer.ts  canvas setup, DPR, resize
 src/core/errors/ErrorHandler.ts window error handlers, visible overlay
 src/stages/Stage.ts             Stage and PlayableStage interfaces, STAGE_ORDER
 src/stages/origin/              ORIGIN prototype: OriginConfig.ts (all numbers), OriginSim.ts (rules, no DOM), OriginStage.ts (camera, drawing, effects, SFX), CellRenderer.ts, EnemyRenderer.ts, AirField.ts (particles + wakes), FishTransition.ts (ending)
-src/stages/hunt/                HUNT prototype: HuntConfig.ts (all numbers), HuntSim.ts (rules, no DOM), HuntStage.ts (camera, drawing, leaps, idle, ending, SFX), FishRenderer.ts (side-view fish), Motion.ts (idle + leap maths), HuntEnding.ts (ending timing)
+src/stages/hunt/                HUNT prototype: HuntConfig.ts (all numbers), HuntSim.ts (rules, no DOM), HuntStage.ts (camera, drawing, leaps, idle, ending, SFX), FishRenderer.ts (side-view fish), OceanRenderer.ts (sky, waves, water, light, seabed, coral, kelp, jellyfish), Motion.ts (idle + leap maths), HuntEnding.ts (ending timing)
 src/stages/sandbox/             Phase 1 handling test bed: HandlingSandbox.ts + forms/{CellForm,FishForm,StarForm}.ts
 src/stages/BootStage.ts         UNUSED Phase 0 placeholder; safe to delete
 src/ui/TuningPanel.ts           developer slider panel (saved in localStorage), "Weight now" bar, Copy values, loadSavedParams()

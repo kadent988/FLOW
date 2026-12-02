@@ -20,7 +20,7 @@ function run(s, seconds, fish = FISH) {
 }
 /** Put one prey right in front of the fish's mouth (and remove the rest of its school). */
 function preyAtMouth(s, fish = FISH) {
-  s.spawnSchool(true);
+  s.spawnSchool(true, s.config.species[0]); // sardines: 1 food each
   const p = s.prey[s.prey.length - 1];
   s.prey = s.prey.filter((q) => q === p || q.school !== p.school);
   p.x = fish.x + Math.cos(fish.heading) * s.fishLength * 0.12;
