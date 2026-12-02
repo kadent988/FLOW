@@ -694,3 +694,36 @@ Owner: cap on duplicates changed to 21. `maxCells` is 22 (it includes the main c
 
 **Not tested:** whether the hitch the owner sees is gone (it never showed in headless, so this needs the owner's machine). Also untested: shark fight feel and balance, whether doubled fish costs fps on the owner's machine, and how the colour variants look in play (no close-up screenshot of them yet).
 **Open:** eel and ray hit counts; whether wounded enemies should show their wounds.
+
+### 2026-12-02 (33) — FLOW: ORIGIN, a shareable endless test build (.exe)
+
+**Owner request:** BREATHE gives very low fps on the owner's machine; leave it for now (branch `breathe-globe-spike`, entries 31–32). Make a version of the game that is only ORIGIN, endless (no transition into HUNT), as an .exe test build to share, without HUNT, BREATHE, the painter or the test modes.
+
+**Implemented (on `main`)**
+- **`src/editions/origin.ts`:** a second entry point with only ORIGIN.
+  - **Endless:** `OriginStage.makeEndless()` sets the goal to infinity, so the ending never starts. The score at the bottom shows just the banked number.
+  - **No developer tools:** no tuning panel, no stage keys, no test modes. G, M and P are off (`devKeys = false`); R still restarts.
+  - Always uses the owner-tuned handling. F shows an fps counter, hidden at first.
+- **ORIGIN loads HUNT's fish painter only when its ending starts** (a dynamic `import()`), so ORIGIN no longer needs any HUNT file to run. The full game's ending still forms the fish (checked).
+- **`npm run build:origin`** (`scripts/build-origin.mjs`):
+  - Compiles the game, then follows the edition's static imports and copies only those files (23) into `build/origin/`.
+  - Fails if a HUNT, BREATHE, painter or sandbox file would be included.
+  - Packs them into **`build/FLOW-ORIGIN.exe`** (about 100 MB, mostly the Node runtime) using Node's built-in single-executable support (`node --build-sea`, Node 25.5+). **No new dependency.**
+  - `build/` is git-ignored.
+- **The exe** (`scripts/origin-launcher.cjs`):
+  - Serves the embedded files to this computer only (127.0.0.1, port 47613 or any free port).
+  - Opens the game in a Microsoft Edge app window (no browser bars) when Edge is installed, else in the default browser.
+  - Shows a small console window with instructions.
+  - Quits by itself about a minute after the game window closes. The page checks in every 5 s and says goodbye when closed; if no page ever opens, it quits after 3 minutes.
+
+**Tested:**
+- `npm test` 200 pass, with a new test that an infinite goal never completes however much is banked.
+- The exe built and ran (with `FLOW_NO_OPEN=1` so it did not open a window here). It serves the page, 404s HUNT files and paths outside the game, and headless Chrome played it with no page errors, no tuning panel and no debug handle.
+- The full game's ORIGIN ending (key 2) still loads the painted fish.
+
+**Not tested:**
+- Double-clicking the exe on a normal desktop: the Edge app window, the console window, and quitting after the window closes. The self-quit timer was only partly observed.
+- Running on another PC. Windows SmartScreen will probably warn because the exe is unsigned ("More info" → "Run anyway").
+- Antivirus reactions.
+
+**Proposal flagged:** the Edge app window, the console window and the auto-quit timings are my choices. An alternative with a real game window and no console is Electron, a large dependency that would need the owner's approval.

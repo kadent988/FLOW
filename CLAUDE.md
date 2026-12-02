@@ -66,6 +66,7 @@ BREATHE + CIVILIZATION form one "Earth chapter" (BREATHE is the prologue; its ve
 | `npm run typecheck` | Type-check only |
 | `npm test` | Compile, then run all tests in `tests/` |
 | `npm start` | Serve the existing build |
+| `npm run build:origin` | Shareable ORIGIN-only, endless test build: `build/FLOW-ORIGIN.exe` (Node 25.5+ `--build-sea`, no dependencies; see log entry 33) |
 
 The page opens ORIGIN. `?stage=hunt` opens HUNT directly; `?stage=sandbox` opens the handling test bed; `?stage=painter` opens the fish designer and `?stage=cells` the cell designer (procedural painter test modes). ORIGIN's ending moves into HUNT on a click. Dev keys: `1` ORIGIN, `2` ORIGIN's ending, `3` HUNT, `4` HUNT's ending (stages cross-fade). `H` toggles the tuning panel (hidden by default in ORIGIN).
 
@@ -79,6 +80,7 @@ package.json, tsconfig.json, .gitignore, .gitattributes
 scripts/dev.mjs, serve.mjs      dev command and small static server
 Documents/                      GAME_DESIGN.md, DEVELOPMENT_ROADMAP.md, DEVELOPMENT_LOG.md, CLAUDE.md (older)
 assets/audio/{sfx,music}/       empty (.gitkeep); music slots are set in AudioManager.ts MUSIC_TRACKS
+src/editions/origin.ts          ORIGIN-only endless edition entry point (no dev tools); scripts/build-origin.mjs + scripts/origin-launcher.cjs package it as an .exe
 src/main.ts                     entry point, game loop (dt capped 0.1 s), stage selection, panel, audio unlock on first pointerdown
 src/core/handling/HandlingModel.ts   THE shared handling model (see section 5)
 src/core/input/MouseInput.ts    pointer x/y, buttons, onClick, contextmenu suppressed

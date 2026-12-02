@@ -12,7 +12,9 @@ import { paintedCell, paintedDrop, paintedElectron, paintedEndingCell, paintedEn
 import { drawBent, simpleSpine } from '../../core/painting/Painter.js';
 import { mix, rgba, type Rgb } from '../../core/painting/Palette.js';
 import { noise1 } from '../../core/painting/Random.js';
-import { PaintedFishLibrary, loadSeeds } from '../hunt/PaintedFish.js';
+// HUNT's fish painter is loaded only when the ending starts, so ORIGIN on its own (the shareable
+// endless edition) does not need any of HUNT's files.
+import type { PaintedFishLibrary } from '../hunt/PaintedFish.js';
 
 interface Ring {
   x: number;
@@ -189,6 +191,14 @@ export class OriginStage implements PlayableStage {
     this.audio.playMusic('origin');
   }
 
+  /** Endless ORIGIN (the shareable ORIGIN-only edition): the goal is never reached, so there is no ending. */
+  endless = false;
+
+  makeEndless(): void {
+    this.endless = true;
+    this.sim.config.goal = Infinity;
+  }
+
   /** Development shortcut: jump straight to ORIGIN's ending (the cells forming the fish), as if the goal had been reached. */
   skipToEnding(): void {
     if (this.sim.phase === 'complete') return;
@@ -256,8 +266,10 @@ export class OriginStage implements PlayableStage {
       this.endZoom = this.zoom;
       if (this.painted) {
         // Paint the fish now, so it does not stall a frame when it appears.
-        this.fishLib = new PaintedFishLibrary(loadSeeds());
-        this.fishLib.player(0, false);
+        void import('../hunt/PaintedFish.js').then((m) => {
+          this.fishLib = new m.PaintedFishLibrary(m.loadSeeds());
+          this.fishLib.player(0, false);
+        });
       }
       // A long rising sweep for the pull-out, then a soft chord as the fish forms.
       this.audio.playTone({ freq: 140, endFreq: 640, duration: 8, gain: 0.1 });
@@ -537,8 +549,12 @@ export class OriginStage implements PlayableStage {
     }
   }
 
+  /** Developer keys (G debug, M marker, P old look); off in the shareable edition, where only R (restart) works. */
+  devKeys = true;
+
   private onKey(e: KeyboardEvent): void {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!this.devKeys && e.key.toLowerCase() !== 'r') return;
     switch (e.key.toLowerCase()) {
       case 'r': {
         const s = this.handling.state;
@@ -711,7 +727,7 @@ export class OriginStage implements PlayableStage {
     ctx.font = `${Math.round(13 * this.uiScale)}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(200, 235, 230, 0.45)';
-    ctx.fillText(`${this.sim.banked} / ${this.sim.config.goal}`, w / 2, h - 14 * this.uiScale);
+    ctx.fillText(this.endless ? String(this.sim.banked) : `${this.sim.banked} / ${this.sim.config.goal}`, w / 2, h - 14 * this.uiScale);
     ctx.restore();
   }
 

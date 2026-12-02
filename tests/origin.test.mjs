@@ -1018,3 +1018,17 @@ test('giants still spawn at later levels, and they are giant relative to the cam
     assert.equal(g.stage, s.maxStage);
   }
 });
+
+test('endless ORIGIN (the shareable edition): an infinite goal never completes, however much is banked', () => {
+  const s = makeSim({ goal: Infinity });
+  s.banked = 100000;
+  for (let i = 0; i < 5; i++) s.spawnExtra(480 + i * 10, 520);
+  fillMeter(s);
+  s.step(1 / 60, MAIN);
+  s.drainEvents();
+  s.requestFuse();
+  run(s, 1.2);
+  assert.equal(s.level, 1, 'the reorganization happened');
+  assert.equal(s.phase, 'playing');
+  assert.ok(!s.drainEvents().some((e) => e.type === 'fuse' && e.final));
+});
