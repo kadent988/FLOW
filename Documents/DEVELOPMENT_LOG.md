@@ -694,3 +694,67 @@ Owner: cap on duplicates changed to 21. `maxCells` is 22 (it includes the main c
 
 **Not tested:** whether the hitch the owner sees is gone (it never showed in headless, so this needs the owner's machine). Also untested: shark fight feel and balance, whether doubled fish costs fps on the owner's machine, and how the colour variants look in play (no close-up screenshot of them yet).
 **Open:** eel and ray hit counts; whether wounded enemies should show their wounds.
+
+### 2026-12-02 (31) — Earth globe technical spike and BREATHE first pass (branch `breathe-globe-spike`)
+
+**Owner decisions:**
+- HUNT is set aside for now; next is Phase 4, BREATHE.
+- Globe approach: "whatever you think, maybe just leave room for the other options later on if we want to compare".
+
+**Owner notes on the first globe:**
+- It should be more zoomed in and much more detailed.
+- Plants should grow most near water and spread faster than they grow out of nothing.
+- The camera should not always move, only when the sunlight nears the edge.
+
+**Implemented** (`src/stages/breathe/`, opened with `?stage=breathe` or key 5):
+- **Globe rendering in plain Canvas 2D, no library (my choice).** The planet is a flat map, 2048×1024 texels, wrapped onto a sphere every frame.
+  - Only the part of the globe on screen is painted, into a reduced copy of the screen (at most 300k pixels, fewer when the automatic resolution drops), which is then stretched over the screen.
+  - A tiled painted-grain texture is laid over the map, so close up it looks brushed rather than blocky.
+  - The stage only uses the `GlobeRenderer` interface, so a WebGL renderer can be added later and compared. The readout shows draw time, renderer name and pixel count.
+- **Planet (proposal):**
+  - Seeded continents with ragged coasts and islands (about 38 % land).
+  - Sea in shallow, ocean and deep tones; sand at the coast; land in lowland, highland, rock and peak tones; ice near the poles.
+  - Everything in flat painted tones like the other stages.
+  - Generating it takes about 0.8 s when the stage starts.
+- **Zoom:** the globe's radius is 0.9 of the screen's shorter side, so you see a close, curved part of the planet with space only at the corners.
+- **Sunlight:** moved by the shared handling, unchanged.
+  - The target is the point of the planet under the pointer, read exactly on the sphere.
+  - The light brightens the planet around it, with a warm glow at its centre and a soft bloom on top.
+  - The far side stays dim.
+- **Camera (owner):** the globe stays still while the light is in the middle 62 % of the screen. Near the edge, it turns just enough to keep the light inside.
+- **Plants:**
+  - Owner rules: growth is fastest near water and spreads from existing plants faster than it starts from nothing.
+  - Fertility falls away from the water's edge over about 0.065 rad, and is lower on mountains and near the poles.
+  - Under the light, growth is rate × fertility × (0.5 + 3 × nearby plants).
+  - Plants also creep slowly into fertile neighbours on their own (a few map rows are visited each frame).
+  - Wet places grow dark lush greens and dry places yellow-olive. Green shows first in patches, then fills in and deepens.
+  - All numbers are proposals, in `BreatheConfig.ts` and `GlobeMap.ts`.
+- **Coverage:** the share of land that is green is tracked and shown in a small developer readout. There is no ending yet.
+
+**Tested:** `npm test` 208 pass (9 new in `tests/breathe.test.mjs`):
+- view maths there and back, and the fast atan2;
+- distances to water across the date line;
+- land share, and the same planet every time;
+- fertility higher near water;
+- growth on land only and more on fertile ground;
+- spreading next to plants over 3× faster than from nothing;
+- creeping, and that it never reaches the sea;
+- growth across the date line, and coverage.
+
+**Headless checks:**
+- The camera did not move during 11 s of movement near the middle, and turned when the pointer was held at the edge.
+- Plants grew along the coasts.
+- No page errors.
+- The globe takes about 6–13 ms per frame in headless Chrome, and about 4.6 ms for the pixel loop alone in Node.
+
+**Not tested:**
+- Feel, look and speed on the owner's machine. The globe is the heaviest part of the frame, so frame rate is the main risk.
+- Whether the pace of growth fits about 5 minutes.
+- Whether the light reads well as "sunlight".
+
+**Open:**
+- The coverage needed to finish, and the ending.
+- Whether to try WebGL if Canvas 2D is too slow.
+- Sound.
+- Hooking HUNT's ending into BREATHE (it still shows the placeholder).
+- Whether the sea should show any life.

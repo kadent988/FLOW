@@ -4,9 +4,9 @@
  * the light passes. Not the finished stage: no ending, no sound, a small developer readout.
  *
  * How movement maps onto the sphere (PROPOSAL): the handling runs unchanged on a flat plane whose x is
- * longitude and y is latitude (one globe radius in pixels = one radian). The globe turns to keep the
- * sunlight near the middle, so the pointer is read relative to the middle of the globe, like HUNT's
- * camera following the fish.
+ * longitude and y is latitude (one globe radius in pixels = one radian). The point of the planet under
+ * the pointer is the target. The globe is seen close up and only turns when the sunlight nears the
+ * edge of the screen (owner, 2026-12-02); then it turns to keep the light inside.
  */
 import { HandlingModel, type HandlingParams } from '../../core/handling/HandlingModel.js';
 import type { MouseInput } from '../../core/input/MouseInput.js';
@@ -14,7 +14,7 @@ import type { PlayableStage } from '../Stage.js';
 import { DEFAULT_BREATHE_CONFIG, type BreatheConfig } from './BreatheConfig.js';
 import { GlobeMap } from './GlobeMap.js';
 import { CanvasGlobeRenderer, type GlobeRenderer } from './GlobeRenderer.js';
-import { toView, wrapAngle, type GlobeView } from './GlobeView.js';
+import { fromView, toView, wrapAngle, type GlobeView } from './GlobeView.js';
 import { mulberry32 } from '../../core/painting/Random.js';
 
 export class BreatheStage implements PlayableStage {
@@ -45,8 +45,8 @@ export class BreatheStage implements PlayableStage {
     params: HandlingParams,
   ) {
     const c = this.config;
-    this.map = new GlobeMap(c.mapWidth, c.landShare, c.planetSeed, c.greenAt);
-    this.renderer = new CanvasGlobeRenderer(c.maxGlobePixels);
+    this.map = new GlobeMap(c.mapWidth, c.landShare, c.planetSeed, c.plants);
+    this.renderer = new CanvasGlobeRenderer(c.pixelBudget);
     this.handling = new HandlingModel(0, 0, params);
     // Start over land, so the first movement already grows something.
     const start = this.findLand();
@@ -61,7 +61,9 @@ export class BreatheStage implements PlayableStage {
       const lat = (((k * 0.618) % 1) - 0.5) * 1.2;
       const lon = (((k * 0.414) % 1) - 0.5) * Math.PI * 2;
       const t = m.texel(lat, lon);
-      if (m.land[t.y * m.width + t.x] && m.height01[t.y * m.width + t.x]! > 0.03) return { lat, lon };
+      const i = t.y * m.width + t.x;
+      // Near a coast, where plants grow well.
+      if (m.land[i] && m.fertility[i]! > 0.7) return { lat, lon };
     }
     return { lat: 0.3, lon: 0 };
   }
@@ -88,9 +90,19 @@ export class BreatheStage implements PlayableStage {
     this.time += dt;
     const c = this.config;
     const R = this.radius;
-    const tx = this.camLon * R + (this.input.x - this.width / 2);
-    const ty = -this.camLat * R + (this.input.y - this.height / 2);
-    this.handling.update(dt, tx, ty);
+    // The point of the planet under the pointer (off the globe: the nearest point on its edge).
+    let px = (this.input.x - this.width / 2) / R;
+    let py = (this.height / 2 - this.input.y) / R;
+    const d = Math.hypot(px, py);
+    if (d > 0.995) {
+      px *= 0.995 / d;
+      py *= 0.995 / d;
+    }
+    const under = fromView(this.view, px, py);
+    if (under) {
+      const lon = this.sunLon + wrapAngle(under.lon - this.sunLon);
+      this.handling.update(dt, lon * R, -under.lat * R);
+    }
     const s = this.handling.state;
     const lim = c.maxLatitude * R;
     if (s.y < -lim || s.y > lim) {
@@ -99,11 +111,15 @@ export class BreatheStage implements PlayableStage {
     }
     this.sunLon = s.x / R;
     this.sunLat = -s.y / R;
-    const k = 1 - Math.exp(-c.followRate * dt);
-    this.camLon += (this.sunLon - this.camLon) * k;
-    const tilt = Math.max(-c.maxTilt, Math.min(c.maxTilt, this.sunLat));
-    this.camLat += (tilt - this.camLat) * k;
+    // The globe turns only when the light is near the edge of the screen.
+    const v = toView(this.view, this.sunLat, this.sunLon);
+    const k = 1 - Math.exp(-c.edgeFollowRate * dt);
+    const outX = Math.abs(v.x * R) - (c.freeZone * this.width) / 2;
+    const outY = Math.abs(v.y * R) - (c.freeZone * this.height) / 2;
+    if (outX > 0) this.camLon += (Math.sign(v.x) * outX * k) / (R * Math.max(0.3, Math.cos(this.sunLat)));
+    if (outY > 0) this.camLat = Math.max(-c.maxTilt, Math.min(c.maxTilt, this.camLat + (Math.sign(v.y) * outY * k) / R));
     this.map.grow(this.sunLat, wrapAngle(this.sunLon), c.sunRadius, c.growRate, dt);
+    this.map.creep(dt, c.creepRowsPerFrame);
   }
 
   private get view(): GlobeView {
@@ -115,7 +131,7 @@ export class BreatheStage implements PlayableStage {
     ctx.drawImage(this.getBackdrop(w, h), 0, 0, w, h);
     const view = this.view;
     const sun = toView(view, this.sunLat, this.sunLon);
-    this.renderer.draw(ctx, this.map, view, { sun, ambient: this.config.ambient }, cx, cy, R);
+    this.renderer.draw(ctx, this.map, view, { sun, ambient: this.config.ambient }, cx, cy, R, w, h);
     ctx.drawImage(this.getRim(), cx - R * 1.02, cy - R * 1.02, R * 2.04, R * 2.04);
     // The sunlight itself: a soft warm bloom where it touches the planet (its light is painted into the globe).
     if (sun.z > 0) {
@@ -139,7 +155,7 @@ export class BreatheStage implements PlayableStage {
     ctx.textAlign = 'center';
     ctx.font = '12px system-ui, sans-serif';
     ctx.fillStyle = 'rgba(220, 230, 240, 0.45)';
-    ctx.fillText(`${Math.round(this.coverage * 100)}% green  ·  globe ${this.renderer.lastMs.toFixed(1)} ms (${this.renderer.name})`, cx, h - 14);
+    ctx.fillText(`${Math.round(this.coverage * 100)}% green  ·  globe ${this.renderer.lastMs.toFixed(1)} ms (${this.renderer.name}, ${Math.round(this.renderer.pixels / 1000)}k px)`, cx, h - 14);
     ctx.restore();
   }
 

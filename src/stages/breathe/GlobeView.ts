@@ -40,7 +40,7 @@ export function wrapAngle(a: number): number {
   return a - Math.floor((a + Math.PI) / (Math.PI * 2)) * Math.PI * 2;
 }
 
-/** Fast atan2 (error about 1e-5 rad), for the per-pixel globe painter. */
+/** Fast atan2 (error under 3e-4 rad, a small fraction of a map texel), for the per-pixel globe painter. */
 export function fastAtan2(y: number, x: number): number {
   const ax = Math.abs(x), ay = Math.abs(y);
   const mx = Math.max(ax, ay);

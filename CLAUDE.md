@@ -2,7 +2,7 @@
 
 FLOW is a 2D, mouse-controlled, stage-based browser game about the progression of life, civilization, and creation. You are the project's designer-collaborator and implementer. Read this file first, then `Documents/GAME_DESIGN.md` (design source of truth), `Documents/DEVELOPMENT_ROADMAP.md` (plan), and `Documents/DEVELOPMENT_LOG.md` (what was built, tested, decided, and what is open). `Documents/CLAUDE.md` is the older project-instruction document; this file supersedes it and contains the same rules.
 
-Last updated: 2026-12-02. State: Phase 0 and 1 done; Phase 2 ORIGIN done (owner playtested and approved 2026-12-02); Phase 3 HUNT milestone 1 built and painted. Work is on `main`.
+Last updated: 2026-12-02. State: Phase 0 and 1 done; Phase 2 ORIGIN done (owner playtested and approved 2026-12-02); Phase 3 HUNT set aside (owner, 2026-12-02); Phase 4 BREATHE started with a Canvas 2D globe spike on branch `breathe-globe-spike` (log entry 31).
 
 ---
 
@@ -67,7 +67,7 @@ BREATHE + CIVILIZATION form one "Earth chapter" (BREATHE is the prologue; its ve
 | `npm test` | Compile, then run all tests in `tests/` |
 | `npm start` | Serve the existing build |
 
-The page opens ORIGIN. `?stage=hunt` opens HUNT directly; `?stage=sandbox` opens the handling test bed; `?stage=painter` opens the fish designer and `?stage=cells` the cell designer (procedural painter test modes). ORIGIN's ending moves into HUNT on a click. Dev keys: `1` ORIGIN, `2` ORIGIN's ending, `3` HUNT, `4` HUNT's ending (stages cross-fade). `H` toggles the tuning panel (hidden by default in ORIGIN).
+The page opens ORIGIN. `?stage=hunt` opens HUNT directly; `?stage=breathe` opens BREATHE (globe spike); `?stage=sandbox` opens the handling test bed; `?stage=painter` opens the fish designer and `?stage=cells` the cell designer (procedural painter test modes). ORIGIN's ending moves into HUNT on a click. Dev keys: `1` ORIGIN, `2` ORIGIN's ending, `3` HUNT, `4` HUNT's ending, `5` BREATHE (stages cross-fade). `H` toggles the tuning panel (hidden by default in ORIGIN).
 
 ## 4. File structure (actual)
 
@@ -100,6 +100,7 @@ src/stages/Stage.ts             Stage and PlayableStage interfaces, STAGE_ORDER
 src/stages/origin/              ORIGIN prototype: OriginConfig.ts (all numbers), OriginSim.ts (rules, no DOM), OriginStage.ts (camera, drawing, effects, SFX), CellRenderer.ts, EnemyRenderer.ts, PaintedOrigin.ts (painted test look, on by default; P shows the old one), AirField.ts (particles + wakes), FishTransition.ts (ending)
 src/stages/hunt/                HUNT prototype: HuntConfig.ts (all numbers), HuntSim.ts (rules, no DOM), HuntStage.ts (camera, drawing, leaps, idle, ending, SFX), FishRenderer.ts (side-view fish), OceanRenderer.ts (sky, waves, water, light, seabed, coral, kelp, sea grass, jellyfish; cached sprites, detail scaling), Ripples.ts (surface ripples + swaying plants), Motion.ts (idle + leap maths), HuntEnding.ts (ending timing)
 src/stages/sandbox/             Phase 1 handling test bed: HandlingSandbox.ts + forms/{CellForm,FishForm,StarForm}.ts
+src/stages/breathe/             BREATHE spike: BreatheConfig.ts (all numbers), GlobeMap.ts (planet map, fertility, plant growth and creep; no DOM), GlobeView.ts (sphere view maths), GlobeRenderer.ts (GlobeRenderer interface + CanvasGlobeRenderer), BreatheStage.ts
 src/stages/BootStage.ts         UNUSED Phase 0 placeholder; safe to delete
 src/ui/TuningPanel.ts           developer slider panel (saved in localStorage), "Weight now" bar, Copy values, loadSavedParams()
 tests/handling.test.mjs         15 tests
@@ -113,8 +114,9 @@ tests/resolution.test.mjs       automatic resolution steps
 tests/upgrades.test.mjs         HUNT upgrades, abilities, kill abilities, nippers, swimming eels, stingrays
 tests/painting.test.mjs         painter seeds, designs, variation, outlines, predator silhouette, paint trails
 tests/cells.test.mjs            cell designs, liquid outlines that keep morphing
+tests/breathe.test.mjs          globe view maths, planet map, plants near water, spreading, creep, coverage
 ```
-Planned folders (create only when a phase needs them): `src/stages/{breathe,civilization,expansion,alone}/`, `src/core/transitions/`.
+Planned folders (create only when a phase needs them): `src/stages/{civilization,expansion,alone}/`, `src/core/transitions/`.
 
 ### Conventions
 - Distances/speeds are in **"screen units"** = 1/1000 of the shorter screen side, times `scale = min(w,h)/1000`, so everything plays the same on any screen. Times are seconds.
@@ -164,7 +166,8 @@ Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts`. The dev
 | 2F cell → fish transition | First pass built (2026-12-02): cells burst from the final cell, flow into a fish while the camera pulls far out, placeholder "HUNT" text; look and timing not owner-tested |
 | 3 HUNT milestone 1 | Built 2026-12-02: fish on shared handling, schooling prey, stalk/wind-up/lunge predators, evolution steps, vibrancy health, one-step regression + recovery window, ORIGIN ending → HUNT. Side view since 2026-12-02 (surface leaps, seabed, coral, kelp, bubbles, idle swimming, fish cannot fold). Burst ability (left click, learned with the first speed upgrade since entry 29). Ending proposal: at the top step, leap and click mid-air → pull out to the planet → placeholder BREATHE. Not owner-tested |
 | HUNT painted art | Started 2026-12-02 on branch `painter`: painter module, fish designer, painted fish in HUNT (P toggles old fish). Revised from owner feedback the same day (tiny dot eyes, loose shapes, saturated grainy finish, slightly glossy paint trails). Same day: ocean painted to match the reference; sharks (hunt), eels (jab from dens), groupers, seahorses and seabed creatures (food, scenery, attackers) built, behaviour details are proposals. Fish now dives after a leap. Then (entry 19): speed work and automatic resolution, darker and simpler ocean, spacing on the seabed, smoother splash, evolution slowed (bot 3–4 min). Entry 20: HUNT darker, greyer, grittier; ORIGIN painted test look (enamel-pour blues); entry 21: made matte and grainy like HUNT (owner); entry 22: cell designer (?stage=cells), cells procedurally designed as morphing liquid blobs. Entry 23: far more blobby (pseudopods), camera 1.12x closer. Entry 24: third background layer, painted effects (splashes, rings, tethers, electrons), camera kick/shake/speed pull-out, painted ending into HUNT's painted fish. Entry 25: fat-blob middle layer, background tiles kept per size (fixed lag spikes), HUNT sun behind clouds, no dark band in leap splashes. Entry 26: sun visible again (sky split into bands and clouds), detailed middle layer; `painter` merged into `main`. Not owner-tested |
-| Globe technical spike, 4–8 | Not started |
+| Globe technical spike + 4 BREATHE | Started 2026-12-02 (entry 31): Canvas 2D globe (no library) behind a swappable renderer interface, close zoom, detailed painted planet, sunlight on the shared handling, camera turns only near the screen edge, plants grow most near water and spread faster than they start. Not owner-tested; no ending yet |
+| 5–8 | Not started |
 
 ### Known issues / housekeeping
 - `src/stages/BootStage.ts` is unused; delete it.
