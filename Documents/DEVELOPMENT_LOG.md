@@ -609,3 +609,15 @@ Owner: cap on duplicates changed to 21. `maxCells` is 22 (it includes the main c
 
 **Tested:** `npm test` 177 pass. Headless: tile repaint timing before and after (sizes already seen now cost a normal frame); ORIGIN screenshot of the new layer; HUNT with a forced deep dip in the surface (sky shows inside it, no band); no page errors.
 **Not tested:** that these were the owner's exact spikes (first-time steps to a new size still repaint once); the sun's new order was not checked in a screenshot; real leaps by hand.
+
+### 2026-12-02 (26) — HUNT sun visible again; ORIGIN middle layer more detailed; merged into main
+
+**Owner requests:** the sun disappeared after entry 25; the middle background layer slightly more detailed, like the far one; then merge to `main`.
+
+**Implemented**
+- HUNT sky split into two baked tiles (bands, then clouds on a clear tile), so the order is sky → sun → clouds. Entry 25 had drawn the sun under the opaque sky tile.
+- ORIGIN middle-layer blobs get the far layer's details: a pale patch toward the light, a darker fold, and on about half, a lace of round holes. Also fixed a missing `beginPath` that merged each blob's shadow and body shapes.
+- `painter` merged into `main` (fast-forward, not pushed).
+
+**Tested:** `npm test` 177 pass. Headless screenshots: HUNT sky with the camera held high (sun visible, clouds in front), ORIGIN in play; no page errors.
+**Not tested:** by the owner in play.

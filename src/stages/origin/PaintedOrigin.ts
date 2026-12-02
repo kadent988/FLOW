@@ -180,6 +180,20 @@ function pourTile(layer: number, res: number, d: PourDesign): Texture {
       const ry = rx * r.range(0.6, 1);
       const pts = liquidBlob(0, 0, rx, ry, mixSeed(d.seed, 6600, i), 0, 0.45, 12, r.float() * Math.PI);
       const shade = mix(c, d.base, 0.35);
+      // Detail like the far layer: a pale patch toward the light, a darker fold, and (on about half)
+      // a lace of round holes rimmed in a pale colour.
+      const palePts = liquidBlob(rx * 0.28 * LIGHT_X, ry * 0.28 * LIGHT_Y, rx * 0.5, ry * 0.32, mixSeed(d.seed, 6650, i), 0, 0.5, 10, r.float() * Math.PI);
+      const foldPts = liquidBlob(-rx * 0.3 * LIGHT_X, -ry * 0.3 * LIGHT_Y, rx * 0.42, ry * 0.25, mixSeed(d.seed, 6660, i), 0, 0.5, 10, r.float() * Math.PI);
+      const holes: { x: number; y: number; s: number }[] = [];
+      if (r.chance(0.55)) {
+        const count = r.int(5, 12);
+        for (let k = 0; k < count; k++) {
+          const a = r.float() * Math.PI * 2;
+          const q = Math.sqrt(r.float()) * 0.7;
+          holes.push({ x: Math.cos(a) * rx * q, y: Math.sin(a) * ry * q, s: r.range(4, 13) });
+        }
+      }
+      const lace = r.pick(d.lace);
       for (const ox of [-TILE, 0, TILE]) {
         for (const oy of [-TILE, 0, TILE]) {
           const x = cx + ox;
@@ -188,11 +202,34 @@ function pourTile(layer: number, res: number, d: PourDesign): Texture {
           ctx.save();
           ctx.translate(x, y);
           ctx.fillStyle = rgba(shade, 1);
+          ctx.beginPath();
           smoothPath(ctx, pts.map((q) => ({ x: q.x * 1.06, y: q.y * 1.06 + rx * 0.05 })));
           ctx.fill();
           ctx.fillStyle = rgba(c, 1);
+          ctx.beginPath();
           smoothPath(ctx, pts);
           ctx.fill();
+          ctx.save();
+          ctx.clip();
+          ctx.fillStyle = rgba(mix(c, d.base, 0.3), 0.7);
+          ctx.beginPath();
+          smoothPath(ctx, foldPts);
+          ctx.fill();
+          ctx.fillStyle = rgba(mix(c, [200, 206, 212], 0.25), 0.45);
+          ctx.beginPath();
+          smoothPath(ctx, palePts);
+          ctx.fill();
+          for (const [k, h] of holes.entries()) {
+            ctx.fillStyle = rgba(lace, 0.8);
+            ctx.beginPath();
+            smoothPath(ctx, blob(h.x, h.y, h.s * 1.35, h.s * 1.2, mixSeed(d.seed, 6670 + i, k), 0.3, 8));
+            ctx.fill();
+            ctx.fillStyle = rgba(mix(c, P('navy'), 0.35), 1);
+            ctx.beginPath();
+            smoothPath(ctx, blob(h.x + h.s * 0.1, h.y, h.s, h.s * 0.9, mixSeed(d.seed, 6680 + i, k), 0.3, 8));
+            ctx.fill();
+          }
+          ctx.restore();
           ctx.restore();
         }
       }

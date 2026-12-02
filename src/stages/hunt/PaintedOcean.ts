@@ -74,14 +74,16 @@ function wrapped(w: number, draw: (dx: number) => void): void {
   for (const dx of [-w, 0, w]) draw(dx);
 }
 
-function skyTile(u: number): Texture {
-  return bake('sky', u, (res) => {
+/** The sky in two tiles: the bands (`clouds` false) and, on a clear tile, the clouds, so the sun can sit between them. */
+function skyTile(u: number, clouds: boolean): Texture {
+  return bake(clouds ? 'clouds' : 'sky', u, (res) => {
     const { tex, ctx } = makeTexture(SKY_W, SKY_H, whole(SKY_W, res));
     const r = new Rng(4401);
     const top = P('sky');
     const haze: Rgb = [186, 228, 240];
     const low: Rgb = [255, 222, 196];
     const bands = 12;
+    if (!clouds) {
     ctx.fillStyle = rgba(top, 1);
     ctx.fillRect(0, 0, SKY_W, SKY_H);
     // Broad bands laid over each other, each with a torn upper edge.
@@ -94,8 +96,9 @@ function skyTile(u: number): Texture {
       smoothPath(ctx, [...line, { x: SKY_W + 300, y: SKY_H + 300 }, { x: -300, y: SKY_H + 300 }]);
       ctx.fill();
     }
+    }
     // Loose flat clouds.
-    for (let i = 0; i < 13; i++) {
+    for (let i = 0; i < 13 && clouds; i++) {
       const x = r.float() * SKY_W;
       const y = SKY_H * r.range(0.12, 0.8);
       const s = r.range(50, 150);
@@ -131,7 +134,13 @@ export function paintedSky(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
   ctx.fillStyle = rgba(P('sky'), 1);
   ctx.fillRect(v.x0, v.y0, v.x1 - v.x0, bottom - v.y0);
   if (wide(o)) return;
-  // The sun, furthest back (behind the clouds): a lopsided dab in rings; bigger and paler once the fish has reached the top step.
+  const w = SKY_W * u;
+  const shift = o.camX * 0.75 + o.time * 5 * u;
+  const layer = (t: Texture): void => {
+    for (let i = Math.floor((v.x0 - shift) / w); i * w + shift < v.x1; i++) ctx.drawImage(t.canvas, i * w + shift, bottom - SKY_H * u, w + 1, SKY_H * u);
+  };
+  layer(skyTile(u, false));
+  // The sun, behind the clouds (behind the clouds): a lopsided dab in rings; bigger and paler once the fish has reached the top step.
   const sun = bake('sun', u, (res) => {
     const { tex, ctx: c } = makeTexture(220, 220, res * 1.4);
     solid(c, blob(110, 110, 84, 80, 31, 0.2, 13), [255, 214, 120], 1, 220);
@@ -144,10 +153,7 @@ export function paintedSky(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
   const sy = Math.min(-120 * u, v.y0 + (v.y1 - v.y0) * 0.14);
   const r = (62 + 60 * o.bright) * u * (1 + 0.02 * Math.sin(o.time * 1.3));
   ctx.drawImage(sun.canvas, sx - r, sy - r, r * 2, r * 2);
-  const t = skyTile(u);
-  const w = SKY_W * u;
-  const shift = o.camX * 0.75 + o.time * 5 * u;
-  for (let i = Math.floor((v.x0 - shift) / w); i * w + shift < v.x1; i++) ctx.drawImage(t.canvas, i * w + shift, bottom - SKY_H * u, w + 1, SKY_H * u);
+  layer(skyTile(u, true));
 }
 
 // --- Water ---------------------------------------------------------------------------------------
