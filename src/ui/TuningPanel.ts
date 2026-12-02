@@ -44,6 +44,7 @@ export interface TuningPanelOptions {
 export class TuningPanel {
   private root: HTMLDivElement;
   private weightBar: HTMLDivElement;
+  private helpEl: HTMLDivElement;
   private inputs = new Map<keyof HandlingParams, { input: HTMLInputElement; value: HTMLSpanElement }>();
 
   constructor(private options: TuningPanelOptions) {
@@ -140,8 +141,16 @@ export class TuningPanel {
     help.className = 'help';
     help.innerHTML = options.help.map((line) => `<div>${line}</div>`).join('');
     this.root.appendChild(help);
+    this.helpEl = help;
 
     document.body.appendChild(this.root);
+    this.sync();
+  }
+
+  /** Point the panel at a new stage's handling parameters and help text (when the game moves on to another stage). */
+  setStage(params: HandlingParams, help: string[]): void {
+    this.options.params = params;
+    this.helpEl.innerHTML = help.map((line) => `<div>${line}</div>`).join('');
     this.sync();
   }
 

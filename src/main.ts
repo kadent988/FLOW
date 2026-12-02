@@ -2,7 +2,8 @@ import { AudioManager } from './core/audio/AudioManager.js';
 import { installErrorHandling, reportError } from './core/errors/ErrorHandler.js';
 import { MouseInput } from './core/input/MouseInput.js';
 import { Renderer } from './core/rendering/Renderer.js';
-import { OriginStage } from './stages/origin/OriginStage.js';
+import { HuntStage } from './stages/hunt/HuntStage.js';
+import { OriginStage, loadCameraSettings } from './stages/origin/OriginStage.js';
 import { HandlingSandbox } from './stages/sandbox/HandlingSandbox.js';
 import type { PlayableStage } from './stages/Stage.js';
 import { addCameraControls } from './ui/CameraControls.js';
@@ -21,18 +22,25 @@ function start(): void {
   const renderer = new Renderer(canvas);
   const audio = new AudioManager();
   const input = new MouseInput(canvas);
-  // The page opens ORIGIN. Add ?stage=sandbox to the address for the handling test bed.
-  const useSandbox = new URLSearchParams(window.location.search).get('stage') === 'sandbox';
-  const params = loadSavedParams();
-  const stage: PlayableStage = useSandbox
-    ? new HandlingSandbox(input, renderer.width, renderer.height, params)
-    : new OriginStage(input, audio, renderer.width, renderer.height, params);
+  // The page opens ORIGIN. Add ?stage=hunt to start in HUNT, or ?stage=sandbox for the handling test bed.
+  const startId = new URLSearchParams(window.location.search).get('stage') ?? 'origin';
+  const useSandbox = startId === 'sandbox';
+  // One camera setting shared by every stage (edited in the tuning panel, saved in the browser).
+  const camera = loadCameraSettings();
+  const makeStage = (id: string): PlayableStage => {
+    const params = loadSavedParams();
+    if (id === 'sandbox') return new HandlingSandbox(input, renderer.width, renderer.height, params);
+    if (id === 'hunt') return new HuntStage(input, audio, renderer.width, renderer.height, params, camera);
+    return new OriginStage(input, audio, renderer.width, renderer.height, params, camera);
+  };
+  const helpFor = (s: PlayableStage): string[] => (s instanceof HuntStage ? HuntStage.help : s instanceof HandlingSandbox ? HandlingSandbox.help : OriginStage.help);
+  let stage = makeStage(startId);
   renderer.onResize((w, h) => stage.resize(w, h));
 
   const panel = new TuningPanel({
     params: stage.handling.params,
-    help: useSandbox ? HandlingSandbox.help : OriginStage.help,
-    extra: stage instanceof OriginStage ? (el) => addCameraControls(el, (stage as OriginStage).camera) : undefined,
+    help: helpFor(stage),
+    extra: useSandbox ? undefined : (el) => addCameraControls(el, camera),
   });
   if (!useSandbox) panel.toggle(); // Start hidden in ORIGIN; press H to tune.
   window.addEventListener('keydown', (e) => {
@@ -77,6 +85,29 @@ function start(): void {
     { once: true },
   );
 
+  // Switching stages: the old stage's last frame fades out over the new one.
+  const FADE_SECONDS = 1.5;
+  let fade: { image: HTMLCanvasElement; t: number } | null = null;
+  const switchTo = (id: string, afterCreate?: (s: PlayableStage) => void): void => {
+    const snap = document.createElement('canvas');
+    snap.width = canvas.width;
+    snap.height = canvas.height;
+    snap.getContext('2d')?.drawImage(canvas, 0, 0);
+    fade = { image: snap, t: 0 };
+    stage.dispose?.();
+    stage = makeStage(id);
+    afterCreate?.(stage);
+    panel.setStage(stage.handling.params, helpFor(stage));
+    debugHandle.stage = stage;
+  };
+  // Development keys: 1 = ORIGIN from the start, 2 = ORIGIN's ending (click after it to dive into HUNT), 3 = HUNT.
+  window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || useSandbox) return;
+    if (e.key === '1') switchTo('origin');
+    else if (e.key === '2') switchTo('origin', (s) => (s as OriginStage).skipToEnding());
+    else if (e.key === '3') switchTo('hunt');
+  });
+
   let last = performance.now();
   let running = true;
   const frame = (now: number) => {
@@ -93,6 +124,21 @@ function start(): void {
       stage.update(dt);
       stage.render(renderer.ctx, renderer.width, renderer.height);
       panel.setWeight(stage.handling.state.weight);
+      // A stage asks to move on (for example ORIGIN's ending into HUNT).
+      if (stage.nextStage) switchTo(stage.nextStage);
+      // Cross-fade from the previous stage's last frame.
+      if (fade) {
+        fade.t += dt / FADE_SECONDS;
+        if (fade.t >= 1) fade = null;
+        else {
+          const c = renderer.ctx;
+          c.save();
+          c.setTransform(1, 0, 0, 1, 0, 0);
+          c.globalAlpha = 1 - fade.t * fade.t * (3 - 2 * fade.t);
+          c.drawImage(fade.image, 0, 0);
+          c.restore();
+        }
+      }
     } catch (err) {
       running = false; // Stop the loop so one bug does not flood the console.
       reportError(err, 'Game loop');
@@ -103,7 +149,8 @@ function start(): void {
   requestAnimationFrame(frame);
 
   // Exposed for console debugging during development.
-  (window as unknown as { flow: unknown }).flow = { audio, renderer, input, stage };
+  const debugHandle = { audio, renderer, input, stage };
+  (window as unknown as { flow: unknown }).flow = debugHandle;
 }
 
 try {

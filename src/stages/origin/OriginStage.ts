@@ -1,7 +1,7 @@
 import type { AudioManager } from '../../core/audio/AudioManager.js';
 import { HandlingModel, type HandlingParams } from '../../core/handling/HandlingModel.js';
 import type { MouseInput } from '../../core/input/MouseInput.js';
-import type { PlayableStage } from '../Stage.js';
+import type { PlayableStage, StageId } from '../Stage.js';
 import { AirField, WakeTrails, type Body } from './AirField.js';
 import { drawCell } from './CellRenderer.js';
 import { drawEnemy } from './EnemyRenderer.js';
@@ -98,7 +98,11 @@ export function saveCameraSettings(settings: CameraSettings): void {
 
 export class OriginStage implements PlayableStage {
   /** How the camera follows the main cell (edited from the tuning panel). */
-  readonly camera: CameraSettings = loadCameraSettings();
+  readonly camera: CameraSettings;
+  /** Set to 'hunt' when the player clicks after the ending. */
+  nextStage: StageId | null = null;
+  private keyHandler = (e: KeyboardEvent): void => this.onKey(e);
+  private removeClick: () => void;
   private lastPointerX = NaN;
   private lastPointerY = NaN;
   private steerX = 0;
@@ -135,7 +139,9 @@ export class OriginStage implements PlayableStage {
     width: number,
     height: number,
     params: HandlingParams,
+    camera?: CameraSettings,
   ) {
+    this.camera = camera ?? loadCameraSettings();
     this.width = width;
     this.height = height;
     // The world starts at (0, 0) and has no edges.
@@ -145,10 +151,27 @@ export class OriginStage implements PlayableStage {
     this.resize(width, height);
     this.sim.reset(0, 0);
 
-    input.onClick((button) => {
-      if (button === 0) this.sim.requestFuse();
+    this.removeClick = input.onClick((button) => {
+      if (button !== 0) return;
+      // After the ending, a click is the player's moment to move on into HUNT.
+      if (this.ending && this.ending.textAlpha >= 0.99) this.nextStage = 'hunt';
+      else this.sim.requestFuse();
     });
-    window.addEventListener('keydown', (e) => this.onKey(e));
+    window.addEventListener('keydown', this.keyHandler);
+    this.audio.playMusic('origin');
+  }
+
+  /** Development shortcut: jump straight to ORIGIN's ending (the cells forming the fish), as if the goal had been reached. */
+  skipToEnding(): void {
+    if (this.sim.phase === 'complete') return;
+    // A few cells around the main one, so the burst into the fish has something to show.
+    for (let i = 0; i < 6; i++) this.sim.spawnExtra(this.sim.main.x + Math.cos(i) * 40, this.sim.main.y + Math.sin(i) * 40);
+    this.sim.phase = 'complete';
+  }
+
+  dispose(): void {
+    window.removeEventListener('keydown', this.keyHandler);
+    this.removeClick();
   }
 
   resize(width: number, height: number): void {
@@ -629,7 +652,7 @@ export class OriginStage implements PlayableStage {
     ctx.fillText('HUNT', w / 2, h * 0.84);
     ctx.fillStyle = `rgba(220, 245, 240, ${0.45 * alpha})`;
     ctx.font = `${Math.round(13 * Math.max(0.8, scale))}px system-ui, sans-serif`;
-    ctx.fillText('(placeholder: the next stage is not built yet.) Press R to play ORIGIN again.', w / 2, h * 0.84 + 26 * Math.max(0.8, scale));
+    ctx.fillText('Click to dive in  ·  R to play ORIGIN again', w / 2, h * 0.84 + 26 * Math.max(0.8, scale));
     ctx.restore();
   }
 

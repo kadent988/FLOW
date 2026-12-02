@@ -14,7 +14,7 @@ npm install      # first time only
 npm run dev      # compiles on save and serves http://localhost:5173
 ```
 
-Open http://localhost:5173 (it opens the ORIGIN prototype; add `?stage=sandbox` for the handling test bed). After editing a file under `src/`, wait for the compiler line
+Open http://localhost:5173 (it opens the ORIGIN prototype; add `?stage=hunt` to start in HUNT, or `?stage=sandbox` for the handling test bed). After editing a file under `src/`, wait for the compiler line
 "Found 0 errors", then refresh the browser.
 
 ## ORIGIN prototype (Phase 2, in progress)
@@ -28,6 +28,7 @@ Move the mouse to steer your cell through an endless world. Cells eat nutrients 
 | `M` | Show or hide the pointer marker |
 | `H` | Show or hide the tuning panel (hidden by default here) |
 | `F` | Show or hide the frame-rate counter |
+| `1` / `2` / `3` | Development: ORIGIN from the start / ORIGIN's ending (click to dive into HUNT) / HUNT |
 
 Enemies and the cell-to-fish transition are not built yet.
 

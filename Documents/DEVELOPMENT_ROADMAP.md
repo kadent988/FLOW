@@ -82,6 +82,8 @@ This roadmap turns the current design into a sequence of practical prototypes. I
 
 **Goal:** Introduce survival gameplay with the fish.
 
+**Status (2026-12-02):** milestone 1 built (fish, underwater environment, one prey and one predator behaviour, regression with a recovery window, vibrancy health, evolution steps). Not yet: abilities, upgrades, the ending. Not owner-tested.
+
 - Drive the fish with the shared handling; only its expression differs.
 - Add a small underwater test environment.
 - Implement one prey behaviour and one predator behaviour.

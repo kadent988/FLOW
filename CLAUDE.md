@@ -33,7 +33,7 @@ Last updated: 2026-12-01. State: Phase 0 and 1 done, Phase 2 (ORIGIN) milestone 
 BREATHE + CIVILIZATION form one "Earth chapter" (BREATHE is the prologue; its vegetation becomes CIVILIZATION's map). ALONE is inspired by SpongeBob's "SB-129": a white void, eerie but open.
 
 ### Confirmed design principles
-- **One handling, many expressions.** One shared handling model, used unchanged in every stage. Only *expression* (visuals, secondary motion) and stage mechanics differ.
+- **One handling, many expressions.** One shared handling model, used unchanged in every stage. Only *expression* (visuals, secondary motion) and stage mechanics differ. Stage abilities may push the flow beyond the handling as an extra push on top (owner-confirmed for HUNT, 2026-12-02); the model itself is never altered.
 - **The world is the HUD.** No HUD by default. Feedback comes from the world and the player's form. Add a very slight HUD element only if playtesting proves it necessary. Cues must not rely on colour alone (use brightness, size, motion too).
 - **No resets.** The player is never sent back to an earlier stage or section.
 - **Every stage ends with a player-chosen moment (usually a click) followed by an outward zoom.**
@@ -67,7 +67,7 @@ BREATHE + CIVILIZATION form one "Earth chapter" (BREATHE is the prologue; its ve
 | `npm test` | Compile, then run all tests in `tests/` |
 | `npm start` | Serve the existing build |
 
-The page opens ORIGIN. `?stage=sandbox` opens the handling test bed. `H` toggles the tuning panel (hidden by default in ORIGIN).
+The page opens ORIGIN. `?stage=hunt` opens HUNT directly; `?stage=sandbox` opens the handling test bed. ORIGIN's ending moves into HUNT on a click. Dev keys: `1` ORIGIN, `2` ORIGIN's ending, `3` HUNT (stages cross-fade). `H` toggles the tuning panel (hidden by default in ORIGIN).
 
 ## 4. File structure (actual)
 
@@ -88,14 +88,18 @@ src/core/audio/AudioManager.ts  Web Audio: unlock, loadSfx/playSfx, playTone (sy
 src/core/rendering/Renderer.ts  canvas setup, DPR, resize
 src/core/errors/ErrorHandler.ts window error handlers, visible overlay
 src/stages/Stage.ts             Stage and PlayableStage interfaces, STAGE_ORDER
-src/stages/origin/              ORIGIN prototype: OriginConfig.ts (all numbers), OriginSim.ts (rules, no DOM), OriginStage.ts (camera, drawing, effects, SFX), CellRenderer.ts
+src/stages/origin/              ORIGIN prototype: OriginConfig.ts (all numbers), OriginSim.ts (rules, no DOM), OriginStage.ts (camera, drawing, effects, SFX), CellRenderer.ts, EnemyRenderer.ts, AirField.ts (particles + wakes), FishTransition.ts (ending)
+src/stages/hunt/                HUNT prototype: HuntConfig.ts (all numbers), HuntSim.ts (rules, no DOM), HuntStage.ts (camera, drawing, leaps, idle, ending, SFX), FishRenderer.ts (side-view fish), Motion.ts (idle + leap maths), HuntEnding.ts (ending timing)
 src/stages/sandbox/             Phase 1 handling test bed: HandlingSandbox.ts + forms/{CellForm,FishForm,StarForm}.ts
 src/stages/BootStage.ts         UNUSED Phase 0 placeholder; safe to delete
 src/ui/TuningPanel.ts           developer slider panel (saved in localStorage), "Weight now" bar, Copy values, loadSavedParams()
 tests/handling.test.mjs         15 tests
-tests/origin.test.mjs           32 tests (ORIGIN rules)
+tests/origin.test.mjs           ORIGIN rules
+tests/fish.test.mjs             ORIGIN ending (cell-to-fish) timing and shape
+tests/hunt.test.mjs             HUNT rules
+tests/hunt-motion.test.mjs      HUNT side view: water band, leaps, idle, fish body, ending timing
 ```
-Planned folders (create only when a phase needs them): `src/stages/{hunt,breathe,civilization,expansion,alone}/`, `src/core/transitions/`.
+Planned folders (create only when a phase needs them): `src/stages/{breathe,civilization,expansion,alone}/`, `src/core/transitions/`.
 
 ### Conventions
 - Distances/speeds are in **"screen units"** = 1/1000 of the shorter screen side, times `scale = min(w,h)/1000`, so everything plays the same on any screen. Times are seconds.
@@ -144,9 +148,10 @@ Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts` (all of 
 | 0 Foundation | Done; owner verified audio and Git baseline |
 | 1 Handling | Done; owner tuned over 3 rounds and set final defaults |
 | 2A–2D ORIGIN single cell, division, hunger, reorganize | Built + revised once; 47 automated tests pass (15 handling + 32 ORIGIN); headless browser smoke test clean; **feel, camera, audio, visuals and pacing not yet playtested in the latest form** |
-| 2E enemies + threat ramp | Not built |
+| 2E enemies + threat ramp | Built and iterated with the owner (prey, hunters, giants, size stages, enemies around the player) |
 | 2F cell → fish transition | First pass built (2026-12-02): cells burst from the final cell, flow into a fish while the camera pulls far out, placeholder "HUNT" text; look and timing not owner-tested |
-| Globe technical spike, 3–8 | Not started |
+| 3 HUNT milestone 1 | Built 2026-12-02: fish on shared handling, schooling prey, stalk/wind-up/lunge predators, evolution steps, vibrancy health, one-step regression + recovery window, ORIGIN ending → HUNT. Side view since 2026-12-02 (surface leaps, seabed, coral, kelp, bubbles, idle swimming, fish cannot fold). Burst ability (left click, learned at step 1). Ending proposal: at the top step, leap and click mid-air → pull out to the planet → placeholder BREATHE. Not owner-tested |
+| Globe technical spike, 4–8 | Not started |
 
 ### Known issues / housekeeping
 - `src/stages/BootStage.ts` is unused; delete it.

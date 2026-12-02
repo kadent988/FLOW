@@ -19,4 +19,8 @@ export interface Stage {
 export interface PlayableStage extends Stage {
   readonly handling: HandlingModel;
   resize(width: number, height: number): void;
+  /** Set by the stage when the game should move on to another stage (checked every frame). */
+  nextStage?: StageId | null;
+  /** Remove event listeners before the stage is replaced. */
+  dispose?(): void;
 }

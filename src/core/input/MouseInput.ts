@@ -40,8 +40,11 @@ export class MouseInput {
     return (this.buttons & (1 << button)) !== 0;
   }
 
-  /** Called on every button release with the button number (0 = left). */
-  onClick(handler: (button: number) => void): void {
+  /** Called on every button release with the button number (0 = left). Returns a function that removes the handler. */
+  onClick(handler: (button: number) => void): () => void {
     this.clickHandlers.push(handler);
+    return () => {
+      this.clickHandlers = this.clickHandlers.filter((h) => h !== handler);
+    };
   }
 }

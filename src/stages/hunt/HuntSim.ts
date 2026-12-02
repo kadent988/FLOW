@@ -1,0 +1,605 @@
+import { DEFAULT_HUNT, type HuntConfig } from './HuntConfig.js';
+
+/**
+ * HUNT's rules, with no drawing code so they can be tested. The player's fish is steered by the
+ * shared handling model; this simulation moves everything else.
+ *
+ * Loop (Phase 3, milestone 1; the specifics are PROPOSALS): swim through an endless ocean, catch
+ * small schooling prey with your mouth to fill the food needed for the next evolution step
+ * (bigger fish, more fins, brighter); predators stalk you, wind up and lunge in a straight line;
+ * a bite costs health (the fish's vibrancy); at zero health the fish regresses ONE step and gets a
+ * recovery window in which it cannot be bitten. Health returns slowly when left alone.
+ */
+
+/** State of the player's fish head, from the shared handling model. */
+export interface FishInput {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  /** 0 to 1. */
+  speedNorm: number;
+  heading: number;
+}
+
+export interface Prey {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  /** Length in pixels. */
+  length: number;
+  school: number;
+  /** Where in the school it likes to be, relative to the school centre (pixels). */
+  slotX: number;
+  slotY: number;
+  /** Above 0 while frightened (seconds left). */
+  fear: number;
+  eaten: boolean;
+  /** Fade-out after being eaten, 1 to 0. */
+  alpha: number;
+}
+
+interface School {
+  id: number;
+  x: number;
+  y: number;
+  angle: number;
+}
+
+export type PredatorState = 'patrol' | 'stalk' | 'windup' | 'lunge' | 'rest' | 'sated';
+
+export interface Predator {
+  id: number;
+  x: number;
+  y: number;
+  heading: number;
+  speed: number;
+  /** Length in pixels. */
+  length: number;
+  state: PredatorState;
+  /** Seconds left in the current state (windup, lunge, rest, sated). */
+  timer: number;
+  wanderAngle: number;
+}
+
+export type HuntEvent =
+  | { type: 'eat'; x: number; y: number }
+  | { type: 'bite'; x: number; y: number; health: number }
+  | { type: 'regress'; x: number; y: number; step: number }
+  | { type: 'evolve'; x: number; y: number; step: number }
+  | { type: 'windup'; x: number; y: number }
+  | { type: 'lunge'; x: number; y: number }
+  | { type: 'top' }
+  | { type: 'burst'; x: number; y: number }
+  | { type: 'burstReady' }
+  | { type: 'unlock'; ability: 'burst' };
+
+/** Small seedable random number generator so tests are repeatable. */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function wrapAngle(a: number): number {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+export class HuntSim {
+  readonly config: HuntConfig;
+  /** Evolution step, 0 up to config.stepFood.length (the top). */
+  step = 0;
+  /** Food eaten toward the next step. */
+  food = 0;
+  /** 1 = vivid and healthy, 0 = about to regress. */
+  health = 1;
+  /** Seconds left of the recovery window after a regression (cannot be bitten). */
+  recovery = 0;
+  /** Seconds since the last bite (health only returns after a while). */
+  sinceBite = 99;
+  prey: Prey[] = [];
+  predators: Predator[] = [];
+  time = 0;
+  /** Half the screen diagonal and half its width, in screen units; spawning happens beyond the screen. */
+  viewHalfDiag = 1000;
+  viewHalfW = 900;
+  /** Camera zoom set by the stage (below 1 = zoomed out); spawning stays just beyond what is visible. */
+  viewZoom = 1;
+
+  /** Burst push (pixels per second) added on top of the handling, and seconds until the next burst. */
+  burstVx = 0;
+  burstVy = 0;
+  burstCooldown = 0;
+
+  /** Current fish position (the head), copied from the input each step. */
+  fishX = 0;
+  fishY = 0;
+  fishHeading = 0;
+
+  private scale = 1;
+  private rng: () => number;
+  private nextId = 1;
+  private schools: School[] = [];
+  private events: HuntEvent[] = [];
+  private topAnnounced = false;
+
+  constructor(seed = 1, config: Partial<HuntConfig> = {}) {
+    this.config = { ...DEFAULT_HUNT, ...config };
+    this.rng = mulberry32(seed);
+  }
+
+  /** Number of evolution steps above the first (the top step). */
+  get topStep(): number {
+    return this.config.stepFood.length;
+  }
+
+  /** Food needed for the next step (Infinity at the top). */
+  get foodNeeded(): number {
+    return this.config.stepFood[this.step] ?? Infinity;
+  }
+
+  /** Depth of the seabed in pixels (the surface is y = 0). */
+  get depth(): number {
+    return this.config.depth * this.scale;
+  }
+
+  /** The band of water that prey and predators stay in (pixels). */
+  get bandTop(): number {
+    return this.config.surfaceMargin * this.scale;
+  }
+
+  get bandBottom(): number {
+    return (this.config.depth - this.config.bottomMargin) * this.scale;
+  }
+
+  /** Where a new game starts (pixels). */
+  get startY(): number {
+    return this.config.depth * this.config.startDepth * this.scale;
+  }
+
+  /** Fish length in pixels at the current step. */
+  get fishLength(): number {
+    return this.config.fishLength * (1 + this.config.lengthPerStep * this.step) * this.scale;
+  }
+
+  /** True when the fish knows the burst and it has recharged. */
+  get burstReady(): boolean {
+    return this.step >= this.config.burstUnlockStep && this.burstCooldown <= 0;
+  }
+
+  /** Whether the fish has learned the burst at all. */
+  get hasBurst(): boolean {
+    return this.step >= this.config.burstUnlockStep;
+  }
+
+  /**
+   * Left mouse button: a burst of speed along the fish's heading, pushed ON TOP of normal swimming
+   * (owner-approved: abilities may push the fish beyond the shared handling, which itself stays
+   * unchanged). It fades over a fraction of a second, then needs to recharge. Returns whether it started.
+   */
+  requestBurst(heading: number): boolean {
+    const c = this.config;
+    if (!this.burstReady) return false;
+    const above = this.step - c.burstUnlockStep;
+    const speed = c.burstSpeed * this.scale * (1 + c.burstPerStep * above);
+    this.burstVx = Math.cos(heading) * speed;
+    this.burstVy = Math.sin(heading) * speed;
+    const span = Math.max(1, this.topStep - c.burstUnlockStep);
+    this.burstCooldown = c.burstCooldown + (c.burstCooldownMin - c.burstCooldown) * Math.min(1, above / span);
+    this.events.push({ type: 'burst', x: this.fishX, y: this.fishY });
+    return true;
+  }
+
+  resize(width: number, height: number, scale: number): void {
+    this.scale = scale;
+    this.viewHalfDiag = Math.hypot(width, height) / 2 / Math.max(1e-6, scale);
+    this.viewHalfW = width / 2 / Math.max(1e-6, scale);
+  }
+
+  reset(x: number, y: number): void {
+    this.step = 0;
+    this.food = 0;
+    this.health = 1;
+    this.recovery = 0;
+    this.sinceBite = 99;
+    this.prey = [];
+    this.predators = [];
+    this.schools = [];
+    this.events = [];
+    this.time = 0;
+    this.topAnnounced = false;
+    this.burstVx = 0;
+    this.burstVy = 0;
+    this.burstCooldown = 0;
+    this.fishX = x;
+    this.fishY = y;
+  }
+
+  /** True when the fish is above the surface (leaping): nothing can bite or be eaten. */
+  get airborne(): boolean {
+    return this.fishY < 0;
+  }
+
+  drainEvents(): HuntEvent[] {
+    const out = this.events;
+    this.events = [];
+    return out;
+  }
+
+  /** Horizontal distance from the fish (pixels) beyond which nothing is on screen; spawning happens there. */
+  spawnRadius(): number {
+    return (this.config.spawnFactor * this.viewHalfW * this.scale) / Math.max(0.2, this.viewZoom);
+  }
+
+  update(dt: number, fish: FishInput): void {
+    if (!(dt > 0)) return;
+    this.time += dt;
+    this.fishX = fish.x;
+    this.fishY = fish.y;
+    this.fishHeading = fish.heading;
+
+    this.recovery = Math.max(0, this.recovery - dt);
+    this.sinceBite += dt;
+    const fade = Math.exp(-this.config.burstFade * dt);
+    this.burstVx *= fade;
+    this.burstVy *= fade;
+    if (this.burstCooldown > 0) {
+      this.burstCooldown = Math.max(0, this.burstCooldown - dt);
+      if (this.burstCooldown === 0 && this.hasBurst) this.events.push({ type: 'burstReady' });
+    }
+    if (this.sinceBite > this.config.regenDelay) this.health = Math.min(1, this.health + this.config.regenRate * dt);
+
+    this.populate();
+    this.updateSchools(dt);
+    this.updatePrey(dt, fish);
+    this.updatePredators(dt, fish);
+    this.eatPrey(fish);
+  }
+
+  // --- Spawning ------------------------------------------------------------------------------
+
+  private predatorTarget(): number {
+    const c = this.config;
+    return Math.min(c.predatorMax, Math.floor(c.predatorBase + c.predatorPerStep * this.step));
+  }
+
+  private ringPoint(): { x: number; y: number } {
+    // Seen from the side: beyond the left or right edge of the screen, at any depth in the water.
+    const inner = this.spawnRadius();
+    const side = this.rng() < 0.5 ? -1 : 1;
+    const x = this.fishX + side * inner * (1 + 0.5 * this.rng());
+    return { x, y: this.bandTop + (this.bandBottom - this.bandTop) * this.rng() };
+  }
+
+  /** Keep prey schools and predators around the player; drop those left far behind. */
+  private populate(): void {
+    const c = this.config;
+    const far = (c.despawnFactor * this.viewHalfW * this.scale) / Math.max(0.2, this.viewZoom);
+    const near = (o: { x: number; y: number }): boolean => Math.abs(o.x - this.fishX) < far;
+    this.prey = this.prey.filter((p) => (p.eaten ? p.alpha > 0 : near(p)));
+    this.predators = this.predators.filter(near);
+    this.schools = this.schools.filter((s) => this.prey.some((p) => p.school === s.id && !p.eaten));
+
+    let alive = this.prey.filter((p) => !p.eaten).length;
+    // At the very start, fill the area around the fish (but not right on top of it); afterwards
+    // only spawn beyond the screen, so nothing pops in where the player can see.
+    const first = this.time <= 1e-9 || this.prey.length === 0;
+    let guard = 0;
+    while (alive < c.preyCount && guard++ < 40) alive += this.spawnSchool(first && this.schools.length < 3);
+    guard = 0;
+    while (this.predators.length < this.predatorTarget() && guard++ < 10) this.spawnPredator();
+  }
+
+  /** Spawn one school; returns how many prey it made. */
+  spawnSchool(nearby = false): number {
+    const c = this.config;
+    const at = nearby
+      ? (() => {
+          const a = this.rng() * Math.PI * 2;
+          const r = (250 + 250 * this.rng()) * this.scale;
+          return { x: this.fishX + Math.cos(a) * r, y: this.clampBand(this.fishY + Math.sin(a) * r) };
+        })()
+      : this.ringPoint();
+    const school: School = { id: this.nextId++, x: at.x, y: at.y, angle: this.rng() * Math.PI * 2 };
+    this.schools.push(school);
+    const [lo, hi] = c.schoolSize;
+    const n = lo + Math.floor(this.rng() * (hi - lo + 1));
+    const [l0, l1] = c.preyLength;
+    const base = c.fishLength * (1 + c.preyGrowthPerStep * this.step) * this.scale;
+    const length = base * (l0 + (l1 - l0) * this.rng());
+    for (let i = 0; i < n; i++) {
+      const a = this.rng() * Math.PI * 2;
+      const r = c.schoolRadius * this.scale * Math.sqrt(this.rng());
+      this.prey.push({
+        id: this.nextId++,
+        x: at.x + Math.cos(a) * r,
+        y: at.y + Math.sin(a) * r,
+        vx: 0,
+        vy: 0,
+        length: length * (0.85 + 0.3 * this.rng()),
+        school: school.id,
+        slotX: Math.cos(a) * r,
+        slotY: Math.sin(a) * r,
+        fear: 0,
+        eaten: false,
+        alpha: 1,
+      });
+    }
+    return n;
+  }
+
+  /** Add a predator (beyond the screen unless a position is given). */
+  spawnPredator(x?: number, y?: number): Predator {
+    const c = this.config;
+    const at = x !== undefined && y !== undefined ? { x, y } : this.ringPoint();
+    const [lo, hi] = c.predatorSize;
+    const p: Predator = {
+      id: this.nextId++,
+      x: at.x,
+      y: at.y,
+      heading: this.rng() * Math.PI * 2,
+      speed: 0,
+      length: this.fishLength * (lo + (hi - lo) * this.rng()),
+      state: 'patrol',
+      timer: 0,
+      wanderAngle: this.rng() * Math.PI * 2,
+    };
+    this.predators.push(p);
+    return p;
+  }
+
+  private clampBand(y: number): number {
+    return Math.max(this.bandTop, Math.min(this.bandBottom, y));
+  }
+
+  // --- Prey ------------------------------------------------------------------------------------
+
+  private updateSchools(dt: number): void {
+    const sp = this.config.schoolSpeed * this.scale;
+    for (const s of this.schools) {
+      s.angle += (this.rng() - 0.5) * 2 * 0.8 * Math.sqrt(dt);
+      // The school's centre follows its members a little, so a scattered school regroups where its fish are.
+      const members = this.prey.filter((p) => p.school === s.id && !p.eaten);
+      if (members.length > 0) {
+        let mx = 0;
+        let my = 0;
+        for (const p of members) {
+          mx += p.x - p.slotX;
+          my += p.y - p.slotY;
+        }
+        mx /= members.length;
+        my /= members.length;
+        const pull = 1 - Math.exp(-0.8 * dt);
+        s.x += (mx - s.x) * pull;
+        s.y += (my - s.y) * pull;
+      }
+      // Keep the school in the water: turn back toward level swimming near the surface or the seabed.
+      const room = this.config.schoolRadius * this.scale * 1.5;
+      if ((s.y < this.bandTop + room && Math.sin(s.angle) < 0) || (s.y > this.bandBottom - room && Math.sin(s.angle) > 0)) s.angle = -s.angle;
+      s.x += Math.cos(s.angle) * sp * dt;
+      s.y = this.clampBand(s.y + Math.sin(s.angle) * sp * dt);
+    }
+  }
+
+  private updatePrey(dt: number, fish: FishInput): void {
+    const c = this.config;
+    const flee = c.preyFleeSpeed * this.scale;
+    const fleeRange = c.preyFleeRange * this.scale;
+    const schools = new Map(this.schools.map((s) => [s.id, s]));
+    for (const p of this.prey) {
+      if (p.eaten) {
+        p.alpha = Math.max(0, p.alpha - dt * 4);
+        continue;
+      }
+      const dx = p.x - fish.x;
+      const dy = p.y - fish.y;
+      const d = Math.hypot(dx, dy);
+      if (d < fleeRange) p.fear = 0.8 + 0.6 * this.rng();
+      // Predators frighten prey too.
+      for (const q of this.predators) {
+        if (Math.hypot(p.x - q.x, p.y - q.y) < fleeRange * 0.8) p.fear = Math.max(p.fear, 0.6);
+      }
+      p.fear = Math.max(0, p.fear - dt);
+      let wantX: number;
+      let wantY: number;
+      if (p.fear > 0 && d < fleeRange * 2) {
+        // Dart away from the fish, with a sideways jink so they scatter rather than run in a line.
+        const a = Math.atan2(dy, dx) + Math.sin(this.time * 7 + p.id) * 0.7;
+        wantX = Math.cos(a) * flee;
+        wantY = Math.sin(a) * flee;
+      } else {
+        const s = schools.get(p.school);
+        if (!s) continue;
+        const tx = s.x + p.slotX - p.x;
+        const ty = s.y + p.slotY - p.y;
+        const cruise = c.schoolSpeed * this.scale;
+        wantX = Math.cos(s.angle) * cruise + tx * 2.2;
+        wantY = Math.sin(s.angle) * cruise + ty * 2.2;
+      }
+      const blend = 1 - Math.exp(-6 * dt);
+      p.vx += (wantX - p.vx) * blend;
+      p.vy += (wantY - p.vy) * blend;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      if (p.y < this.bandTop || p.y > this.bandBottom) {
+        p.y = this.clampBand(p.y);
+        p.vy *= -0.4;
+      }
+    }
+  }
+
+  /** The mouth is just in front of the head. */
+  private mouth(fish: FishInput): { x: number; y: number } {
+    const reach = this.config.mouthReach * this.fishLength;
+    return { x: fish.x + Math.cos(fish.heading) * reach, y: fish.y + Math.sin(fish.heading) * reach };
+  }
+
+  private eatPrey(fish: FishInput): void {
+    const c = this.config;
+    if (fish.y < 0) return; // leaping out of the water
+    const m = this.mouth(fish);
+    const bite = this.fishLength * 0.16;
+    for (const p of this.prey) {
+      if (p.eaten) continue;
+      if (Math.hypot(p.x - m.x, p.y - m.y) > bite + p.length * 0.3) continue;
+      p.eaten = true;
+      this.health = Math.min(1, this.health + c.eatHeal);
+      this.events.push({ type: 'eat', x: p.x, y: p.y });
+      if (this.step >= this.topStep) continue;
+      this.food += c.preyFood;
+      if (this.food >= this.foodNeeded) {
+        this.food -= this.foodNeeded;
+        this.step++;
+        this.events.push({ type: 'evolve', x: fish.x, y: fish.y, step: this.step });
+        if (this.step === c.burstUnlockStep) this.events.push({ type: 'unlock', ability: 'burst' });
+        if (this.step >= this.topStep) {
+          this.food = 0;
+          if (!this.topAnnounced) this.events.push({ type: 'top' });
+          this.topAnnounced = true;
+        }
+      }
+    }
+  }
+
+  // --- Predators ---------------------------------------------------------------------------
+
+  private updatePredators(dt: number, fish: FishInput): void {
+    const c = this.config;
+    const sc = this.scale;
+    for (const q of this.predators) {
+      const dx = fish.x - q.x;
+      const dy = fish.y - q.y;
+      const dist = Math.hypot(dx, dy);
+      const toFish = Math.atan2(dy, dx);
+      q.timer = Math.max(0, q.timer - dt);
+      let wantHeading = q.heading;
+      let wantSpeed = c.predatorPatrolSpeed * sc;
+      let turnRate = c.predatorTurnRate;
+
+      switch (q.state) {
+        case 'patrol':
+          q.wanderAngle += (this.rng() - 0.5) * 2 * 0.9 * Math.sqrt(dt);
+          // Patrol mostly level, the way big fish cruise.
+          q.wanderAngle = Math.atan2(Math.sin(q.wanderAngle) * 0.5, Math.cos(q.wanderAngle));
+          wantHeading = q.wanderAngle;
+          if (dist < c.predatorSight * sc && this.recovery <= 0) q.state = 'stalk';
+          break;
+        case 'stalk':
+          wantHeading = toFish;
+          wantSpeed = c.predatorStalkSpeed * sc;
+          if (dist > c.predatorSight * sc * 1.4 || this.recovery > 0) q.state = 'patrol';
+          else if (dist < c.lungeRange * sc + q.length * 0.3 && Math.abs(wrapAngle(toFish - q.heading)) < 0.6) {
+            q.state = 'windup';
+            q.timer = c.lungeWindup;
+            this.events.push({ type: 'windup', x: q.x, y: q.y });
+          }
+          break;
+        case 'windup':
+          // Draws back slightly and aims; the aim locks when the lunge starts.
+          wantHeading = toFish;
+          wantSpeed = 0;
+          turnRate *= 1.5;
+          if (q.timer <= 0) {
+            q.state = 'lunge';
+            q.timer = c.lungeTime;
+            // Aim where the fish will be in a moment, then commit to a straight line.
+            const lead = 0.18;
+            q.heading = Math.atan2(fish.y + fish.vy * lead - q.y, fish.x + fish.vx * lead - q.x);
+            q.speed = c.lungeSpeed * sc;
+            this.events.push({ type: 'lunge', x: q.x, y: q.y });
+          }
+          break;
+        case 'lunge':
+          wantSpeed = c.lungeSpeed * sc;
+          turnRate = 0; // straight line: this is what makes a well-timed swerve work
+          if (q.timer <= 0) {
+            q.state = 'rest';
+            q.timer = c.predatorRest;
+          }
+          break;
+        case 'rest':
+          wantSpeed = c.predatorPatrolSpeed * sc * 0.5;
+          if (q.timer <= 0) q.state = 'patrol';
+          break;
+        case 'sated':
+          // Swims away from the fish for a while.
+          wantHeading = toFish + Math.PI;
+          if (q.timer <= 0) q.state = 'patrol';
+          break;
+      }
+
+      const diff = wrapAngle(wantHeading - q.heading);
+      const maxTurn = turnRate * dt;
+      q.heading = wrapAngle(q.heading + Math.max(-maxTurn, Math.min(maxTurn, diff)));
+      const accel = q.state === 'lunge' ? 1 : 1 - Math.exp(-2.5 * dt);
+      q.speed += (wantSpeed - q.speed) * accel;
+      q.x += Math.cos(q.heading) * q.speed * dt;
+      q.y += Math.sin(q.heading) * q.speed * dt;
+      // Predators cannot leave the water: at the surface or the seabed they level out.
+      if (q.y < this.bandTop || q.y > this.bandBottom) {
+        q.y = this.clampBand(q.y);
+        q.heading = Math.atan2(0, Math.cos(q.heading) || 1);
+        q.wanderAngle = q.heading;
+      }
+
+      this.checkBite(q, fish);
+    }
+  }
+
+  /** The predator's jaws (its head point) catching any part of the front half of the fish. */
+  private checkBite(q: Predator, fish: FishInput): void {
+    if (q.state === 'sated' || this.recovery > 0 || fish.y < 0) return;
+    const L = this.fishLength;
+    const bx = fish.x - Math.cos(fish.heading) * L * 0.35;
+    const by = fish.y - Math.sin(fish.heading) * L * 0.35;
+    // Distance from the jaw to the segment between the fish's head and its middle.
+    const sx = bx - fish.x;
+    const sy = by - fish.y;
+    const len2 = sx * sx + sy * sy || 1;
+    const t = Math.max(0, Math.min(1, ((q.x - fish.x) * sx + (q.y - fish.y) * sy) / len2));
+    const d = Math.hypot(q.x - (fish.x + sx * t), q.y - (fish.y + sy * t));
+    if (d > L * 0.14 + q.length * 0.08) return;
+
+    this.health -= this.config.biteDamage;
+    this.sinceBite = 0;
+    q.state = 'sated';
+    q.timer = this.config.predatorSated;
+    q.speed *= 0.3;
+    if (this.health > 0) {
+      this.events.push({ type: 'bite', x: fish.x, y: fish.y, health: this.health });
+      return;
+    }
+    this.regress(fish);
+  }
+
+  /** Lose ONE evolution step (never more), then a recovery window. */
+  private regress(fish: FishInput): void {
+    const c = this.config;
+    if (this.step > 0) {
+      this.step--;
+      this.food = Math.floor((this.config.stepFood[this.step] ?? 0) * c.regressKeep);
+      this.topAnnounced = false;
+    } else {
+      this.food = 0;
+    }
+    this.health = 1;
+    this.recovery = c.recoveryTime;
+    // Every predator backs off.
+    for (const q of this.predators) {
+      if (q.state === 'stalk' || q.state === 'windup' || q.state === 'lunge') {
+        q.state = 'rest';
+        q.timer = c.recoveryTime * 0.6;
+      }
+    }
+    this.events.push({ type: 'regress', x: fish.x, y: fish.y, step: this.step });
+  }
+}

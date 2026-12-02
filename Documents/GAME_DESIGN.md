@@ -170,6 +170,7 @@ No tutorial text. The first reorganization happens automatically so the player s
 **Visible self:** A fish.  
 **Length:** About 15 minutes.  
 **Pressure:** Moderate; introduces predators and active abilities.
+**View (owner request, 2026-12-02):** seen from the side, with the surface at the top (the fish can leap out and falls back in) and the seabed at the bottom (sand, coral, kelp).
 
 ### Core loop
 - Swim using the shared handling.
@@ -187,6 +188,8 @@ No tutorial text. The first reorganization happens automatically so the player s
 The fish gains abilities over the stage, and they grow stronger as it evolves. Mouse buttons may complement movement, but controls stay simple and movement-led. Abilities should preserve momentum and the feeling of swimming, never feel like unrelated action-game buttons or teleportation.
 
 Possible abilities (not locked): a speed burst or charge; a dodge or evasive maneuver; a hunting action for faster or larger prey; improved awareness of nearby prey or predators.
+
+**Confirmed (2026-12-02):** abilities may push the fish beyond what the shared handling allows (for example a speed burst), as a push added on top of normal swimming. The shared handling model itself stays unchanged.
 
 ### Transition into BREATHE (direction)
 Following the cross-stage rule, HUNT ends with a player-chosen moment and an outward zoom: from the ocean out to the whole planet. The flow then moves from swimming life to the light that feeds all life.
