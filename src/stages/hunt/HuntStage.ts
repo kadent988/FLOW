@@ -6,6 +6,8 @@ import type { CameraSettings } from '../origin/OriginStage.js';
 import type { PlayableStage, StageId } from '../Stage.js';
 import { FishBody, mixRgb, type FishLook } from './FishRenderer.js';
 import { HuntEnding, PLANET_UNITS } from './HuntEnding.js';
+import { PaintedFishLibrary, loadSeeds } from './PaintedFish.js';
+import { drawBent, simpleSpine } from '../../core/painting/Painter.js';
 import { HuntSim, type Crab, type HuntEvent, type Predator, type Prey } from './HuntSim.js';
 import { IDLE_KINDS, ballistic, idleTarget, leapSpeed, type IdleKind } from './Motion.js';
 import { SurfaceWater, SwayField, type Pusher } from './Ripples.js';
@@ -88,10 +90,13 @@ export class HuntStage implements PlayableStage {
     'Swim into small fish to eat them and evolve. Predators wind up, then lunge in a straight line: swerve.',
     'After the first evolution: <b>left click</b> = burst (the outline brightens when it is ready). Swim up through the surface to leap.',
     'At the top step: leap out of the water and click in mid-air. Dev keys: 3 HUNT, 4 HUNT ending.',
-    '<b>R</b> restart · <b>G</b> debug text · <b>M</b> pointer marker',
+    '<b>R</b> restart · <b>G</b> debug text · <b>M</b> pointer marker · <b>P</b> painted / old fish',
   ];
   readonly handling: HandlingModel;
   readonly sim: HuntSim;
+  /** Painted fish (procedural painter) or the older drawn fish; P switches, for comparison. */
+  private painted = true;
+  private paint = new PaintedFishLibrary(loadSeeds());
   nextStage: StageId | null = null;
 
   private camX = 0;
@@ -165,6 +170,7 @@ export class HuntStage implements PlayableStage {
     this.camX = 0;
     this.camY = startY;
     this.fish = new FishBody(0, startY, 0, this.sim.fishLength);
+    this.paint.warmUp(this.sim.topStep);
     window.addEventListener('keydown', this.keyHandler);
     this.audio.playMusic('hunt');
   }
@@ -670,6 +676,12 @@ export class HuntStage implements PlayableStage {
   private drawPrey(ctx: CanvasRenderingContext2D, p: Prey): void {
     const L = p.length;
     const a = Math.atan2(p.vy, p.vx);
+    if (this.painted) {
+      const sp = Math.hypot(p.vx, p.vy);
+      const wag = Math.sin(this.time * (8 + sp / (40 * this.uiScale)) + p.id) * 0.1;
+      drawBent(ctx, this.paint.prey(p.kind, p.id), simpleSpine(p.x, p.y, a, L * 1.15, wag), p.alpha, 1);
+      return;
+    }
     const flip = Math.cos(a) < 0 ? -1 : 1;
     const speed = Math.hypot(p.vx, p.vy);
     ctx.save();
@@ -848,7 +860,12 @@ export class HuntStage implements PlayableStage {
       eyeSize: 0.016,
       pointed: true,
     };
-    body.draw(ctx, q.length, q.state === 'lunge' ? 1 : q.speed / (this.sim.config.predatorStalkSpeed * scale), look, scale, this.time);
+    const swim = q.state === 'lunge' ? 1 : q.speed / (this.sim.config.predatorStalkSpeed * scale);
+    if (this.painted) {
+      drawBent(ctx, this.paint.predator(q.id), body.swimSpine(q.length, swim, this.paint.design('predator').tailLen));
+      return;
+    }
+    body.draw(ctx, q.length, swim, look, scale, this.time);
   }
 
   /** Soft shadows on the seabed under the fish and predators: darker and tighter the closer they are. */
@@ -933,7 +950,7 @@ export class HuntStage implements PlayableStage {
       ctx.translate(Math.sin(this.time * 9) * 2 * scale, sy);
       ctx.scale(1, -0.65);
       ctx.translate(0, -sy);
-      this.fish.draw(ctx, sim.fishLength, swim, { ...look, alpha: look.alpha * 0.2 }, scale, this.time);
+      this.drawPlayerFish(ctx, swim, look, vivid, 0.2, scale);
       ctx.restore();
     }
     // Near the surface the fish catches the light: a glow on top of it.
@@ -944,7 +961,21 @@ export class HuntStage implements PlayableStage {
       drawGlow(ctx, s.x, s.y - sim.fishLength * 0.1, sim.fishLength * 0.7, '200,240,255', 0.18 * (1 - depthBelow / (300 * scale)) * (0.7 + 0.3 * Math.sin(this.time * 5 + s.x * 0.05)));
       ctx.restore();
     }
-    this.fish.draw(ctx, sim.fishLength, swim, look, scale, this.time);
+    this.drawPlayerFish(ctx, swim, look, vivid, 1, scale);
+  }
+
+  /** The player's fish body: painted (worn paint shows through as health drops) or the older drawing. */
+  private drawPlayerFish(ctx: CanvasRenderingContext2D, swim: number, look: FishLook, vivid: number, alpha: number, scale: number): void {
+    const sim = this.sim;
+    if (!this.painted) {
+      this.fish.draw(ctx, sim.fishLength, swim, { ...look, alpha: look.alpha * alpha }, scale, this.time);
+      return;
+    }
+    const step = Math.min(sim.step, sim.topStep);
+    const spine = this.fish.swimSpine(sim.fishLength, swim, this.paint.design('player').tailLen);
+    const a = look.alpha * alpha;
+    if (vivid < 0.98) drawBent(ctx, this.paint.player(step, true), spine, a);
+    drawBent(ctx, this.paint.player(step, false), spine, a * vivid);
   }
 
   private drawEffects(ctx: CanvasRenderingContext2D): void {
@@ -1145,6 +1176,9 @@ export class HuntStage implements PlayableStage {
         break;
       case 'm':
         this.showMarker = !this.showMarker;
+        break;
+      case 'p':
+        this.painted = !this.painted;
         break;
     }
   }

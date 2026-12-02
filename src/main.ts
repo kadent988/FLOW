@@ -4,6 +4,7 @@ import { MouseInput } from './core/input/MouseInput.js';
 import { Renderer } from './core/rendering/Renderer.js';
 import { HuntStage } from './stages/hunt/HuntStage.js';
 import { OriginStage, loadCameraSettings } from './stages/origin/OriginStage.js';
+import { FishDesigner } from './stages/painter/FishDesigner.js';
 import { HandlingSandbox } from './stages/sandbox/HandlingSandbox.js';
 import type { PlayableStage } from './stages/Stage.js';
 import { addCameraControls } from './ui/CameraControls.js';
@@ -22,18 +23,21 @@ function start(): void {
   const renderer = new Renderer(canvas);
   const audio = new AudioManager();
   const input = new MouseInput(canvas);
-  // The page opens ORIGIN. Add ?stage=hunt to start in HUNT, or ?stage=sandbox for the handling test bed.
+  // The page opens ORIGIN. Add ?stage=hunt to start in HUNT, ?stage=sandbox for the handling test bed,
+  // or ?stage=painter for the fish designer (procedural painter test mode).
   const startId = new URLSearchParams(window.location.search).get('stage') ?? 'origin';
   const useSandbox = startId === 'sandbox';
+  const testMode = useSandbox || startId === 'painter';
   // One camera setting shared by every stage (edited in the tuning panel, saved in the browser).
   const camera = loadCameraSettings();
   const makeStage = (id: string): PlayableStage => {
     const params = loadSavedParams();
     if (id === 'sandbox') return new HandlingSandbox(input, renderer.width, renderer.height, params);
+    if (id === 'painter') return new FishDesigner(input, renderer.width, renderer.height, params);
     if (id === 'hunt') return new HuntStage(input, audio, renderer.width, renderer.height, params, camera);
     return new OriginStage(input, audio, renderer.width, renderer.height, params, camera);
   };
-  const helpFor = (s: PlayableStage): string[] => (s instanceof HuntStage ? HuntStage.help : s instanceof HandlingSandbox ? HandlingSandbox.help : OriginStage.help);
+  const helpFor = (s: PlayableStage): string[] => (s instanceof HuntStage ? HuntStage.help : s instanceof FishDesigner ? FishDesigner.help : s instanceof HandlingSandbox ? HandlingSandbox.help : OriginStage.help);
   let stage = makeStage(startId);
   renderer.onResize((w, h) => stage.resize(w, h));
 
@@ -102,7 +106,7 @@ function start(): void {
   };
   // Development keys: 1 = ORIGIN from the start, 2 = ORIGIN's ending (click after it to dive into HUNT), 3 = HUNT, 4 = HUNT's ending.
   window.addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || useSandbox) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || testMode) return;
     if (e.key === '1') switchTo('origin');
     else if (e.key === '2') switchTo('origin', (s) => (s as OriginStage).skipToEnding());
     else if (e.key === '3') switchTo('hunt');

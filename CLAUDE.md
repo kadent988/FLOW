@@ -67,7 +67,7 @@ BREATHE + CIVILIZATION form one "Earth chapter" (BREATHE is the prologue; its ve
 | `npm test` | Compile, then run all tests in `tests/` |
 | `npm start` | Serve the existing build |
 
-The page opens ORIGIN. `?stage=hunt` opens HUNT directly; `?stage=sandbox` opens the handling test bed. ORIGIN's ending moves into HUNT on a click. Dev keys: `1` ORIGIN, `2` ORIGIN's ending, `3` HUNT, `4` HUNT's ending (stages cross-fade). `H` toggles the tuning panel (hidden by default in ORIGIN).
+The page opens ORIGIN. `?stage=hunt` opens HUNT directly; `?stage=sandbox` opens the handling test bed; `?stage=painter` opens the fish designer (procedural painter test mode). ORIGIN's ending moves into HUNT on a click. Dev keys: `1` ORIGIN, `2` ORIGIN's ending, `3` HUNT, `4` HUNT's ending (stages cross-fade). `H` toggles the tuning panel (hidden by default in ORIGIN).
 
 ## 4. File structure (actual)
 
@@ -86,6 +86,9 @@ src/core/trails/Trail.ts        reusable trails: 'fade' | 'persist' | 'off' (off
 src/core/expression/Form.ts     expression interface (how a form reacts to handling)
 src/core/audio/AudioManager.ts  Web Audio: unlock, loadSfx/playSfx, playTone (synth placeholder SFX), per-stage music slots with crossfade
 src/core/rendering/Renderer.ts  canvas setup, DPR, resize
+src/core/painting/              procedural painter: Random.ts (seeds, noise), Palette.ts (paint box), FishDesign.ts (pure species/individual designs + outlines), Painter.ts (baked painted textures, grain, kelp, coral, backdrop, drawBent along a spine)
+src/stages/painter/FishDesigner.ts  ?stage=painter: reroll/lock species seeds, view individuals, worn paint
+src/stages/hunt/PaintedFish.ts  HUNT's locked seeds (DEFAULT_SEEDS), browser overrides, texture cache
 src/core/errors/ErrorHandler.ts window error handlers, visible overlay
 src/stages/Stage.ts             Stage and PlayableStage interfaces, STAGE_ORDER
 src/stages/origin/              ORIGIN prototype: OriginConfig.ts (all numbers), OriginSim.ts (rules, no DOM), OriginStage.ts (camera, drawing, effects, SFX), CellRenderer.ts, EnemyRenderer.ts, AirField.ts (particles + wakes), FishTransition.ts (ending)
@@ -99,6 +102,7 @@ tests/fish.test.mjs             ORIGIN ending (cell-to-fish) timing and shape
 tests/hunt.test.mjs             HUNT rules
 tests/hunt-motion.test.mjs      HUNT side view: water band, leaps, idle, fish body, ending timing, seabed, crabs, waves
 tests/ripples.test.mjs          HUNT surface ripples and swaying plants
+tests/painting.test.mjs         painter seeds, designs, variation, outlines
 ```
 Planned folders (create only when a phase needs them): `src/stages/{breathe,civilization,expansion,alone}/`, `src/core/transitions/`.
 
@@ -152,6 +156,7 @@ Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts` (all of 
 | 2E enemies + threat ramp | Built and iterated with the owner (prey, hunters, giants, size stages, enemies around the player) |
 | 2F cell → fish transition | First pass built (2026-12-02): cells burst from the final cell, flow into a fish while the camera pulls far out, placeholder "HUNT" text; look and timing not owner-tested |
 | 3 HUNT milestone 1 | Built 2026-12-02: fish on shared handling, schooling prey, stalk/wind-up/lunge predators, evolution steps, vibrancy health, one-step regression + recovery window, ORIGIN ending → HUNT. Side view since 2026-12-02 (surface leaps, seabed, coral, kelp, bubbles, idle swimming, fish cannot fold). Burst ability (left click, learned at step 1). Ending proposal: at the top step, leap and click mid-air → pull out to the planet → placeholder BREATHE. Not owner-tested |
+| HUNT painted art | Started 2026-12-02 on branch `painter`: painter module, fish designer, painted fish in HUNT (P toggles old fish). Ocean not painted yet. Not owner-tested |
 | Globe technical spike, 4–8 | Not started |
 
 ### Known issues / housekeeping

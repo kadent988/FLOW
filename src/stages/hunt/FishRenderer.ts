@@ -99,6 +99,44 @@ export class FishBody {
     return this.spine[JOINTS - 1] as Point;
   }
 
+  /** +1 facing right, -1 facing left. */
+  get facingSign(): number {
+    return this.facing;
+  }
+
+  /**
+   * The swimming spine (with the tail wave), head first, extended past the last joint so a painted
+   * texture whose tail fin takes `tailFrac` of its length fits: the body maps onto the joints and the
+   * tail fin onto the extension.
+   */
+  swimSpine(length: number, swim: number, tailFrac: number): { pts: Point[]; facing: number } {
+    const amp = length * (0.012 + 0.06 * Math.min(1, swim));
+    const pts: Point[] = [];
+    for (let i = 0; i < JOINTS; i++) {
+      const cur = this.spine[i] as Point;
+      const ahead = this.spine[Math.max(0, i - 1)] as Point;
+      const behind = this.spine[Math.min(JOINTS - 1, i + 1)] as Point;
+      let tx = ahead.x - behind.x;
+      let ty = ahead.y - behind.y;
+      const tl = Math.hypot(tx, ty) || 1;
+      tx /= tl;
+      ty /= tl;
+      const u = i / (JOINTS - 1);
+      const wave = Math.sin(this.phase - i * 0.65) * amp * Math.pow(u, 1.4);
+      pts.push({ x: cur.x - ty * wave * 0.6, y: cur.y + tx * wave * 0.6 });
+    }
+    const last = pts[JOINTS - 1] as Point;
+    const prev = pts[JOINTS - 2] as Point;
+    const dl = Math.hypot(last.x - prev.x, last.y - prev.y) || 1;
+    const ext = (length * tailFrac) / Math.max(0.05, 1 - tailFrac);
+    // The tail fin beats a little further than the last joint.
+    const beat = Math.sin(this.phase - JOINTS * 0.65) * amp * 0.8;
+    const dx = (last.x - prev.x) / dl;
+    const dy = (last.y - prev.y) / dl;
+    pts.push({ x: last.x + dx * ext - dy * beat, y: last.y + dy * ext + dx * beat });
+    return { pts, facing: this.facing };
+  }
+
   draw(ctx: CanvasRenderingContext2D, length: number, swim: number, look: FishLook, scale: number, time: number): void {
     if (look.alpha <= 0.01) return;
     const amp = length * (0.012 + 0.06 * Math.min(1, swim));
