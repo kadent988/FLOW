@@ -3,6 +3,7 @@ import { installErrorHandling, reportError } from './core/errors/ErrorHandler.js
 import { MouseInput } from './core/input/MouseInput.js';
 import { Renderer } from './core/rendering/Renderer.js';
 import { ResolutionGovernor } from './core/rendering/ResolutionGovernor.js';
+import { BreatheStage } from './stages/breathe/BreatheStage.js';
 import { HuntStage } from './stages/hunt/HuntStage.js';
 import { OriginStage, loadCameraSettings } from './stages/origin/OriginStage.js';
 import { CellDesigner } from './stages/painter/CellDesigner.js';
@@ -25,7 +26,7 @@ function start(): void {
   const renderer = new Renderer(canvas);
   const audio = new AudioManager();
   const input = new MouseInput(canvas);
-  // The page opens ORIGIN. Add ?stage=hunt to start in HUNT, ?stage=sandbox for the handling test bed,
+  // The page opens ORIGIN. Add ?stage=hunt to start in HUNT, ?stage=breathe for BREATHE (globe spike), ?stage=sandbox for the handling test bed,
   // ?stage=painter for the fish designer or ?stage=cells for the cell designer (procedural painter test modes).
   const startId = new URLSearchParams(window.location.search).get('stage') ?? 'origin';
   const useSandbox = startId === 'sandbox';
@@ -37,10 +38,11 @@ function start(): void {
     if (id === 'sandbox') return new HandlingSandbox(input, renderer.width, renderer.height, params);
     if (id === 'painter') return new FishDesigner(input, renderer.width, renderer.height, params);
     if (id === 'cells') return new CellDesigner(input, renderer.width, renderer.height, params);
+    if (id === 'breathe') return new BreatheStage(input, renderer.width, renderer.height, params);
     if (id === 'hunt') return new HuntStage(input, audio, renderer.width, renderer.height, params, camera);
     return new OriginStage(input, audio, renderer.width, renderer.height, params, camera);
   };
-  const helpFor = (s: PlayableStage): string[] => (s instanceof HuntStage ? HuntStage.help : s instanceof FishDesigner ? FishDesigner.help : s instanceof CellDesigner ? CellDesigner.help : s instanceof HandlingSandbox ? HandlingSandbox.help : OriginStage.help);
+  const helpFor = (s: PlayableStage): string[] => (s instanceof BreatheStage ? BreatheStage.help : s instanceof HuntStage ? HuntStage.help : s instanceof FishDesigner ? FishDesigner.help : s instanceof CellDesigner ? CellDesigner.help : s instanceof HandlingSandbox ? HandlingSandbox.help : OriginStage.help);
   let stage = makeStage(startId);
   renderer.onResize((w, h) => stage.resize(w, h));
 
@@ -108,13 +110,14 @@ function start(): void {
     panel.setStage(stage.handling.params, helpFor(stage));
     debugHandle.stage = stage;
   };
-  // Development keys: 1 = ORIGIN from the start, 2 = ORIGIN's ending (click after it to dive into HUNT), 3 = HUNT, 4 = HUNT's ending.
+  // Development keys: 1 = ORIGIN from the start, 2 = ORIGIN's ending (click after it to dive into HUNT), 3 = HUNT, 4 = HUNT's ending, 5 = BREATHE.
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || testMode) return;
     if (e.key === '1') switchTo('origin');
     else if (e.key === '2') switchTo('origin', (s) => (s as OriginStage).skipToEnding());
     else if (e.key === '3') switchTo('hunt');
     else if (e.key === '4') switchTo('hunt', (s) => (s as HuntStage).skipToEnding());
+    else if (e.key === '5') switchTo('breathe');
   });
 
   let last = performance.now();
