@@ -91,8 +91,9 @@ test('hunger grows from the second cycle, and a hungry cell starts to wander', (
   const s = makeSim();
   s.level = 1;
   const c = s.spawnExtra(520, 500);
-  run(s, 35);
-  assert.ok(c.hunger > 0.45 && c.hunger < 0.56, `hunger ${c.hunger.toFixed(2)} after 35 s`);
+  run(s, 20);
+  assert.ok(c.hunger > 0.3 && c.hunger < 0.4, `hunger ${c.hunger.toFixed(2)} after 20 s`);
+  assert.equal(c.state, 'follow');
   run(s, 10);
   assert.equal(c.state, 'forage');
 });
@@ -502,8 +503,8 @@ test('enemies appear from level 0, outside the screen, up to their limits', () =
   run(s, 30);
   assert.ok(s.enemies.some((e) => e.kind === 'prey'), 'prey should appear at level 0');
   assert.ok(s.enemies.some((e) => e.kind === 'hunter'), 'hunters should appear at level 0');
-  assert.ok(s.enemies.filter((e) => e.kind === 'prey').length <= s.config.preyMax);
-  assert.ok(s.enemies.filter((e) => e.kind === 'hunter').length <= s.config.hunterMax);
+  assert.ok(s.enemies.filter((e) => e.kind === 'prey').length <= s.config.preyCap);
+  assert.ok(s.enemies.filter((e) => e.kind === 'hunter').length <= s.config.hunterCap);
   const first = makeSim(WITH_ENEMIES);
   run(first, 3);
   assert.ok(Math.hypot(first.enemies[0].x - MAIN.x, first.enemies[0].y - MAIN.y) > 500, 'spawns away from the player');
@@ -620,23 +621,13 @@ test('eaten nutrients regrow, and only inside clusters', () => {
   assert.ok(s.nutrients.filter(nearAnother).length / s.nutrients.length > 0.85, 'regrown nutrients stay in clusters');
 });
 
-test('the player grows far more per level than enemies do', () => {
+test('the player grows a lot per reorganization', () => {
   const s = makeSim();
   const mainBase = s.mainUnits;
   s.level = 3;
   s.main.growth = 0.5;
   const grownMain = s.mainUnits / mainBase;
   assert.ok(grownMain > 2, `main only grew x${grownMain.toFixed(2)}`);
-  const t = makeSim({ ...QUIET, enemyStartLevel: 0, hunterStartLevel: 99, preyMax: 40, enemySpawnInterval: 0.05 }, 4);
-  run(t, 5);
-  t.level = 3;
-  const sizesAtLevel3 = [];
-  for (let i = 0; i < 400; i++) {
-    t.step(1 / 60, MAIN);
-    for (const e of t.enemies) sizesAtLevel3.push(e.units);
-  }
-  const maxEnemy = Math.max(...sizesAtLevel3);
-  assert.ok(maxEnemy < t.mainUnits * 2, `enemy ${maxEnemy.toFixed(0)} vs main ${t.mainUnits.toFixed(0)}`);
 });
 
 test('enemies come in a wide range of sizes', () => {
@@ -726,4 +717,221 @@ test('followers show more kinds of movement: some sway, some lag, some keep circ
   assert.ok(cells.some((c) => c.wobbleAmp > 0.5), 'a wobbler');
   assert.ok(cells.some((c) => c.springMul < 0.8), 'a laggard');
   assert.ok(cells.some((c) => Math.abs(c.orbitSpeed) > 0.8 && c.trailMul < 0.2), 'a circler that keeps circling at speed');
+});
+
+test('wherever the player travels, enemies keep appearing around them', () => {
+  const s = makeSim(WITH_ENEMIES, 12);
+  run(s, 10);
+  // Travel a long way (about 40 screens of 1000 units) at high speed, in a straight line.
+  let x = 500;
+  for (let i = 0; i < 60 * 40; i++) {
+    x += 16;
+    s.step(1 / 60, { ...MAIN, x, vx: 960, speedNorm: 1, heading: 0 });
+  }
+  const near = s.enemies.filter((e) => !e.dying && Math.hypot(e.x - x, e.y - 500) < 1500);
+  const target = s.config.preyBase + s.config.hunterBase;
+  assert.ok(near.length >= target * 0.6, `only ${near.length} enemies near the player after travelling (target ${target})`);
+});
+
+test('enemies divide by themselves, fairly often', () => {
+  const s = makeSim({ ...QUIET, enemyDivideInterval: [2, 3], preyCap: 30 });
+  s.spawnEnemy('prey', 900, 900, 8);
+  const before = s.enemies.length;
+  run(s, 12);
+  assert.ok(s.enemies.filter((e) => !e.dying).length >= before + 2, 'the prey should have multiplied');
+});
+
+test('enemies can start as clumps, and some hunters are giants', () => {
+  const s = makeSim({ ...WITH_ENEMIES, clumpChance: 1, giantChance: 0.5, enemySpawnInterval: 0.05, enemyDivideInterval: [1e9, 1e9], preyBase: 30, hunterBase: 12, hunterMax: 20, preyMax: 40 }, 9);
+  run(s, 6);
+  const clumped = s.enemies.filter((e) => s.enemies.some((o) => o !== e && Math.hypot(o.x - e.x, o.y - e.y) < 140));
+  assert.ok(clumped.length >= 6, `only ${clumped.length} enemies in clumps`);
+  const base = s.config.baseRadius;
+  assert.ok(s.enemies.some((e) => e.kind === 'hunter' && e.home > base * 3.4), 'a giant should exist');
+});
+
+test('a hungry cell dies sooner once it is wandering', () => {
+  const a = makeSim();
+  a.level = 1;
+  const stay = a.spawnExtra(520, 500);
+  stay.hunger = 0.3;
+  const b = makeSim();
+  b.level = 1;
+  const wander = b.spawnExtra(520, 500);
+  wander.hunger = 0.3;
+  wander.state = 'forage';
+  run(a, 10, { ...MAIN });
+  run(b, 10, { ...MAIN, x: 5000, y: 5000 });
+  assert.ok(wander.hunger > stay.hunger + 0.05, `wandering ${wander.hunger.toFixed(2)} vs following ${stay.hunger.toFixed(2)}`);
+});
+
+// ---- Zoomed-out world, shooting divisions, bigger nutrients ----
+
+function makeWide(config = {}, seed = 2) {
+  const s = new OriginSim(1778, 1000, seed, { ...QUIET, ...config });
+  s.resize(1778, 1000, 1);
+  s.step(1 / 60, { ...MAIN, x: 889, y: 500 });
+  return s;
+}
+
+test('zoomed far out, nutrients are loaded all the way to the screen edges (no popping in)', () => {
+  const s = makeWide({ nutrientDensity: 6 });
+  s.viewZoom = 0.25;
+  for (let i = 0; i < 30; i++) s.step(1 / 60, { ...MAIN, x: 889, y: 500 });
+  const need = (889 * 1.5) / 0.25; // the camera may be half a screen off the cell
+  const reach = Math.max(...s.nutrients.map((n) => Math.abs(n.x - 889)));
+  assert.ok(reach > need * 0.9, `nutrients reach ${reach.toFixed(0)}, need about ${need.toFixed(0)}`);
+});
+
+test('enemies appear beyond the visible area at every zoom, so they never pop in on screen', () => {
+  for (const zoom of [1, 0.5, 0.25]) {
+    const s = makeWide({ ...WITH_ENEMIES, enemyDivideInterval: [1e9, 1e9], clumpChance: 0 });
+    s.viewZoom = zoom;
+    const seen = new Set(s.enemies.map((e) => e.id)); // ignore any that appeared before the zoom was set
+    let nearest = Infinity;
+    for (let i = 0; i < 600; i++) {
+      s.step(1 / 60, { ...MAIN, x: 889, y: 500 });
+      for (const e of s.enemies) {
+        if (seen.has(e.id)) continue;
+        seen.add(e.id);
+        nearest = Math.min(nearest, Math.hypot(e.x - 889, e.y - 500));
+      }
+    }
+    assert.ok(seen.size > 8, `zoom ${zoom}: only ${seen.size} enemies`);
+    const visibleCorner = Math.hypot(889, 500) / zoom;
+    assert.ok(nearest > visibleCorner, `zoom ${zoom}: an enemy appeared ${nearest.toFixed(0)} away, inside the visible corner at ${visibleCorner.toFixed(0)}`);
+  }
+});
+
+test('a dividing hunter shoots its new half toward the player when one is nearby', () => {
+  const s = makeSim({ ...QUIET, enemyStartLevel: 99, enemyDivideInterval: [1e9, 1e9] });
+  const prey = s.spawnEnemy('hunter', 900, 500, 40);
+  prey.divideTimer = 0;
+  s.step(1 / 60, MAIN);
+  const daughter = s.enemies.find((e) => e !== prey);
+  assert.ok(daughter, 'it divided');
+  assert.ok(daughter.kickX < -300, `daughter kicked ${daughter.kickX.toFixed(0)} (should be toward the player at x=500)`);
+  assert.ok(Math.abs(daughter.kickY) < Math.abs(daughter.kickX));
+});
+
+test('a far-away dividing enemy does not shoot anything', () => {
+  const s = makeSim({ ...QUIET, enemyStartLevel: 99, despawnDistance: 1e9 });
+  const prey = s.spawnEnemy('prey', 500 + 8000, 500, 4);
+  prey.divideTimer = 0;
+  s.step(1 / 60, MAIN);
+  // Too far from the player to count as nearby (and to divide at all), so nothing shoots.
+  for (const e of s.enemies) assert.equal(Math.hypot(e.kickX, e.kickY), 0);
+});
+
+test('every second reorganization a larger nutrient size becomes available, in step with the zoom', () => {
+  const s = makeSim();
+  assert.equal(s.nutrientMaxSize(), 1);
+  s.level = 1;
+  assert.equal(s.nutrientMaxSize(), 1);
+  s.level = 2;
+  const two = s.nutrientMaxSize();
+  s.level = 4;
+  const four = s.nutrientMaxSize();
+  s.level = 6;
+  const six = s.nutrientMaxSize();
+  assert.ok(two > 1.8 && four > two + 0.5 && six > four + 0.5, `${two.toFixed(2)} ${four.toFixed(2)} ${six.toFixed(2)}`);
+  // It matches the camera zoom at that level, so on screen it stays about the same size.
+  const zoomAt = (lvl) => Math.pow(1 / (1 + s.config.levelGrowth * lvl), s.config.zoomExponent);
+  assert.ok(Math.abs(two * zoomAt(2) - 1) < 0.02);
+  s.level = 20; // capped like everything else
+  assert.equal(s.nutrientMaxSize(), six);
+});
+
+test('small nutrients keep spawning as you grow, and bigger ones are worth more', () => {
+  const s = makeSim();
+  s.level = 6;
+  assert.equal(s.nutrientSize(0), 1, 'the smallest size still spawns');
+  assert.equal(s.nutrientSize(0.999), s.nutrientMaxSize(), 'the largest size spawns too');
+  const sizes = new Set([0, 0.3, 0.55, 0.8, 0.99].map((r) => s.nutrientSize(r)));
+  assert.equal(sizes.size, 4, 'four sizes in the mix at level 6');
+  const values = [...sizes].sort((p, q) => p - q).map((z) => s.nutrientValue(z));
+  assert.equal(values[0], 1);
+  for (let i = 1; i < values.length; i++) assert.ok(values[i] > values[i - 1], `values ${values.join(',')}`);
+});
+
+test('eating a big nutrient gives more growth and meter than a small one', () => {
+  const small = makeSim();
+  small.spawnExtra(900, 900);
+  small.nutrients.push({ x: 900, y: 900, vx: 0, vy: 0, phase: 0, size: 1 });
+  small.step(1 / 60, MAIN);
+  const big = makeSim();
+  big.spawnExtra(900, 900);
+  big.nutrients.push({ x: 900, y: 900, vx: 0, vy: 0, phase: 0, size: 3 });
+  big.step(1 / 60, MAIN);
+  assert.ok(big.extraEaten > small.extraEaten * 3, `${big.extraEaten} vs ${small.extraEaten}`);
+});
+
+test('enemies also spawn bigger every second reorganization, alongside the small ones', () => {
+  const s = makeSim({ ...WITH_ENEMIES, preyBase: 60, preyMax: 80, hunterBase: 0, hunterMax: 0, enemySpawnInterval: 0.05, enemyDivideInterval: [1e9, 1e9], clumpChance: 0, despawnDistance: 1e9 }, 11);
+  s.level = 4;
+  run(s, 20);
+  const stages = new Set(s.enemies.map((e) => e.stage));
+  assert.ok(stages.has(0), 'small enemies keep spawning');
+  assert.ok(stages.has(2), 'the largest stage spawns');
+  const mean = (st) => {
+    const l = s.enemies.filter((e) => e.stage === st);
+    return l.reduce((t, e) => t + e.units, 0) / l.length;
+  };
+  assert.ok(mean(2) > mean(0) * 2.5, `stage sizes ${mean(0).toFixed(1)} vs ${mean(2).toFixed(1)}`);
+});
+
+test('prey never shoot toward the player when they divide', () => {
+  const s = makeSim({ ...QUIET, enemyStartLevel: 99, enemyDivideInterval: [1e9, 1e9] });
+  const prey = s.spawnEnemy('prey', 900, 500, 4);
+  prey.divideTimer = 0;
+  s.step(1 / 60, MAIN);
+  const daughter = s.enemies.find((e) => e !== prey);
+  assert.ok(daughter, 'it divided');
+  assert.equal(Math.hypot(daughter.kickX, daughter.kickY), 0);
+});
+
+test('hunters vary a lot in speed, and chase faster than before', () => {
+  const s = makeSim({ ...QUIET, enemyStartLevel: 99 });
+  const speeds = [];
+  for (let i = 0; i < 30; i++) speeds.push(s.spawnEnemy('hunter', 5000 + i, 5000, 30).speedMul);
+  assert.ok(Math.max(...speeds) - Math.min(...speeds) > 0.4, 'a wide spread of hunter speeds');
+  assert.ok(s.config.hunterChaseSpeed >= 360);
+});
+
+test('prey are the most valuable things to eat', () => {
+  const eatValue = (kind, units) => {
+    const s = makeSim({ ...QUIET, enemyStartLevel: 99 });
+    s.main.growth = 0;
+    s.main.radius = 200;
+    s.spawnEnemy(kind, 500, 500, units);
+    s.drainEvents();
+    s.step(1 / 60, MAIN);
+    return s.drainEvents().find((e) => e.type === 'eatEnemy')?.value ?? 0;
+  };
+  const preyValue = eatValue('prey', 9);
+  const hunterValue = eatValue('hunter', 9);
+  assert.ok(preyValue > hunterValue * 1.5, `prey ${preyValue} vs hunter ${hunterValue}`);
+  const s = makeSim();
+  s.level = 6;
+  assert.ok(preyValue > s.nutrientValue(1), 'a small prey beats a small nutrient');
+  assert.ok(eatValue('prey', 9 * 4) > s.nutrientValue(s.nutrientMaxSize()), 'a big prey beats the biggest nutrient');
+  assert.ok(eatValue('prey', 18) > eatValue('prey', 9), 'bigger prey are worth more');
+});
+
+test('larger nutrients are spawned with their size and are easier to reach', () => {
+  const s = makeSim({ nutrientDensity: 6 });
+  s.level = 4;
+  const fresh = makeSim({ nutrientDensity: 6 }, 4);
+  fresh.level = 4;
+  fresh.viewZoom = 0.3;
+  for (let i = 0; i < 60; i++) fresh.step(1 / 60, { ...MAIN, x: 5000, y: 5000 });
+  assert.ok(fresh.nutrients.some((n) => (n.size ?? 1) > 2), 'new nutrients carry the larger size');
+  const t = makeSim();
+  t.nutrients.push({ x: 500 + t.main.radius + 5 + 3, y: 500, vx: 0, vy: 0, phase: 0 });
+  t.step(1 / 60, MAIN);
+  assert.equal(t.nutrients.length, 1, 'a normal nutrient just out of reach is not eaten');
+  t.nutrients[0].size = 3;
+  t.step(1 / 60, MAIN);
+  assert.equal(t.nutrients.length, 0, 'a large one at the same distance is');
+  void s;
 });

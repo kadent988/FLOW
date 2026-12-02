@@ -71,6 +71,8 @@ export interface OriginConfig {
   // --- Hunger (extra cells only) ---
   /** Hunger gained per second, by level (last value is used for higher levels). 0 = no hunger. */
   hungerRates: number[];
+  /** Hunger gains this much faster while a cell is wandering (so it dies sooner). */
+  wanderHungerMul: number;
   /** Hunger at which a follower starts wandering off. */
   driftStart: number;
   /** A wandering cell rejoins the group once hunger falls below this (it ate). */
@@ -106,6 +108,8 @@ export interface OriginConfig {
   deathDuration: number;
 
   // --- Enemies (proposals; none of this is confirmed design) ---
+  /** Spread of hunter speeds: each hunter is this much slower to this much faster than the base (random). */
+  hunterSpeedRange: [number, number];
   /** Enemy sizes grow this much per level (much less than the player's levelGrowth, so you outgrow them). */
   enemyLevelGrowth: number;
   /** Enemies get this much faster per level (the player is effectively faster as the camera zooms out). */
@@ -128,6 +132,22 @@ export interface OriginConfig {
   hunterBase: number;
   hunterPerLevel: number;
   hunterMax: number;
+  /** Chance that a spawned hunter is a giant, and a giant's radius as a fraction of the base size. */
+  giantChance: number;
+  giantSize: [number, number];
+  /** Chance that a spawn is a clump of several enemies together, the most in a clump, and how far apart they start (units). */
+  clumpChance: number;
+  clumpMax: number;
+  clumpSpread: number;
+  /** An enemy that divides while a player cell is within about one screen shoots its new half toward it at this speed (units per second). */
+  divideShootSpeed: number;
+  /** How strongly the camera zooms out as the cell grows (1 = cell stays the same size on screen, 0 = no zoom). Nutrients grow with it. */
+  zoomExponent: number;
+  /** Only enemies within this many spawn distances of the main cell count toward the target, so the area around you stays populated as you travel. */
+  enemyActiveRange: number;
+  /** Every enemy divides by itself this often (random in this range of seconds), if its kind is below its cap. */
+  enemyDivideInterval: [number, number];
+  preyCap: number;
   /** Hunter radius as a fraction of a full-grown cell of the current level. */
   hunterSize: [number, number];
   hunterWanderSpeed: number;
@@ -145,8 +165,12 @@ export interface OriginConfig {
   /** A cell must be this much bigger (radius ratio) than another to eat it. */
   eatRatio: number;
   /** Eating a prey: growth gained toward dividing, and reorganize-meter nutrients when a duplicate eats it. */
-  preyGrowth: number;
-  preyNutrients: number;
+  /**
+   * What eating an enemy is worth, in nutrient units, per base radius of its size (so bigger ones are worth more):
+   * prey are the most valuable things in the world; hunters are worth less.
+   */
+  preyValue: number;
+  hunterValue: number;
   /** When a hunter reaches the main cell: this fraction of unbanked progress (the reorganize meter) is lost... */
   hurtLoss: number;
   /** ...and the main cell cannot be hurt again for this long (seconds); the hunter backs off for the same time. */
@@ -170,7 +194,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   nutrientDrift: 8,
 
   divisionCostBase: 6,
-  divisionCostPerLevel: 1,
+  divisionCostPerLevel: 3,
   maxCells: 16,
 
   followSpring: 70,
@@ -186,8 +210,9 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   sporadicMax: 2.5,
   leadMax: 2.2,
 
-  hungerRates: [0, 1 / 70, 1 / 50, 1 / 40, 1 / 35],
-  driftStart: 0.55,
+  hungerRates: [0, 1 / 56, 1 / 40, 1 / 32, 1 / 28],
+  wanderHungerMul: 1.6,
+  driftStart: 0.4,
   rejoinBelow: 0.25,
   eatRelief: 0.6,
   forageSpeed: 120,
@@ -197,7 +222,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   reattachGrace: 6,
 
   reorganizeNeed: 25,
-  reorganizeNeedPerLevel: 5,
+  reorganizeNeedPerLevel: 15,
   autoFirstFuse: false,
   autoFuseDelay: Infinity,
   fuseDuration: 0.9,
@@ -206,32 +231,43 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
 
   deathDuration: 0.6,
 
-  enemyLevelGrowth: 0.2,
+  hunterSpeedRange: [0.7, 1.4],
+  enemyLevelGrowth: 0,
   enemySpeedPerLevel: 0.3,
   enemyStartLevel: 0,
-  preyBase: 10,
+  preyBase: 24,
   preyPerLevel: 1,
-  preyMax: 18,
+  preyMax: 40,
   preySize: [0.25, 0.85],
   preyWanderSpeed: 45,
   preyFleeSpeed: 260,
   preyFleeRange: 230,
   hunterStartLevel: 0,
-  hunterBase: 4,
+  hunterBase: 8,
   hunterPerLevel: 1,
-  hunterMax: 9,
+  hunterMax: 16,
   hunterSize: [0.9, 3.0],
+  giantChance: 0.12,
+  giantSize: [3.5, 6],
+  clumpChance: 0.45,
+  clumpMax: 5,
+  clumpSpread: 70,
+  enemyActiveRange: 1.5,
+  enemyDivideInterval: [5, 11],
+  preyCap: 70,
+  divideShootSpeed: 900,
+  zoomExponent: 0.8,
   hunterWanderSpeed: 70,
-  hunterChaseSpeed: 300,
+  hunterChaseSpeed: 360,
   hunterSight: 420,
-  hunterDivideAfter: 3,
-  hunterCap: 12,
+  hunterDivideAfter: 2,
+  hunterCap: 30,
   spawnDistance: 900,
   despawnDistance: 1900,
-  enemySpawnInterval: 1.5,
+  enemySpawnInterval: 0.6,
   eatRatio: 1.15,
-  preyGrowth: 0.5,
-  preyNutrients: 4,
+  preyValue: 14,
+  hunterValue: 6,
   hurtLoss: 0.5,
   hurtGrace: 3,
 };

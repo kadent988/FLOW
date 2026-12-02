@@ -46,7 +46,6 @@ function hash2(ix: number, iy: number, k: number): number {
  */
 /** Camera follow (proposals): a gentle constant drift, plus a pull that grows toward the edge. */
 /** Camera zoom: it zooms out as the main cell grows so the cell looks only a little bigger on screen. */
-const ZOOM_EXPONENT = 0.8; // 1 = the cell would stay exactly the same size on screen; 0 = no zoom
 const MIN_ZOOM = 0.25;
 const ZOOM_RATE = 0.8; // per second, how quickly the zoom eases toward its target
 const ELECTRONS = 8; // electrons shown around the main cell when the reorganize meter is full
@@ -120,7 +119,7 @@ export class OriginStage implements PlayableStage {
   private readonly wake = new WakeTrails();
   private hurtFlash = 0;
   private time = 0;
-  private showMarker = true;
+  private showMarker = false; // the cursor circle is off by default (M toggles it)
   private showDebug = false;
   private width: number;
   private height: number;
@@ -163,7 +162,7 @@ export class OriginStage implements PlayableStage {
     // Zoom out as the main cell grows (the cell gets much bigger in the world, a little bigger on screen).
     const c = this.sim.config;
     // The zoom only changes when you reorganize (growth between reorganizations does not move it).
-    const targetZoom = Math.min(1, Math.max(MIN_ZOOM, Math.pow(1 / (1 + c.levelGrowth * this.sim.tier), ZOOM_EXPONENT)));
+    const targetZoom = Math.min(1, Math.max(MIN_ZOOM, Math.pow(1 / (1 + c.levelGrowth * this.sim.tier), c.zoomExponent)));
     this.zoom += (targetZoom - this.zoom) * (1 - Math.exp(-ZOOM_RATE * dt));
     this.sim.viewZoom = this.zoom;
     // Keep the handling feeling the same on screen: distances and speeds grow as the world gets bigger on screen.
@@ -304,7 +303,8 @@ export class OriginStage implements PlayableStage {
     switch (event.type) {
       case 'eat': {
         if (!this.visible(event.x, event.y)) break;
-        this.addRing(event.x, event.y, 0.35, 4 * scale, 16 * scale, 0.7, 1.5 * scale, '255,235,150');
+        // Bigger nutrients make a bigger ring.
+        this.addRing(event.x, event.y, 0.35, 4 * scale, 16 * scale * (0.7 + 0.3 * Math.sqrt(event.value)), 0.7, 1.5 * scale, '255,235,150');
         if (this.time - this.lastEatSound > 0.06) {
           this.lastEatSound = this.time;
           a.playTone({ freq: 640 + Math.random() * 120, endFreq: 900, duration: 0.08, gain: 0.07 });
@@ -319,7 +319,7 @@ export class OriginStage implements PlayableStage {
       }
       case 'eatEnemy': {
         if (!this.visible(event.x, event.y)) break;
-        this.addRing(event.x, event.y, 0.45, 6 * scale, 40 * scale, 0.9, 2.5 * scale, '255,225,160');
+        this.addRing(event.x, event.y, 0.45, 6 * scale, 40 * scale * (0.7 + 0.15 * Math.sqrt(event.value)), 0.9, 2.5 * scale, '255,225,160');
         a.playTone({ freq: 420, endFreq: 760, duration: 0.18, gain: 0.16 });
         break;
       }
@@ -450,10 +450,11 @@ export class OriginStage implements PlayableStage {
   }
 
   private drawNutrients(ctx: CanvasRenderingContext2D, scale: number): void {
-    const r = this.sim.config.nutrientRadius * scale;
-    const margin = r * 5;
+    const base = this.sim.config.nutrientRadius * scale;
     for (const n of this.sim.nutrients) {
-      if (!this.visible(n.x, n.y, margin)) continue;
+      const r = base * (n.size ?? 1);
+      // The margin covers the whole halo, so nutrients slide in from the edge instead of popping in.
+      if (!this.visible(n.x, n.y, r * 5)) continue;
       const pulse = 1 + 0.2 * Math.sin(n.phase * 3);
       const halo = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, r * 4);
       halo.addColorStop(0, 'rgba(255, 235, 150, 0.45)');

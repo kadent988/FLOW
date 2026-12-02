@@ -99,6 +99,17 @@ export class Enemy {
   wanderAngle = 0;
   /** While above 0 a hunter backs off instead of chasing (after hurting the main cell). */
   backoff = 0;
+  /** A short-lived extra velocity, used when a new half is shot out of a dividing enemy. */
+  kickX = 0;
+  kickY = 0;
+  /** Which size stage it spawned at (0 = smallest; higher every second reorganization). */
+  stage = 0;
+  /** This enemy's own speed relative to others of its kind (hunters vary a lot). */
+  speedMul = 1;
+  /** The size this enemy settles at; it is smaller for a while after dividing. */
+  home: number;
+  /** Seconds until it divides by itself. */
+  divideTimer = 15;
   constructor(
     readonly id: number,
     readonly kind: EnemyKind,
@@ -109,6 +120,7 @@ export class Enemy {
     scale: number,
   ) {
     this.radius = units * scale;
+    this.home = units;
   }
 }
 
@@ -118,6 +130,8 @@ export interface Nutrient {
   vx: number;
   vy: number;
   phase: number;
+  /** Size multiplier (1 = normal). Newly spawned nutrients are larger every second reorganization. */
+  size?: number;
   /** Key of the chunk that spawned it (absent for nutrients added by tests). */
   chunk?: number;
 }
@@ -134,10 +148,10 @@ interface Chunk {
 }
 
 export type SimEvent =
-  | { type: 'eat'; x: number; y: number; cellId: number }
+  | { type: 'eat'; x: number; y: number; cellId: number; value: number }
   | { type: 'divide'; x: number; y: number }
   | { type: 'starve'; x: number; y: number }
-  | { type: 'eatEnemy'; x: number; y: number }
+  | { type: 'eatEnemy'; x: number; y: number; value: number }
   | { type: 'cellEaten'; x: number; y: number }
   | { type: 'hurt'; x: number; y: number }
   | { type: 'enemyDivide'; x: number; y: number }
@@ -174,7 +188,7 @@ const GOLDEN_ANGLE = 2.399963;
 const SCREEN_AREA_M = 1.8;
 /** Chunks loaded around the main cell, and around every other cell. */
 const LOAD_RADIUS_MAIN = 2;
-const MAX_LOAD_RADIUS = 7;
+const MAX_LOAD_RADIUS = 13;
 const LOAD_RADIUS_EXTRA = 1;
 
 function chunkKey(cx: number, cy: number): number {
@@ -201,6 +215,8 @@ export class OriginSim {
   mainGrace = 0;
   /** Camera zoom (1 = normal, smaller = zoomed out). Set by the stage; keeps spawning and loading just outside what is visible. */
   viewZoom = 1;
+  /** Half the screen diagonal in screen units (set by resize); spawning and loading are sized from it so nothing pops in on screen. */
+  viewHalfDiag = 1000;
   /** Reorganizations completed so far. Drives complexity and the difficulty ramp. */
   level = 0;
   /** Total points banked across all reorganizations (duplicates squared each time). */
@@ -304,6 +320,7 @@ export class OriginSim {
   /** Set the pixels-per-screen-unit scale. Before the world has started, this also fixes the chunk size. */
   resize(_width: number, _height: number, scale: number): void {
     this.scale = scale;
+    this.viewHalfDiag = Math.hypot(_width, _height) / 2 / Math.max(1e-6, scale);
     if (this.chunks.size === 0) this.chunkPx = this.config.chunkSize * scale;
     if (this.time === 0) this.main.radius = this.targetRadius(this.main.growth);
   }
@@ -441,6 +458,36 @@ export class OriginSim {
 
   // --- Infinite nutrient world -------------------------------------------------------------
 
+  /** Highest size stage available: it goes up by one every second reorganization. */
+  get maxStage(): number {
+    return Math.floor(this.tier / 2);
+  }
+
+  /** Size multiplier of a stage: the same factor the camera zooms out by at that point, so things stay about as large on screen. */
+  stageSize(stage: number): number {
+    const c = this.config;
+    return Math.pow(1 + c.levelGrowth * 2 * stage, c.zoomExponent);
+  }
+
+  /**
+   * Size of a newly spawned nutrient: any stage from the smallest up to the current maximum, so
+   * small nutrients keep spawning as you grow and larger ones join them. `r` is a random number in [0, 1).
+   * (Proposal.)
+   */
+  nutrientSize(r: number = this.rng()): number {
+    return this.stageSize(Math.min(this.maxStage, Math.floor(r * (this.maxStage + 1))));
+  }
+
+  /** The largest nutrient size that can spawn right now. */
+  nutrientMaxSize(): number {
+    return this.stageSize(this.maxStage);
+  }
+
+  /** What a nutrient of this size is worth, in nutrient units: bigger ones give clearly more. */
+  nutrientValue(size: number): number {
+    return Math.max(1, Math.round(Math.pow(size, 1.5)));
+  }
+
   private chunkArea(): number {
     return (this.config.chunkSize * this.config.chunkSize) / 1_000_000;
   }
@@ -491,7 +538,7 @@ export class OriginSim {
           x = center.x + Math.cos(a + Math.PI) * d;
           y = center.y + Math.sin(a + Math.PI) * d;
         }
-        this.nutrients.push({ x, y, vx: 0, vy: 0, phase: rng() * 6.28, chunk: key });
+        this.nutrients.push({ x, y, vx: 0, vy: 0, phase: rng() * 6.28, chunk: key, size: this.nutrientSize(rng()) });
         chunk.count++;
       }
       chunk.target += size;
@@ -506,7 +553,8 @@ export class OriginSim {
     for (const cell of this.cells) {
       if (cell.state === 'dying') continue;
       // Zoomed out, more of the world is visible, so load further around the main cell.
-      const r = cell.isMain ? Math.min(MAX_LOAD_RADIUS, Math.max(LOAD_RADIUS_MAIN, Math.ceil(1 + 1 / Math.max(0.2, this.viewZoom)))) : LOAD_RADIUS_EXTRA;
+      // Load everything that can be on screen (the camera may sit up to about half a screen off the main cell).
+      const r = cell.isMain ? Math.min(MAX_LOAD_RADIUS, Math.max(LOAD_RADIUS_MAIN, Math.ceil((1.6 * this.viewHalfDiag) / Math.max(0.2, this.viewZoom) / this.config.chunkSize))) : LOAD_RADIUS_EXTRA;
       const cx = Math.floor(cell.x / this.chunkPx);
       const cy = Math.floor(cell.y / this.chunkPx);
       for (let dx = -(r + 1); dx <= r + 1; dx++) {
@@ -580,13 +628,13 @@ export class OriginSim {
       y = center.y + Math.sin(a) * d;
       if (!mainCell || Math.hypot(x - mainCell.x, y - mainCell.y) > avoid) break;
     }
-    this.nutrients.push({ x, y, vx: 0, vy: 0, phase: this.rng() * 6.28, chunk: key });
+    this.nutrients.push({ x, y, vx: 0, vy: 0, phase: this.rng() * 6.28, chunk: key, size: this.nutrientSize() });
     chunk.count++;
   }
 
   private updateHunger(cell: Cell, rate: number, dt: number): void {
     const c = this.config;
-    cell.hunger = Math.min(1, cell.hunger + rate * dt);
+    cell.hunger = Math.min(1, cell.hunger + rate * (cell.state === 'forage' ? c.wanderHungerMul : 1) * dt);
     cell.graceTime = Math.max(0, cell.graceTime - dt);
     if (cell.hunger >= 1) {
       cell.state = 'dying';
@@ -693,22 +741,23 @@ export class OriginSim {
 
   private eatNutrients(cell: Cell): void {
     const c = this.config;
-    const reach = cell.radius + c.nutrientRadius * this.scale;
     const cost = this.divisionCost();
     for (let i = this.nutrients.length - 1; i >= 0; i--) {
       const n = this.nutrients[i];
       if (!n) continue;
+      const reach = cell.radius + c.nutrientRadius * (n.size ?? 1) * this.scale;
       if (Math.hypot(n.x - cell.x, n.y - cell.y) <= reach) {
         this.nutrients.splice(i, 1);
         if (n.chunk !== undefined) {
           const chunk = this.chunks.get(n.chunk);
           if (chunk) chunk.count = Math.max(0, chunk.count - 1);
         }
-        if (!cell.isMain) this.extraEaten++;
-        cell.growth = Math.min(1, cell.growth + 1 / cost);
+        const value = this.nutrientValue(n.size ?? 1);
+        if (!cell.isMain) this.extraEaten += value;
+        cell.growth = Math.min(1, cell.growth + value / cost);
         cell.pulse = 1;
-        if (!cell.isMain) cell.hunger = Math.max(0, cell.hunger - c.eatRelief);
-        this.events.push({ type: 'eat', x: n.x, y: n.y, cellId: cell.id });
+        if (!cell.isMain) cell.hunger = Math.max(0, cell.hunger - Math.min(1, c.eatRelief * (1 + 0.1 * (value - 1))));
+        this.events.push({ type: 'eat', x: n.x, y: n.y, cellId: cell.id, value });
       }
     }
   }
@@ -716,14 +765,15 @@ export class OriginSim {
   // ---------------------------------------------------------------------------------------
   // Enemies (proposals). Bigger cells eat smaller ones. Level 0 has none; prey appear first, then hunters.
 
-  /** Reference enemy size (screen units) at the current level. It grows more slowly than the player, so you outgrow enemies. */
-  private enemyBaseUnits(): number {
-    return this.config.baseRadius * (1 + this.config.enemyLevelGrowth * this.tier);
+  /** Reference enemy size (screen units) at a size stage. Higher stages start spawning every second reorganization, alongside the smaller ones. */
+  private enemyBaseUnits(stage: number): number {
+    return this.config.baseRadius * (1 + this.config.enemyLevelGrowth * this.tier) * this.stageSize(stage);
   }
 
   /** Bigger enemies are slower; higher levels are faster. */
   private enemySpeedFactor(e: Enemy): number {
-    const ratio = e.units / this.config.baseRadius;
+    // Bigger than the stage's own base size = slower; stage 3 things are not slower just for being on a larger scale.
+    const ratio = e.units / (this.config.baseRadius * this.stageSize(e.stage));
     return Math.min(1.25, Math.max(0.55, 1.3 - 0.3 * ratio)) * (1 + this.config.enemySpeedPerLevel * this.tier);
   }
 
@@ -739,8 +789,18 @@ export class OriginSim {
   spawnEnemy(kind: EnemyKind, x: number, y: number, units: number): Enemy {
     const e = new Enemy(this.nextId++, kind, x, y, units, this.scale);
     e.wanderAngle = this.rng() * Math.PI * 2;
+    e.divideTimer = this.nextDivideTime();
+    if (kind === 'hunter') {
+      const [lo, hi] = this.config.hunterSpeedRange;
+      e.speedMul = lo + (hi - lo) * this.rng();
+    }
     this.enemies.push(e);
     return e;
+  }
+
+  private nextDivideTime(): number {
+    const [lo, hi] = this.config.enemyDivideInterval;
+    return lo + (hi - lo) * this.rng();
   }
 
   private stepEnemies(dt: number, interact: boolean): void {
@@ -749,26 +809,34 @@ export class OriginSim {
     this.mainGrace = Math.max(0, this.mainGrace - dt);
 
     // Spawn up to the target counts, just outside the screen, and drop those left far behind.
-    const zoomOut = 1 / Math.max(0.2, this.viewZoom);
-    this.enemies = this.enemies.filter((e) => (e.dying ? e.alpha > 0 : Math.hypot(e.x - m.x, e.y - m.y) < c.despawnDistance * this.scale * zoomOut));
+    const despawnR = Math.max(c.despawnDistance * this.scale, (2.6 * this.viewHalfDiag * this.scale) / Math.max(0.2, this.viewZoom));
+    this.enemies = this.enemies.filter((e) => (e.dying ? e.alpha > 0 : Math.hypot(e.x - m.x, e.y - m.y) < despawnR));
     if (interact) {
+      // Only enemies near the player count, so wherever you travel the area around you fills up again.
       const target = this.enemyTargets();
-      const prey = this.enemies.filter((e) => !e.dying && e.kind === 'prey').length;
-      const hunters = this.enemies.filter((e) => !e.dying && e.kind === 'hunter').length;
+      const activeR = this.spawnRadius() * c.enemyActiveRange;
+      const near = this.enemies.filter((e) => !e.dying && Math.hypot(e.x - m.x, e.y - m.y) < activeR);
+      let prey = near.filter((e) => e.kind === 'prey').length;
+      let hunters = near.length - prey;
+      const total = target.prey + target.hunters;
       this.enemyTimer = Math.max(0, this.enemyTimer - dt);
       if (this.enemyTimer <= 0 && (prey < target.prey || hunters < target.hunters)) {
-        const kind: EnemyKind = hunters < target.hunters && (prey >= target.prey || this.rng() < 0.4) ? 'hunter' : 'prey';
-        const [lo, hi] = kind === 'prey' ? c.preySize : c.hunterSize;
-        // Biased toward the small end, so there are many small cells and a few giants.
-        const units = this.enemyBaseUnits() * (lo + (hi - lo) * Math.pow(this.rng(), 1.6));
-        const a = this.rng() * Math.PI * 2;
-        const dist = c.spawnDistance * this.scale * zoomOut;
-        this.spawnEnemy(kind, m.x + Math.cos(a) * dist, m.y + Math.sin(a) * dist, units);
-        this.enemyTimer = c.enemySpawnInterval;
+        // The emptier the area, the faster it refills: several groups at once when it is nearly empty
+        // (for example after a long trip at top speed).
+        const fullness = (prey + hunters + 1) / (total + 1);
+        const bursts = fullness < 0.5 ? 6 : 1;
+        for (let i = 0; i < bursts && (prey < target.prey || hunters < target.hunters); i++) {
+          const kind: EnemyKind = hunters < target.hunters && (prey >= target.prey || this.rng() < 0.4) ? 'hunter' : 'prey';
+          const made = this.spawnGroup(kind, kind === 'prey' ? target.prey - prey : target.hunters - hunters);
+          if (kind === 'prey') prey += made;
+          else hunters += made;
+        }
+        this.enemyTimer = c.enemySpawnInterval * Math.min(1, Math.max(0.2, fullness));
       }
     }
 
     const players = this.cells.filter((p) => p.state !== 'dying');
+    const activeRange = this.spawnRadius() * c.enemyActiveRange;
     for (const e of [...this.enemies]) {
       if (e.dying) {
         e.deathTime += dt;
@@ -778,15 +846,66 @@ export class OriginSim {
       }
       e.pulse = Math.max(0, e.pulse - dt * 3);
       e.backoff = Math.max(0, e.backoff - dt);
+      e.units += (e.home - e.units) * (1 - Math.exp(-0.15 * dt));
       e.radius += (e.units * this.scale - e.radius) * (1 - Math.exp(-8 * dt));
       this.moveEnemy(e, players, dt);
-      if (interact) this.enemyContacts(e, players);
+      if (interact) {
+        this.enemyContacts(e, players);
+        // Enemies also divide on their own, fairly often, while they are near the player.
+        e.divideTimer -= dt;
+        if (!e.dying && e.divideTimer <= 0 && Math.hypot(e.x - m.x, e.y - m.y) < activeRange) this.divideEnemy(e);
+        else if (e.divideTimer <= 0) e.divideTimer = this.nextDivideTime();
+      }
     }
+  }
+
+  /** Spawn one enemy, a giant, or a clump of enemies together, in the direction the player is heading (or anywhere). */
+  /** How far from the main cell enemies appear: just beyond the corners of the screen, whatever the zoom. */
+  private spawnRadius(): number {
+    return Math.max(this.config.spawnDistance, (1.15 * this.viewHalfDiag) / Math.max(0.2, this.viewZoom)) * this.scale;
+  }
+
+  /** Returns how many enemies it made. */
+  private spawnGroup(kind: EnemyKind, deficit: number): number {
+    const c = this.config;
+    const m = this.main;
+    // Any size stage up to the current maximum, so small enemies keep coming as bigger ones join them.
+    const stage = Math.min(this.maxStage, Math.floor(this.rng() * (this.maxStage + 1)));
+    const base = this.enemyBaseUnits(stage);
+    // Prefer the way the player is heading, so travelling far keeps meeting new enemies.
+    const speed = Math.hypot(m.vx, m.vy);
+    const heading = Math.atan2(m.vy, m.vx);
+    const ahead = speed > 150 * this.scale && this.rng() < 0.6;
+    const a = ahead ? heading + (this.rng() - 0.5) * 1.8 : this.rng() * Math.PI * 2;
+    const dist = this.spawnRadius();
+    const cx = m.x + Math.cos(a) * dist;
+    const cy = m.y + Math.sin(a) * dist;
+
+    if (kind === 'hunter' && this.rng() < c.giantChance) {
+      const [lo, hi] = c.giantSize;
+      const giant = this.spawnEnemy('hunter', cx, cy, base * (lo + (hi - lo) * this.rng()));
+      giant.stage = stage;
+      return 1;
+    }
+    const [lo, hi] = kind === 'prey' ? c.preySize : c.hunterSize;
+    // Biased toward the small end, so there are many small cells and a few big ones.
+    const units = base * (lo + (hi - lo) * Math.pow(this.rng(), 1.6));
+    let n = 1;
+    if (this.rng() < c.clumpChance) n = 2 + Math.floor(this.rng() * Math.max(1, c.clumpMax - 1));
+    if (kind === 'hunter') n = Math.min(n, 3);
+    n = Math.max(1, Math.min(n, deficit + 2));
+    for (let i = 0; i < n; i++) {
+      const ang = this.rng() * Math.PI * 2;
+      const d = c.clumpSpread * this.scale * Math.sqrt(this.rng());
+      const member = this.spawnEnemy(kind, cx + Math.cos(ang) * d, cy + Math.sin(ang) * d, units * (0.85 + 0.3 * this.rng()));
+      member.stage = stage;
+    }
+    return n;
   }
 
   private moveEnemy(e: Enemy, players: Cell[], dt: number): void {
     const c = this.config;
-    const sc = this.scale * this.enemySpeedFactor(e);
+    const sc = this.scale * this.enemySpeedFactor(e) * e.speedMul;
     const wanderSpeed = (e.kind === 'prey' ? c.preyWanderSpeed : c.hunterWanderSpeed) * sc;
     e.wanderAngle += (this.rng() - 0.5) * 2 * 1.5 * Math.sqrt(dt);
     let wantX = Math.cos(e.wanderAngle) * wanderSpeed;
@@ -836,8 +955,11 @@ export class OriginSim {
     const blend = 1 - Math.exp(-4 * dt);
     e.vx += (wantX - e.vx) * blend;
     e.vy += (wantY - e.vy) * blend;
-    e.x += e.vx * dt;
-    e.y += e.vy * dt;
+    e.x += (e.vx + e.kickX) * dt;
+    e.y += (e.vy + e.kickY) * dt;
+    const kickDecay = Math.exp(-2.2 * dt);
+    e.kickX *= kickDecay;
+    e.kickY *= kickDecay;
   }
 
   /** Bigger eats smaller when they touch. A hunter reaching the main cell costs unbanked progress instead of ending the run. */
@@ -852,12 +974,14 @@ export class OriginSim {
         e.dying = true;
         e.deathTime = 0;
         p.pulse = 1;
-        p.growth = Math.min(1, p.growth + c.preyGrowth * (e.kind === 'prey' ? 1 : 2));
+        // Worth more the bigger it is, and prey are worth much more than hunters.
+        const value = Math.max(1, Math.round(((e.kind === 'prey' ? c.preyValue : c.hunterValue) * e.units) / c.baseRadius));
+        p.growth = Math.min(1, p.growth + value / this.divisionCost());
         if (!p.isMain) {
-          this.extraEaten += c.preyNutrients;
-          p.hunger = Math.max(0, p.hunger - c.eatRelief);
+          this.extraEaten += value;
+          p.hunger = Math.max(0, p.hunger - Math.min(1, c.eatRelief * (1 + 0.1 * (value - 1))));
         }
-        this.events.push({ type: 'eatEnemy', x: e.x, y: e.y });
+        this.events.push({ type: 'eatEnemy', x: e.x, y: e.y, value });
       } else if (e.radius >= p.radius * c.eatRatio && d <= e.radius) {
         if (p.isMain) {
           if (this.mainGrace > 0) continue;
@@ -872,22 +996,49 @@ export class OriginSim {
           e.pulse = 1;
           e.eaten++;
           this.events.push({ type: 'cellEaten', x: p.x, y: p.y });
-          if (e.kind === 'hunter' && e.eaten >= c.hunterDivideAfter) this.divideHunter(e);
+          if (e.kind === 'hunter' && e.eaten >= c.hunterDivideAfter) this.divideEnemy(e);
         }
       }
     }
   }
 
-  private divideHunter(e: Enemy): void {
-    const hunters = this.enemies.filter((o) => !o.dying && o.kind === 'hunter').length;
+  /** An enemy splits in two. Both are a bit smaller for a while, then grow back to their home size. */
+  private divideEnemy(e: Enemy): void {
     e.eaten = 0;
-    if (hunters >= this.config.hunterCap) return;
-    const a = this.rng() * Math.PI * 2;
-    const half = e.units * 0.85;
-    e.units = half;
-    const d = this.spawnEnemy('hunter', e.x + Math.cos(a) * e.radius, e.y + Math.sin(a) * e.radius, half);
+    e.divideTimer = this.nextDivideTime();
+    const same = this.enemies.filter((o) => !o.dying && o.kind === e.kind).length;
+    if (same >= (e.kind === 'hunter' ? this.config.hunterCap : this.config.preyCap)) return;
+    // If a player cell is nearby, the new half of a HUNTER is shot out toward it; otherwise it just pops out at random.
+    let a = this.rng() * Math.PI * 2;
+    let shoot = false;
+    let nearest: Cell | undefined;
+    let nearestD = this.spawnRadius() * 0.9;
+    for (const p of this.cells) {
+      if (p.state === 'dying') continue;
+      const dist = Math.hypot(p.x - e.x, p.y - e.y);
+      if (dist < nearestD) {
+        nearestD = dist;
+        nearest = p;
+      }
+    }
+    if (nearest && e.kind === 'hunter') {
+      a = Math.atan2(nearest.y - e.y, nearest.x - e.x) + (this.rng() - 0.5) * 0.5;
+      shoot = true;
+    }
+    const small = e.home * 0.75;
+    e.units = Math.min(e.units, small);
+    const d = this.spawnEnemy(e.kind, e.x + Math.cos(a) * e.radius, e.y + Math.sin(a) * e.radius, small);
+    if (shoot) {
+      const speed = this.config.divideShootSpeed * this.scale * (1 + this.config.enemySpeedPerLevel * this.tier);
+      d.kickX = Math.cos(a) * speed;
+      d.kickY = Math.sin(a) * speed;
+    }
+    d.home = e.home;
+    d.stage = e.stage;
+    d.speedMul = Math.min(1.8, Math.max(0.55, e.speedMul * (0.9 + 0.2 * this.rng())));
     d.radius = e.radius;
     d.pulse = 1;
+    e.pulse = 1;
     this.events.push({ type: 'enemyDivide', x: e.x, y: e.y });
   }
 

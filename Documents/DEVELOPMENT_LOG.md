@@ -278,3 +278,43 @@ Use this file to record meaningful implementation progress and decisions. Keep e
 - Duplicate kinds: eight now (calm, shaky, circling, roaming, sporadic, flanker, plus **wobbler** that sways across the direction of travel and **laggard** with a softer, loosely damped spring that swings behind). Circlers hardly trail, so they keep circling at speed; their orbit speed cap rose to 1.8 rad/s.
 
 **Tested:** `npm test` 71 pass (new tests for the squares, no automatic reorganize, the 1000 goal, the size cap and the new kinds; the old banking tests were updated). **Not tested:** how any of it plays: pacing of a 1000-point run (a typical reorganization with 4–8 duplicates is only 16–64 points, so the stage will take roughly 20–50 reorganizations; this may be far too long and needs the owner's feel), whether the zoom pull-back reads well, and the electron flash.
+
+### 2026-12-02 (3) — ORIGIN: enemies stay around you, giants, clumps, self-dividing; quicker wandering and starving
+
+**Owner-confirmed:** 1000 points is right (keep). Enemies must be constantly around the player, also far from the start; larger enemies; enemies divide fairly easily; enemies can spawn as clumps; the cursor circle is off by default; duplicates wander a little sooner and die a little sooner once wandering.
+
+**Implemented (numbers are proposals)**
+- Only enemies within 1.5 spawn distances of the main cell count toward the target, so travelling far no longer leaves an empty area; the emptier it is the faster it refills (down to 0.2 of the 1 s interval), and spawns favour the direction you are heading (60 % when moving).
+- Giants: 12 % of hunter spawns are giants, 3.5–6 times the base size.
+- Clumps: 45 % of spawns are clumps of 2–5 (hunters at most 3), starting within 70 units of each other.
+- Dividing: every enemy divides on its own every 10–22 s while near the player (prey cap 30, hunter cap 16); hunters also divide after eating 2 cells. After dividing both are 75 % size and grow back to their home size over several seconds.
+- Cursor circle off by default (`M` toggles it).
+- Duplicates start wandering at hunger 0.4 (was 0.55), hunger rates are about 25 % faster, and hunger rises 1.6 times faster while wandering.
+
+**Tested:** `npm test` 75 pass (new tests: enemies near the player after a 40-screen trip, self-dividing, clumps and giants, faster starving while wandering; two older tests updated for the new hunger numbers and caps). **Not tested:** how crowded it feels, performance with many enemies, whether giants and clumps are fair.
+
+### 2026-12-02 (4) — ORIGIN: no pop-in when zoomed out, many more enemies, shooting divisions, bigger nutrients
+
+**Owner-reported bug:** zoomed far out, enemies and nutrients clipped in and out at the screen edge.
+**Cause:** the loaded nutrient area (capped at 7 chunks) and the enemy spawn distance (900 units times 1/zoom) were not sized from what is actually visible (screen half-diagonal divided by zoom, plus up to half a screen of camera offset).
+**Fix:** the sim now knows the screen size (`viewHalfDiag`, set in `resize`). Nutrient chunks load out to 1.6 x the half-diagonal / zoom (cap raised to 13 chunks); enemies spawn at 1.15 x the half-diagonal / zoom, i.e. beyond the visible corners at every zoom; despawn is at 2.6 x; enemy "near the player" counting uses the same radius. Nutrients are culled with a margin that covers their halo.
+
+**Owner-requested, implemented (numbers are proposals)**
+- Many more enemies: targets 24 prey and 8 hunters at level 0 (max 40 / 16); spawn caps 70 prey / 30 hunters; each enemy divides every 5–11 s; spawn interval 0.6 s, and when the area is under half full up to 6 groups spawn per tick (so a long trip at top speed still meets plenty).
+- A dividing enemy with a player cell about a screen away shoots its new half toward that cell (900 units/s, decaying in about a second, scaled up with level).
+- Bigger nutrients: every 2nd reorganization newly spawned nutrients are larger by the same factor the camera zooms out, so they stay about the same size on screen (1x, then about 2.2x, 3.2x, 4.1x at 2, 4 and 6 reorganizations). Their eating reach grows with them; their value stays 1. Existing nutrients keep their size until eaten. `zoomExponent` is now in the config.
+
+**Tested:** `npm test` 81 pass (new tests: nutrients loaded to the edges at zoom 0.25, enemies always spawn beyond the visible corner at zoom 1/0.5/0.25, shooting toward the player, no shooting when far, nutrient sizes and their link to the zoom, larger nutrients spawned and easier to reach). A headless benchmark of the sim alone at the worst case (6 reorganizations, zoom 0.25, 16 cells, about 80 enemies, about 2300 loaded nutrients) took about 0.7 ms per step. **Not tested:** rendering speed with many enemies on screen (the browser pane I used was throttled, so its frame rate reading is meaningless), and whether this many enemies feels right or is unfair.
+
+### 2026-12-02 (5) — ORIGIN: fps counter, enemy size stages, nutrient values, prey are the best food
+
+**Owner-requested, implemented (numbers are proposals)**
+- Small frame-rate counter bottom-right (`F` hides it). Measured in `main.ts`.
+- Prey no longer shoot toward you when they divide; only hunters do.
+- Hunters vary in speed (each 0.7–1.4 times the base, children inherit about the same) and the base chase speed rose 300 → 360.
+- Enemies now spawn in size stages like nutrients: every second reorganization a bigger stage becomes available (same factor as the camera zoom-out), and each spawn picks any stage from 0 up to the maximum, so small enemies keep coming. The old per-level enemy size growth is set to 0 (`enemyLevelGrowth`); enemy speed still rises 30 % per level.
+- Nutrients also spawn in a mix of every stage up to the maximum (small ones never stop), and bigger ones are worth more: value = size^1.5 rounded (1, 3, 6, 8 at the four sizes). Value feeds growth, the reorganize meter and hunger relief.
+- Prey are the most valuable food: eating an enemy gives `preyValue` (14) or `hunterValue` (6) nutrient units per base radius of its size, so a small prey is worth about 4, a big one 14–49, a hunter far less. This replaces the old flat amounts.
+- Because nutrient and prey values are larger at high levels, the per-level costs were raised: division cost +3 per level (was +1) and reorganize need +15 per level (was +5). Level 0 is unchanged.
+
+**Tested:** `npm test` 87 pass (new tests for mixed nutrient sizes and values, bigger nutrients feeding more, enemy stages alongside small ones, prey not shooting, hunter speed spread, prey worth most; two older tests rewritten). **Not tested:** the actual balance at higher levels (the cost increase is a guess so that bigger food does not make later levels trivial), and the fps counter on screen.

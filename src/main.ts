@@ -55,6 +55,19 @@ function start(): void {
   });
   document.body.appendChild(tuneButton);
 
+  // Small frame-rate counter in the bottom-right corner (F hides or shows it).
+  const fpsLabel = document.createElement('div');
+  fpsLabel.style.cssText =
+    'position:fixed;right:12px;bottom:12px;z-index:20;font:11px system-ui,sans-serif;color:rgba(200,235,230,0.55);pointer-events:none;';
+  document.body.appendChild(fpsLabel);
+  window.addEventListener('keydown', (e) => {
+    if (e.key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      fpsLabel.style.display = fpsLabel.style.display === 'none' ? 'block' : 'none';
+    }
+  });
+  let fpsFrames = 0;
+  let fpsStart = performance.now();
+
   // Browsers only allow audio after a user gesture; unlock it on the first click.
   window.addEventListener(
     'pointerdown',
@@ -70,6 +83,12 @@ function start(): void {
     if (!running) return;
     const dt = Math.min(MAX_FRAME_SECONDS, (now - last) / 1000);
     last = now;
+    fpsFrames++;
+    if (now - fpsStart >= 500) {
+      fpsLabel.textContent = `${Math.round((fpsFrames * 1000) / (now - fpsStart))} fps`;
+      fpsFrames = 0;
+      fpsStart = now;
+    }
     try {
       stage.update(dt);
       stage.render(renderer.ctx, renderer.width, renderer.height);

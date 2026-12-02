@@ -27,6 +27,7 @@ Move the mouse to steer your cell through an endless world. Cells eat nutrients 
 | `G` | Debug text |
 | `M` | Show or hide the pointer marker |
 | `H` | Show or hide the tuning panel (hidden by default here) |
+| `F` | Show or hide the frame-rate counter |
 
 Enemies and the cell-to-fish transition are not built yet.
 
