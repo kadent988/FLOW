@@ -17,13 +17,32 @@ import { hash2, maxWave, sandAt, type OceanFrame } from './OceanRenderer.js';
 
 /** Water from the surface down. */
 const WATER: readonly [number, Rgb][] = [
-  [0, [14, 88, 100]],
-  [0.1, [11, 66, 86]],
-  [0.35, [9, 45, 72]],
-  [0.7, [8, 30, 56]],
-  [1, [6, 20, 42]],
+  [0, [18, 70, 78]],
+  [0.1, [15, 54, 66]],
+  [0.35, [12, 38, 54]],
+  [0.7, [10, 26, 42]],
+  [1, [8, 18, 32]],
 ];
-const DEEP: Rgb = [6, 20, 42];
+const DEEP: Rgb = [8, 18, 32];
+
+/**
+ * Matte grit for a baked texture: the usual grain at full strength, then loose specks of dark and pale
+ * pigment a unit or two across, only where there is paint. Done once when a texture is painted.
+ */
+function grit(ctx: CanvasRenderingContext2D, w: number, h: number, seed: number, amount = 1): void {
+  applyGrain(ctx, w, h, Math.min(1, GRAIN * 1.6 * amount));
+  const r = new Rng(seed);
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-atop';
+  const n = Math.round(((w * h) / 260) * amount);
+  for (let i = 0; i < n; i++) {
+    const dark = r.chance(0.7);
+    ctx.fillStyle = dark ? `rgba(0, 4, 10, ${r.range(0.12, 0.35)})` : `rgba(230, 225, 205, ${r.range(0.04, 0.1)})`;
+    const s = r.range(0.7, 2.2);
+    ctx.fillRect(r.float() * w, r.float() * h, s, s * r.range(0.5, 1.4));
+  }
+  ctx.restore();
+}
 
 const P = (n: PaintName): Rgb => [...PAINT[n]] as Rgb;
 
@@ -109,7 +128,7 @@ function skyTile(u: number): Texture {
         }
       });
     }
-    applyGrain(ctx, SKY_W, SKY_H, GRAIN * 0.6);
+    grit(ctx, SKY_W, SKY_H, 4402, 0.6);
     // Fade out at the top, into the plain sky above.
     const fade = ctx.createLinearGradient(0, 0, 0, 90);
     fade.addColorStop(0, 'rgba(0,0,0,1)');
@@ -167,6 +186,48 @@ function waterPath(ctx: CanvasRenderingContext2D, o: OceanFrame, bottom: number)
   ctx.closePath();
 }
 
+const WATER_W = 700;
+
+/**
+ * The body of water as a tall painted strip that repeats sideways: the colour from the surface down,
+ * uneven patches of darker and paler wash, and grit. Painted at half sharpness on purpose, so the grit
+ * is coarse. It starts at the lowest wave trough; above that the waves are filled with plain paint.
+ */
+function waterStrip(o: OceanFrame): { tex: Texture; top: number; h: number } {
+  const u = o.u;
+  const deep = o.depth / u;
+  const top = maxWave(u) / u;
+  const h = Math.ceil(deep + 720 - top);
+  const tex = bake(`water:${Math.round(deep)}`, u, (res) => {
+    const { tex: t, ctx } = makeTexture(WATER_W, h, whole(WATER_W, res * 0.5));
+    const g = ctx.createLinearGradient(0, -top, 0, deep - top);
+    for (const [at, c] of WATER) g.addColorStop(at, rgba(c, 1));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, WATER_W, h);
+    const r = new Rng(7311);
+    const n = Math.round(h / 22);
+    for (let i = 0; i < n; i++) {
+      const x = r.float() * WATER_W;
+      const y = r.float() * h;
+      const rx = r.range(60, 220);
+      const ry = rx * r.range(0.18, 0.4);
+      const dark = r.chance(0.6);
+      const c = dark ? mix(waterColour((y + top) / deep), [0, 4, 10], 0.35) : mix(waterColour((y + top) / deep), [120, 150, 150], 0.12);
+      const pts = blob(0, y, rx, ry, 7400 + i, 0.6, 9);
+      wrapped(WATER_W, (dx) => {
+        if (x + dx + rx < 0 || x + dx - rx > WATER_W) return;
+        ctx.fillStyle = rgba(c, dark ? 0.35 : 0.25);
+        ctx.beginPath();
+        smoothPath(ctx, pts.map((p) => ({ ...p, x: p.x + x + dx })));
+        ctx.fill();
+      });
+    }
+    grit(ctx, WATER_W, h, 7312, 0.9);
+    return t;
+  });
+  return { tex, top: top * u, h: h * u };
+}
+
 export function paintedWater(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
   const v = o.view;
   const u = o.u;
@@ -175,9 +236,24 @@ export function paintedWater(ctx: CanvasRenderingContext2D, o: OceanFrame): void
   const g = ctx.createLinearGradient(0, 0, 0, o.depth);
   for (const [at, c] of WATER) g.addColorStop(at, rgba(c, 1));
   ctx.fillStyle = g;
-  waterPath(ctx, o, bottom);
-  ctx.fill();
-  if (wide(o)) return;
+  if (wide(o)) {
+    waterPath(ctx, o, bottom);
+    ctx.fill();
+    return;
+  }
+  // The waves in plain paint down to the lowest trough, then the painted strip below.
+  const s = waterStrip(o);
+  if (v.y0 < s.top + u) {
+    waterPath(ctx, o, s.top + u);
+    ctx.fill();
+  }
+  const y0 = Math.max(s.top, v.y0);
+  const y1 = Math.min(s.top + s.h, bottom);
+  if (y1 > y0) {
+    const w = WATER_W * u;
+    const k = s.tex.canvas.height / s.h;
+    for (let i = Math.floor(v.x0 / w); i * w < v.x1; i++) ctx.drawImage(s.tex.canvas, 0, (y0 - s.top) * k, s.tex.canvas.width, (y1 - y0) * k, i * w, y0, w + 1, y1 - y0);
+  }
 
   if (v.y0 > o.depth * 0.75) return;
 
@@ -188,7 +264,7 @@ export function paintedWater(ctx: CanvasRenderingContext2D, o: OceanFrame): void
     const x = (i + hash2(i, 3, 142)) * cell + Math.sin(o.time * 0.16 + i) * 50 * u;
     const bw = (60 + 130 * hash2(i, 3, 143)) * u;
     const len = o.depth * (0.3 + 0.4 * hash2(i, 3, 144));
-    ctx.fillStyle = `rgba(120, 225, 215, ${(0.025 + 0.06 * o.bright) * (0.7 + 0.3 * Math.sin(o.time * 0.4 + i * 2))})`;
+    ctx.fillStyle = `rgba(130, 196, 190, ${(0.025 + 0.06 * o.bright) * (0.7 + 0.3 * Math.sin(o.time * 0.4 + i * 2))})`;
     ctx.beginPath();
     smoothPath(ctx, [
       { x, y: 10 * u, sharp: true },
@@ -220,7 +296,7 @@ function reflectionTile(u: number): Texture {
       const len = r.range(30, 150) * (1 - 0.45 * d);
       const h = r.range(5, 17) * (1 - 0.55 * d);
       const x = r.float() * REF_W;
-      const c = mix(r.pick(near), waterColour(0.06), Math.min(0.9, (layer === 0 ? 0.25 : 0.08) + 0.75 * d));
+      const c = mix(desaturate(r.pick(near), 0.35), waterColour(0.06), Math.min(0.9, (layer === 0 ? 0.3 : 0.14) + 0.75 * d));
       const pts: Pt[] = [{ x: -len, y: r.wobble() * h * 0.5, sharp: true }];
       const teeth = 3 + Math.round(len / 34);
       for (let k = 1; k < teeth; k++) pts.push({ x: -len + (2 * len * (k + r.wobble() * 0.4)) / teeth, y: -h * Math.sin((Math.PI * k) / teeth) * r.range(0.35, 1.3), sharp: r.chance(0.6) });
@@ -243,7 +319,7 @@ function reflectionTile(u: number): Texture {
       });
     }
     }
-    applyGrain(ctx, REF_W, REF_H, GRAIN * 0.8);
+    grit(ctx, REF_W, REF_H, 5153, 0.9);
     return tex;
   });
 }
@@ -316,8 +392,8 @@ export function paintedFar(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
   if (v.y1 < o.depth - 1300 * u) return;
   const step = Math.max(46 * u, (v.x1 - v.x0) / 300);
   for (const [p, c, lift, seed] of [
-    [0.35, [18, 66, 100] as Rgb, 430, 1],
-    [0.6, [22, 52, 96] as Rgb, 230, 2],
+    [0.35, [17, 48, 66] as Rgb, 430, 1],
+    [0.6, [18, 40, 62] as Rgb, 230, 2],
   ] as [number, Rgb, number, number][]) {
     const shift = o.camX * (1 - p);
     const ridge = (x: number): number => {
@@ -330,7 +406,7 @@ export function paintedFar(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
       for (let i = Math.floor((v.x0 - shift) / cell) - 1; i <= Math.ceil((v.x1 - shift) / cell) + 1; i++) {
         if (hash2(i, 1, 171) < 0.45) continue;
         const bx = (i + hash2(i, 1, 172)) * cell + shift;
-        weed(ctx, o, bx, ridge(bx) + 20 * u, (300 + 600 * hash2(i, 1, 173)) * u, 11 * u, i, [16, 82, 104], 1, 0, 8);
+        weed(ctx, o, bx, ridge(bx) + 20 * u, (300 + 600 * hash2(i, 1, 173)) * u, 11 * u, i, [16, 58, 72], 1, 0, 8);
       }
     }
     ctx.fillStyle = rgba(c, 1);
@@ -361,8 +437,8 @@ function mound(ctx: CanvasRenderingContext2D, i: number, row: number, sand: (x: 
   const rx = r.range(140, 260) * (1 + row * 0.1);
   const ry = r.range(90, 190) * (1 + row * 0.12);
   const top = sand(cx) - 34 + row * 125 + r.wobble() * 26;
-  const dim = Math.min(0.92, 0.5 + row * 0.14);
-  const shade = (n: PaintName): Rgb => mix(desaturate(P(n), 0.3), DEEP, dim);
+  const dim = Math.min(0.93, 0.56 + row * 0.14);
+  const shade = (n: PaintName): Rgb => mix(desaturate(P(n), 0.5), DEEP, dim);
   const seed = r.int(0, 1e6);
   const dome = (k: number, dx = 0, sd = 0): Pt[] => {
     const out: Pt[] = [];
@@ -446,13 +522,13 @@ function paintChunk(o: OceanFrame, index: number): { tex: Texture; top: number; 
   const i1 = Math.ceil((x0 + CHUNK) / 14) + 2;
   const line: Pt[] = [];
   for (let i = i0; i <= i1; i++) line.push({ x: i * 14, y: sand(i * 14) + 2 });
-  ctx.fillStyle = rgba(mix(P('cream'), DEEP, 0.42), 1);
+  ctx.fillStyle = rgba(mix(desaturate(P('cream'), 0.3), DEEP, 0.5), 1);
   ctx.beginPath();
   smoothPath(ctx, ribbon(line, (i) => Math.max(0.2, 4.5 + 8 * noise1(88, (i + i0) * 0.21))));
   ctx.fill();
   ctx.restore();
   ctx.restore();
-  applyGrain(ctx, CHUNK, h, GRAIN);
+  grit(ctx, CHUNK, h, 9100 + Math.round(x0));
   return { tex, top, used: tick };
 }
 
@@ -534,13 +610,13 @@ function weed(ctx: CanvasRenderingContext2D, o: OceanFrame, x: number, y: number
   ctx.fill();
   if (alpha >= 1) return;
   // A rib of lighter paint wandering up the middle, and grain.
-  ctx.fillStyle = rgba(glossLight(c, 0.45), 0.5);
+  ctx.fillStyle = rgba(mix(c, [190, 196, 170], 0.18), 0.35);
   ctx.beginPath();
   smoothPath(ctx, ribbon(line.slice(0, segs), (j) => half * 0.13 * (1 + 0.9 * noise1(id + 8, j * 1.2))));
   ctx.fill();
 }
 
-const KELP: Rgb[] = [[22, 150, 90], [70, 168, 60], [14, 122, 104], [132, 186, 48], [30, 104, 66]].map((c) => mix(c as Rgb, DEEP, 0.42));
+const KELP: Rgb[] = [[22, 150, 90], [70, 168, 60], [14, 122, 104], [132, 186, 48], [30, 104, 66]].map((c) => mix(desaturate(c as Rgb, 0.35), DEEP, 0.48));
 
 export function paintedKelp(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
   if (wide(o)) return;
@@ -627,6 +703,7 @@ function pushBack(t: Texture, amount: number): Texture {
   c.globalCompositeOperation = 'source-atop';
   c.fillStyle = rgba(DEEP, amount);
   c.fillRect(0, 0, t.canvas.width, t.canvas.height);
+  grit(c, t.canvas.width, t.canvas.height, 77, 0.6);
   c.restore();
   return t;
 }
@@ -644,7 +721,7 @@ export function paintedCoral(ctx: CanvasRenderingContext2D, o: OceanFrame, seed:
     const y = sandAt(o, x) + 9 * u;
     if (y < v.y0 - 250 * u) continue;
     const { k, kind } = spot;
-    const t = bake(`coral:${seed}:${kind < 0.5 ? 'f' : kind < 0.75 ? 'l' : 'b'}${k}`, u, (res) => pushBack(kind < 0.5 ? fingerCoral(seed + k, res) : kind < 0.75 ? fanCoral(seed + k, res) : paintCoral(seed + k, 220), 0.32));
+    const t = bake(`coral:${seed}:${kind < 0.5 ? 'f' : kind < 0.75 ? 'l' : 'b'}${k}`, u, (res) => pushBack(kind < 0.5 ? fingerCoral(seed + k, res) : kind < 0.75 ? fanCoral(seed + k, res) : paintCoral(seed + k, 220), 0.4));
     const s = spot.size;
     ctx.save();
     ctx.translate(x, y);
@@ -661,9 +738,9 @@ export function paintedGrass(ctx: CanvasRenderingContext2D, o: OceanFrame): void
   if (v.y1 < o.depth - 900 * u || wide(o)) return;
   const cell = 62 * u;
   for (const [c, k] of [
-    [mix([20, 128, 96], DEEP, 0.35), 201],
-    [mix([146, 190, 50], DEEP, 0.45), 202],
-    [mix([226, 110, 150], DEEP, 0.45), 203],
+    [mix(desaturate([20, 128, 96], 0.3), DEEP, 0.42), 201],
+    [mix(desaturate([146, 190, 50], 0.3), DEEP, 0.5), 202],
+    [mix(desaturate([226, 110, 150], 0.3), DEEP, 0.5), 203],
   ] as [Rgb, number][]) {
     ctx.fillStyle = rgba(c, 1);
     ctx.beginPath();

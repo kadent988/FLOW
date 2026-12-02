@@ -513,11 +513,30 @@ Owner: cap on duplicates changed to 21. `maxCells` is 22 (it includes the main c
 
 **Evolution (implemented, numbers are proposals):** food per step 10/14/18/24 → 150/250/350/450; prey around the fish 70 → 45. The bot (swims straight at the nearest prey) now reaches the top step in 3.2–4.3 min (was 8–13 s); a person should take noticeably longer. Target for the stage is about 15 min.
 
-**Tested:** Unknown command: "test"
-
-
-Did you mean this?
-  npm test # Test a package
-To see a list of supported npm commands, run:
-  npm help 170 pass (new: spacing rules, nothing on the seabed overlapping after 20 s of play, predators kept apart, the resolution steps, evolution takes a while). Headless screenshots of surface, mid-water and seabed; ending zoom-out at 100 fps; no page errors.
+**Tested:** `npm test` 170 pass (new: spacing rules, nothing on the seabed overlapping after 20 s of play, predators kept apart, the resolution steps, evolution takes a while). Headless screenshots of surface, mid-water and seabed; ending zoom-out at 100 fps; no page errors.
 **Not tested:** the frame rate and feel on the owner's machine; whether the splash now looks smooth; real pacing with a person playing.
+
+### 2026-12-02 (20) — HUNT darker, greyer and grittier; test of a painted ORIGIN (branch `painter`)
+
+**Owner requests:** 70–90 fps now. Make HUNT's background a little darker, a little less saturated, more matte and gritty. Make a test of ORIGIN looking like HUNT, from the same references but leaning more on the second one (shiny, saturated blue enamel pours).
+
+**HUNT (implemented; exact amounts are my choices)**
+- Water darker and greyer. It is now a tall painted strip, baked once and repeated sideways, with uneven patches of darker and paler wash and coarse grit. It replaces the plain gradient, so it costs about the same to draw.
+- New `grit` pass on every baked texture (sky, reflections, seabed chunks, coral): stronger grain plus loose dark and pale specks.
+- Reflections, mounds, kelp, grass, coral and the far ridges are less saturated and a little darker. The kelp lost its glossy rib (now a faint matte one). Creatures and fish are unchanged, so they stand out more.
+- Software-renderer timing about the same as before (busy seabed frame ~7.6 ms at 1x, vignette included in that figure). Headless Chrome with a GPU: 100 fps (the cap).
+
+**ORIGIN painted test look (proposal, on by default; `P` switches back to the old look)** — new file `src/stages/origin/PaintedOrigin.ts`; rules untouched.
+- Background: two baked tiles of poured enamel in saturated blues (cobalt, ultramarine, navy, sky) with glossy streaks and the round "cells" real paint pours make; a far layer pushed back into deep blue, and a sparse near layer with stronger parallax. Tiles are painted at exactly the pixel size they are shown, so drawing them is a plain copy.
+- Player cells: cream skin on a thin dark rim, turquoise body slightly out of register, painted insides by level (lemon granules, orange mitochondria, pale blue vacuoles with gloss, cobalt folds, cream cilia), a plum nucleus with a cobalt (later pink) heart, and a wet highlight. Hungry cells turn grey as well as dimming, shrinking and shaking.
+- Wakes: short tapering ribbons of poured paint behind each cell.
+- Prey: soft pink blobs with a yellow yolk. Hunters: dark spiky paint with a hot streak that glows as they pulse, and a white eye with a red pupil looking where they go (like HUNT's predators, so danger reads from shape and the eye, not colour).
+- Nutrients: glossy yellow or orange drops on a dark rim.
+- Speed (software renderer, 1280x800, 11 cells, ~140 enemies): 3.8 ms per frame painted vs 5.0 ms for the old look. Re-painting the background tiles takes ~20 ms once, when the window size or automatic resolution changes.
+
+**Tested:** `npm test` 170 pass. Headless screenshots: HUNT surface, mid-water and seabed; ORIGIN at the start, with a group of cells and enemies, at level 4, close-up at 2x, the old look, and the ending; no page errors.
+**Not tested:** how either look feels to the owner; whether ORIGIN's background is too busy behind small cells while playing; ORIGIN on a high-DPI screen.
+
+**Known issues / open**
+- ORIGIN's ending (cells bursting into the fish) and the electrons, rings and tethers are still in the old style.
+- The background does not zoom with the camera (same as the old look), so it does not take part in the ending's pull-out.

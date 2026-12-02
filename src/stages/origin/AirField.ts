@@ -180,6 +180,11 @@ export class WakeTrails {
     for (const id of [...this.trails.keys()]) if (!alive.has(id)) this.trails.delete(id);
   }
 
+  /** The recorded points behind one cell, oldest first. */
+  points(id: number): readonly { x: number; y: number }[] {
+    return this.trails.get(id) ?? [];
+  }
+
   draw(ctx: CanvasRenderingContext2D, cells: { id: number; radius: number; isMain: boolean }[], scale: number): void {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';

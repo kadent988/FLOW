@@ -7,6 +7,7 @@ import { drawCell } from './CellRenderer.js';
 import { drawEnemy } from './EnemyRenderer.js';
 import { FishTransition } from './FishTransition.js';
 import { OriginSim, type Cell, type SimEvent } from './OriginSim.js';
+import { paintedCell, paintedEnemy, paintedNutrient, paintedOriginBackground, paintedWake } from './PaintedOrigin.js';
 
 interface Ring {
   x: number;
@@ -109,7 +110,7 @@ export class OriginStage implements PlayableStage {
   private steerY = 0;
   readonly handling: HandlingModel;
   readonly sim: OriginSim;
-  static readonly help: string[] = ['Click to reorganize once the group is ready (little electrons orbit your cell as the duplicates eat; all eight, spinning fast, means ready)', '<b>R</b> restart · <b>G</b> debug text · <b>M</b> pointer marker', '<b>H</b> hide this panel · add <b>?stage=sandbox</b> to the address for the handling test bed'];
+  static readonly help: string[] = ['Click to reorganize once the group is ready (little electrons orbit your cell as the duplicates eat; all eight, spinning fast, means ready)', '<b>R</b> restart · <b>G</b> debug text · <b>M</b> pointer marker · <b>P</b> painted / old look', '<b>H</b> hide this panel · add <b>?stage=sandbox</b> to the address for the handling test bed'];
 
   private rings: Ring[] = [];
   private specks: Speck[] = [];
@@ -129,6 +130,8 @@ export class OriginStage implements PlayableStage {
   private time = 0;
   private showMarker = false; // the cursor circle is off by default (M toggles it)
   private showDebug = false;
+  /** Test look painted like HUNT (proposal); P switches back to the older look. */
+  private painted = true;
   private width: number;
   private height: number;
   private lastEatSound = -1;
@@ -296,18 +299,24 @@ export class OriginStage implements PlayableStage {
     this.drawTethers(ctx);
 
     for (const enemy of this.sim.enemies) {
-      if (this.visible(enemy.x, enemy.y, enemy.radius * 3)) drawEnemy(ctx, enemy, this.time, scale);
+      if (!this.visible(enemy.x, enemy.y, enemy.radius * 3)) continue;
+      if (this.painted) paintedEnemy(ctx, enemy, this.time, scale);
+      else drawEnemy(ctx, enemy, this.time, scale);
     }
 
     const readyPulse = this.sim.groupReady ? 0.5 + 0.5 * Math.sin(this.time * 4) : 0;
-    this.wake.draw(ctx, this.sim.cells.filter((cell) => cell.state !== 'dying'), scale);
+    const living = this.sim.cells.filter((cell) => cell.state !== 'dying');
+    if (this.painted) for (const cell of living) paintedWake(ctx, this.wake.points(cell.id), cell.radius, cell.isMain, cell.id);
+    else this.wake.draw(ctx, living, scale);
     const maxSpeed = this.handling.params.maxSpeed * this.handling.scale;
     const order = [...this.sim.cells].sort((a, b) => Number(a.isMain) - Number(b.isMain));
     for (const cell of this.ending && this.ending.t > 0.45 ? [] : order) {
       const hs = this.handling.state;
       const heading = cell.isMain ? hs.heading : Math.atan2(cell.vy, cell.vx);
       const stretch = cell.isMain ? Math.min(1, hs.speedNorm) * 0.6 : Math.min(1, Math.hypot(cell.vx, cell.vy) / (maxSpeed * 0.8));
-      drawCell(ctx, cell, { level: this.sim.visualLevel, time: this.time, scale, heading, stretch, readyPulse });
+      const look = { level: this.sim.visualLevel, time: this.time, scale, heading, stretch, readyPulse };
+      if (this.painted) paintedCell(ctx, cell, look);
+      else drawCell(ctx, cell, look);
     }
 
     this.drawEffects(ctx);
@@ -461,6 +470,9 @@ export class OriginStage implements PlayableStage {
       case 'm':
         this.showMarker = !this.showMarker;
         break;
+      case 'p':
+        this.painted = !this.painted;
+        break;
     }
   }
 
@@ -468,6 +480,10 @@ export class OriginStage implements PlayableStage {
 
   /** Screen-space background: a gradient plus out-of-focus specks on two parallax layers, generated endlessly from a grid. */
   private drawBackground(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+    if (this.painted) {
+      paintedOriginBackground(ctx, w, h, this.camX, this.camY, this.uiScale);
+      return;
+    }
     const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.hypot(w, h) * 0.6);
     g.addColorStop(0, '#0b2230');
     g.addColorStop(1, '#040a12');
@@ -514,6 +530,10 @@ export class OriginStage implements PlayableStage {
       const r = base * (n.size ?? 1);
       // The margin covers the whole halo, so nutrients slide in from the edge instead of popping in.
       if (!this.visible(n.x, n.y, r * 5)) continue;
+      if (this.painted) {
+        paintedNutrient(ctx, n, r);
+        continue;
+      }
       const pulse = 1 + 0.2 * Math.sin(n.phase * 3);
       const halo = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, r * 4);
       halo.addColorStop(0, 'rgba(255, 235, 150, 0.45)');
