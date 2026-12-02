@@ -9,13 +9,16 @@
  */
 import { HandlingModel, type HandlingParams } from '../../core/handling/HandlingModel.js';
 import type { MouseInput } from '../../core/input/MouseInput.js';
+import type { CritterKind } from '../../core/painting/Creatures.js';
 import { drawBent, paintBackdrop, paintCoral, paintKelp, simpleSpine, type Texture } from '../../core/painting/Painter.js';
 import { mixSeed } from '../../core/painting/Random.js';
 import { FishBody } from '../hunt/FishRenderer.js';
 import { DEFAULT_SEEDS, FishTrail, PaintedFishLibrary, POOL, clearSavedSeeds, loadSeeds, saveSeeds, trailStrands, type SeedSlot, type SeedTable } from '../hunt/PaintedFish.js';
 import type { PlayableStage } from '../Stage.js';
 
-const SLOTS: readonly SeedSlot[] = ['player', 'sardine', 'striped', 'tang', 'predator', 'kelp', 'coral'];
+const SLOTS: readonly SeedSlot[] = ['player', 'sardine', 'striped', 'tang', 'grouper', 'seahorse', 'predator', 'shark', 'eel', 'seabed', 'kelp', 'coral'];
+const CRITTERS: readonly CritterKind[] = ['crab', 'shrimp', 'flatfish', 'snail', 'starfish', 'urchin', 'stargazer'];
+const isPredator = (s: SeedSlot): s is 'predator' | 'shark' | 'eel' => s === 'predator' || s === 'shark' || s === 'eel';
 const TOP_STEP = 4;
 
 export class FishDesigner implements PlayableStage {
@@ -78,13 +81,13 @@ export class FishDesigner implements PlayableStage {
   /** The species that swims: plants show the player's fish. */
   private get swimmer(): SeedSlot {
     const s = this.current;
-    return s === 'kelp' || s === 'coral' ? 'player' : s;
+    return s === 'kelp' || s === 'coral' || s === 'seabed' ? 'player' : s;
   }
 
   private fishLength(): number {
     const m = Math.min(this.width, this.height);
     const s = this.swimmer;
-    return m * (s === 'player' || s === 'predator' ? 0.3 : 0.17);
+    return m * (s === 'eel' ? 0.62 : s === 'shark' ? 0.5 : s === 'player' || s === 'predator' || s === 'grouper' ? 0.3 : 0.17);
   }
 
   private rebuild(plants = false): void {
@@ -106,7 +109,7 @@ export class FishDesigner implements PlayableStage {
       const L = this.fishLength();
       const s = this.handling.state;
       this.body.reset(s.x, s.y, s.heading, L);
-      this.trail = new FishTrail(1, this.swimmer !== 'player' && this.swimmer !== 'predator');
+      this.trail = new FishTrail(1, this.swimmer !== 'player' && !isPredator(this.swimmer));
       this.say(`${this.current} · seed ${this.seeds[this.current]}`);
     } else if (k === 'r') {
       this.history.push({ slot, seed: this.seeds[slot] });
@@ -160,7 +163,7 @@ export class FishDesigner implements PlayableStage {
   private swimTexture(): Texture {
     const slot = this.swimmer;
     if (slot === 'player') return this.lib.player(this.step, this.worn);
-    if (slot === 'predator') return this.lib.predator(0, this.strike);
+    if (isPredator(slot)) return this.lib.predator(0, this.strike, slot);
     return this.lib.prey(slot, 0);
   }
 
@@ -201,6 +204,19 @@ export class FishDesigner implements PlayableStage {
     const L = this.fishLength();
     const tex = this.swimTexture();
     const d = this.lib.design(this.swimmer);
+    if (this.swimmer === 'seahorse') {
+      // Upright: it does not swim nose first.
+      const s = this.handling.state;
+      const hh = L * 1.6;
+      ctx.save();
+      ctx.translate(s.x, s.y + Math.sin(this.time * 2) * 4);
+      ctx.scale(Math.cos(s.heading) < 0 ? -1 : 1, 1);
+      ctx.rotate(0.25 * s.speedNorm);
+      ctx.drawImage(tex.canvas, -((tex.w / tex.h) * hh) / 2, -hh / 2, (tex.w / tex.h) * hh, hh);
+      ctx.restore();
+      this.drawText(ctx);
+      return;
+    }
     const sp = this.body.swimSpine(L, this.handling.state.speedNorm, d.tailLen);
     this.trail.draw(ctx, d, this.swimmer === 'player' ? trailStrands(this.step) : 2);
     drawBent(ctx, tex, sp);
@@ -211,7 +227,7 @@ export class FishDesigner implements PlayableStage {
   private drawLineup(ctx: CanvasRenderingContext2D, w: number, h: number): void {
     const slot = this.current;
     if (slot === 'kelp' || slot === 'coral') return;
-    const count = slot === 'player' ? TOP_STEP + 2 : POOL;
+    const count = slot === 'player' ? TOP_STEP + 2 : slot === 'seabed' ? CRITTERS.length : POOL;
     const cell = Math.min(w * 0.6, h * 1.2) / count;
     const y = h - cell * 0.6;
     const x0 = w / 2 - (cell * count) / 2 + cell / 2;
@@ -220,16 +236,22 @@ export class FishDesigner implements PlayableStage {
     for (let i = 0; i < count; i++) {
       let tex: Texture;
       if (slot === 'player') tex = i <= TOP_STEP ? this.lib.player(i, false) : this.lib.player(this.step, true);
-      else if (slot === 'predator') tex = this.lib.predator(i, this.strike);
+      else if (isPredator(slot)) tex = this.lib.predator(i, this.strike, slot);
+      else if (slot === 'seabed') tex = this.lib.critter(CRITTERS[i] as CritterKind, this.variant, this.strike || Math.sin(this.time * 4) > 0.6 ? 1 : 0);
       else tex = this.lib.prey(slot, i);
       const len = cell * 0.86;
+      if (slot === 'seabed' || slot === 'seahorse') {
+        const k = Math.min(len / tex.w, (cell * 0.9) / tex.h);
+        ctx.drawImage(tex.canvas, x0 + i * cell - (tex.w * k) / 2, slot === 'seabed' ? y + cell * 0.4 - tex.h * k : y - (tex.h * k) / 2, tex.w * k, tex.h * k);
+        continue;
+      }
       const wag = Math.sin(this.time * 3 + i) * 0.05;
       drawBent(ctx, tex, simpleSpine(x0 + i * cell, y, 0, len, wag));
     }
     ctx.font = '11px system-ui, sans-serif';
     ctx.fillStyle = 'rgba(220, 235, 240, 0.6)';
     ctx.textAlign = 'center';
-    ctx.fillText(slot === 'player' ? 'evolution steps 0–4 · last: worn paint' : 'individuals of this species (V for new ones)', w / 2, y - cell * 0.55);
+    ctx.fillText(slot === 'player' ? 'evolution steps 0–4 · last: worn paint' : slot === 'seabed' ? 'crab · shrimp · flatfish · snail · starfish · urchin · stargazer' : 'individuals of this species (V for new ones)', w / 2, y - cell * 0.55);
     ctx.textAlign = 'left';
   }
 
@@ -239,7 +261,7 @@ export class FishDesigner implements PlayableStage {
     lines.push('', '←/→ species  R new  U undo  V individuals', '[ ] player step  W worn  S strike', 'L lock  X forget saved');
     ctx.font = '12px ui-monospace, monospace';
     const lh = 16;
-    const bw = 330;
+    const bw = 340;
     ctx.fillStyle = 'rgba(8, 14, 26, 0.6)';
     ctx.fillRect(10, 10, bw, lh * lines.length + 12);
     for (const [i, line] of lines.entries()) {

@@ -467,3 +467,30 @@ Owner: cap on duplicates changed to 21. `maxCells` is 22 (it includes the main c
 
 **Tested:** `npm test` 150 pass; headless Chrome screenshots of 24 species, the designer and HUNT, no page errors. **Not tested:** the look on the owner's screen.
 **Next:** agree the seabed creatures, then grouper and seahorse behaviour, then build the new species.
+
+### 2026-12-02 (18) — Painted ocean, sharks, eels, groupers, seahorses, life on the seabed, leap fix (branch `painter`)
+
+**Owner decisions:** go on with the new fish and the rest of the ocean; water much darker, matching the first reference, but not too dark; seabed creatures are a mix of food and scenery, and some attack too. The owner also reported the fish getting stuck above the water.
+
+**Leap bug (fixed):** with the mouse held above the surface the fish leapt again the instant it landed, so it stayed in the air 94–97 % of the time (measured). Now it dives after landing, steering below the surface until it has been under for a moment and reached some depth, before it can leap again. The handling model is unchanged; only its target is. Measured after: 0–7 % of the time at or above the surface.
+
+**Painted ocean** (`src/stages/hunt/PaintedOcean.ts`; `P` still switches to the old ocean and fish)
+- Deep teal at the surface to navy at the bottom, with broad brush washes in slow parallax. Ragged patches of cream, pink and green reflection ride on the waves, under an uneven line of pale paint.
+- The seabed is big overlapping painted mounds with bands, spots and holes (painted once in chunks, the next one ahead of time). Wide ribbon kelp, finger coral, leaf fans, grass tufts, jellyfish, ring bubbles.
+- My own choices, as proposals: the painted sky (blue to peach, pink and cream clouds, lopsided sun), the sun and light blades growing at the top step, the far ridges, light grain over the whole picture.
+
+**New creatures** (roles marked "owner" were decided by the owner; everything else here, including all numbers, is a proposal)
+- **Shark (owner: actively hunts).** From step 2, at most two. Sees far, chases, uses the same wind-up and lunge, and tires after about 9 s.
+- **Eel (owner: jabs from hiding spots).** Lives in rock dens that are always in the same places. Watches you, whips back with its mouth open (0.4 s), jabs once in a straight line, then rests.
+- **Grouper:** big slow food, edible from step 2. **Seahorse:** rare, slow, near the bottom, gives health back.
+- **Seabed food:** shrimp (flick away backwards), flatfish (hidden until disturbed), crabs as before. **Scenery:** snails, starfish. **Attackers:** urchins prick on touch; stargazers lie buried with only eyes and teeth showing, tremble, and snap upward.
+- Warnings work without colour: outline, pulling back, shaking, opening the mouth, pale strokes. Prey are drawn about 30 % larger so their painting can be seen.
+- All are in the designer (`?stage=painter`); `S` also shows the curled shrimp and open stargazer. New files: `Creatures.ts` (painting), `HuntSeabed.ts` (rules, no drawing).
+
+**Tested:** `npm test` 162 pass (12 new in `seabed.test.mjs`: diving after a leap, fixed dens, eel warning / jab / dodge / reach / rest, food and scenery, shrimp, urchin, stargazer, sharks appear and give up, grouper step, seahorse healing, outlines of the new species). Headless Chrome at 1280x800: surface, mid-water and seabed, all creatures staged in their states, the old look, the designer; no page errors. Swimming along the seabed for 6 s: slowest frame 10.3 ms. The ending's zoom-out stayed at 94 fps or more (the old ocean drops to about 22 for a moment there).
+**Not tested:** how the new predators feel to avoid, whether the mounds are too loud behind the fish, sounds, and the frame rate on the owner's screen.
+
+**Known issues / open**
+- **HUNT is far too fast.** A simple bot that swims straight at the nearest prey reaches the top step in 8–13 s, with or without the new dangers (the target for the stage is about 15 min). A person will be slower, but the food needed per step is clearly too low, and sharks and groupers hardly get time to matter. Not changed; needs a decision.
+- The designer still shows the older leafy kelp; HUNT's ribbon kelp does not use the kelp seed. The coral seed is used.
+- The painted planet in the ending is still the old smooth one.

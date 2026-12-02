@@ -40,6 +40,22 @@ export function ballistic<T extends { x: number; y: number; vx: number; vy: numb
   return b;
 }
 
+/**
+ * After a leap the fish goes back under properly: until it has dived for a moment and reached some
+ * depth, it steers for a point below the surface ahead of it even if the mouse is held above the
+ * water. Without this it would leap again the instant it landed and skip along the top for ever.
+ */
+export function isDiving(since: number, depthBelow: number, unit: number): boolean {
+  if (since < 0.45) return true;
+  return since < 1.6 && depthBelow < 190 * unit;
+}
+
+/** Where a diving fish steers: ahead and down, unless the player already points deeper than that. */
+export function diveTarget(tx: number, ty: number, x: number, surfaceY: number, dir: number, unit: number): { x: number; y: number } {
+  const y = surfaceY + 330 * unit;
+  return ty >= y ? { x: tx, y: ty } : { x: x + dir * 170 * unit, y };
+}
+
 /** The upward speed a leap starts with: the fish's own speed, but always at least a little hop. */
 export function leapSpeed(vy: number, minHop: number): number {
   return Math.min(vy, -minHop);

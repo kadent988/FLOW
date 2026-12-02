@@ -5,7 +5,8 @@
  *
  * Hybrid: each species has one fixed design; individuals vary slightly (a small pool per species).
  */
-import { designSpecies, individual, striking, type FishDesign, type FishRole } from '../../core/painting/FishDesign.js';
+import { paintCritter, paintSeahorse, type CritterKind } from '../../core/painting/Creatures.js';
+import { designSpecies, individual, striking, type FishDesign, type FishForm, type FishRole } from '../../core/painting/FishDesign.js';
 import { PaintTrail } from '../../core/painting/PaintTrail.js';
 import { paintFish, type Texture } from '../../core/painting/Painter.js';
 import { mixSeed } from '../../core/painting/Random.js';
@@ -17,13 +18,17 @@ export const DEFAULT_SEEDS = {
   striped: 3003,
   tang: 4004,
   predator: 5005,
+  shark: 8008,
+  eel: 9009,
+  grouper: 1110,
+  seahorse: 1212,
+  seabed: 1313,
   kelp: 6006,
   coral: 7007,
 };
 
 export type SeedSlot = keyof typeof DEFAULT_SEEDS;
 export type SeedTable = Record<SeedSlot, number>;
-export const FISH_SLOTS: readonly SeedSlot[] = ['player', 'sardine', 'striped', 'tang', 'predator'];
 const STORAGE_KEY = 'flow.paintedSeeds';
 
 /** Locked seeds, with any saved from the designer in this browser on top. */
@@ -62,7 +67,11 @@ export function clearSavedSeeds(): void {
 }
 
 export function roleFor(slot: SeedSlot): FishRole {
-  return slot === 'player' ? 'player' : slot === 'predator' ? 'predator' : 'prey';
+  return slot === 'player' ? 'player' : slot === 'predator' || slot === 'shark' || slot === 'eel' ? 'predator' : 'prey';
+}
+
+export function formFor(slot: SeedSlot): FishForm {
+  return slot === 'shark' || slot === 'eel' || slot === 'grouper' ? slot : 'fish';
 }
 
 /** How many slightly different individuals of each species are painted. */
@@ -132,7 +141,7 @@ export class PaintedFishLibrary {
   design(slot: SeedSlot): FishDesign {
     let d = this.designs.get(slot);
     if (!d) {
-      d = designSpecies(this.seeds[slot], roleFor(slot));
+      d = designSpecies(this.seeds[slot], roleFor(slot), formFor(slot));
       this.designs.set(slot, d);
     }
     return d;
@@ -146,16 +155,25 @@ export class PaintedFishLibrary {
   /** One of the individuals of a prey species, chosen by the fish's id. */
   prey(slot: SeedSlot, id: number): Texture {
     const i = Math.abs(id) % POOL;
+    if (slot === 'seahorse') return this.get(`seahorse:${i}`, () => paintSeahorse(this.seeds.seahorse, i + this.variant * POOL, 180, Math.max(0.6, this.preyPixels / 120)));
+    if (slot === 'grouper') return this.get(`grouper:${i}`, () => paintFish(individual(this.design(slot), mixSeed(i + this.variant * POOL, 3)), { width: 240, res: Math.min(2, (this.preyPixels * 3) / 240) }));
     return this.get(`${slot}:${i}`, () => paintFish(individual(this.design(slot), mixSeed(i + this.variant * POOL, 3)), { width: 120, res: this.preyPixels / 120 }));
   }
 
   /** `strike`: the same individual with its mouth wide open and fins raised (winding up and lunging). */
-  predator(id: number, strike = false): Texture {
+  predator(id: number, strike = false, slot: 'predator' | 'shark' | 'eel' = 'predator'): Texture {
     const i = Math.abs(id) % POOL;
-    return this.get(`predator:${i}:${strike ? 1 : 0}`, () => {
-      const d = individual(this.design('predator'), mixSeed(i + this.variant * POOL, 5));
-      return paintFish(strike ? striking(d) : d, { width: 260 });
+    return this.get(`${slot}:${i}:${strike ? 1 : 0}`, () => {
+      const d = individual(this.design(slot), mixSeed(i + this.variant * POOL, 5));
+      return paintFish(strike ? striking(d) : d, { width: slot === 'eel' ? 520 : slot === 'shark' ? 380 : 260, res: slot === 'predator' ? 2 : 1.6 });
     });
+  }
+
+  /** A seabed creature; `pose` 1 is the other leg position, the curled shrimp or the open stargazer. */
+  critter(kind: CritterKind, id: number, pose = 0): Texture {
+    const i = Math.abs(id) % POOL;
+    const width = kind === 'stargazer' || kind === 'flatfish' ? 130 : 90;
+    return this.get(`${kind}:${i}:${pose}`, () => paintCritter(kind, mixSeed(this.seeds.seabed, i % 3), i + this.variant * POOL, pose, width, Math.max(0.8, Math.min(2, this.preyPixels / 60))));
   }
 
   /** Paint everything likely to be needed now, so the first appearance does not stall a frame. */

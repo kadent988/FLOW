@@ -40,6 +40,8 @@ export interface OceanFrame {
   bright: number;
   /** 0.3 to 1: detail level, lowered when the frame rate drops. */
   quality: number;
+  /** Eel dens in view (x, pixels): nothing grows on top of them. */
+  dens?: number[];
 }
 
 export function hash2(ix: number, iy: number, k: number): number {

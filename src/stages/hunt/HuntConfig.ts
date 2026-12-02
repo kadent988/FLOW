@@ -19,9 +19,19 @@ export interface PreySpecies {
   food: number;
   /** Multiplies the flee speed (bigger, rarer fish are a little quicker). */
   flee: number;
+  /** Too big to swallow before this evolution step. */
+  minStep?: number;
+  /** Health from eating one, instead of the usual eatHeal. */
+  heal?: number;
+  /** Cruising speed relative to the other schools. */
+  cruise?: number;
+  /** Stays near the seabed. */
+  low?: boolean;
 }
 
-export type PreyKind = 'sardine' | 'striped' | 'tang';
+export type PreyKind = 'sardine' | 'striped' | 'tang' | 'grouper' | 'seahorse';
+
+import type { BottomKind } from './HuntSeabed.js';
 
 export interface HuntConfig {
   // --- The player's fish ---
@@ -117,6 +127,49 @@ export interface HuntConfig {
   /** After biting, a predator loses interest for this long. */
   predatorSated: number;
 
+  // --- Sharks (owner: predators that hunt) ---
+  /** Sharks appear from this step on: one, and one more every two steps, at most sharkMax. */
+  sharkFromStep: number;
+  sharkMax: number;
+  /** Length as a multiple of the player's. */
+  sharkSize: [number, number];
+  /** They notice you from far away and follow at this speed (you can outswim them, not ignore them)... */
+  sharkSight: number;
+  sharkSpeed: number;
+  sharkTurnRate: number;
+  /** ...for this long before they tire and give up for a while. */
+  sharkStamina: number;
+  sharkTired: number;
+  sharkDamage: number;
+
+  // --- Eels (owner: predators that jab from hiding spots) ---
+  /** One possible den in every stretch of seabed this long (units), used with this chance. */
+  eelDenSpacing: number;
+  eelDenChance: number;
+  /** How far the head normally sticks out, and how far a jab reaches (units). */
+  eelPeek: number;
+  eelReach: number;
+  eelWindup: number;
+  eelJabSpeed: number;
+  eelRest: number;
+  eelDamage: number;
+
+  // --- Small life on the seabed ---
+  bottomCounts: Record<BottomKind, number>;
+  /** Width as a fraction of the player's step-0 length (min, max). */
+  bottomSize: Record<BottomKind, [number, number]>;
+  shrimpFlickRange: number;
+  shrimpFood: number;
+  flatfishWakeRange: number;
+  flatfishFood: number;
+  urchinDamage: number;
+  /** A buried stargazer trembles for this long, then snaps straight up this far at this speed. */
+  stargazerWindup: number;
+  stargazerReach: number;
+  stargazerSpeed: number;
+  stargazerRest: number;
+  stargazerDamage: number;
+
   // --- World (seen from the side) ---
   /** Greatest depth of the ocean: the surface is at y = 0 and the deepest seabed at this depth (units). */
   depth: number;
@@ -162,9 +215,11 @@ export const DEFAULT_HUNT: Readonly<HuntConfig> = {
   schoolRadius: 70,
   preyFood: 1,
   species: [
-    { kind: 'sardine', weight: 5, length: [0.16, 0.22], school: [10, 18], food: 1, flee: 1 },
-    { kind: 'striped', weight: 3, length: [0.26, 0.34], school: [4, 8], food: 2, flee: 1.1 },
-    { kind: 'tang', weight: 2, length: [0.22, 0.28], school: [3, 6], food: 2, flee: 1.15 },
+    { kind: 'sardine', weight: 5, length: [0.22, 0.29], school: [10, 18], food: 1, flee: 1 },
+    { kind: 'striped', weight: 3, length: [0.34, 0.44], school: [4, 8], food: 2, flee: 1.1 },
+    { kind: 'tang', weight: 2, length: [0.3, 0.38], school: [3, 6], food: 2, flee: 1.15 },
+    { kind: 'grouper', weight: 1, length: [0.95, 1.15], school: [1, 1], food: 6, flee: 0.72, minStep: 2, cruise: 0.5, low: true },
+    { kind: 'seahorse', weight: 1, length: [0.42, 0.52], school: [1, 2], food: 3, flee: 0.3, heal: 0.3, cruise: 0.15, low: true },
   ],
 
   crabCount: 8,
@@ -188,6 +243,38 @@ export const DEFAULT_HUNT: Readonly<HuntConfig> = {
   lungeTime: 0.5,
   predatorRest: 1.8,
   predatorSated: 5,
+
+  sharkFromStep: 2,
+  sharkMax: 2,
+  sharkSize: [2.5, 3.1],
+  sharkSight: 1100,
+  sharkSpeed: 470,
+  sharkTurnRate: 1.7,
+  sharkStamina: 9,
+  sharkTired: 5,
+  sharkDamage: 0.5,
+
+  eelDenSpacing: 1300,
+  eelDenChance: 0.65,
+  eelPeek: 75,
+  eelReach: 330,
+  eelWindup: 0.4,
+  eelJabSpeed: 1900,
+  eelRest: 2.2,
+  eelDamage: 0.3,
+
+  bottomCounts: { shrimp: 9, flatfish: 3, snail: 4, starfish: 4, urchin: 5, stargazer: 2 },
+  bottomSize: { shrimp: [0.3, 0.4], flatfish: [0.75, 0.95], snail: [0.36, 0.5], starfish: [0.36, 0.55], urchin: [0.42, 0.66], stargazer: [0.9, 1.15] },
+  shrimpFlickRange: 170,
+  shrimpFood: 1,
+  flatfishWakeRange: 140,
+  flatfishFood: 3,
+  urchinDamage: 0.15,
+  stargazerWindup: 0.5,
+  stargazerReach: 190,
+  stargazerSpeed: 900,
+  stargazerRest: 4,
+  stargazerDamage: 0.3,
 
   depth: 3000,
   seabedRelief: 700,

@@ -1,4 +1,5 @@
 import { DEFAULT_HUNT, type HuntConfig, type PreyKind, type PreySpecies } from './HuntConfig.js';
+import { Seabed, distToFish } from './HuntSeabed.js';
 
 /**
  * HUNT's rules, with no drawing code so they can be tested. The player's fish is steered by the
@@ -28,6 +29,10 @@ export interface Prey {
   kind: PreyKind;
   /** Food for eating it. */
   food: number;
+  /** Too big to eat before this step. */
+  minStep: number;
+  /** Health for eating it. */
+  heal: number;
   id: number;
   x: number;
   y: number;
@@ -67,12 +72,19 @@ interface School {
   x: number;
   y: number;
   angle: number;
+  cruise: number;
+  low: boolean;
 }
 
 export type PredatorState = 'patrol' | 'stalk' | 'windup' | 'lunge' | 'rest' | 'sated';
 
+export type PredatorSpecies = 'hunter' | 'shark';
+
 export interface Predator {
   id: number;
+  species: PredatorSpecies;
+  /** Sharks: seconds of chasing left before it tires. */
+  stamina: number;
   x: number;
   y: number;
   heading: number;
@@ -142,6 +154,8 @@ export class HuntSim {
   prey: Prey[] = [];
   predators: Predator[] = [];
   crabs: Crab[] = [];
+  /** Eels in their dens and the small life on the seabed. */
+  readonly seabed: Seabed;
   time = 0;
   /** Half the screen diagonal and half its width, in screen units; spawning happens beyond the screen. */
   viewHalfDiag = 1000;
@@ -165,10 +179,25 @@ export class HuntSim {
   private schools: School[] = [];
   private events: HuntEvent[] = [];
   private topAnnounced = false;
+  private seabedFresh = true;
 
   constructor(seed = 1, config: Partial<HuntConfig> = {}) {
     this.config = { ...DEFAULT_HUNT, ...config };
     this.rng = mulberry32(seed);
+    const sim = this;
+    this.seabed = new Seabed({
+      config: this.config,
+      get scale() {
+        return sim.scale;
+      },
+      floorAt: (x) => sim.floorAt(x),
+      rng: () => sim.rng(),
+      newId: () => sim.nextId++,
+      offscreenX: () => sim.ringPoint().x,
+      hurt: (amount) => sim.hurt(amount),
+      eat: (food, x, y) => sim.gainFood(food, x, y, false),
+      tell: (type, x, y) => sim.events.push({ type, x, y }),
+    });
   }
 
   /** Number of evolution steps above the first (the top step). */
@@ -266,10 +295,12 @@ export class HuntSim {
     this.prey = [];
     this.predators = [];
     this.crabs = [];
+    this.seabed.clear();
     this.schools = [];
     this.events = [];
     this.time = 0;
     this.topAnnounced = false;
+    this.seabedFresh = true;
     this.burstVx = 0;
     this.burstVy = 0;
     this.burstCooldown = 0;
@@ -316,6 +347,10 @@ export class HuntSim {
     this.updatePrey(dt, fish);
     this.updatePredators(dt, fish);
     this.updateCrabs(dt, fish);
+    const airborne = this.isAirborne(fish);
+    const far = (this.config.despawnFactor * this.viewHalfW * this.scale) / Math.max(0.2, this.viewZoom);
+    this.seabed.update(dt, { x: fish.x, y: fish.y, vx: fish.vx, vy: fish.vy, heading: fish.heading, length: this.fishLength, vulnerable: !airborne && this.recovery <= 0, airborne }, far * 0.95, this.seabedFresh);
+    this.seabedFresh = false;
     this.eatPrey(fish);
   }
 
@@ -324,6 +359,11 @@ export class HuntSim {
   private predatorTarget(): number {
     const c = this.config;
     return Math.min(c.predatorMax, Math.floor(c.predatorBase + c.predatorPerStep * this.step));
+  }
+
+  private sharkTarget(): number {
+    const c = this.config;
+    return this.step < c.sharkFromStep ? 0 : Math.min(c.sharkMax, 1 + Math.floor((this.step - c.sharkFromStep) / 2));
   }
 
   private ringPoint(): { x: number; y: number } {
@@ -351,7 +391,10 @@ export class HuntSim {
     let guard = 0;
     while (alive < c.preyCount && guard++ < 40) alive += this.spawnSchool(first && this.schools.length < 3);
     guard = 0;
-    while (this.predators.length < this.predatorTarget() && guard++ < 10) this.spawnPredator();
+    const count = (s: PredatorSpecies): number => this.predators.filter((q) => q.species === s).length;
+    while (count('hunter') < this.predatorTarget() && guard++ < 10) this.spawnPredator();
+    guard = 0;
+    while (count('shark') < this.sharkTarget() && guard++ < 10) this.spawnPredator(undefined, undefined, 'shark');
     guard = 0;
     while (this.crabs.filter((k) => !k.eaten).length < c.crabCount && guard++ < 20) this.spawnCrab(first);
   }
@@ -420,7 +463,8 @@ export class HuntSim {
           return { x, y: this.clampBand(x, this.fishY + Math.sin(a) * r) };
         })()
       : this.ringPoint();
-    const school: School = { id: this.nextId++, x: at.x, y: at.y, angle: this.rng() * Math.PI * 2 };
+    if (sp.low && !nearby) at.y = this.bottomAt(at.x) - 350 * this.scale * this.rng();
+    const school: School = { id: this.nextId++, x: at.x, y: at.y, angle: this.rng() * Math.PI * 2, cruise: sp.cruise ?? 1, low: !!sp.low };
     this.schools.push(school);
     const [lo, hi] = sp.school;
     const n = lo + Math.floor(this.rng() * (hi - lo + 1));
@@ -433,6 +477,8 @@ export class HuntSim {
       this.prey.push({
         kind: sp.kind,
         food: sp.food,
+        minStep: sp.minStep ?? 0,
+        heal: sp.heal ?? c.eatHeal,
         id: this.nextId++,
         x: at.x + Math.cos(a) * r,
         y: at.y + Math.sin(a) * r,
@@ -451,12 +497,14 @@ export class HuntSim {
   }
 
   /** Add a predator (beyond the screen unless a position is given). */
-  spawnPredator(x?: number, y?: number): Predator {
+  spawnPredator(x?: number, y?: number, species: PredatorSpecies = 'hunter'): Predator {
     const c = this.config;
     const at = x !== undefined && y !== undefined ? { x, y } : this.ringPoint();
-    const [lo, hi] = c.predatorSize;
+    const [lo, hi] = species === 'shark' ? c.sharkSize : c.predatorSize;
     const p: Predator = {
       id: this.nextId++,
+      species,
+      stamina: c.sharkStamina,
       x: at.x,
       y: at.y,
       heading: this.rng() * Math.PI * 2,
@@ -477,8 +525,8 @@ export class HuntSim {
   // --- Prey ------------------------------------------------------------------------------------
 
   private updateSchools(dt: number): void {
-    const sp = this.config.schoolSpeed * this.scale;
     for (const s of this.schools) {
+      const sp = this.config.schoolSpeed * this.scale * s.cruise;
       s.angle += (this.rng() - 0.5) * 2 * 0.8 * Math.sqrt(dt);
       // The school's centre follows its members a little, so a scattered school regroups where its fish are.
       const members = this.prey.filter((p) => p.school === s.id && !p.eaten);
@@ -497,7 +545,8 @@ export class HuntSim {
       }
       // Keep the school in the water: turn back toward level swimming near the surface or the seabed.
       const room = this.config.schoolRadius * this.scale * 1.5;
-      if ((s.y < this.bandTop + room && Math.sin(s.angle) < 0) || (s.y > this.bottomAt(s.x) - room && Math.sin(s.angle) > 0)) s.angle = -s.angle;
+      const top = s.low ? Math.max(this.bandTop, this.bottomAt(s.x) - 500 * this.scale) : this.bandTop;
+      if ((s.y < top + room && Math.sin(s.angle) < 0) || (s.y > this.bottomAt(s.x) - room && Math.sin(s.angle) > 0)) s.angle = -s.angle;
       s.x += Math.cos(s.angle) * sp * dt;
       s.y = this.clampBand(s.x, s.y + Math.sin(s.angle) * sp * dt);
     }
@@ -536,7 +585,7 @@ export class HuntSim {
         if (!s) continue;
         const tx = s.x + p.slotX - p.x;
         const ty = s.y + p.slotY - p.y;
-        const cruise = c.schoolSpeed * this.scale;
+        const cruise = c.schoolSpeed * this.scale * s.cruise;
         wantX = Math.cos(s.angle) * cruise + tx * 2.2;
         wantY = Math.sin(s.angle) * cruise + ty * 2.2;
       }
@@ -568,30 +617,30 @@ export class HuntSim {
     const m = this.mouth(fish);
     const bite = this.fishLength * 0.16;
     for (const p of this.prey) {
-      if (p.eaten) continue;
+      if (p.eaten || this.step < p.minStep) continue;
       if (Math.hypot(p.x - m.x, p.y - m.y) > bite + p.length * 0.3) continue;
       p.eaten = true;
-      this.gainFood(p.food, p.x, p.y, fish, false);
+      this.gainFood(p.food, p.x, p.y, false, p.heal);
     }
     for (const k of this.crabs) {
       if (k.eaten) continue;
       if (Math.hypot(k.x - m.x, k.y - m.y) > bite + k.size * 0.4) continue;
       k.eaten = true;
-      this.gainFood(this.config.crabFood, k.x, k.y, fish, true);
+      this.gainFood(this.config.crabFood, k.x, k.y, true);
     }
   }
 
   /** Eating gives food toward the next step (and a little health); enough food evolves the fish. */
-  private gainFood(amount: number, x: number, y: number, fish: FishInput, crab: boolean): void {
+  private gainFood(amount: number, x: number, y: number, crab: boolean, heal = this.config.eatHeal): void {
     const c = this.config;
-    this.health = Math.min(1, this.health + c.eatHeal);
+    this.health = Math.min(1, this.health + heal);
     this.events.push({ type: 'eat', x, y, food: amount, crab });
     if (this.step >= this.topStep) return;
     this.food += amount;
     if (this.food < this.foodNeeded) return;
     this.food -= this.foodNeeded;
     this.step++;
-    this.events.push({ type: 'evolve', x: fish.x, y: fish.y, step: this.step });
+    this.events.push({ type: 'evolve', x: this.fishX, y: this.fishY, step: this.step });
     if (this.step === c.burstUnlockStep) this.events.push({ type: 'unlock', ability: 'burst' });
     if (this.step >= this.topStep) {
       this.food = 0;
@@ -613,7 +662,9 @@ export class HuntSim {
       q.timer = Math.max(0, q.timer - dt);
       let wantHeading = q.heading;
       let wantSpeed = c.predatorPatrolSpeed * sc;
-      let turnRate = c.predatorTurnRate;
+      const shark = q.species === 'shark';
+      let turnRate = shark ? c.sharkTurnRate : c.predatorTurnRate;
+      const sight = (shark ? c.sharkSight : c.predatorSight) * sc;
 
       switch (q.state) {
         case 'patrol':
@@ -621,12 +672,19 @@ export class HuntSim {
           // Patrol mostly level, the way big fish cruise.
           q.wanderAngle = Math.atan2(Math.sin(q.wanderAngle) * 0.5, Math.cos(q.wanderAngle));
           wantHeading = q.wanderAngle;
-          if (dist < c.predatorSight * sc && this.recovery <= 0) q.state = 'stalk';
+          if (shark) q.stamina = Math.min(c.sharkStamina, q.stamina + dt * 3);
+          if (dist < sight && this.recovery <= 0) q.state = 'stalk';
           break;
         case 'stalk':
           wantHeading = toFish;
-          wantSpeed = c.predatorStalkSpeed * sc;
-          if (dist > c.predatorSight * sc * 1.4 || this.recovery > 0) q.state = 'patrol';
+          wantSpeed = (shark ? c.sharkSpeed : c.predatorStalkSpeed) * sc;
+          if (shark) q.stamina -= dt;
+          if (shark && q.stamina <= 0) {
+            // Worn out: it turns away and leaves you alone for a while.
+            q.state = 'sated';
+            q.timer = c.sharkTired;
+            q.stamina = c.sharkStamina;
+          } else if (dist > sight * 1.4 || this.recovery > 0) q.state = 'patrol';
           else if (dist < c.lungeRange * sc + q.length * 0.3 && Math.abs(wrapAngle(toFish - q.heading)) < 0.6) {
             q.state = 'windup';
             q.timer = c.lungeWindup;
@@ -689,30 +747,24 @@ export class HuntSim {
   private checkBite(q: Predator, fish: FishInput): void {
     if (q.state === 'sated' || this.recovery > 0 || this.isAirborne(fish)) return;
     const L = this.fishLength;
-    const bx = fish.x - Math.cos(fish.heading) * L * 0.35;
-    const by = fish.y - Math.sin(fish.heading) * L * 0.35;
-    // Distance from the jaw to the segment between the fish's head and its middle.
-    const sx = bx - fish.x;
-    const sy = by - fish.y;
-    const len2 = sx * sx + sy * sy || 1;
-    const t = Math.max(0, Math.min(1, ((q.x - fish.x) * sx + (q.y - fish.y) * sy) / len2));
-    const d = Math.hypot(q.x - (fish.x + sx * t), q.y - (fish.y + sy * t));
-    if (d > L * 0.14 + q.length * 0.08) return;
-
-    this.health -= this.config.biteDamage;
-    this.sinceBite = 0;
+    if (distToFish(fish, L, q.x, q.y) > L * 0.14 + q.length * 0.08) return;
     q.state = 'sated';
     q.timer = this.config.predatorSated;
     q.speed *= 0.3;
-    if (this.health > 0) {
-      this.events.push({ type: 'bite', x: fish.x, y: fish.y, health: this.health });
-      return;
-    }
-    this.regress(fish);
+    this.hurt(q.species === 'shark' ? this.config.sharkDamage : this.config.biteDamage);
+  }
+
+  /** Anything that bites or pricks the fish comes through here. Out of health: lose one step. */
+  private hurt(amount: number): void {
+    if (this.recovery > 0) return;
+    this.health -= amount;
+    this.sinceBite = 0;
+    if (this.health > 0) this.events.push({ type: 'bite', x: this.fishX, y: this.fishY, health: this.health });
+    else this.regress();
   }
 
   /** Lose ONE evolution step (never more), then a recovery window. */
-  private regress(fish: FishInput): void {
+  private regress(): void {
     const c = this.config;
     if (this.step > 0) {
       this.step--;
@@ -730,6 +782,7 @@ export class HuntSim {
         q.timer = c.recoveryTime * 0.6;
       }
     }
-    this.events.push({ type: 'regress', x: fish.x, y: fish.y, step: this.step });
+    this.seabed.calm(c.recoveryTime * 0.6);
+    this.events.push({ type: 'regress', x: this.fishX, y: this.fishY, step: this.step });
   }
 }

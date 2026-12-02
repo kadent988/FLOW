@@ -55,7 +55,8 @@ export class FishBody {
   /** +1 when the fish faces right, -1 when it faces left (decides which side is its back). */
   private facing = 1;
 
-  constructor(x: number, y: number, heading: number, length: number) {
+  /** `maxBend`: how far each joint may bend (radians); big fish are stiffer. */
+  constructor(x: number, y: number, heading: number, length: number, private maxBend = MAX_BEND) {
     this.reset(x, y, heading, length);
   }
 
@@ -80,8 +81,8 @@ export class FishBody {
       if (Math.hypot(prev.x - cur.x, prev.y - cur.y) < 1e-6) dir = ref;
       // Limit the bend so the body cannot fold back on itself.
       const bend = wrap(dir - ref);
-      if (bend > MAX_BEND) dir = ref + MAX_BEND;
-      else if (bend < -MAX_BEND) dir = ref - MAX_BEND;
+      if (bend > this.maxBend) dir = ref + this.maxBend;
+      else if (bend < -this.maxBend) dir = ref - this.maxBend;
       cur.x = prev.x - Math.cos(dir) * seg;
       cur.y = prev.y - Math.sin(dir) * seg;
       ref = dir;

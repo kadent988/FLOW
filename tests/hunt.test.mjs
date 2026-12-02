@@ -7,7 +7,8 @@ import { HuntSim } from '../dist/stages/hunt/HuntSim.js';
 const Y = 600;
 const FISH = { x: 0, y: Y, vx: 0, vy: 0, speedNorm: 0, heading: 0 };
 /** No prey or predators appear on their own; tests place them by hand. */
-const QUIET = { preyCount: 0, predatorBase: 0, predatorPerStep: 0 };
+const NOTHING = { shrimp: 0, flatfish: 0, snail: 0, starfish: 0, urchin: 0, stargazer: 0 };
+const QUIET = { preyCount: 0, predatorBase: 0, predatorPerStep: 0, sharkMax: 0, eelDenChance: 0, bottomCounts: NOTHING };
 
 function makeSim(config = {}, seed = 1) {
   const s = new HuntSim(seed, { ...QUIET, ...config });

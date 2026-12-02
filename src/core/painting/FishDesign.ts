@@ -17,6 +17,8 @@ import { PAINT, BRIGHTS, DARKS, mix, type PaintName, type Rgb } from './Palette.
 import { Rng, mixSeed, noise1 } from './Random.js';
 
 export type FishRole = 'player' | 'prey' | 'predator';
+/** Special body plans; 'fish' is the general one. */
+export type FishForm = 'fish' | 'shark' | 'eel' | 'grouper';
 export type TailShape = 'fork' | 'fan' | 'lunate' | 'round' | 'rag';
 export type PatternKind = 'none' | 'split' | 'stripes' | 'chevrons' | 'dots' | 'blotches' | 'band';
 
@@ -54,6 +56,7 @@ export interface TailLobe {
 
 export interface FishDesign {
   role: FishRole;
+  form: FishForm;
   /** The species seed. */
   seed: number;
   /** Seed for the small, per-individual things: wobble of edges, where stripes/dots land. */
@@ -115,7 +118,7 @@ function paint(name: PaintName): Rgb {
 }
 
 /** Make a species design from a seed. The role sets the range of shapes and colours. */
-export function designSpecies(seed: number, role: FishRole): FishDesign {
+export function designSpecies(seed: number, role: FishRole, form: FishForm = 'fish'): FishDesign {
   const r = new Rng(mixSeed(seed, role === 'player' ? 11 : role === 'prey' ? 22 : 33));
   const predator = role === 'predator';
   const baseName = predator ? r.pick(DARKS) : r.pick(BRIGHTS);
@@ -134,8 +137,9 @@ export function designSpecies(seed: number, role: FishRole): FishDesign {
   const tail: TailShape = predator ? q.pick<TailShape>(['lunate', 'fork']) : q.pick(TAILS);
   const tailLen = q.range(0.13, 0.26);
   const span = q.range(0.09, 0.16) * (predator ? 1.3 : 0.8 + depth);
-  return {
+  const design: FishDesign = {
     role,
+    form: 'fish',
     seed,
     detailSeed: mixSeed(seed, 7),
     shapeSeed,
@@ -169,6 +173,122 @@ export function designSpecies(seed: number, role: FishRole): FishDesign {
     eye: predator ? q.range(0.02, 0.026) : q.range(0.0085, 0.0125),
     strokes,
   };
+  return form === 'fish' ? design : reform(design, form, new Rng(mixSeed(shapeSeed, form.length, form.charCodeAt(0))));
+}
+
+/** Turn a general design into one of the special body plans, still varied by its seed. */
+function reform(d: FishDesign, form: FishForm, q: Rng): FishDesign {
+  const heights = (n: number, h: number): number[] => Array.from({ length: n }, () => h * q.range(0.55, 1.15));
+  switch (form) {
+    case 'shark': {
+      const depth = q.range(0.17, 0.21);
+      const x0 = q.range(0.5, 0.55);
+      return {
+        ...d,
+        form,
+        depth,
+        peak: q.range(0.54, 0.62),
+        snout: q.range(0.62, 0.78),
+        backBias: q.range(1.15, 1.35),
+        stalk: depth * q.range(0.16, 0.2),
+        tail: 'lunate',
+        tailLen: q.range(0.18, 0.21),
+        // The upper half of the tail is much longer than the lower.
+        lobes: [
+          { tip: 0, span: q.range(0.19, 0.23), bulge: 0.1, ragged: [q.range(-0.02, 0.08), q.range(0.0, 0.06)] },
+          { tip: q.range(0.3, 0.42), span: q.range(0.085, 0.11), bulge: 0.1, ragged: [0.02] },
+        ],
+        notch: [q.range(0.55, 0.65), 0.01],
+        back: swelling(q, 0.07),
+        belly: swelling(q, 0.07),
+        bow: q.wobble() * 0.012,
+        fins: [
+          { side: -1, x0, x1: x0 + q.range(0.13, 0.16), heights: [q.range(0.14, 0.17), q.range(0.04, 0.06)], lean: 0.035, sharp: true },
+          { side: -1, x0: 0.27, x1: 0.32, heights: [q.range(0.025, 0.035)], lean: 0.03, sharp: true },
+          { side: 1, x0: 0.33, x1: 0.4, heights: [q.range(0.04, 0.055)], lean: 0.04, sharp: true },
+        ],
+        pectoral: q.range(0.17, 0.2),
+        pectoralAngle: q.range(-0.95, -0.7),
+        jaw: q.range(0.115, 0.135),
+        underbite: q.range(0.035, 0.05),
+        gape: 0.006,
+        wobble: 0.012,
+        base: paint(q.pick<PaintName>(['slate', 'cobalt', 'teal', 'plum'])),
+        fin: paint(q.pick<PaintName>(['slate', 'cobalt', 'teal', 'plum'])),
+        bellyColor: paint('cream'),
+        pattern: q.pick<PatternKind>(['none', 'stripes', 'dots']),
+        patternCount: q.int(3, 5),
+        eye: 0.0125,
+      };
+    }
+    case 'eel': {
+      const depth = q.range(0.055, 0.07);
+      return {
+        ...d,
+        form,
+        depth,
+        peak: q.range(0.78, 0.84),
+        snout: q.range(0.4, 0.6),
+        backBias: 1.1,
+        stalk: depth * 0.45,
+        tail: 'round',
+        tailLen: 0.05,
+        lobes: [{ tip: 0.2, span: 0.016, bulge: 0.2, ragged: [0.02] }, { tip: 0.1, span: 0.012, bulge: 0.2, ragged: [0.02] }],
+        notch: [0.02, 0],
+        back: swelling(q, 0.1),
+        belly: swelling(q, 0.1),
+        bow: 0,
+        // One ragged ribbon of a fin along the whole back.
+        fins: [
+          { side: -1, x0: 0.06, x1: 0.8, heights: heights(16, 0.02), lean: 0.02, sharp: true },
+          { side: 1, x0: 0.06, x1: 0.5, heights: heights(9, 0.012), lean: 0.02, sharp: false },
+        ],
+        pectoral: 0.022,
+        pectoralAngle: -0.4,
+        jaw: q.range(0.07, 0.08),
+        underbite: q.range(0.004, 0.01),
+        gape: 0.004,
+        wobble: 0.03,
+        base: paint(q.pick<PaintName>(['moss', 'plum', 'teal', 'ink', 'green'])),
+        bellyColor: null,
+        pattern: q.pick<PatternKind>(['dots', 'chevrons', 'blotches']),
+        patternCount: q.int(8, 12),
+        eye: 0.0075,
+      };
+    }
+    default: {
+      const tail = q.pick<TailShape>(['round', 'fan']);
+      return {
+        ...d,
+        form,
+        depth: q.range(0.36, 0.44),
+        peak: q.range(0.58, 0.66),
+        snout: q.range(0.1, 0.3),
+        backBias: q.range(0.95, 1.15),
+        stalk: q.range(0.11, 0.14),
+        tail,
+        tailLen: q.range(0.16, 0.19),
+        lobes: [makeLobe(q, tail, 0.12), makeLobe(q, tail, 0.12)],
+        notch: [q.range(0, 0.06), 0],
+        bow: -q.range(0, 0.02),
+        // A long spiny crest, then a soft lobe; a heavy jaw that juts out below.
+        fins: [
+          { side: -1, x0: 0.44, x1: 0.8, heights: heights(q.int(6, 8), 0.065), lean: 0.02, sharp: true },
+          { side: -1, x0: 0.28, x1: 0.45, heights: heights(2, 0.08), lean: 0.03, sharp: false },
+          { side: 1, x0: 0.29, x1: 0.42, heights: heights(2, 0.075), lean: 0.03, sharp: false },
+        ],
+        pectoral: q.range(0.13, 0.16),
+        pectoralAngle: q.range(-0.5, -0.1),
+        jaw: 0.075,
+        underbite: -q.range(0.012, 0.025),
+        gape: 0.01,
+        base: paint(q.pick<PaintName>(['moss', 'vermilion', 'green', 'cobalt', 'rose', 'orange'])),
+        pattern: q.pick<PatternKind>(['chevrons', 'blotches', 'dots']),
+        patternCount: q.int(5, 8),
+        eye: 0.011,
+      };
+    }
+  }
 }
 
 /** Seven swellings from tail to snout; one is pushed further to give a hump, a dip or a paunch. */
@@ -253,7 +373,7 @@ export function individual(d: FishDesign, seed: number, amount = 1): FishDesign 
  * silhouette alone, so this changes the outline and none of the colours.
  */
 export function striking(d: FishDesign): FishDesign {
-  return { ...d, gape: 0.07, fins: d.fins.map((f) => ({ ...f, heights: f.heights.map((h) => h * (f.side < 0 ? 1.35 : 1.2)) })) };
+  return { ...d, gape: Math.min(0.07, d.jaw * 0.55), fins: d.fins.map((f) => ({ ...f, heights: f.heights.map((h) => h * (f.side < 0 ? 1.35 : 1.2)) })) };
 }
 
 /** Half the body height at x (0 at the snout), before any bumps. */
@@ -325,7 +445,7 @@ export function bodyOutline(d: FishDesign, n = 34): Pt[] {
 
 /** Teeth along both jaws: uneven points. Only for fish with a real mouth. */
 export function teeth(d: FishDesign): Pt[][] {
-  if (d.jaw < 0.1) return [];
+  if (d.role !== 'predator') return [];
   const r = new Rng(mixSeed(d.shapeSeed, 71));
   const out: Pt[][] = [];
   const c = mouthCorner(d);
@@ -337,7 +457,7 @@ export function teeth(d: FishDesign): Pt[][] {
       const w = r.range(0.05, 0.085);
       const a = at(t - w);
       const b = at(Math.min(1, t + w));
-      const len = Math.min(0.022, 0.003 + d.gape * r.range(0.25, 0.5));
+      const len = Math.min(0.022, 0.003 + d.gape * r.range(0.25, 0.5)) * Math.min(1, d.jaw / 0.11);
       out.push([{ ...a, sharp: true }, { x: (a.x + b.x) / 2 - 0.003, y: (a.y + b.y) / 2 - side * len, sharp: true }, { ...b, sharp: true }]);
     }
   }

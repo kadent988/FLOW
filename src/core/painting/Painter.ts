@@ -20,7 +20,7 @@ export interface Texture {
   res: number;
 }
 
-function makeTexture(w: number, h: number, res: number): { tex: Texture; ctx: CanvasRenderingContext2D } {
+export function makeTexture(w: number, h: number, res: number): { tex: Texture; ctx: CanvasRenderingContext2D } {
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.ceil(w * res));
   canvas.height = Math.max(1, Math.ceil(h * res));
@@ -39,7 +39,7 @@ let grainCanvas: HTMLCanvasElement | null = null;
 const grainPatterns = new WeakMap<CanvasRenderingContext2D, CanvasPattern | null>();
 
 /** A small tile of light and dark specks and fibres, made once. */
-function grainTile(): HTMLCanvasElement {
+export function grainTile(): HTMLCanvasElement {
   if (grainCanvas) return grainCanvas;
   const size = 160;
   const c = document.createElement('canvas');
@@ -167,10 +167,10 @@ export function layeredFill(ctx: CanvasRenderingContext2D, pts: Pt[], color: Rgb
 }
 
 /** Grain on healthy paint (worn paint has more). */
-const GRAIN = 0.6;
+export const GRAIN = 0.6;
 
 /** Solid paint: one opaque pass and a second one not quite in register. */
-function solid(ctx: CanvasRenderingContext2D, pts: Pt[], color: Rgb, seed: number, unit: number): void {
+export function solid(ctx: CanvasRenderingContext2D, pts: Pt[], color: Rgb, seed: number, unit: number): void {
   const r = new Rng(seed);
   ctx.fillStyle = rgba(color, 1);
   ctx.beginPath();
@@ -183,7 +183,7 @@ function solid(ctx: CanvasRenderingContext2D, pts: Pt[], color: Rgb, seed: numbe
 }
 
 /** A pulled ribbon of paint, thick in the middle and wandering in width. */
-function pull(ctx: CanvasRenderingContext2D, line: Pt[], half: number, color: Rgb, seed: number, alpha = 1): void {
+export function pull(ctx: CanvasRenderingContext2D, line: Pt[], half: number, color: Rgb, seed: number, alpha = 1): void {
   const n = line.length - 1;
   ctx.fillStyle = rgba(color, alpha);
   ctx.beginPath();
@@ -352,6 +352,14 @@ export function paintFish(design: FishDesign, opts: FishPaintOptions = {}): Text
     ctx.restore();
   }
   if (worn) dryEdge(ctx, body, c(d.base), W * 0.006, seed + 5);
+
+  if (d.form === 'shark') {
+    // Gill slits.
+    for (let i = 0; i < 4; i++) {
+      const at = 0.66 + i * 0.026;
+      pull(ctx, [0.3, 0.42, 0.54, 0.64].map((k) => { const g = inside(at, k); return { x: g.x - Math.abs(k - 0.47) * W * 0.03, y: g.y }; }), W * 0.0026, richShade(c(d.base), 0.75), seed + 200 + i, 0.9);
+    }
+  }
 
   // Teeth, for fish that have a real mouth: pale, so an open mouth shows against any water.
   for (const t of teeth(d)) {
