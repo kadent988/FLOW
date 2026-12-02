@@ -588,7 +588,7 @@ test('nutrients come in clusters rather than spread evenly', () => {
   for (const a of s.nutrients) {
     if (s.nutrients.some((b) => b !== a && Math.hypot(a.x - b.x, a.y - b.y) < 80)) near++;
   }
-  assert.ok(near / s.nutrients.length > 0.85, `only ${near} of ${s.nutrients.length} nutrients have a close neighbour`);
+  assert.ok(near / s.nutrients.length > 0.6, `only ${near} of ${s.nutrients.length} nutrients have a close neighbour`);
 });
 
 test('every new game has a cluster of nutrients close to the start', () => {
@@ -599,26 +599,57 @@ test('every new game has a cluster of nutrients close to the start', () => {
   }
 });
 
-test('eaten nutrients regrow, and only inside clusters', () => {
-  const s = makeSim({ ...WITH_NUTRIENTS, nutrientRespawn: 0.05 }, 5);
+test('nothing regrows where the player can see it', () => {
+  const s = makeSim({ ...WITH_NUTRIENTS, nutrientRespawn: 0.02 }, 5);
   run(s, 0.2);
-  // The cluster nearest the start: its nutrients, and its centre.
   const sorted = [...s.nutrients].sort((p, q) => Math.hypot(p.x - 500, p.y - 500) - Math.hypot(q.x - 500, q.y - 500));
-  const first = sorted[0];
-  const cluster = s.nutrients.filter((n) => Math.hypot(n.x - first.x, n.y - first.y) < 120);
-  const cx = cluster.reduce((t, n) => t + n.x, 0) / cluster.length;
-  const cy = cluster.reduce((t, n) => t + n.y, 0) / cluster.length;
-  const inCluster = () => s.nutrients.filter((n) => Math.hypot(n.x - cx, n.y - cy) < 150).length;
-  const nearAnother = (n) => s.nutrients.some((o) => o !== n && Math.hypot(o.x - n.x, o.y - n.y) < 130);
-  const full = inCluster();
-  const before = s.nutrients.length;
-  assert.ok(full >= 3, 'a cluster has several nutrients');
-  // Eat three of them by moving the main cell over each (small hops, so no new chunks load).
-  for (const n of cluster.slice(0, 3)) s.step(1 / 60, { ...MAIN, x: n.x, y: n.y });
-  assert.ok(inCluster() < full, 'some of the cluster was eaten');
-  run(s, 30, { ...MAIN, x: cluster[0].x - 600, y: cluster[0].y });
-  assert.ok(s.nutrients.length >= before - 1, 'the world should refill');
-  assert.ok(s.nutrients.filter(nearAnother).length / s.nutrients.length > 0.85, 'regrown nutrients stay in clusters');
+  // Eat the three nutrients nearest the start, one after the other, by moving the main cell over them.
+  for (const n of sorted.slice(0, 3)) s.step(1 / 60, { ...MAIN, x: n.x, y: n.y });
+  const visibleR = (1.6 * s.viewHalfDiag) / s.viewZoom;
+  const countOnScreen = () => s.nutrients.filter((n) => Math.hypot(n.x - 500, n.y - 500) < visibleR * 0.9).length;
+  run(s, 1, { ...MAIN, x: sorted[2].x, y: sorted[2].y });
+  const eatenCount = countOnScreen();
+  run(s, 60, { ...MAIN, x: sorted[2].x, y: sorted[2].y });
+  assert.ok(countOnScreen() <= eatenCount, `${eatenCount} nutrients on screen after eating, ${countOnScreen()} a minute later`);
+});
+
+test('chunks away from the player still regrow, only inside clusters or as lone nutrients', () => {
+  const s = makeSim({ ...WITH_NUTRIENTS, nutrientRespawn: 0.02 }, 5);
+  run(s, 0.2);
+  const visibleR = (1.6 * s.viewHalfDiag) / s.viewZoom;
+  const gap = (chunk) => {
+    const x0 = chunk.cx * s.chunkPx;
+    const y0 = chunk.cy * s.chunkPx;
+    return Math.hypot(Math.max(x0 - 500, 0, 500 - (x0 + s.chunkPx)), Math.max(y0 - 500, 0, 500 - (y0 + s.chunkPx)));
+  };
+  const far = [...s.chunks.entries()].filter(([, c]) => gap(c) > visibleR * 1.05 && c.target >= 1);
+  assert.ok(far.length > 0, 'there are chunks outside the visible area');
+  const [key, chunk] = far[0];
+  // Empty the chunk, as if it had been eaten.
+  s.nutrients = s.nutrients.filter((n) => n.chunk !== key);
+  chunk.count = 0;
+  run(s, 60);
+  assert.ok(chunk.count >= 1, 'the far chunk should refill');
+  for (const n of s.nutrients.filter((q) => q.chunk === key)) {
+    assert.ok(chunk.centers.some((c) => Math.hypot(n.x - c.x, n.y - c.y) <= c.spread * 1.01 + 1), 'regrown inside a cluster or the chunk');
+  }
+});
+
+test('chunks that load as you travel are beyond the screen, so new nutrients never pop in on screen', () => {
+  const s = makeWide({ nutrientDensity: 6 });
+  let x = 889;
+  let worst = Infinity;
+  for (let i = 0; i < 600; i++) {
+    x += 12;
+    const before = new Set(s.nutrients);
+    s.step(1 / 60, { ...MAIN, x, y: 500 });
+    for (const n of s.nutrients) {
+      if (before.has(n)) continue;
+      worst = Math.min(worst, Math.abs(n.x - x));
+    }
+  }
+  // The camera can sit up to half a screen ahead of the cell, so half the width plus that is the nearest visible x.
+  assert.ok(worst > 889 * 1.5, `a nutrient appeared ${worst.toFixed(0)} ahead of the cell, inside the view (needs more than ${(889 * 1.5).toFixed(0)})`);
 });
 
 test('the player grows a lot per reorganization', () => {
@@ -719,18 +750,54 @@ test('followers show more kinds of movement: some sway, some lag, some keep circ
   assert.ok(cells.some((c) => Math.abs(c.orbitSpeed) > 0.8 && c.trailMul < 0.2), 'a circler that keeps circling at speed');
 });
 
-test('wherever the player travels, enemies keep appearing around them', () => {
+test('wherever the player travels, enemies keep appearing around them, well before you get there', () => {
   const s = makeSim(WITH_ENEMIES, 12);
   run(s, 10);
-  // Travel a long way (about 40 screens of 1000 units) at high speed, in a straight line.
+  // Travel a long way (about 40 screens) at top speed, in a straight line.
   let x = 500;
   for (let i = 0; i < 60 * 40; i++) {
     x += 16;
     s.step(1 / 60, { ...MAIN, x, vx: 960, speedNorm: 1, heading: 0 });
   }
-  const near = s.enemies.filter((e) => !e.dying && Math.hypot(e.x - x, e.y - 500) < 1500);
+  const inner = Math.max(s.config.spawnDistance, 1.15 * s.viewHalfDiag);
+  const near = s.enemies.filter((e) => !e.dying && Math.hypot(e.x - x, e.y - 500) < inner * s.config.enemyActiveRange);
   const target = s.config.preyBase + s.config.hunterBase;
   assert.ok(near.length >= target * 0.6, `only ${near.length} enemies near the player after travelling (target ${target})`);
+  // Many are already waiting ahead, beyond the edge of the screen.
+  const ahead = near.filter((e) => e.x > x + inner * 0.8);
+  assert.ok(ahead.length >= 15, `only ${ahead.length} enemies waiting ahead`);
+});
+
+test('enemies fill the whole ring around the player, not only its inner edge', () => {
+  const s = makeSim(WITH_ENEMIES, 14);
+  run(s, 40);
+  const inner = Math.max(s.config.spawnDistance, 1.15 * s.viewHalfDiag);
+  const outer = inner * s.config.enemyActiveRange;
+  const dists = s.enemies.filter((e) => !e.dying).map((e) => Math.hypot(e.x - 500, e.y - 500));
+  const far = dists.filter((d) => d > inner + (outer - inner) * 0.5).length;
+  assert.ok(far / dists.length > 0.25, `only ${far} of ${dists.length} enemies are in the outer half of the ring`);
+  assert.ok(Math.max(...dists) < outer * 1.3, 'nothing wanders far beyond the populated area');
+});
+
+test('enemies left far behind are removed', () => {
+  const s = makeSim({ ...QUIET, enemyStartLevel: 99 });
+  s.spawnEnemy('prey', 500 + 30000, 500, 8);
+  s.spawnEnemy('prey', 800, 500, 8);
+  s.step(1 / 60, MAIN);
+  assert.equal(s.enemies.length, 1, 'the distant one is gone, the near one stays');
+});
+
+test('some chunks hold just one or two lone nutrients', () => {
+  const s = makeSim({ nutrientDensity: 5 }, 21);
+  s.viewZoom = 0.25;
+  for (let i = 0; i < 30; i++) s.step(1 / 60, MAIN);
+  const perChunk = new Map();
+  for (const n of s.nutrients) perChunk.set(n.chunk, (perChunk.get(n.chunk) ?? 0) + 1);
+  const counts = [...perChunk.values()];
+  const lone = counts.filter((c) => c <= 2).length;
+  assert.ok(counts.length > 100);
+  assert.ok(lone / counts.length > 0.2, `${lone} of ${counts.length} chunks have 1-2 nutrients`);
+  assert.ok(counts.some((c) => c >= 4), 'clusters still exist');
 });
 
 test('enemies divide by themselves, fairly often', () => {
@@ -934,4 +1001,20 @@ test('larger nutrients are spawned with their size and are easier to reach', () 
   t.step(1 / 60, MAIN);
   assert.equal(t.nutrients.length, 0, 'a large one at the same distance is');
   void s;
+});
+
+test('giants still spawn at later levels, and they are giant relative to the camera zoom', () => {
+  const s = makeSim({ ...WITH_ENEMIES, giantChance: 1, hunterBase: 30, hunterMax: 40, preyBase: 0, preyMax: 0, enemySpawnInterval: 0.05, enemyDivideInterval: [1e9, 1e9], clumpChance: 0 }, 15);
+  s.level = 6;
+  s.enemies = []; // drop any spawned at level 0 before the level was set
+  run(s, 10);
+  const giants = s.enemies.filter((e) => e.kind === 'hunter');
+  assert.ok(giants.length > 5, 'giants spawn at level 6');
+  // On screen (size x zoom) they are as big as level-0 giants: 3.5 to 6 base radii.
+  const zoom = Math.pow(1 / (1 + s.config.levelGrowth * s.tier), s.config.zoomExponent);
+  for (const g of giants) {
+    const onScreen = (g.home * zoom) / s.config.baseRadius;
+    assert.ok(onScreen > 3.3 && onScreen < 6.3, `giant ${onScreen.toFixed(1)} base radii on screen`);
+    assert.equal(g.stage, s.maxStage);
+  }
 });

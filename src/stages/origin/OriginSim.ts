@@ -188,7 +188,7 @@ const GOLDEN_ANGLE = 2.399963;
 const SCREEN_AREA_M = 1.8;
 /** Chunks loaded around the main cell, and around every other cell. */
 const LOAD_RADIUS_MAIN = 2;
-const MAX_LOAD_RADIUS = 13;
+const MAX_LOAD_RADIUS = 14;
 const LOAD_RADIUS_EXTRA = 1;
 
 function chunkKey(cx: number, cy: number): number {
@@ -488,6 +488,11 @@ export class OriginSim {
     return Math.max(1, Math.round(Math.pow(size, 1.5)));
   }
 
+  /** Distance from the main cell (pixels) within which something could be on screen: the camera may sit up to half a screen off the cell. */
+  private viewRadius(): number {
+    return (1.6 * this.viewHalfDiag * this.scale) / Math.max(0.2, this.viewZoom);
+  }
+
   private chunkArea(): number {
     return (this.config.chunkSize * this.config.chunkSize) / 1_000_000;
   }
@@ -512,6 +517,18 @@ export class OriginSim {
     const c = this.config;
     const main = this.cells[0];
     const avoid = this.targetRadius(1) * 3;
+    const isStartChunk = !!main && !this.startClusterDone && this.chunkExpected() > 0 && Math.floor(main.x / this.chunkPx) === cx && Math.floor(main.y / this.chunkPx) === cy;
+    // Some chunks hold just one or two lone nutrients instead of a cluster.
+    if (!isStartChunk && this.chunkExpected() > 0 && rng() < c.sparseChunkChance) {
+      const count = 1 + Math.floor(rng() * 2);
+      for (let i = 0; i < count; i++) {
+        this.nutrients.push({ x: (cx + rng()) * this.chunkPx, y: (cy + rng()) * this.chunkPx, vx: 0, vy: 0, phase: rng() * 6.28, chunk: key, size: this.nutrientSize(rng()) });
+        chunk.count++;
+      }
+      chunk.target = count;
+      chunk.centers = [{ x: (cx + 0.5) * this.chunkPx, y: (cy + 0.5) * this.chunkPx, spread: this.chunkPx * 0.45 }];
+      return;
+    }
     // Nutrients come in clusters: the expected number per chunk is the same as before, but gathered.
     const clusters = this.chunkExpected() / c.clusterSize;
     let n = Math.floor(clusters) + (rng() < clusters - Math.floor(clusters) ? 1 : 0);
@@ -554,7 +571,7 @@ export class OriginSim {
       if (cell.state === 'dying') continue;
       // Zoomed out, more of the world is visible, so load further around the main cell.
       // Load everything that can be on screen (the camera may sit up to about half a screen off the main cell).
-      const r = cell.isMain ? Math.min(MAX_LOAD_RADIUS, Math.max(LOAD_RADIUS_MAIN, Math.ceil((1.6 * this.viewHalfDiag) / Math.max(0.2, this.viewZoom) / this.config.chunkSize))) : LOAD_RADIUS_EXTRA;
+      const r = cell.isMain ? Math.min(MAX_LOAD_RADIUS, Math.max(LOAD_RADIUS_MAIN, Math.ceil((1.6 * this.viewHalfDiag) / Math.max(0.2, this.viewZoom) / this.config.chunkSize) + 1)) : LOAD_RADIUS_EXTRA;
       const cx = Math.floor(cell.x / this.chunkPx);
       const cy = Math.floor(cell.y / this.chunkPx);
       for (let dx = -(r + 1); dx <= r + 1; dx++) {
@@ -585,10 +602,22 @@ export class OriginSim {
     const c = this.config;
     this.updateChunks();
 
-    // Respawn: each loaded chunk refills slowly up to its target.
+    // Respawn: loaded chunks refill slowly up to their target, but never where the player can see
+    // them (nothing appears on screen; nutrients only come in at the start and in the chunks that
+    // load beyond the edge as you travel).
     const interval = c.nutrientRespawn * (SCREEN_AREA_M / this.chunkArea());
+    const m = this.main;
+    const visibleR = this.viewRadius();
     for (const [key, chunk] of this.chunks) {
       if (chunk.count >= chunk.target || chunk.centers.length === 0) {
+        chunk.timer = 0;
+        continue;
+      }
+      const x0 = chunk.cx * this.chunkPx;
+      const y0 = chunk.cy * this.chunkPx;
+      const gapX = Math.max(x0 - m.x, 0, m.x - (x0 + this.chunkPx));
+      const gapY = Math.max(y0 - m.y, 0, m.y - (y0 + this.chunkPx));
+      if (Math.hypot(gapX, gapY) < visibleR) {
         chunk.timer = 0;
         continue;
       }
@@ -809,7 +838,8 @@ export class OriginSim {
     this.mainGrace = Math.max(0, this.mainGrace - dt);
 
     // Spawn up to the target counts, just outside the screen, and drop those left far behind.
-    const despawnR = Math.max(c.despawnDistance * this.scale, (2.6 * this.viewHalfDiag * this.scale) / Math.max(0.2, this.viewZoom));
+    // Enemies left far behind are dropped, a little beyond the area that is kept populated.
+    const despawnR = Math.max(c.despawnDistance * this.scale, this.spawnRadius() * c.enemyActiveRange * 1.25);
     this.enemies = this.enemies.filter((e) => (e.dying ? e.alpha > 0 : Math.hypot(e.x - m.x, e.y - m.y) < despawnR));
     if (interact) {
       // Only enemies near the player count, so wherever you travel the area around you fills up again.
@@ -824,14 +854,14 @@ export class OriginSim {
         // The emptier the area, the faster it refills: several groups at once when it is nearly empty
         // (for example after a long trip at top speed).
         const fullness = (prey + hunters + 1) / (total + 1);
-        const bursts = fullness < 0.5 ? 6 : 1;
+        const bursts = fullness < 0.5 ? 12 : fullness < 0.9 ? 8 : 2;
         for (let i = 0; i < bursts && (prey < target.prey || hunters < target.hunters); i++) {
           const kind: EnemyKind = hunters < target.hunters && (prey >= target.prey || this.rng() < 0.4) ? 'hunter' : 'prey';
           const made = this.spawnGroup(kind, kind === 'prey' ? target.prey - prey : target.hunters - hunters);
           if (kind === 'prey') prey += made;
           else hunters += made;
         }
-        this.enemyTimer = c.enemySpawnInterval * Math.min(1, Math.max(0.2, fullness));
+        this.enemyTimer = c.enemySpawnInterval * Math.min(1, Math.max(0.1, fullness * fullness));
       }
     }
 
@@ -859,13 +889,16 @@ export class OriginSim {
     }
   }
 
-  /** Spawn one enemy, a giant, or a clump of enemies together, in the direction the player is heading (or anywhere). */
   /** How far from the main cell enemies appear: just beyond the corners of the screen, whatever the zoom. */
   private spawnRadius(): number {
     return Math.max(this.config.spawnDistance, (1.15 * this.viewHalfDiag) / Math.max(0.2, this.viewZoom)) * this.scale;
   }
 
-  /** Returns how many enemies it made. */
+  /**
+   * Spawn one enemy, a giant, or a clump of enemies together, somewhere in the ring between the
+   * edge of the screen and the edge of the populated area, preferably in the direction the player
+   * is heading, so there are enemies waiting before you get there. Returns how many it made.
+   */
   private spawnGroup(kind: EnemyKind, deficit: number): number {
     const c = this.config;
     const m = this.main;
@@ -877,14 +910,19 @@ export class OriginSim {
     const heading = Math.atan2(m.vy, m.vx);
     const ahead = speed > 150 * this.scale && this.rng() < 0.6;
     const a = ahead ? heading + (this.rng() - 0.5) * 1.8 : this.rng() * Math.PI * 2;
-    const dist = this.spawnRadius();
+    // Anywhere in the ring (uniform by area), not just right at its inner edge.
+    const inner = this.spawnRadius();
+    const outer = inner * c.enemyActiveRange * 0.95;
+    const dist = Math.sqrt(inner * inner + (outer * outer - inner * inner) * this.rng());
     const cx = m.x + Math.cos(a) * dist;
     const cy = m.y + Math.sin(a) * dist;
 
     if (kind === 'hunter' && this.rng() < c.giantChance) {
       const [lo, hi] = c.giantSize;
-      const giant = this.spawnEnemy('hunter', cx, cy, base * (lo + (hi - lo) * this.rng()));
-      giant.stage = stage;
+      // Giants always use the largest size stage, so they stay giant on screen however far the camera has zoomed out.
+      const giantStage = this.maxStage;
+      const giant = this.spawnEnemy('hunter', cx, cy, this.enemyBaseUnits(giantStage) * (lo + (hi - lo) * this.rng()));
+      giant.stage = giantStage;
       return 1;
     }
     const [lo, hi] = kind === 'prey' ? c.preySize : c.hunterSize;

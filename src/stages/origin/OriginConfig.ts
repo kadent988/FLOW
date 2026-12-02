@@ -24,6 +24,8 @@ export interface OriginConfig {
   nutrientDensity: number;
   /** Nutrients come in clusters of about this many (clusterSize), spread over clusterSpread units around a centre. */
   clusterSize: number;
+  /** Chance that a chunk has just one or two lone nutrients instead of a cluster. */
+  sparseChunkChance: number;
   clusterSpread: number;
   /** Extra nutrients per screen-sized area, per level. */
   nutrientsPerLevel: number;
@@ -185,8 +187,9 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   fuseGrowth: 0.6,
 
   nutrientRadius: 5,
-  nutrientDensity: 6,
+  nutrientDensity: 5,
   clusterSize: 6,
+  sparseChunkChance: 0.35,
   clusterSpread: 55,
   nutrientsPerLevel: 2,
   nutrientRespawn: 1.0,
@@ -195,7 +198,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
 
   divisionCostBase: 6,
   divisionCostPerLevel: 3,
-  maxCells: 16,
+  maxCells: 22, // includes the main cell: 21 duplicates at most
 
   followSpring: 70,
   followCap: 1800,
@@ -235,33 +238,33 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   enemyLevelGrowth: 0,
   enemySpeedPerLevel: 0.3,
   enemyStartLevel: 0,
-  preyBase: 24,
+  preyBase: 100,
   preyPerLevel: 1,
-  preyMax: 40,
+  preyMax: 130,
   preySize: [0.25, 0.85],
   preyWanderSpeed: 45,
   preyFleeSpeed: 260,
   preyFleeRange: 230,
   hunterStartLevel: 0,
-  hunterBase: 8,
+  hunterBase: 32,
   hunterPerLevel: 1,
-  hunterMax: 16,
+  hunterMax: 44,
   hunterSize: [0.9, 3.0],
   giantChance: 0.12,
   giantSize: [3.5, 6],
   clumpChance: 0.45,
   clumpMax: 5,
   clumpSpread: 70,
-  enemyActiveRange: 1.5,
+  enemyActiveRange: 2.2,
   enemyDivideInterval: [5, 11],
-  preyCap: 70,
+  preyCap: 220,
   divideShootSpeed: 900,
   zoomExponent: 0.8,
   hunterWanderSpeed: 70,
   hunterChaseSpeed: 360,
   hunterSight: 420,
   hunterDivideAfter: 2,
-  hunterCap: 30,
+  hunterCap: 80,
   spawnDistance: 900,
   despawnDistance: 1900,
   enemySpawnInterval: 0.6,

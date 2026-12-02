@@ -5,6 +5,7 @@ import type { PlayableStage } from '../Stage.js';
 import { AirField, WakeTrails, type Body } from './AirField.js';
 import { drawCell } from './CellRenderer.js';
 import { drawEnemy } from './EnemyRenderer.js';
+import { FishTransition } from './FishTransition.js';
 import { OriginSim, type Cell, type SimEvent } from './OriginSim.js';
 
 interface Ring {
@@ -118,6 +119,9 @@ export class OriginStage implements PlayableStage {
   private readonly air = new AirField();
   private readonly wake = new WakeTrails();
   private hurtFlash = 0;
+  /** The ending animation (cells flow into a fish while the camera pulls out); null until ORIGIN is complete. */
+  private ending: FishTransition | null = null;
+  private endZoom = 1;
   private time = 0;
   private showMarker = false; // the cursor circle is off by default (M toggles it)
   private showDebug = false;
@@ -163,10 +167,12 @@ export class OriginStage implements PlayableStage {
     const c = this.sim.config;
     // The zoom only changes when you reorganize (growth between reorganizations does not move it).
     const targetZoom = Math.min(1, Math.max(MIN_ZOOM, Math.pow(1 / (1 + c.levelGrowth * this.sim.tier), c.zoomExponent)));
-    this.zoom += (targetZoom - this.zoom) * (1 - Math.exp(-ZOOM_RATE * dt));
+    // During the ending the camera pulls far out; otherwise it eases to the zoom for the current level.
+    if (this.ending) this.zoom = Math.max(0.0005, this.endZoom * this.ending.zoomFactor());
+    else this.zoom += (targetZoom - this.zoom) * (1 - Math.exp(-ZOOM_RATE * dt));
     this.sim.viewZoom = this.zoom;
     // Keep the handling feeling the same on screen: distances and speeds grow as the world gets bigger on screen.
-    this.handling.scale = this.uiScale / this.zoom;
+    this.handling.scale = this.uiScale / Math.max(this.zoom, 0.05);
     // The pointer is a screen position; steer toward the world point under it.
     // Normally the target is the world point under the pointer. With steeringIgnoresCamera it is
     // only re-read when the mouse moves, so camera scrolling alone never changes the steering.
@@ -177,11 +183,25 @@ export class OriginStage implements PlayableStage {
       this.lastPointerX = this.input.x;
       this.lastPointerY = this.input.y;
     }
+    if (this.ending) {
+      // The final cell stays where it is while it turns into the fish.
+      this.steerX = this.handling.state.x;
+      this.steerY = this.handling.state.y;
+    }
     this.handling.update(dt, this.steerX, this.steerY);
 
     const s = this.handling.state;
     this.sim.step(dt, { x: s.x, y: s.y, vx: s.vx, vy: s.vy, speedNorm: s.speedNorm, heading: s.heading });
     for (const event of this.sim.drainEvents()) this.onEvent(event, scale);
+
+    if (this.sim.phase === 'complete' && !this.ending) {
+      this.ending = new FishTransition();
+      this.endZoom = this.zoom;
+      // A long rising sweep for the pull-out, then a soft chord as the fish forms.
+      this.audio.playTone({ freq: 140, endFreq: 640, duration: 8, gain: 0.1 });
+      for (const [i, f] of [392, 494, 587].entries()) this.audio.playTone({ freq: f, duration: 3.5, gain: 0.07, delay: 6.2 + i * 0.12 });
+    }
+    this.ending?.update(dt);
 
     for (const ring of this.rings) ring.age += dt;
     this.rings = this.rings.filter((r) => r.age < r.duration);
@@ -200,7 +220,12 @@ export class OriginStage implements PlayableStage {
     // the cell leave the screen.
     const dx = s.x - this.camX;
     const dy = s.y - this.camY;
-    if (this.camera.mode === 'locked') {
+    if (this.ending) {
+      // Centre the final cell so the fish forms in the middle of the screen.
+      const k = 1 - Math.exp(-2 * dt);
+      this.camX += dx * k;
+      this.camY += dy * k;
+    } else if (this.camera.mode === 'locked') {
       // Cell always centred: the pointer is purely relative to the cell, so the camera never
       // changes where the cell is steering.
       this.camX = s.x;
@@ -247,13 +272,15 @@ export class OriginStage implements PlayableStage {
     this.drawNutrients(ctx, scale);
     this.drawTethers(ctx);
 
-    for (const enemy of this.sim.enemies) drawEnemy(ctx, enemy, this.time, scale);
+    for (const enemy of this.sim.enemies) {
+      if (this.visible(enemy.x, enemy.y, enemy.radius * 3)) drawEnemy(ctx, enemy, this.time, scale);
+    }
 
     const readyPulse = this.sim.groupReady ? 0.5 + 0.5 * Math.sin(this.time * 4) : 0;
     this.wake.draw(ctx, this.sim.cells.filter((cell) => cell.state !== 'dying'), scale);
     const maxSpeed = this.handling.params.maxSpeed * this.handling.scale;
     const order = [...this.sim.cells].sort((a, b) => Number(a.isMain) - Number(b.isMain));
-    for (const cell of order) {
+    for (const cell of this.ending && this.ending.t > 0.45 ? [] : order) {
       const hs = this.handling.state;
       const heading = cell.isMain ? hs.heading : Math.atan2(cell.vy, cell.vx);
       const stretch = cell.isMain ? Math.min(1, hs.speedNorm) * 0.6 : Math.min(1, Math.hypot(cell.vx, cell.vy) / (maxSpeed * 0.8));
@@ -264,6 +291,13 @@ export class OriginStage implements PlayableStage {
     this.drawElectrons(ctx, scale);
     this.drawGraceRing(ctx, scale);
     ctx.restore();
+
+    if (this.ending) {
+      const m = this.sim.main;
+      const sx = width / 2 + (m.x - this.camX) * this.zoom;
+      const sy = height / 2 + (m.y - this.camY) * this.zoom;
+      this.ending.draw(ctx, sx, sy, width, height, Math.max(6 * scale, m.radius * this.zoom));
+    }
 
     if (this.showMarker) {
       ctx.strokeStyle = 'rgba(220, 245, 240, 0.35)';
@@ -394,6 +428,8 @@ export class OriginStage implements PlayableStage {
         this.specks = [];
         this.flash = 0;
         this.hurtFlash = 0;
+        this.ending = null;
+        this.zoom = 1;
         break;
       }
       case 'g':
@@ -582,25 +618,19 @@ export class OriginStage implements PlayableStage {
     }
   }
 
+  /** Closing text, fading in once the fish has formed. */
   private drawComplete(ctx: CanvasRenderingContext2D, w: number, h: number, scale: number): void {
-    const m: Cell = this.sim.main;
-    const pulse = 0.5 + 0.5 * Math.sin(this.time * 1.5);
+    const alpha = this.ending ? this.ending.textAlpha : 1;
+    if (alpha <= 0) return;
     ctx.save();
-    ctx.translate(w / 2, h / 2);
-    ctx.scale(this.zoom, this.zoom);
-    ctx.translate(-this.camX, -this.camY);
-    const g = ctx.createRadialGradient(m.x, m.y, m.radius, m.x, m.y, m.radius * (4 + 2 * pulse));
-    g.addColorStop(0, 'rgba(200, 255, 240, 0.35)');
-    g.addColorStop(1, 'rgba(200, 255, 240, 0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(m.x, m.y, m.radius * 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    ctx.fillStyle = 'rgba(220, 245, 240, 0.55)';
-    ctx.font = `${Math.round(14 * Math.max(0.8, scale))}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText('ORIGIN prototype complete (the cell-to-fish transition is not built yet). Press R to play again.', w / 2, h - 28);
+    ctx.fillStyle = `rgba(220, 245, 240, ${0.75 * alpha})`;
+    ctx.font = `${Math.round(22 * Math.max(0.8, scale))}px system-ui, sans-serif`;
+    ctx.fillText('HUNT', w / 2, h * 0.84);
+    ctx.fillStyle = `rgba(220, 245, 240, ${0.45 * alpha})`;
+    ctx.font = `${Math.round(13 * Math.max(0.8, scale))}px system-ui, sans-serif`;
+    ctx.fillText('(placeholder: the next stage is not built yet.) Press R to play ORIGIN again.', w / 2, h * 0.84 + 26 * Math.max(0.8, scale));
+    ctx.restore();
   }
 
   private drawDebug(ctx: CanvasRenderingContext2D, h: number): void {

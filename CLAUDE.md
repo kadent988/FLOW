@@ -145,7 +145,7 @@ Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts` (all of 
 | 1 Handling | Done; owner tuned over 3 rounds and set final defaults |
 | 2A–2D ORIGIN single cell, division, hunger, reorganize | Built + revised once; 47 automated tests pass (15 handling + 32 ORIGIN); headless browser smoke test clean; **feel, camera, audio, visuals and pacing not yet playtested in the latest form** |
 | 2E enemies + threat ramp | Not built |
-| 2F cell → fish transition | Not built |
+| 2F cell → fish transition | First pass built (2026-12-02): cells burst from the final cell, flow into a fish while the camera pulls far out, placeholder "HUNT" text; look and timing not owner-tested |
 | Globe technical spike, 3–8 | Not started |
 
 ### Known issues / housekeeping

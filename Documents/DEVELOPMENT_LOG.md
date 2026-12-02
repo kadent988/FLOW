@@ -318,3 +318,33 @@ Use this file to record meaningful implementation progress and decisions. Keep e
 - Because nutrient and prey values are larger at high levels, the per-level costs were raised: division cost +3 per level (was +1) and reorganize need +15 per level (was +5). Level 0 is unchanged.
 
 **Tested:** `npm test` 87 pass (new tests for mixed nutrient sizes and values, bigger nutrients feeding more, enemy stages alongside small ones, prey not shooting, hunter speed spread, prey worth most; two older tests rewritten). **Not tested:** the actual balance at higher levels (the cost increase is a guess so that bigger food does not make later levels trivial), and the fps counter on screen.
+
+### 2026-12-02 (6) — ORIGIN: enemies fill a large area ahead of you, more of them, sparser nutrients
+
+**Owner-reported:** at later levels you can simply move away from the enemies.
+
+**Implemented (numbers are proposals)**
+- The populated area around the player is now 2.2 times as big as the old spawn ring (`enemyActiveRange`). New enemies appear anywhere in the ring between the screen corners and that outer edge (uniform by area), 60 % of the time in the direction of travel when moving, so they are already waiting before you arrive. Enemies beyond 1.25 times the populated area are dropped.
+- When the area is under-filled it refills much faster: up to 12 groups per tick when under half full (8 under 90 %), and the tick interval shrinks with the square of how full it is (down to 0.06 s).
+- More enemies: targets 100 prey and 32 hunters at level 0 (max 130 / 44), caps 220 / 80. Off-screen enemies are no longer drawn.
+- Nutrients: density 6 → 5, and 35 % of chunks now hold just 1–2 lone nutrients instead of a cluster (they also regrow to 1–2). Nutrient chunks far from the player were already dropped.
+
+**Tested:** `npm test` 90 pass (new/changed tests: travelling 40 screens at top speed leaves at least 60 % of the target near the player and at least 15 enemies waiting ahead; enemies spread over the whole ring and none far beyond it; far-away enemies are removed; about a fifth or more of chunks are sparse; clusters still exist). Headless sim benchmark: about 170 enemies at level 0 (0.05 ms/step) and about 300 at zoom 0.25 after six reorganizations (0.22 ms/step). **Not tested:** rendering cost and how it feels with this many enemies; the fps counter will show it.
+
+### 2026-12-02 (7) — ORIGIN: giants always use the largest size stage
+
+Owner: make sure giants still spawn at later levels and are giant relative to the camera zoom. Giants (12 % of hunter spawns) previously took a random size stage like other enemies, so at later levels most were small on screen. They now always use the largest stage available, so on screen they stay 3.5–6 base radii whatever the zoom. New test checks this at level 6. `npm test` 91 pass. Not playtested.
+
+### 2026-12-02 (8) — ORIGIN: duplicate cap 21
+
+Owner: cap on duplicates changed to 21. `maxCells` is 22 (it includes the main cell), so the biggest group is the main cell plus 21 duplicates, and one reorganization can now score up to 21² = 441 points. `npm test` 91 pass. Not playtested (more cells also means more work per frame; the fps counter will show it).
+
+### 2026-12-02 (9) — ORIGIN: no nutrients appear on screen; 2F cell-to-fish ending (first pass)
+
+**Owner-requested:** nutrients must not spawn on screen; they appear only at the start and in the chunks next to the visible area. Then continue with the phase.
+
+**Nutrients.** Regrowth is now skipped for any chunk within the visible distance of the main cell (1.6 x the screen half-diagonal / zoom, which covers the camera sitting half a screen off the cell). Chunks that load as you travel are always beyond that distance (the load radius gained one more chunk, cap 14), so nothing appears on screen; the start screen is still filled in when the world is first created. Far chunks still regrow. Tests: nothing regrows on screen over a minute; far chunks still refill, inside their clusters; nutrients that appear while travelling at speed are always beyond the camera's reach.
+
+**2F cell-to-fish transition (PROPOSAL from the design notes, first pass).** After the final reorganization (the score reaches the goal): the last cell bursts into about 180 small cells, they flow (curving, with random delays) into a fish silhouette (rounded body, forked tail, dorsal fin, eye) while the camera pulls out to 8 % of its zoom, the old world dims, and the cell is held in place and centred. About 10 s later a placeholder "HUNT" line fades in. Nothing carries over. Sounds: a rising sweep plus a soft chord as the fish forms (placeholder synth). The animation lives in `FishTransition.ts` (timing and shapes, tested) and is drawn in screen space by the stage; `R` restarts ORIGIN.
+
+**Tested:** `npm test` 98 pass (5 new fish tests: shape, burst, formation, camera/dim/text timing, repeatability; new nutrient tests). Checked in the browser by forcing the ending from the console (goal 1): the fish forms and reads clearly at the end, the page showed no errors. **Not tested:** how the whole ending feels in real play (timing, sound), only the final frame and a mid-burst frame were looked at; whether the fish should be a different shape or the transition should include more of the world; there is still no HUNT stage to move into.
