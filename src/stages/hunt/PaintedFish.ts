@@ -5,7 +5,7 @@
  *
  * Hybrid: each species has one fixed design; individuals vary slightly (a small pool per species).
  */
-import { paintCritter, paintSeahorse, type CritterKind } from '../../core/painting/Creatures.js';
+import { paintCritter, paintRay, paintSeahorse, type CritterKind } from '../../core/painting/Creatures.js';
 import { designSpecies, individual, striking, type FishDesign, type FishForm, type FishRole } from '../../core/painting/FishDesign.js';
 import { PaintTrail } from '../../core/painting/PaintTrail.js';
 import { paintFish, type Texture } from '../../core/painting/Painter.js';
@@ -176,6 +176,12 @@ export class PaintedFishLibrary {
     const i = Math.abs(id) % POOL;
     const width = kind === 'stargazer' || kind === 'flatfish' ? 130 : 90;
     return this.get(`${kind}:${i}:${pose}`, () => paintCritter(kind, mixSeed(this.seeds.seabed, i % 3), i + this.variant * POOL, pose, width, Math.max(0.8, Math.min(2, this.preyPixels / 60))));
+  }
+
+  /** A stingray (hostile, glides near the seabed). */
+  ray(id: number): Texture {
+    const i = Math.abs(id) % POOL;
+    return this.get(`ray:${i}`, () => paintRay(mixSeed(this.seeds.seabed, 77), i + this.variant * POOL, 300, 1.4));
   }
 
   /** Paint everything likely to be needed now, so the first appearance does not stall a frame. */

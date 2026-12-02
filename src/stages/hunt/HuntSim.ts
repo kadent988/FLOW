@@ -1,4 +1,4 @@
-import { ATTRIBUTES, DEFAULT_HUNT, type Attribute, type HuntConfig, type PreyKind, type PreySpecies } from './HuntConfig.js';
+import { ALL_ATTRIBUTES, DEFAULT_HUNT, STATS, UPGRADES, type Attribute, type HuntConfig, type PreyKind, type PreySpecies } from './HuntConfig.js';
 import { Seabed, distToFish } from './HuntSeabed.js';
 
 /**
@@ -84,7 +84,29 @@ interface School {
 
 export type PredatorState = 'patrol' | 'stalk' | 'windup' | 'lunge' | 'rest' | 'sated';
 
-export type PredatorSpecies = 'hunter' | 'shark';
+export type PredatorSpecies = 'hunter' | 'shark' | 'eel' | 'ray';
+
+/** The ability a spike kill of each enemy gives (owner rule; which ability is which is a proposal). */
+export const KILL_ABILITY: Readonly<Record<PredatorSpecies, Attribute>> = { shark: 'jaws', hunter: 'menace', eel: 'shock', ray: 'barb' };
+
+/** Every attribute at level 0. */
+export function emptyLevels(): Record<Attribute, number> {
+  const out = {} as Record<Attribute, number>;
+  for (const a of ALL_ATTRIBUTES) out[a] = 0;
+  return out;
+}
+
+/** How each kind of enemy hunts (numbers from the config). */
+interface HuntParams {
+  sight: number;
+  stalkSpeed: number;
+  turnRate: number;
+  lungeRange: number;
+  windup: number;
+  lungeSpeed: number;
+  lungeTime: number;
+  damage: number;
+}
 
 export interface Predator {
   id: number;
@@ -101,8 +123,8 @@ export interface Predator {
   /** Seconds left in the current state (windup, lunge, rest, sated). */
   timer: number;
   wanderAngle: number;
-  /** Stab wounds it can still take (set on the first stab). */
-  wounds?: number;
+  /** Killed (by the spike or the barb); removed at the end of the step. */
+  dead?: boolean;
 }
 
 export type HuntEvent =
@@ -117,9 +139,13 @@ export type HuntEvent =
   | { type: 'burstReady' }
   | { type: 'unlock'; ability: 'burst' }
   | { type: 'primed'; x: number; y: number }
-  | { type: 'upgrade'; x: number; y: number; attribute: Attribute; level: number }
-  | { type: 'stab'; x: number; y: number; killed: boolean }
-  | { type: 'nip'; x: number; y: number };
+  | { type: 'upgrade'; x: number; y: number; attribute: Attribute; level: number; kill?: boolean }
+  | { type: 'stab'; x: number; y: number; species: PredatorSpecies | 'nipper' }
+  | { type: 'barb'; x: number; y: number }
+  | { type: 'nip'; x: number; y: number }
+  | { type: 'curl'; x: number; y: number }
+  | { type: 'curlReady' }
+  | { type: 'block'; x: number; y: number };
 
 /** Small seedable random number generator so tests are repeatable. */
 function mulberry32(seed: number): () => number {
@@ -182,7 +208,10 @@ export class HuntSim {
 
   /** Upgrade points (food eaten) not yet spent, and the level of each attribute (0 to upgradeMax). */
   upgradePoints = 0;
-  levels: Record<Attribute, number> = { speed: 0, armour: 0, stab: 0, vitality: 0 };
+  levels: Record<Attribute, number> = emptyLevels();
+  /** Seconds left curled up (right click; blocks every attack), and until the curl can be used again. */
+  curling = 0;
+  curlCooldown = 0;
 
   /** Current fish position (the head), copied from the input each step. */
   fishX = 0;
@@ -211,7 +240,7 @@ export class HuntSim {
       newId: () => sim.nextId++,
       offscreenX: () => sim.ringPoint().x,
       hurt: (amount) => sim.hurt(amount),
-      eat: (food, x, y) => sim.gainFood(food, x, y, false, undefined, 'vitality'),
+      eat: (food, x, y, kind) => sim.gainFood(food, x, y, false, undefined, kind === 'shrimp' ? 'swift' : kind === 'flatfish' ? 'growth' : undefined),
       tell: (type, x, y) => sim.events.push({ type, x, y }),
     });
   }
@@ -268,11 +297,16 @@ export class HuntSim {
     return this.config.fishLength * (1 + this.config.lengthPerStep * this.step) * this.scale;
   }
 
-  /** Upgrades taken so far (all attributes). */
+  /** Upgrades bought with points so far (kill abilities do not count). */
   get upgradeCount(): number {
     let n = 0;
-    for (const a of ATTRIBUTES) n += this.levels[a];
+    for (const a of UPGRADES) n += this.levels[a];
     return n;
+  }
+
+  /** Highest level of an attribute. */
+  maxLevel(a: Attribute): number {
+    return STATS.includes(a) ? this.config.statMax : this.config.upgradeMax;
   }
 
   /** Points the next upgrade costs. */
@@ -282,22 +316,57 @@ export class HuntSim {
 
   /** True when enough points are saved: the next thing eaten picks the upgrade. */
   get primed(): boolean {
-    return this.upgradeCount < ATTRIBUTES.length * this.config.upgradeMax && this.upgradePoints >= this.upgradeCost;
+    return UPGRADES.some((a) => this.levels[a] < this.maxLevel(a)) && this.upgradePoints >= this.upgradeCost;
   }
 
   /** Extra push from the speed upgrade, as a fraction of the swimming speed (the stage adds it on top of the handling). */
   get speedBoost(): number {
-    return this.config.speedPerLevel * this.levels.speed;
+    return this.config.speedPerLevel * this.levels.speed + this.config.swiftPerLevel * this.levels.swift;
+  }
+
+  /** True while curled up (blocks every attack). */
+  get curled(): boolean {
+    return this.curling > 0;
+  }
+
+  /** The curl is known and recharged. */
+  get curlReady(): boolean {
+    return this.levels.curl > 0 && this.curling <= 0 && this.curlCooldown <= 0;
+  }
+
+  /**
+   * Right mouse button (crab ability): the fish curls up for a moment and every bite, jab, sting and
+   * nip glances off. Returns whether it started.
+   */
+  requestCurl(): boolean {
+    const c = this.config;
+    if (!this.curlReady) return false;
+    const lv = this.levels.curl;
+    this.curling = c.curlTime + c.curlTimePerLevel * (lv - 1);
+    this.curlCooldown = Math.max(1, c.curlCooldown - c.curlCooldownPerLevel * (lv - 1));
+    this.events.push({ type: 'curl', x: this.fishX, y: this.fishY });
+    return true;
+  }
+
+  /** Speed (0–1 of top speed) the spike needs to kill. */
+  get stabSpeedNeeded(): number {
+    const c = this.config;
+    return Math.max(0.1, c.stabSpeed - c.stabSpeedPerLevel * (this.levels.stab - 1));
+  }
+
+  /** How far the spike reaches in front of the head (pixels); the drawing uses the same length. */
+  get spikeLength(): number {
+    return this.levels.stab > 0 ? this.fishLength * (0.1 + 0.07 * this.levels.stab) : 0;
   }
 
   /** True when the fish knows the burst and it has recharged. */
   get burstReady(): boolean {
-    return this.step >= this.config.burstUnlockStep && this.burstCooldown <= 0;
+    return this.hasBurst && this.burstCooldown <= 0;
   }
 
-  /** Whether the fish has learned the burst at all. */
+  /** Whether the fish has learned the burst at all (with its first speed upgrade, from schooling prey). */
   get hasBurst(): boolean {
-    return this.step >= this.config.burstUnlockStep;
+    return this.levels.speed >= 1;
   }
 
   /**
@@ -308,11 +377,11 @@ export class HuntSim {
   requestBurst(heading: number): boolean {
     const c = this.config;
     if (!this.burstReady) return false;
-    const above = this.step - c.burstUnlockStep;
+    const above = this.levels.speed - 1;
     const speed = c.burstSpeed * this.scale * (1 + c.burstPerStep * above);
     this.burstVx = Math.cos(heading) * speed;
     this.burstVy = Math.sin(heading) * speed;
-    const span = Math.max(1, this.topStep - c.burstUnlockStep);
+    const span = Math.max(1, c.upgradeMax - 1);
     this.burstCooldown = c.burstCooldown + (c.burstCooldownMin - c.burstCooldown) * Math.min(1, above / span);
     this.events.push({ type: 'burst', x: this.fishX, y: this.fishY });
     return true;
@@ -343,7 +412,9 @@ export class HuntSim {
     this.burstVy = 0;
     this.burstCooldown = 0;
     this.upgradePoints = 0;
-    this.levels = { speed: 0, armour: 0, stab: 0, vitality: 0 };
+    this.levels = emptyLevels();
+    this.curling = 0;
+    this.curlCooldown = 0;
     this.fishX = x;
     this.fishY = y;
   }
@@ -380,7 +451,15 @@ export class HuntSim {
       this.burstCooldown = Math.max(0, this.burstCooldown - dt);
       if (this.burstCooldown === 0 && this.hasBurst) this.events.push({ type: 'burstReady' });
     }
-    if (this.sinceBite > this.config.regenDelay) this.health = Math.min(1, this.health + this.config.regenRate * (1 + this.config.vitalityPerLevel * this.levels.vitality) * dt);
+    const c0 = this.config;
+    if (this.curling > 0) this.curling = Math.max(0, this.curling - dt);
+    else if (this.curlCooldown > 0) {
+      this.curlCooldown = Math.max(0, this.curlCooldown - dt);
+      if (this.curlCooldown === 0 && this.levels.curl > 0) this.events.push({ type: 'curlReady' });
+    }
+    if (this.sinceBite > c0.regenDelay) this.health = Math.min(1, this.health + c0.regenRate * (1 + c0.vitalityPerLevel * this.levels.vitality) * dt);
+    // Vitality (seahorse): a steady heal that never waits.
+    if (this.levels.vitality > 0) this.health = Math.min(1, this.health + c0.vitalityHeal * this.levels.vitality * dt);
 
     this.populate();
     this.updateSchools(dt);
@@ -399,6 +478,16 @@ export class HuntSim {
   private predatorTarget(): number {
     const c = this.config;
     return Math.min(c.predatorMax, Math.floor(c.predatorBase + c.predatorPerStep * this.step));
+  }
+
+  private eelTarget(): number {
+    const c = this.config;
+    return this.step < c.swimEelFromStep ? 0 : c.swimEelMax;
+  }
+
+  private rayTarget(): number {
+    const c = this.config;
+    return this.step < c.rayFromStep ? 0 : c.rayMax;
   }
 
   private sharkTarget(): number {
@@ -435,6 +524,10 @@ export class HuntSim {
     while (count('hunter') < this.predatorTarget() && guard++ < 10) this.spawnPredator();
     guard = 0;
     while (count('shark') < this.sharkTarget() && guard++ < 10) this.spawnPredator(undefined, undefined, 'shark');
+    guard = 0;
+    while (count('eel') < this.eelTarget() && guard++ < 10) this.spawnPredator(undefined, undefined, 'eel');
+    guard = 0;
+    while (count('ray') < this.rayTarget() && guard++ < 10) this.spawnPredator(undefined, undefined, 'ray');
     guard = 0;
     while (this.crabs.filter((k) => !k.eaten).length < c.crabCount && guard++ < 20) {
       // Only where there is room on the ground (otherwise tried again next frame).
@@ -550,7 +643,9 @@ export class HuntSim {
   spawnPredator(x?: number, y?: number, species: PredatorSpecies = 'hunter'): Predator {
     const c = this.config;
     const at = x !== undefined && y !== undefined ? { x, y } : this.ringPoint();
-    const [lo, hi] = species === 'shark' ? c.sharkSize : c.predatorSize;
+    // Rays live near the seabed.
+    if (species === 'ray' && (x === undefined || y === undefined)) at.y = this.bottomAt(at.x) - c.rayHeight * this.scale * this.rng() * 0.8;
+    const [lo, hi] = species === 'shark' ? c.sharkSize : species === 'eel' ? c.swimEelSize : species === 'ray' ? c.raySize : c.predatorSize;
     const p: Predator = {
       id: this.nextId++,
       species,
@@ -636,6 +731,11 @@ export class HuntSim {
             p.fear = c.nipperRest;
             this.events.push({ type: 'nip', x: p.x, y: p.y });
             this.hurt(c.nipperDamage);
+            if (this.levels.barb > 0 && !this.curled) {
+              // The barb stings it to death.
+              p.eaten = true;
+              this.events.push({ type: 'barb', x: p.x, y: p.y });
+            }
           }
           continue;
         }
@@ -678,7 +778,7 @@ export class HuntSim {
 
   /** The mouth is just in front of the head. */
   private mouth(fish: FishInput): { x: number; y: number } {
-    const reach = this.config.mouthReach * this.fishLength;
+    const reach = this.config.mouthReach * this.fishLength * (1 + this.config.jawsPerLevel * this.levels.jaws);
     return { x: fish.x + Math.cos(fish.heading) * reach, y: fish.y + Math.sin(fish.heading) * reach };
   }
 
@@ -689,7 +789,7 @@ export class HuntSim {
   private eatPrey(fish: FishInput): void {
     if (this.isAirborne(fish)) return; // leaping out of the water
     const m = this.mouth(fish);
-    const bite = this.fishLength * 0.16;
+    const bite = this.fishLength * 0.16 * (1 + this.config.jawsPerLevel * this.levels.jaws);
     for (const p of this.prey) {
       if (p.eaten || this.step < p.minStep) continue;
       if (Math.hypot(p.x - m.x, p.y - m.y) > bite + p.length * 0.3) continue;
@@ -700,7 +800,7 @@ export class HuntSim {
       if (k.eaten) continue;
       if (Math.hypot(k.x - m.x, k.y - m.y) > bite + k.size * 0.4) continue;
       k.eaten = true;
-      this.gainFood(this.config.crabFood, k.x, k.y, true, undefined, 'armour');
+      this.gainFood(this.config.crabFood, k.x, k.y, true, undefined, 'curl');
     }
   }
 
@@ -713,21 +813,23 @@ export class HuntSim {
     const c = this.config;
     this.health = Math.min(1, this.health + heal * (1 + c.vitalityPerLevel * this.levels.vitality));
     this.events.push({ type: 'eat', x, y, food: amount, crab });
-    if (source && this.primed && this.levels[source] < c.upgradeMax) {
+    if (source && this.primed && this.levels[source] < this.maxLevel(source)) {
       this.upgradePoints -= this.upgradeCost;
       this.levels[source]++;
       this.events.push({ type: 'upgrade', x: this.fishX, y: this.fishY, attribute: source, level: this.levels[source] });
+      if (source === 'speed' && this.levels.speed === 1) this.events.push({ type: 'unlock', ability: 'burst' });
     }
     const wasPrimed = this.primed;
     this.upgradePoints += amount;
     if (!wasPrimed && this.primed) this.events.push({ type: 'primed', x: this.fishX, y: this.fishY });
+    // Growth (flatfish): more food toward evolving.
+    amount *= 1 + c.growthPerLevel * this.levels.growth;
     if (this.step >= this.topStep) return;
     this.food += amount;
     if (this.food < this.foodNeeded) return;
     this.food -= this.foodNeeded;
     this.step++;
     this.events.push({ type: 'evolve', x: this.fishX, y: this.fishY, step: this.step });
-    if (this.step === c.burstUnlockStep) this.events.push({ type: 'unlock', ability: 'burst' });
     if (this.step >= this.topStep) {
       this.food = 0;
       if (!this.topAnnounced) this.events.push({ type: 'top' });
@@ -737,10 +839,28 @@ export class HuntSim {
 
   // --- Predators ---------------------------------------------------------------------------
 
+  /** How this kind of enemy hunts (the menace ability makes them all notice the fish later). */
+  huntParams(species: PredatorSpecies): HuntParams {
+    const c = this.config;
+    const blind = Math.max(0.4, 1 - c.menacePerLevel * this.levels.menace);
+    switch (species) {
+      case 'shark':
+        return { sight: c.sharkSight * blind, stalkSpeed: c.sharkSpeed, turnRate: c.sharkTurnRate, lungeRange: c.lungeRange, windup: c.lungeWindup, lungeSpeed: c.lungeSpeed, lungeTime: c.lungeTime, damage: c.sharkDamage };
+      case 'eel':
+        return { sight: c.swimEelSight * blind, stalkSpeed: c.swimEelSpeed, turnRate: c.swimEelTurnRate, lungeRange: c.swimEelLungeRange, windup: c.swimEelWindup, lungeSpeed: c.swimEelLungeSpeed, lungeTime: c.swimEelLungeTime, damage: c.swimEelDamage };
+      case 'ray':
+        return { sight: c.raySight * blind, stalkSpeed: c.raySpeed, turnRate: c.rayTurnRate, lungeRange: c.rayLungeRange, windup: c.rayWindup, lungeSpeed: c.rayLungeSpeed, lungeTime: c.rayLungeTime, damage: c.rayDamage };
+      default:
+        return { sight: c.predatorSight * blind, stalkSpeed: c.predatorStalkSpeed, turnRate: c.predatorTurnRate, lungeRange: c.lungeRange, windup: c.lungeWindup, lungeSpeed: c.lungeSpeed, lungeTime: c.lungeTime, damage: c.biteDamage };
+    }
+  }
+
   private updatePredators(dt: number, fish: FishInput): void {
     const c = this.config;
     const sc = this.scale;
     for (const q of this.predators) {
+      if (q.dead) continue;
+      const hp = this.huntParams(q.species);
       const dx = fish.x - q.x;
       const dy = fish.y - q.y;
       const dist = Math.hypot(dx, dy);
@@ -749,8 +869,8 @@ export class HuntSim {
       let wantHeading = q.heading;
       let wantSpeed = c.predatorPatrolSpeed * sc;
       const shark = q.species === 'shark';
-      let turnRate = shark ? c.sharkTurnRate : c.predatorTurnRate;
-      const sight = (shark ? c.sharkSight : c.predatorSight) * sc;
+      let turnRate = hp.turnRate;
+      const sight = hp.sight * sc;
 
       switch (q.state) {
         case 'patrol':
@@ -758,12 +878,15 @@ export class HuntSim {
           // Patrol mostly level, the way big fish cruise.
           q.wanderAngle = Math.atan2(Math.sin(q.wanderAngle) * 0.5, Math.cos(q.wanderAngle));
           wantHeading = q.wanderAngle;
+          // Eels snake along; rays glide back down toward the seabed.
+          if (q.species === 'eel') wantHeading += Math.sin(this.time * 2.6 + q.id) * 0.7;
+          if (q.species === 'ray' && q.y < this.bottomAt(q.x) - c.rayHeight * sc) wantHeading = Math.atan2(0.5, Math.cos(q.wanderAngle) >= 0 ? 1 : -1);
           if (shark) q.stamina = Math.min(c.sharkStamina, q.stamina + dt * 3);
           if (dist < sight && this.recovery <= 0) q.state = 'stalk';
           break;
         case 'stalk':
-          wantHeading = toFish;
-          wantSpeed = (shark ? c.sharkSpeed : c.predatorStalkSpeed) * sc;
+          wantHeading = toFish + (q.species === 'eel' ? Math.sin(this.time * 4 + q.id) * 0.35 : 0);
+          wantSpeed = hp.stalkSpeed * sc;
           if (shark) q.stamina -= dt;
           if (shark && q.stamina <= 0) {
             // Worn out: it turns away and leaves you alone for a while.
@@ -771,9 +894,9 @@ export class HuntSim {
             q.timer = c.sharkTired;
             q.stamina = c.sharkStamina;
           } else if (dist > sight * 1.4 || this.recovery > 0) q.state = 'patrol';
-          else if (dist < c.lungeRange * sc + q.length * 0.3 && Math.abs(wrapAngle(toFish - q.heading)) < 0.6) {
+          else if (dist < hp.lungeRange * sc + q.length * 0.3 && Math.abs(wrapAngle(toFish - q.heading)) < 0.6) {
             q.state = 'windup';
-            q.timer = c.lungeWindup;
+            q.timer = hp.windup;
             this.events.push({ type: 'windup', x: q.x, y: q.y });
           }
           break;
@@ -784,16 +907,16 @@ export class HuntSim {
           turnRate *= 1.5;
           if (q.timer <= 0) {
             q.state = 'lunge';
-            q.timer = c.lungeTime;
+            q.timer = hp.lungeTime;
             // Aim where the fish will be in a moment, then commit to a straight line.
             const lead = 0.18;
             q.heading = Math.atan2(fish.y + fish.vy * lead - q.y, fish.x + fish.vx * lead - q.x);
-            q.speed = c.lungeSpeed * sc;
+            q.speed = hp.lungeSpeed * sc;
             this.events.push({ type: 'lunge', x: q.x, y: q.y });
           }
           break;
         case 'lunge':
-          wantSpeed = c.lungeSpeed * sc;
+          wantSpeed = hp.lungeSpeed * sc;
           turnRate = 0; // straight line: this is what makes a well-timed swerve work
           if (q.timer <= 0) {
             q.state = 'rest';
@@ -826,9 +949,10 @@ export class HuntSim {
       }
 
       this.checkStab(q, fish);
-      if (q.wounds === undefined || q.wounds > 0) this.checkBite(q, fish);
+      if (!q.dead) this.checkBarb(q, fish);
+      if (!q.dead) this.checkBite(q, fish, hp.damage);
     }
-    this.predators = this.predators.filter((q) => q.wounds === undefined || q.wounds > 0);
+    this.predators = this.predators.filter((q) => !q.dead);
     this.keepPredatorsApart();
   }
 
@@ -855,47 +979,103 @@ export class HuntSim {
     }
   }
 
+  /** Distance from a point to an enemy's body (pixels). Rays are a broad disc; the others a line from the head back. */
+  private bodyDist(q: Predator, x: number, y: number): number {
+    if (q.species === 'ray') return Math.max(0, Math.hypot(x - q.x, (y - q.y) * 1.6) - q.length * 0.32);
+    const back = q.species === 'eel' ? 0.85 : 0.6;
+    const tail = { x: q.x - Math.cos(q.heading) * q.length * back, y: q.y - Math.sin(q.heading) * q.length * back };
+    const dx = tail.x - q.x;
+    const dy = tail.y - q.y;
+    const t = Math.max(0, Math.min(1, ((x - q.x) * dx + (y - q.y) * dy) / (dx * dx + dy * dy || 1)));
+    const half = q.length * (q.species === 'eel' ? 0.035 : q.species === 'shark' ? 0.09 : 0.08);
+    return Math.max(0, Math.hypot(x - (q.x + dx * t), y - (q.y + dy * t)) - half);
+  }
+
+  /** An enemy dies: it is eaten (food), and a spike kill teaches its ability. */
+  private kill(q: Predator, bySpike: boolean): void {
+    const c = this.config;
+    q.dead = true;
+    this.gainFood(c.stabKillFood, q.x, q.y, false);
+    if (!bySpike) return;
+    const a = KILL_ABILITY[q.species];
+    if (this.levels[a] < this.maxLevel(a)) {
+      this.levels[a]++;
+      this.events.push({ type: 'upgrade', x: this.fishX, y: this.fishY, attribute: a, level: this.levels[a], kill: true });
+    }
+  }
+
   /**
-   * Stab (upgrade): the fish rams a predator nose-first, fast enough, and wounds it. A wounded predator
-   * flees; one that runs out of wounds dies and is eaten. Meeting it head-on while it lunges is still a
-   * bite (a lunging predator cannot be stabbed).
+   * Spike (nipper upgrade): ramming any hostile fish with the spike, fast enough, kills it, in any state
+   * (a lunge too, if the spike lands first). Owner: "you should be able to kill anything with the spike".
    */
   private checkStab(q: Predator, fish: FishInput): void {
-    const c = this.config;
-    if (this.levels.stab <= 0 || q.state === 'sated' || q.state === 'lunge' || this.isAirborne(fish)) return;
-    if (fish.speedNorm < c.stabSpeed) return;
+    if (this.levels.stab <= 0 || this.isAirborne(fish)) return;
+    if (fish.speedNorm < this.stabSpeedNeeded) return;
     const L = this.fishLength;
-    const tip = { x: fish.x + Math.cos(fish.heading) * L * 0.2, y: fish.y + Math.sin(fish.heading) * L * 0.2 };
-    // The predator's body, from just behind its head to its middle.
-    const back = { x: q.x - Math.cos(q.heading) * q.length * 0.12, y: q.y - Math.sin(q.heading) * q.length * 0.12, heading: q.heading };
-    if (distToFish(back, q.length * 1.6, tip.x, tip.y) > q.length * 0.09 + L * 0.04) return;
-    q.wounds = (q.wounds ?? c.stabHealth) - this.levels.stab;
-    const killed = q.wounds <= 0;
-    this.events.push({ type: 'stab', x: tip.x, y: tip.y, killed });
-    if (killed) {
-      this.gainFood(c.stabKillFood, q.x, q.y, false);
-      return;
+    const reach = this.spikeLength;
+    // Anywhere along the spike, from the nose to its tip.
+    let hit = false;
+    let hx = fish.x;
+    let hy = fish.y;
+    for (const f of [1, 0.6, 0.25]) {
+      const x = fish.x + Math.cos(fish.heading) * reach * f;
+      const y = fish.y + Math.sin(fish.heading) * reach * f;
+      if (this.bodyDist(q, x, y) < L * 0.05) {
+        hit = true;
+        hx = x;
+        hy = y;
+        break;
+      }
     }
-    q.state = 'sated';
-    q.timer = c.stabFlee;
-    q.speed *= 0.3;
+    if (!hit) return;
+    this.events.push({ type: 'stab', x: hx, y: hy, species: q.species });
+    this.kill(q, true);
+  }
+
+  /** Barb (stingray kill): anything whose jaws reach the back half of the fish is stung to death. */
+  private checkBarb(q: Predator, fish: FishInput): void {
+    if (this.levels.barb <= 0 || q.state === 'sated' || this.isAirborne(fish) || this.recovery > 0) return;
+    const L = this.fishLength;
+    const back = { x: fish.x - Math.cos(fish.heading) * L * 0.45, y: fish.y - Math.sin(fish.heading) * L * 0.45, heading: fish.heading };
+    // distToFish measures along 0.35 of the given length behind the point: 0.45L to about 1L.
+    if (distToFish(back, L * 1.6, q.x, q.y) > L * 0.1 + q.length * 0.05) return;
+    this.events.push({ type: 'barb', x: q.x, y: q.y });
+    this.kill(q, false);
   }
 
   /** The predator's jaws (its head point) catching any part of the front half of the fish. */
-  private checkBite(q: Predator, fish: FishInput): void {
+  private checkBite(q: Predator, fish: FishInput, damage: number): void {
     if (q.state === 'sated' || this.recovery > 0 || this.isAirborne(fish)) return;
+    const c = this.config;
     const L = this.fishLength;
-    if (distToFish(fish, L, q.x, q.y) > L * 0.14 + q.length * 0.08) return;
+    const reach = q.species === 'ray' ? q.length * 0.3 : q.length * 0.08;
+    if (distToFish(fish, L, q.x, q.y) > L * 0.14 + reach) return;
     q.state = 'sated';
-    q.timer = this.config.predatorSated;
+    q.timer = c.predatorSated;
     q.speed *= 0.3;
-    this.hurt(q.species === 'shark' ? this.config.sharkDamage : this.config.biteDamage);
+    if (this.curled) {
+      // The curl blocks it; it glances off.
+      this.events.push({ type: 'block', x: q.x, y: q.y });
+      return;
+    }
+    // Shock (eel kill): the biter is stunned and flees, and the bite is weaker.
+    const shock = this.levels.shock;
+    if (shock > 0) {
+      q.timer = Math.max(q.timer, c.shockStun);
+      q.speed = 0;
+    }
+    this.hurt(damage * Math.max(0, 1 - c.shockPerLevel * shock));
   }
 
   /** Anything that bites or pricks the fish comes through here. Out of health: lose one step. */
   private hurt(amount: number): void {
     if (this.recovery > 0) return;
-    this.health -= amount * Math.max(0, 1 - this.config.armourPerLevel * this.levels.armour);
+    if (this.curled) {
+      this.events.push({ type: 'block', x: this.fishX, y: this.fishY });
+      return;
+    }
+    // Tough (grouper): a share off every hit.
+    this.health -= amount * Math.max(0, 1 - this.config.toughPerLevel * this.levels.tough);
     this.sinceBite = 0;
     if (this.health > 0) this.events.push({ type: 'bite', x: this.fishX, y: this.fishY, health: this.health });
     else this.regress();

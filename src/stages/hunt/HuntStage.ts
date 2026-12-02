@@ -11,6 +11,8 @@ import { STARGAZER_TAIL } from '../../core/painting/Creatures.js';
 import { drawBent, simpleSpine, smoothPath, type Spine, type Texture } from '../../core/painting/Painter.js';
 import { ribbon } from '../../core/painting/PaintTrail.js';
 import { HuntSim, type Crab, type HuntEvent, type Predator, type Prey } from './HuntSim.js';
+import { RAY_CENTRE } from '../../core/painting/Creatures.js';
+import type { Point } from './FishRenderer.js';
 import type { Attribute } from './HuntConfig.js';
 import { REEF_CELL, type BottomCreature, type Eel } from './HuntSeabed.js';
 import {
@@ -103,7 +105,21 @@ const IDLE_SPELL = 7;
 
 const VIVID = '255,150,70';
 /** Colours of the upgrade flashes and marks (each mark also differs in shape and place, not only colour). */
-const UPGRADE_RGB: Record<Attribute, string> = { speed: '170,225,255', armour: '150,160,180', stab: '245,235,210', vitality: '170,240,190' };
+const UPGRADE_RGB: Record<Attribute, string> = {
+  speed: '170,225,255',
+  curl: '240,150,110',
+  stab: '245,235,210',
+  vitality: '170,240,190',
+  swift: '200,235,255',
+  tough: '190,180,160',
+  growth: '235,220,150',
+  jaws: '255,245,235',
+  menace: '120,110,140',
+  shock: '150,210,255',
+  barb: '230,230,240',
+};
+/** Pitch of each upgrade's chord. */
+const UPGRADE_PITCH: Record<Attribute, number> = { speed: 587, curl: 294, stab: 440, vitality: 523, swift: 659, tough: 330, growth: 392, jaws: 220, menace: 196, shock: 740, barb: 494 };
 const DULL = '112,120,130';
 
 /** Change a spine in place: shorten or stretch it from the head, coil it into an S, and shake it. */
@@ -171,6 +187,9 @@ export class HuntStage implements PlayableStage {
   private showDebug = false;
   private lastEatSound = -1;
   private leftWasDown = false;
+  private rightWasDown = false;
+  /** 0 = stretched out, 1 = fully curled (eases toward the sim's curl). */
+  private curlAmt = 0;
   private keyHandler = (e: KeyboardEvent): void => this.onKey(e);
 
   /** Leaping: the fish follows a ballistic arc until it falls back into the water. */
@@ -284,6 +303,11 @@ export class HuntStage implements PlayableStage {
     const down = this.input.isDown(0);
     const pressed = down && !this.leftWasDown;
     this.leftWasDown = down;
+    // Right mouse button: curl up (crab ability).
+    const rdown = this.input.isDown(2);
+    if (rdown && !this.rightWasDown && !this.ending && !this.airborne) sim.requestCurl();
+    this.rightWasDown = rdown;
+    this.curlAmt += ((sim.curled ? 1 : 0) - this.curlAmt) * (1 - Math.exp(-14 * dt));
 
     this.updateIdle(dt);
 
@@ -513,7 +537,7 @@ export class HuntStage implements PlayableStage {
       live.add(q.id);
       let body = this.predatorBodies.get(q.id);
       if (!body) {
-        body = new FishBody(q.x, q.y, q.heading, q.length, q.species === 'shark' ? MAX_BEND * 0.5 : MAX_BEND);
+        body = new FishBody(q.x, q.y, q.heading, q.length, q.species === 'shark' ? MAX_BEND * 0.5 : q.species === 'eel' ? MAX_BEND * 1.8 : MAX_BEND);
         this.predatorBodies.set(q.id, body);
       }
       const beat = q.state === 'lunge' ? 14 : q.state === 'windup' ? 1 : 3 + q.speed / (60 * scale);
@@ -538,7 +562,7 @@ export class HuntStage implements PlayableStage {
     };
     for (const q of sim.predators) {
       const body = this.predatorBodies.get(q.id);
-      if (body && this.visible(q.x, q.y, q.length * 2)) of(q.id, false).update(body.tail, q.length, q.speed / (sim.config.predatorStalkSpeed * 2 * this.uiScale), dt);
+      if (body && q.species !== 'ray' && this.visible(q.x, q.y, q.length * 2)) of(q.id, false).update(body.tail, q.length, q.speed / (sim.config.predatorStalkSpeed * 2 * this.uiScale), dt);
     }
     // Small trails are the first thing to go when the frame rate drops.
     if (this.quality > 0.5) {
@@ -973,7 +997,11 @@ export class HuntStage implements PlayableStage {
     const body = this.predatorBodies.get(q.id);
     if (!body) return;
     const hunting = q.state === 'stalk' || q.state === 'windup' || q.state === 'lunge';
-    if (this.painted || q.species === 'shark') {
+    if (q.species === 'ray') {
+      this.drawRay(ctx, q, scale);
+      return;
+    }
+    if (this.painted || q.species !== 'hunter') {
       this.drawPaintedPredator(ctx, q, body, scale);
       return;
     }
@@ -1030,12 +1058,12 @@ export class HuntStage implements PlayableStage {
    */
   private drawPaintedPredator(ctx: CanvasRenderingContext2D, q: Predator, body: FishBody, scale: number): void {
     const swim = q.state === 'lunge' ? 1 : q.speed / (this.sim.config.predatorStalkSpeed * scale);
-    const slot = q.species === 'shark' ? 'shark' : 'predator';
+    const slot = q.species === 'shark' ? 'shark' : q.species === 'eel' ? 'eel' : 'predator';
     const spine = body.swimSpine(q.length, swim, this.paint.design(slot).tailLen);
     const strike = q.state === 'windup' || q.state === 'lunge';
     let thick = 1;
     if (q.state === 'windup') {
-      const t = Math.max(0, Math.min(1, 1 - q.timer / this.sim.config.lungeWindup));
+      const t = Math.max(0, Math.min(1, 1 - q.timer / this.sim.huntParams(q.species).windup));
       const e = 1 - (1 - t) * (1 - t);
       this.strikeMarks(ctx, q, e, scale);
       thick = 1 + 0.22 * e;
@@ -1045,6 +1073,30 @@ export class HuntStage implements PlayableStage {
       reshape(spine, 1.1, 0, 0);
     }
     drawBent(ctx, this.paint.predator(q.id, strike, slot), spine, 1, 3, thick);
+  }
+
+  /**
+   * A stingray, seen a little from above: the disc tilts with its heading, the wings flap (the disc
+   * squashes and stretches), and winding up it rears its tail with pale strokes at the head as the tell.
+   */
+  private drawRay(ctx: CanvasRenderingContext2D, q: Predator, scale: number): void {
+    const tex = this.paint.ray(q.id);
+    const w = q.length * 1.25;
+    const h = (w * tex.h) / tex.w;
+    const dir = Math.cos(q.heading) < 0 ? -1 : 1;
+    const pitch = Math.atan2(Math.sin(q.heading), Math.abs(Math.cos(q.heading))) * 0.5;
+    const flapRate = q.state === 'lunge' ? 9 : q.state === 'windup' ? 1 : 2.4;
+    const flap = 0.78 + 0.22 * Math.sin(this.time * flapRate + q.id);
+    if (q.state === 'windup') {
+      const t = Math.max(0, Math.min(1, 1 - q.timer / this.sim.huntParams('ray').windup));
+      this.strikeMarks(ctx, q, 1 - (1 - t) * (1 - t), scale);
+    }
+    ctx.save();
+    ctx.translate(q.x, q.y);
+    ctx.rotate(pitch * dir);
+    ctx.scale(dir, flap);
+    ctx.drawImage(tex.canvas, -w * RAY_CENTRE.x, -h * RAY_CENTRE.y, w, h);
+    ctx.restore();
   }
 
   /** A baked creature standing with its feet at (x, y). */
@@ -1275,23 +1327,26 @@ export class HuntStage implements PlayableStage {
   }
 
   /**
-   * Upgrades show on the fish itself (no HUD): speed = pale streaks off the tail, armour = dark plates
-   * along the back, stab = a pale spike on the nose, vitality = soft green dots along the flank. When
-   * an upgrade is ready (the next thing eaten decides it) a ring of small dabs circles the fish.
+   * Upgrades show on the fish itself (no HUD), each in its own place and shape (not only colour):
+   * speed = pale streaks off the tail; curl = shell plates along the back; spike = a pale nose spike;
+   * vitality = soft green dots on the flank; jaws = teeth at the mouth; menace = a dark band along the
+   * back; shock = little sparks; barb = a barb on the tail. Plain boosts (swift, tough, growth) have no
+   * mark. When an upgrade is ready (the next thing eaten decides it) a ring of small dabs circles the
+   * fish; while curled a pale shell glints round it.
    */
   private drawUpgrades(ctx: CanvasRenderingContext2D, swim: number, scale: number, alpha: number): void {
     const sim = this.sim;
     const L = sim.fishLength;
     const lv = sim.levels;
-    if (alpha <= 0.01 || (sim.upgradeCount === 0 && !sim.primed)) return;
-    const { pts } = this.fish.swimSpine(L, swim, this.painted ? this.paint.design('player').tailLen : 0.3);
+    if (alpha <= 0.01) return;
+    const { pts } = this.playerSpine(swim);
     const n = pts.length;
     // A point along the body (0 = nose, 1 = tail tip), the direction toward the tail, and "up" off the back.
     const at = (u: number): { x: number; y: number; tx: number; ty: number; nx: number; ny: number } => {
       const f = Math.max(0, Math.min(1, u)) * (n - 1);
       const i = Math.min(n - 2, Math.floor(f));
-      const a = pts[i] as { x: number; y: number };
-      const b = pts[i + 1] as { x: number; y: number };
+      const a = pts[i] as Point;
+      const b = pts[i + 1] as Point;
       const t = f - i;
       let tx = b.x - a.x;
       let ty = b.y - a.y;
@@ -1304,11 +1359,27 @@ export class HuntStage implements PlayableStage {
         nx = -nx;
         ny = -ny;
       }
+      // Curled, "up" is away from the middle of the C.
+      if (this.curlAmt > 0.5) {
+        const mid = pts[Math.floor(n / 2)] as Point;
+        const ox = a.x - (pts[0] as Point).x * 0.5 - mid.x * 0.5;
+        const oy = a.y - (pts[0] as Point).y * 0.5 - mid.y * 0.5;
+        if (ox * nx + oy * ny < 0) {
+          nx = -nx;
+          ny = -ny;
+        }
+      }
       return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, tx, ty, nx, ny };
     };
     ctx.save();
     ctx.globalAlpha *= alpha;
-    if (lv.speed > 0 && swim > 0.15) {
+    const dot = (x: number, y: number, r: number, rgb: string, al: number): void => {
+      ctx.fillStyle = `rgba(${rgb}, ${al})`;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    if (lv.speed > 0 && swim > 0.15 && this.curlAmt < 0.3) {
       const tail = at(1);
       ctx.strokeStyle = `rgba(${UPGRADE_RGB.speed}, ${0.5 * Math.min(1, swim)})`;
       ctx.lineWidth = Math.max(1, 1.6 * scale);
@@ -1324,26 +1395,40 @@ export class HuntStage implements PlayableStage {
         ctx.stroke();
       }
     }
-    if (lv.armour > 0) {
-      const count = lv.armour * 2;
+    if (lv.menace > 0) {
+      ctx.strokeStyle = `rgba(${UPGRADE_RGB.menace}, 0.85)`;
+      ctx.lineWidth = L * (0.02 + 0.008 * lv.menace);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let k = 0; k <= 8; k++) {
+        const q = at(0.12 + 0.55 * (k / 8));
+        const x = q.x + q.nx * L * 0.05;
+        const y = q.y + q.ny * L * 0.05;
+        if (k === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    if (lv.curl > 0) {
+      const count = lv.curl * 2;
       for (let k = 0; k < count; k++) {
         const q = at(0.22 + (0.42 * k) / Math.max(1, count - 1));
         const r = L * 0.045;
         const x = q.x + q.nx * L * 0.085;
         const y = q.y + q.ny * L * 0.085;
-        ctx.fillStyle = 'rgba(48, 56, 72, 0.92)';
+        ctx.fillStyle = 'rgba(120, 52, 40, 0.92)';
         ctx.beginPath();
         ctx.ellipse(x, y, r * 1.2, r * 0.8, Math.atan2(q.ty, q.tx), 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = `rgba(${UPGRADE_RGB.armour}, 0.8)`;
+        ctx.fillStyle = `rgba(${UPGRADE_RGB.curl}, 0.85)`;
         ctx.beginPath();
         ctx.ellipse(x + q.nx * r * 0.25, y + q.ny * r * 0.25, r * 0.7, r * 0.35, Math.atan2(q.ty, q.tx), 0, Math.PI * 2);
         ctx.fill();
       }
     }
-    if (lv.stab > 0) {
+    if (lv.stab > 0 && this.curlAmt < 0.5) {
       const h = at(0);
-      const len = L * (0.1 + 0.07 * lv.stab);
+      const len = sim.spikeLength;
       const w = L * 0.022;
       ctx.fillStyle = `rgba(${UPGRADE_RGB.stab}, 0.95)`;
       ctx.beginPath();
@@ -1353,16 +1438,70 @@ export class HuntStage implements PlayableStage {
       ctx.closePath();
       ctx.fill();
     }
+    if (lv.jaws > 0) {
+      const h = at(0.03);
+      for (let k = 0; k < 2 + lv.jaws; k++) {
+        const u = (k / (1 + lv.jaws)) * L * 0.07;
+        const x = h.x + h.tx * u - h.nx * L * 0.015;
+        const y = h.y + h.ty * u - h.ny * L * 0.015;
+        ctx.fillStyle = `rgba(${UPGRADE_RGB.jaws}, 0.95)`;
+        ctx.beginPath();
+        ctx.moveTo(x - h.tx * L * 0.012, y - h.ty * L * 0.012);
+        ctx.lineTo(x + h.tx * L * 0.012, y + h.ty * L * 0.012);
+        ctx.lineTo(x - h.nx * L * 0.03, y - h.ny * L * 0.03);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    if (lv.barb > 0) {
+      const t = at(0.86);
+      const w = L * 0.03;
+      const len = L * (0.08 + 0.03 * lv.barb);
+      const bx = t.x + t.nx * L * 0.04;
+      const by = t.y + t.ny * L * 0.04;
+      ctx.fillStyle = `rgba(${UPGRADE_RGB.barb}, 0.95)`;
+      ctx.beginPath();
+      ctx.moveTo(bx - t.tx * w, by - t.ty * w);
+      ctx.lineTo(bx + t.tx * w, by + t.ty * w);
+      ctx.lineTo(bx + t.nx * len + t.tx * len * 0.6, by + t.ny * len + t.ty * len * 0.6);
+      ctx.closePath();
+      ctx.fill();
+    }
     if (lv.vitality > 0) {
       const count = lv.vitality * 2;
       for (let k = 0; k < count; k++) {
         const q = at(0.28 + (0.34 * k) / Math.max(1, count - 1));
-        const pulse = 0.55 + 0.35 * Math.sin(this.time * 2.2 + k * 1.3);
-        ctx.fillStyle = `rgba(${UPGRADE_RGB.vitality}, ${pulse})`;
-        ctx.beginPath();
-        ctx.arc(q.x - q.nx * L * 0.02, q.y - q.ny * L * 0.02, L * 0.026, 0, Math.PI * 2);
-        ctx.fill();
+        dot(q.x - q.nx * L * 0.02, q.y - q.ny * L * 0.02, L * 0.026, UPGRADE_RGB.vitality, 0.55 + 0.35 * Math.sin(this.time * 2.2 + k * 1.3));
       }
+    }
+    if (lv.shock > 0) {
+      // Little sparks that flick on and off along the body.
+      for (let k = 0; k < 2 * lv.shock; k++) {
+        const ph = Math.sin(this.time * 9 + k * 2.7);
+        if (ph < 0.3) continue;
+        const q = at(((k * 0.37 + this.time * 0.6) % 0.8) + 0.1);
+        const side = k % 2 ? 1 : -1;
+        const x = q.x + q.nx * L * 0.1 * side;
+        const y = q.y + q.ny * L * 0.1 * side;
+        ctx.strokeStyle = `rgba(${UPGRADE_RGB.shock}, ${ph})`;
+        ctx.lineWidth = Math.max(1, 1.4 * scale);
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + L * 0.03, y - L * 0.02);
+        ctx.lineTo(x + L * 0.01, y + L * 0.01);
+        ctx.lineTo(x + L * 0.05, y);
+        ctx.stroke();
+      }
+    }
+    if (this.curlAmt > 0.05) {
+      // The shell: a glinting ring round the curled fish.
+      const mid = at(0.45);
+      const c = { x: (pts[0] as Point).x * 0.5 + mid.x * 0.5, y: (pts[0] as Point).y * 0.5 + mid.y * 0.5 };
+      ctx.strokeStyle = `rgba(255, 225, 200, ${0.5 * this.curlAmt})`;
+      ctx.lineWidth = Math.max(1.5, L * 0.025);
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, L * 0.42, this.time * 3, this.time * 3 + Math.PI * 1.3);
+      ctx.stroke();
     }
     if (sim.primed) {
       const c = at(0.4);
@@ -1374,13 +1513,50 @@ export class HuntStage implements PlayableStage {
         const ey = Math.sin(a) * L * 0.3;
         const x = c.x + ex * Math.cos(ang) - ey * Math.sin(ang);
         const y = c.y + ex * Math.sin(ang) + ey * Math.cos(ang);
-        ctx.fillStyle = `rgba(255, 240, 205, ${glow * (0.6 + 0.4 * Math.sin(a * 2 + this.time))})`;
-        ctx.beginPath();
-        ctx.arc(x, y, L * (0.028 + 0.008 * Math.sin(a * 3)), 0, Math.PI * 2);
-        ctx.fill();
+        dot(x, y, L * (0.028 + 0.008 * Math.sin(a * 3)), '255,240,205', glow * (0.6 + 0.4 * Math.sin(a * 2 + this.time)));
       }
     }
     ctx.restore();
+  }
+
+  /**
+   * The player's swimming spine, bent into a C (back outward, like a curled-up crab tucking in) as far
+   * as the curl has gone.
+   */
+  private playerSpine(swim: number): { pts: Point[]; facing: number } {
+    const sim = this.sim;
+    const spine = this.fish.swimSpine(sim.fishLength, swim, this.painted ? this.paint.design('player').tailLen : 0.3);
+    const e = this.curlAmt;
+    if (e < 0.01) return spine;
+    const pts = spine.pts;
+    const h = pts[0] as Point;
+    const n1 = pts[1] as Point;
+    let dx = n1.x - h.x;
+    let dy = n1.y - h.y;
+    const dl = Math.hypot(dx, dy) || 1;
+    dx /= dl;
+    dy /= dl;
+    // Curl toward the belly, so the back (and its plates) faces outward.
+    let nx = -dy;
+    let ny = dx;
+    if (ny < 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    let total = 0;
+    for (let i = 1; i < pts.length; i++) total += Math.hypot((pts[i] as Point).x - (pts[i - 1] as Point).x, (pts[i] as Point).y - (pts[i - 1] as Point).y);
+    const R = total / (1.65 * Math.PI);
+    let along = 0;
+    const out: Point[] = [];
+    for (let i = 0; i < pts.length; i++) {
+      if (i > 0) along += Math.hypot((pts[i] as Point).x - (pts[i - 1] as Point).x, (pts[i] as Point).y - (pts[i - 1] as Point).y);
+      const th = along / R;
+      const cx = h.x + dx * R * Math.sin(th) + nx * R * (1 - Math.cos(th));
+      const cy = h.y + dy * R * Math.sin(th) + ny * R * (1 - Math.cos(th));
+      const o = pts[i] as Point;
+      out.push({ x: o.x + (cx - o.x) * e, y: o.y + (cy - o.y) * e });
+    }
+    return { pts: out, facing: spine.facing };
   }
 
   /** The player's fish body: painted (worn paint shows through as health drops) or the older drawing. */
@@ -1391,7 +1567,7 @@ export class HuntStage implements PlayableStage {
       return;
     }
     const step = Math.min(sim.step, sim.topStep);
-    const spine = this.fish.swimSpine(sim.fishLength, swim, this.paint.design('player').tailLen);
+    const spine = this.playerSpine(swim);
     const a = look.alpha * alpha;
     if (vivid < 0.98) drawBent(ctx, this.paint.player(step, true), spine, a);
     drawBent(ctx, this.paint.player(step, false), spine, a * vivid);
@@ -1560,15 +1736,41 @@ export class HuntStage implements PlayableStage {
         this.glowFlash = Math.max(this.glowFlash, 0.6);
         this.addRing(st.x, st.y, 1.0, this.sim.fishLength * 0.3, this.sim.fishLength * 1.8, 0.8, 3 * scale, rgb);
         for (let i = 0; i < 14; i++) this.addSpeck(st.x, st.y, 140, 0.9, 2.2, rgb, scale);
-        const base = { speed: 587, armour: 294, stab: 440, vitality: 523 }[e.attribute];
-        for (const [i, k] of [1, 1.25, 1.5].entries()) a.playTone({ freq: base * k, duration: 0.5, gain: 0.08, delay: i * 0.06 });
+        const base = UPGRADE_PITCH[e.attribute];
+        // A kill ability gets a darker, longer chord and a second, wider ring.
+        const chord = e.kill ? [1, 1.2, 1.5, 2] : [1, 1.25, 1.5];
+        for (const [i, k] of chord.entries()) a.playTone({ freq: base * k, duration: e.kill ? 0.9 : 0.5, gain: 0.08, delay: i * 0.07 });
+        if (e.kill) this.addRing(st.x, st.y, 1.4, this.sim.fishLength * 0.5, this.sim.fishLength * 3, 0.6, 2.5 * scale, rgb);
         break;
       }
       case 'stab': {
-        this.addRing(e.x, e.y, e.killed ? 0.9 : 0.5, 6 * scale, (e.killed ? 160 : 80) * scale, 0.9, 3 * scale, '255,235,215');
-        for (let i = 0; i < (e.killed ? 22 : 10); i++) this.addSpeck(e.x, e.y, e.killed ? 200 : 140, 0.8, 2.4, '230,90,80', scale);
+        this.addRing(e.x, e.y, 0.9, 6 * scale, 160 * scale, 0.9, 3 * scale, '255,235,215');
+        for (let i = 0; i < 22; i++) this.addSpeck(e.x, e.y, 200, 0.8, 2.4, '230,90,80', scale);
+        this.hurt = Math.max(this.hurt, 0.15);
         a.playTone({ freq: 620, endFreq: 220, duration: 0.18, gain: 0.14, type: 'square' });
-        if (e.killed) a.playTone({ freq: 180, endFreq: 60, duration: 0.6, gain: 0.14, type: 'triangle', delay: 0.05 });
+        a.playTone({ freq: 180, endFreq: 60, duration: 0.6, gain: 0.14, type: 'triangle', delay: 0.05 });
+        break;
+      }
+      case 'barb': {
+        this.addRing(e.x, e.y, 0.6, 4 * scale, 70 * scale, 0.8, 2 * scale, UPGRADE_RGB.barb);
+        for (let i = 0; i < 10; i++) this.addSpeck(e.x, e.y, 140, 0.6, 2, '230,90,80', scale);
+        a.playTone({ freq: 900, endFreq: 300, duration: 0.12, gain: 0.1, type: 'square' });
+        break;
+      }
+      case 'curl': {
+        const st = this.handling.state;
+        this.addRing(st.x, st.y, 0.4, this.sim.fishLength * 0.2, this.sim.fishLength * 0.6, 0.6, 2 * scale, UPGRADE_RGB.curl);
+        a.playTone({ freq: 260, endFreq: 180, duration: 0.15, gain: 0.1, type: 'triangle' });
+        break;
+      }
+      case 'curlReady': {
+        a.playTone({ freq: 700, duration: 0.05, gain: 0.03 });
+        break;
+      }
+      case 'block': {
+        this.addRing(e.x, e.y, 0.35, 6 * scale, 50 * scale, 0.9, 2.5 * scale, '255,235,210');
+        for (let i = 0; i < 8; i++) this.addSpeck(e.x, e.y, 160, 0.4, 1.8, '255,235,210', scale);
+        a.playTone({ freq: 1500, endFreq: 1100, duration: 0.1, gain: 0.08, type: 'square' });
         break;
       }
       case 'nip': {

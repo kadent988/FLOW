@@ -43,7 +43,7 @@ BREATHE + CIVILIZATION form one "Earth chapter" (BREATHE is the prologue; its ve
 - **Stages never share one generic glowing orb** as the player character; each has a distinct, readable form.
 
 ### Other stages (design summary; none built yet)
-- **HUNT:** attribute upgrades (owner rule, built entry 28): eating gives points; when enough, the next thing eaten picks the upgrade (schooling prey = speed, crab = armour, nipper = stab, others = vitality). Fish driven by the shared handling; hunt prey, avoid predators; regression instead of death; health shown as fish vibrancy; abilities on mouse buttons (not locked: burst, dodge, hunt action, awareness); must feel distinct from ORIGIN. Open: abilities, upgrades, ending moment.
+- **HUNT:** upgrades (owner rules, entries 28–29): eating gives points; when enough, the next thing eaten picks the upgrade: schooling prey = speed + left-click burst, crab = right-click curl (blocks attacks), nipper = spike (kills any enemy it rams), seahorse = vitality heal, shrimp/grouper/flatfish = % boosts. Spike kills of shark/predator/eel/stingray each give their own ability (jaws/menace/shock/barb, proposals). Enemies: predators, sharks, den eels, swimming eels, stingrays, nippers, seabed attackers. Fish driven by the shared handling; hunt prey, avoid predators; regression instead of death; health shown as fish vibrancy; abilities on mouse buttons (not locked: burst, dodge, hunt action, awareness); must feel distinct from ORIGIN. Open: abilities, upgrades, ending moment.
 - **BREATHE:** prominent rotating 3D globe, sunlight path grows permanent vegetation, calm, no threats, ~5 min. Open: completion threshold, how the ending rule applies (shared globe, no outward zoom).
 - **CIVILIZATION:** warm glow (also shows limited sunlight supply). Development appears where the flow moves: fast = roads, slow/lingering = settlements → villages → towns → cities; only on vegetation; cities consume nearby vegetation (greying land = strain); holding a mouse button restores vegetation as sunlight (limited); a rocket is built in visible stages fuelled by connected healthy cities, flashes when done, red edge glint points to it, click to launch. Open: terrain features, sunlight limits, overdevelopment harshness, launch site, teaching the speed rule.
 - **EXPANSION:** star; restore dying stars that stay lit as a permanent constellation; progress decays; connected constellations slow decay; milestones set a progress floor; choose a few interacting hazards (gravity first). Environmental forces may push the flow but never change handling (proposed). Open: restoration action, energy, decay rate, completion moment.
@@ -110,7 +110,7 @@ tests/hunt-motion.test.mjs      HUNT side view: water band, leaps, idle, fish bo
 tests/ripples.test.mjs          HUNT surface ripples and swaying plants
 tests/seabed.test.mjs           leap dive, eels, sharks, seabed creatures, grouper and seahorse rules
 tests/resolution.test.mjs       automatic resolution steps
-tests/upgrades.test.mjs         HUNT attribute upgrades and nippers
+tests/upgrades.test.mjs         HUNT upgrades, abilities, kill abilities, nippers, swimming eels, stingrays
 tests/painting.test.mjs         painter seeds, designs, variation, outlines, predator silhouette, paint trails
 tests/cells.test.mjs            cell designs, liquid outlines that keep morphing
 ```
@@ -162,7 +162,7 @@ Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts`. The dev
 | 2A–2D ORIGIN single cell, division, hunger, reorganize | Built + revised once; 47 automated tests pass (15 handling + 32 ORIGIN); headless browser smoke test clean; **feel, camera, audio, visuals and pacing not yet playtested in the latest form** |
 | 2E enemies + threat ramp | Built and iterated with the owner (prey, hunters, giants, size stages, enemies around the player) |
 | 2F cell → fish transition | First pass built (2026-12-02): cells burst from the final cell, flow into a fish while the camera pulls far out, placeholder "HUNT" text; look and timing not owner-tested |
-| 3 HUNT milestone 1 | Built 2026-12-02: fish on shared handling, schooling prey, stalk/wind-up/lunge predators, evolution steps, vibrancy health, one-step regression + recovery window, ORIGIN ending → HUNT. Side view since 2026-12-02 (surface leaps, seabed, coral, kelp, bubbles, idle swimming, fish cannot fold). Burst ability (left click, learned at step 1). Ending proposal: at the top step, leap and click mid-air → pull out to the planet → placeholder BREATHE. Not owner-tested |
+| 3 HUNT milestone 1 | Built 2026-12-02: fish on shared handling, schooling prey, stalk/wind-up/lunge predators, evolution steps, vibrancy health, one-step regression + recovery window, ORIGIN ending → HUNT. Side view since 2026-12-02 (surface leaps, seabed, coral, kelp, bubbles, idle swimming, fish cannot fold). Burst ability (left click, learned with the first speed upgrade since entry 29). Ending proposal: at the top step, leap and click mid-air → pull out to the planet → placeholder BREATHE. Not owner-tested |
 | HUNT painted art | Started 2026-12-02 on branch `painter`: painter module, fish designer, painted fish in HUNT (P toggles old fish). Revised from owner feedback the same day (tiny dot eyes, loose shapes, saturated grainy finish, slightly glossy paint trails). Same day: ocean painted to match the reference; sharks (hunt), eels (jab from dens), groupers, seahorses and seabed creatures (food, scenery, attackers) built, behaviour details are proposals. Fish now dives after a leap. Then (entry 19): speed work and automatic resolution, darker and simpler ocean, spacing on the seabed, smoother splash, evolution slowed (bot 3–4 min). Entry 20: HUNT darker, greyer, grittier; ORIGIN painted test look (enamel-pour blues); entry 21: made matte and grainy like HUNT (owner); entry 22: cell designer (?stage=cells), cells procedurally designed as morphing liquid blobs. Entry 23: far more blobby (pseudopods), camera 1.12x closer. Entry 24: third background layer, painted effects (splashes, rings, tethers, electrons), camera kick/shake/speed pull-out, painted ending into HUNT's painted fish. Entry 25: fat-blob middle layer, background tiles kept per size (fixed lag spikes), HUNT sun behind clouds, no dark band in leap splashes. Entry 26: sun visible again (sky split into bands and clouds), detailed middle layer; `painter` merged into `main`. Not owner-tested |
 | Globe technical spike, 4–8 | Not started |
 
@@ -174,7 +174,7 @@ Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts`. The dev
 
 ## 8. Next steps (in order)
 
-1. Owner playtest of HUNT upgrades and nippers (entry 28); tune `HuntConfig.ts`.
+1. Owner playtest of HUNT abilities, kill abilities, swimming eel and stingray (entry 29); tune `HuntConfig.ts`.
 2. HUNT: more enemy mechanics, the ending (design questions for the owner, one at a time).
 3. Phase 3 exit criteria: a coherent, readable loop that feels distinct from ORIGIN.
 4. Earth globe technical spike (Canvas 2D first; ask before any library).

@@ -5,7 +5,7 @@ import { diveTarget, isDiving } from '../dist/stages/hunt/Motion.js';
 import { designSpecies, striking, verticalExtent } from '../dist/core/painting/FishDesign.js';
 
 const NOTHING = { shrimp: 0, flatfish: 0, snail: 0, starfish: 0, urchin: 0, stargazer: 0 };
-const QUIET = { preyCount: 0, predatorBase: 0, predatorPerStep: 0, sharkMax: 0, crabCount: 0, eelDenChance: 0, bottomCounts: NOTHING };
+const QUIET = { swimEelMax: 0, rayMax: 0, preyCount: 0, predatorBase: 0, predatorPerStep: 0, sharkMax: 0, crabCount: 0, eelDenChance: 0, bottomCounts: NOTHING };
 const DT = 1 / 60;
 function make(config = {}, seed = 1) {
   const s = new HuntSim(seed, { ...QUIET, ...config });

@@ -8,7 +8,7 @@ const Y = 600;
 const FISH = { x: 0, y: Y, vx: 0, vy: 0, speedNorm: 0, heading: 0 };
 /** No prey or predators appear on their own; tests place them by hand. */
 const NOTHING = { shrimp: 0, flatfish: 0, snail: 0, starfish: 0, urchin: 0, stargazer: 0 };
-const QUIET = { preyCount: 0, predatorBase: 0, predatorPerStep: 0, sharkMax: 0, eelDenChance: 0, bottomCounts: NOTHING };
+const QUIET = { swimEelMax: 0, rayMax: 0, preyCount: 0, predatorBase: 0, predatorPerStep: 0, sharkMax: 0, eelDenChance: 0, bottomCounts: NOTHING };
 
 function makeSim(config = {}, seed = 1) {
   const s = new HuntSim(seed, { ...QUIET, ...config });
@@ -230,23 +230,23 @@ test('the same seed gives the same ocean', () => {
 
 // ---- Burst ability (owner-approved: may push the fish beyond the shared handling) ----
 
-test('the burst is learned at the first evolution, announced once', () => {
-  const s = makeSim();
+test('the burst is learned with the first speed upgrade (schooling prey), announced once', () => {
+  const s = makeSim({ upgradeCost: 3 });
   assert.equal(s.requestBurst(0), false, 'not known at the start');
   const events = [];
-  for (let i = 0; i < s.config.stepFood[0]; i++) {
+  for (let i = 0; i < 10; i++) {
     preyAtMouth(s);
     s.update(1 / 60, FISH);
     events.push(...s.drainEvents());
   }
-  assert.equal(s.step, 1);
+  assert.ok(s.levels.speed >= 1);
   assert.equal(events.filter((e) => e.type === 'unlock').length, 1);
   assert.equal(s.requestBurst(0), true);
 });
 
 test('a burst pushes along the heading, fades quickly, and needs to recharge', () => {
   const s = makeSim();
-  s.step = 1;
+  s.levels.speed = 1;
   assert.equal(s.requestBurst(Math.PI / 2), true);
   assert.ok(s.burstVy > 500 && Math.abs(s.burstVx) < 1e-6, 'pushes along the heading');
   assert.equal(s.requestBurst(0), false, 'cannot burst again straight away');
@@ -261,31 +261,31 @@ test('a burst pushes along the heading, fades quickly, and needs to recharge', (
   assert.equal(s.requestBurst(0), true);
 });
 
-test('the burst grows stronger and recharges faster as the fish evolves', () => {
+test('the burst grows stronger and recharges faster with more speed upgrades', () => {
   const low = makeSim();
-  low.step = 1;
+  low.levels.speed = 1;
   low.requestBurst(0);
   const high = makeSim();
-  high.step = high.topStep;
+  high.levels.speed = high.config.upgradeMax;
   high.requestBurst(0);
   assert.ok(high.burstVx > low.burstVx * 1.3, `${high.burstVx.toFixed(0)} vs ${low.burstVx.toFixed(0)}`);
   assert.ok(high.burstCooldown < low.burstCooldown * 0.7);
 });
 
-test('regressing below the first evolution loses the burst again', () => {
+test('regressing keeps the burst (upgrades are kept)', () => {
   const s = makeSim();
   s.step = 1;
+  s.levels.speed = 1;
   s.health = 0.1;
   predatorFacing(s);
   run(s, 3);
   assert.equal(s.step, 0);
-  assert.equal(s.hasBurst, false);
-  assert.equal(s.requestBurst(0), false);
+  assert.equal(s.hasBurst, true);
 });
 
 test('a well-timed burst out of the way escapes a lunge', () => {
   const s = makeSim();
-  s.step = 1;
+  s.levels.speed = 1;
   const q = predatorFacing(s);
   let y = Y;
   for (let i = 0; i < 180; i++) {

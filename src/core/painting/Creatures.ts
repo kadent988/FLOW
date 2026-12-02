@@ -293,3 +293,64 @@ export function paintCritter(kind: CritterKind, seed: number, individual = 0, po
 function hashy(seed: number, i: number): number {
   return mixSeed(seed, i, 77) / 4294967296;
 }
+
+/** Where a painted ray's body centre sits in its texture (fractions of width and height). */
+export const RAY_CENTRE = { x: 0.44, y: 0.42 };
+
+/**
+ * A stingray, facing right, seen from a little above (so the wide flat disc reads): a diamond disc
+ * with wing tips above and below, a pale underside showing at the lower edge, spots, raised eyes and
+ * a long whip tail with a barb. Hostile, so it is painted in dark, dull colours with a pale barb.
+ */
+export function paintRay(seed: number, individual = 0, width = 300, res = 1.5): Texture {
+  const r = new Rng(mixSeed(seed, 1401));
+  const q = new Rng(mixSeed(seed, individual, 1402));
+  const W = width;
+  const H = W * 0.58;
+  const { tex, ctx } = makeTexture(W, H, res);
+  const base = mix(colour(r, ['slate', 'plum', 'navy', 'moss']), colour(r, ['slate', 'teal']), 0.35);
+  const back = mix(base, [255, 255, 255] as Rgb, 0.12 + q.float() * 0.08);
+  const belly = mix(colour(r, ['cream', 'white']), base, 0.25);
+  const spot = mix(colour(r, ['turquoise', 'cream', 'lemon', 'sky']), base, 0.35);
+  const cx = W * RAY_CENTRE.x;
+  const cy = H * RAY_CENTRE.y;
+  const disc = (dy: number): Pt[] => [
+    { x: cx + W * 0.22, y: cy + dy },
+    { x: cx + W * 0.11, y: cy - H * 0.2 + dy },
+    { x: cx - W * 0.03, y: cy - H * 0.38 + dy, sharp: true },
+    { x: cx - W * 0.14, y: cy - H * 0.12 + dy },
+    { x: cx - W * 0.2, y: cy + dy },
+    { x: cx - W * 0.14, y: cy + H * 0.15 + dy },
+    { x: cx - W * 0.03, y: cy + H * 0.42 + dy, sharp: true },
+    { x: cx + W * 0.11, y: cy + H * 0.22 + dy },
+  ];
+  // Tail: a long thin whip with a barb partway down.
+  const tail: Pt[] = [];
+  for (let i = 0; i <= 10; i++) {
+    const t = i / 10;
+    tail.push({ x: cx - W * 0.18 - t * (cx - W * 0.2), y: cy + H * 0.04 * t + Math.sin(t * 3 + q.float()) * H * 0.02 });
+  }
+  pull(ctx, tail, W * 0.012, mix(base, [0, 0, 0] as Rgb, 0.2), mixSeed(seed, 3));
+  const bx = cx - W * 0.33;
+  const by = cy + H * 0.025;
+  ctx.fillStyle = rgba(WHITE, 0.9);
+  ctx.beginPath();
+  ctx.moveTo(bx + W * 0.05, by - H * 0.012);
+  ctx.lineTo(bx - W * 0.05, by + H * 0.035);
+  ctx.lineTo(bx + W * 0.05, by + H * 0.02);
+  ctx.closePath();
+  ctx.fill();
+  solid(ctx, disc(H * 0.04), belly, mixSeed(seed, 5), W);
+  const top = disc(0);
+  solid(ctx, top, back, mixSeed(seed, 6), W);
+  spots(ctx, top, { x: cx - W * 0.2, y: cy - H * 0.38, w: W * 0.42, h: H * 0.8 }, spot, q, 10 + q.int(0, 8), W * 0.016);
+  // A darker ridge down the middle of the back.
+  pull(ctx, [{ x: cx + W * 0.16, y: cy - H * 0.01 }, { x: cx, y: cy - H * 0.02 }, { x: cx - W * 0.18, y: cy }], W * 0.02, mix(base, [0, 0, 0] as Rgb, 0.3), mixSeed(seed, 7), 0.7);
+  // Raised eyes.
+  for (const ey of [-0.07, 0.05]) {
+    dab(ctx, cx + W * 0.11, cy + H * ey, W * 0.02, W * 0.016, mix(back, [255, 255, 255] as Rgb, 0.25), mixSeed(seed, 8, ey * 100));
+    dab(ctx, cx + W * 0.115, cy + H * ey, W * 0.009, W * 0.009, INK, mixSeed(seed, 9, ey * 100), 0.2);
+  }
+  applyGrain(ctx, W, H, GRAIN);
+  return tex;
+}

@@ -34,12 +34,24 @@ export interface PreySpecies {
 }
 
 /**
- * Attributes the fish can upgrade. Owner-confirmed rule: eating gives upgrade points; once there are
- * enough, the NEXT thing eaten decides which attribute is upgraded (schooling prey = speed, crab =
- * defence, the small hostile fish = stab). Vitality (grouper, seahorse, seabed creatures) is a proposal.
+ * What the fish can gain. Owner-confirmed (2026-12-02): eating gives upgrade points; once there are
+ * enough, the NEXT thing eaten decides the upgrade:
+ * - schooling prey: speed, and the left-click burst (learned with the first speed upgrade);
+ * - crab: the right-click curl, which blocks attacks;
+ * - nipper: the nose spike, which kills anything it rams;
+ * - seahorse: vitality, a passive heal;
+ * - shrimp, grouper, flatfish: plain percentage boosts (swift, tough, growth).
+ * Killing a predator, shark, eel or stingray with the spike gives that enemy's own ability (jaws,
+ * menace, shock, barb). Which boost and which ability each one is, and all the numbers, are proposals.
  */
-export type Attribute = 'speed' | 'armour' | 'stab' | 'vitality';
-export const ATTRIBUTES: readonly Attribute[] = ['speed', 'armour', 'stab', 'vitality'];
+export type Attribute = 'speed' | 'curl' | 'stab' | 'vitality' | 'swift' | 'tough' | 'growth' | 'jaws' | 'menace' | 'shock' | 'barb';
+/** Bought with points (the next thing eaten picks one). */
+export const UPGRADES: readonly Attribute[] = ['speed', 'curl', 'stab', 'vitality', 'swift', 'tough', 'growth'];
+/** Plain percentage boosts (more levels, no ability). */
+export const STATS: readonly Attribute[] = ['swift', 'tough', 'growth'];
+/** Earned by killing an enemy with the spike. */
+export const KILL_ABILITIES: readonly Attribute[] = ['jaws', 'menace', 'shock', 'barb'];
+export const ALL_ATTRIBUTES: readonly Attribute[] = [...UPGRADES, ...KILL_ABILITIES];
 
 export type PreyKind = 'sardine' | 'striped' | 'tang' | 'grouper' | 'seahorse' | 'nipper';
 
@@ -56,16 +68,14 @@ export interface HuntConfig {
   /** The mouth reaches this far in front of the head, as a fraction of the fish length. */
   mouthReach: number;
 
-  // --- Burst ability (left mouse button) ---
-  /** The burst is learned at this evolution step (and lost again if the fish regresses below it). */
-  burstUnlockStep: number;
+  // --- Burst ability (left mouse button; learned with the first speed upgrade) ---
   /** Extra speed of a burst, pushed on top of normal swimming along the fish's heading (units per second)... */
   burstSpeed: number;
   /** ...which fades at this rate (per second)... */
   burstFade: number;
-  /** ...and each step above the unlock step makes it this much stronger. */
+  /** ...and each speed level above the first makes it this much stronger. */
   burstPerStep: number;
-  /** Seconds before the next burst at the unlock step, and the shortest it gets at the top step. */
+  /** Seconds before the next burst at speed level 1, and the shortest it gets at the top speed level. */
   burstCooldown: number;
   burstCooldownMin: number;
 
@@ -73,20 +83,36 @@ export interface HuntConfig {
   /** Points (= food eaten) for the first upgrade, and how much more each further upgrade costs. */
   upgradeCost: number;
   upgradeCostGrowth: number;
-  /** Most upgrades per attribute. */
+  /** Most levels for an ability (speed, curl, stab, vitality and the kill abilities) and for a plain boost. */
   upgradeMax: number;
+  statMax: number;
   /** Speed: an extra push along the swimming direction, this fraction of the swimming speed per level (on top of the handling, which is unchanged). */
   speedPerLevel: number;
-  /** Armour: each level takes this fraction off every bite, sting and jab. */
-  armourPerLevel: number;
-  /** Vitality: each level makes health return this much faster and eating heal this much more (fractions). */
+  /** Curl (right click): seconds curled up (blocking every attack) at level 1, plus this per level... */
+  curlTime: number;
+  curlTimePerLevel: number;
+  /** ...and seconds before it can be used again, minus this per level. */
+  curlCooldown: number;
+  curlCooldownPerLevel: number;
+  /** Vitality: health healed per second per level, always (even right after a bite), and faster normal recovery. */
+  vitalityHeal: number;
   vitalityPerLevel: number;
-  /** Stab: ramming a predator nose-first above this speed (0–1 of top speed) wounds it. */
+  /** Swift (shrimp): extra push per level, like speed. Tough (grouper): less damage per level. Growth (flatfish): more food per level. */
+  swiftPerLevel: number;
+  toughPerLevel: number;
+  growthPerLevel: number;
+  /** Stab: ramming anything hostile with the spike above this speed (0–1 of top speed) kills it; each level lowers the speed needed. */
   stabSpeed: number;
-  /** Wounds a predator takes before it dies (each stab deals the stab level), how long a stabbed predator flees, and food for killing one. */
-  stabHealth: number;
-  stabFlee: number;
+  stabSpeedPerLevel: number;
+  /** Food for a kill. */
   stabKillFood: number;
+  /** Jaws (shark kill): the mouth reaches this much further per level. */
+  jawsPerLevel: number;
+  /** Menace (predator kill): hunters see the fish this much later per level. */
+  menacePerLevel: number;
+  /** Shock (eel kill): anything that bites is stunned and flees this long, and bites do this much less per level. */
+  shockStun: number;
+  shockPerLevel: number;
 
   // --- Nippers: small hostile fish ---
   nipperSight: number;
@@ -94,6 +120,35 @@ export interface HuntConfig {
   nipperDamage: number;
   /** After a nip it backs off for this long. */
   nipperRest: number;
+
+  // --- Swimming eel (long, thin, sinuous; coils and strikes) ---
+  swimEelFromStep: number;
+  swimEelMax: number;
+  /** Length as a multiple of the player's current length (min, max). */
+  swimEelSize: [number, number];
+  swimEelSight: number;
+  swimEelSpeed: number;
+  swimEelTurnRate: number;
+  swimEelLungeRange: number;
+  swimEelWindup: number;
+  swimEelLungeSpeed: number;
+  swimEelLungeTime: number;
+  swimEelDamage: number;
+
+  // --- Stingray (glides near the seabed; swoops and stings) ---
+  rayFromStep: number;
+  rayMax: number;
+  raySize: [number, number];
+  raySight: number;
+  raySpeed: number;
+  rayTurnRate: number;
+  rayLungeRange: number;
+  rayWindup: number;
+  rayLungeSpeed: number;
+  rayLungeTime: number;
+  rayDamage: number;
+  /** Rays keep within this far above the seabed (units). */
+  rayHeight: number;
 
   // --- Health (shown as vibrancy) and regression ---
   /** Health lost per predator bite (health runs from 1 down to 0). */
@@ -229,23 +284,58 @@ export const DEFAULT_HUNT: Readonly<HuntConfig> = {
   stepFood: [150, 250, 350, 450],
   mouthReach: 0.12,
 
-  burstUnlockStep: 1,
   burstSpeed: 1100,
   burstFade: 5,
-  burstPerStep: 0.15,
+  burstPerStep: 0.25,
   burstCooldown: 2.4,
   burstCooldownMin: 1.3,
 
   upgradeCost: 30,
   upgradeCostGrowth: 15,
   upgradeMax: 3,
+  statMax: 5,
   speedPerLevel: 0.1,
-  armourPerLevel: 0.2,
+  curlTime: 0.7,
+  curlTimePerLevel: 0.25,
+  curlCooldown: 5,
+  curlCooldownPerLevel: 0.8,
+  vitalityHeal: 0.025,
   vitalityPerLevel: 0.6,
-  stabSpeed: 0.55,
-  stabHealth: 3,
-  stabFlee: 4,
+  swiftPerLevel: 0.04,
+  toughPerLevel: 0.08,
+  growthPerLevel: 0.1,
+  stabSpeed: 0.3,
+  stabSpeedPerLevel: 0.07,
   stabKillFood: 12,
+  jawsPerLevel: 0.35,
+  menacePerLevel: 0.2,
+  shockStun: 4,
+  shockPerLevel: 0.25,
+
+  swimEelFromStep: 1,
+  swimEelMax: 1,
+  swimEelSize: [2.4, 3.0],
+  swimEelSight: 480,
+  swimEelSpeed: 230,
+  swimEelTurnRate: 3.2,
+  swimEelLungeRange: 210,
+  swimEelWindup: 0.35,
+  swimEelLungeSpeed: 1500,
+  swimEelLungeTime: 0.3,
+  swimEelDamage: 0.3,
+
+  rayFromStep: 0,
+  rayMax: 1,
+  raySize: [1.3, 1.7],
+  raySight: 420,
+  raySpeed: 190,
+  rayTurnRate: 1.6,
+  rayLungeRange: 170,
+  rayWindup: 0.5,
+  rayLungeSpeed: 900,
+  rayLungeTime: 0.45,
+  rayDamage: 0.35,
+  rayHeight: 380,
 
   nipperSight: 380,
   nipperSpeed: 330,
@@ -273,7 +363,7 @@ export const DEFAULT_HUNT: Readonly<HuntConfig> = {
     { kind: 'striped', weight: 3, length: [0.34, 0.44], school: [4, 8], food: 2, flee: 1.1, upgrade: 'speed' },
     { kind: 'tang', weight: 2, length: [0.3, 0.38], school: [3, 6], food: 2, flee: 1.15, upgrade: 'speed' },
     { kind: 'nipper', weight: 1.5, length: [0.4, 0.5], school: [2, 4], food: 3, flee: 1.2, hostile: true, upgrade: 'stab' },
-    { kind: 'grouper', weight: 1, length: [0.95, 1.15], school: [1, 1], food: 6, flee: 0.72, minStep: 2, cruise: 0.5, low: true, upgrade: 'vitality' },
+    { kind: 'grouper', weight: 1, length: [0.95, 1.15], school: [1, 1], food: 6, flee: 0.72, minStep: 2, cruise: 0.5, low: true, upgrade: 'tough' },
     { kind: 'seahorse', weight: 1, length: [0.42, 0.52], school: [1, 2], food: 3, flee: 0.3, heal: 0.3, cruise: 0.15, low: true, upgrade: 'vitality' },
   ],
 

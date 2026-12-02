@@ -144,7 +144,8 @@ export interface SeabedWorld {
   /** A place beyond the edge of the screen. */
   offscreenX(): number;
   hurt(amount: number): void;
-  eat(food: number, x: number, y: number): void;
+  /** `kind` is what was eaten (it decides an upgrade). */
+  eat(food: number, x: number, y: number, kind: BottomKind): void;
   tell(kind: 'windup' | 'lunge', x: number, y: number): void;
 }
 
@@ -504,7 +505,7 @@ export class Seabed {
       const my = fish.y + Math.sin(fish.heading) * fish.length * c.mouthReach;
       if (Math.hypot(b.x - mx, b.y - b.size * 0.15 - my) < fish.length * 0.16 + b.size * 0.4) {
         b.eaten = true;
-        w.eat(food, b.x, b.y);
+        w.eat(food, b.x, b.y, b.kind);
       }
     }
   }
