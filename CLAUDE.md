@@ -86,7 +86,7 @@ src/core/trails/Trail.ts        reusable trails: 'fade' | 'persist' | 'off' (off
 src/core/expression/Form.ts     expression interface (how a form reacts to handling)
 src/core/audio/AudioManager.ts  Web Audio: unlock, loadSfx/playSfx, playTone (synth placeholder SFX), per-stage music slots with crossfade
 src/core/rendering/Renderer.ts  canvas setup, DPR, resize
-src/core/painting/              procedural painter: Random.ts (seeds, noise), Palette.ts (paint box), FishDesign.ts (pure species/individual designs + hand-drawn outlines, `striking` predator pose), Painter.ts (baked glossy enamel textures, kelp, coral, backdrop, drawBent along a spine), PaintTrail.ts (ribbons of paint and the short trail behind a fish)
+src/core/painting/              procedural painter: Random.ts (seeds, noise), Palette.ts (paint box), FishDesign.ts (pure species/individual designs + hand-drawn outlines, `striking` predator pose), Painter.ts (baked grainy painted textures, kelp, coral, backdrop, drawBent along a spine), PaintTrail.ts (ribbons of paint and the short trail behind a fish)
 src/stages/painter/FishDesigner.ts  ?stage=painter: reroll/lock species seeds, view individuals, worn paint
 src/stages/hunt/PaintedFish.ts  HUNT's locked seeds (DEFAULT_SEEDS), browser overrides, texture cache
 src/core/errors/ErrorHandler.ts window error handlers, visible overlay
@@ -156,7 +156,7 @@ Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts` (all of 
 | 2E enemies + threat ramp | Built and iterated with the owner (prey, hunters, giants, size stages, enemies around the player) |
 | 2F cell → fish transition | First pass built (2026-12-02): cells burst from the final cell, flow into a fish while the camera pulls far out, placeholder "HUNT" text; look and timing not owner-tested |
 | 3 HUNT milestone 1 | Built 2026-12-02: fish on shared handling, schooling prey, stalk/wind-up/lunge predators, evolution steps, vibrancy health, one-step regression + recovery window, ORIGIN ending → HUNT. Side view since 2026-12-02 (surface leaps, seabed, coral, kelp, bubbles, idle swimming, fish cannot fold). Burst ability (left click, learned at step 1). Ending proposal: at the top step, leap and click mid-air → pull out to the planet → placeholder BREATHE. Not owner-tested |
-| HUNT painted art | Started 2026-12-02 on branch `painter`: painter module, fish designer, painted fish in HUNT (P toggles old fish). Revised from owner feedback the same day (tiny dot eyes, loose shapes, glossy finish, paint trails). Next: eels, groupers, sharks, seahorses (owner to decide roles and behaviour first). Ocean not painted yet. Not owner-tested |
+| HUNT painted art | Started 2026-12-02 on branch `painter`: painter module, fish designer, painted fish in HUNT (P toggles old fish). Revised from owner feedback the same day (tiny dot eyes, loose shapes, saturated grainy finish, slightly glossy paint trails). Next: sharks (predator, hunts), eels (predator, jabs from hiding spots), groupers, seahorses and seabed creatures (owner still deciding the rest). Ocean not painted yet. Not owner-tested |
 | Globe technical spike, 4–8 | Not started |
 
 ### Known issues / housekeeping

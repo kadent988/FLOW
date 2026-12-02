@@ -165,7 +165,7 @@ export class PaintTrail {
     ctx.fill();
     if (opts.gloss) {
       // A thin wet highlight along the upper side of the thicker paint.
-      ctx.fillStyle = rgba(glossLight(color, 0.75), 0.8);
+      ctx.fillStyle = rgba(glossLight(color, 0.7), 0.6);
       ctx.beginPath();
       pieces.forEach((p, j) => {
         const line = (lines[j] as Pt[]).map((q, i) => ({ x: q.x, y: q.y - (p.half[i] as number) * k * 0.4 }));

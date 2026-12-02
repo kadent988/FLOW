@@ -458,3 +458,12 @@ Owner: cap on duplicates changed to 21. `maxCells` is 22 (it includes the main c
 **Tested:** `npm test` 150 pass (painting tests now cover: predator silhouette, striking pose changes the outline and not the colours, eye sizes, no mirrored halves, spread of shapes, trails short / pulling apart / gone, no trail when drifting or jumping). Headless Chrome at 1280x800: a sheet of 24 species, the designer (player and predator swimming with trails), HUNT with schools, and predators held in stalk, wind-up and lunge; no page errors; the counter read 100 fps in both.
 **Not tested:** how trails, gloss and the wind-up feel in play; the frame rate on your screen.
 **Known issues / next:** HUNT's prey are only about 20–40 pixels long, so most of their painted detail (and the dot eye) is barely visible in play; the ocean is still the old smooth style. The reference images are not in the repository (`Documents/references/` does not exist on this branch). Next: agree the roles and behaviour of the new species, one question at a time.
+
+### 2026-12-02 (17) — Fish grainy again, only the trails glossy; new species decisions (branch `painter`)
+
+**Owner decisions:** fish should be grainy, not glossy; the paint trail may be a little glossy (this replaces the glossy fish of entry 16). Sharks and eels are predators alongside the existing one: sharks actively hunt, eels make quick jab attacks from **hiding spots**. There should also be other creatures that live only on the seabed (which ones, and whether they can be eaten, is open).
+
+**Implemented:** removed the white highlights and raised shiny edges from the fish; kept the solid, saturated colours and loose shapes; added visible pigment grain and thin dry-brush streaks along the body. Kelp and coral were given the same grainy finish to match (proposal). The trail keeps a softer wet highlight. Worn paint stays greyer, grainier and flaking.
+
+**Tested:** `npm test` 150 pass; headless Chrome screenshots of 24 species, the designer and HUNT, no page errors. **Not tested:** the look on the owner's screen.
+**Next:** agree the seabed creatures, then grouper and seahorse behaviour, then build the new species.

@@ -1,8 +1,8 @@
 /**
  * The procedural painter. Turns designs into hand-painted-looking images: irregular shapes smoothed
- * into curves (with a few hard knife corners), filled with solid, clean colour like poured enamel,
- * with raised glossy edges, wet highlights, pulled ribbons of paint and patterns inside the body.
- * Paint that is worn (low health) is dry instead: matt, grainy and flaking.
+ * into curves (with a few hard knife corners), filled with solid, saturated colour, with pulled
+ * ribbons of paint, dry-brush streaks, patterns inside the body and visible pigment grain. Nothing here
+ * shines: only the paint trails (PaintTrail.ts) are wet. Worn paint (low health) is greyer and flaking.
  *
  * Everything is painted ONCE into an offscreen canvas ("baked") and reused every frame; nothing is
  * repainted while the game runs. Fish are then drawn bent along their spine with `drawBent`.
@@ -166,12 +166,11 @@ export function layeredFill(ctx: CanvasRenderingContext2D, pts: Pt[], color: Rgb
   }
 }
 
-/**
- * Solid glossy paint: one clean opaque pass, a second one not quite in register, then the raised rim
- * of a thick pour (light along the top, rich shade along the bottom). `unit` is the size of the
- * whole object; `gloss` 0 leaves it flat.
- */
-export function enamel(ctx: CanvasRenderingContext2D, pts: Pt[], color: Rgb, seed: number, unit: number, gloss = 1): void {
+/** Grain on healthy paint (worn paint has more). */
+const GRAIN = 0.6;
+
+/** Solid paint: one opaque pass and a second one not quite in register. */
+function solid(ctx: CanvasRenderingContext2D, pts: Pt[], color: Rgb, seed: number, unit: number): void {
   const r = new Rng(seed);
   ctx.fillStyle = rgba(color, 1);
   ctx.beginPath();
@@ -181,23 +180,6 @@ export function enamel(ctx: CanvasRenderingContext2D, pts: Pt[], color: Rgb, see
   ctx.beginPath();
   smoothPath(ctx, jitter(pts, seed + 31, unit * 0.006));
   ctx.fill();
-  if (gloss <= 0) return;
-  const t = unit * 0.011;
-  ctx.save();
-  ctx.beginPath();
-  smoothPath(ctx, pts);
-  ctx.clip();
-  // The part of the shape left uncovered by a shifted copy of itself is its upper (or lower) edge.
-  const rim = (dx: number, dy: number, fill: string): void => {
-    ctx.fillStyle = fill;
-    ctx.beginPath();
-    smoothPath(ctx, pts);
-    smoothPath(ctx, jitter(pts, seed + 47, t * 0.8).map((p) => ({ ...p, x: p.x + dx, y: p.y + dy })));
-    ctx.fill('evenodd');
-  };
-  rim(t * 0.5, -t * 1.5, rgba(richShade(color, 0.5), 0.4 * gloss));
-  rim(-t * 0.3, t, rgba(glossLight(color, 0.6), 0.6 * gloss));
-  ctx.restore();
 }
 
 /** A pulled ribbon of paint, thick in the middle and wandering in width. */
@@ -259,12 +241,11 @@ export function paintFish(design: FishDesign, opts: FishPaintOptions = {}): Text
   const tail = toPx(tailOutline(d));
   const edgeFins = d.fins.map((f) => toPx(edgeFin(d, f)));
   const pect = toPx(pectoralFin(d));
-  const gloss = worn ? 0 : 1;
-  /** Wet paint is solid and glossy; worn paint is thin, matt passes. */
+  /** Healthy paint is solid; worn paint is thin passes. */
   const lay = (pts: Pt[], col: Rgb, sd: number): void => {
     if (pts.length < 3) return;
     if (worn) layeredFill(ctx, pts, col, sd, { passes: 3, alpha: 0.5, spread });
-    else enamel(ctx, pts, col, sd, W);
+    else solid(ctx, pts, col, sd, W);
   };
 
   // Fins behind the body.
@@ -346,23 +327,13 @@ export function paintFish(design: FishDesign, opts: FishPaintOptions = {}): Text
     }
   }
 
-  if (gloss > 0) {
-    // The rim again, over the patterns, so the whole body is one thick, wet layer of paint.
-    const t = W * 0.012;
-    ctx.fillStyle = rgba(richShade(d.base, 0.75), 0.3);
-    ctx.beginPath();
-    smoothPath(ctx, body);
-    smoothPath(ctx, body.map((q) => ({ ...q, y: q.y - t * 1.6 })));
-    ctx.fill('evenodd');
-    // Wet highlights along the back: a long one, broken, and a short one by the head.
-    const r = new Rng(seed + 45);
-    let at = r.range(0.22, 0.36);
-    for (let i = 0; i < 3; i++) {
-      const len = i === 0 ? r.range(0.18, 0.28) : r.range(0.04, 0.12);
-      if (at + len > 0.88) break;
-      pull(ctx, stripe(at, at + len, 0.19, seed + 46 + i, 0.03), W * r.range(0.006, 0.0095), [255, 253, 244], seed + 49 + i, 0.9);
-      at += len + r.range(0.03, 0.06);
-    }
+  // Dry brush: thin, skipping streaks along the body where the bristles ran out of paint.
+  const dry = new Rng(seed + 45);
+  for (let i = 0; i < 26; i++) {
+    const from = dry.range(0, 0.85);
+    const across = dry.range(0.05, 0.95);
+    const line = stripe(from, Math.min(1, from + dry.range(0.06, 0.22)), across, seed + 46 + i, 0.04);
+    pull(ctx, line, W * dry.range(0.0012, 0.0035), across < 0.5 === dry.chance(0.75) ? [24, 16, 60] : [255, 250, 230], seed + 49 + i, dry.range(0.1, 0.26));
   }
   ctx.restore();
 
@@ -414,8 +385,8 @@ export function paintFish(design: FishDesign, opts: FishPaintOptions = {}): Text
 
   if (worn) {
     flake(ctx, W, H, [body, tail, ...edgeFins], seed + 50);
-    applyGrain(ctx, W, H, 0.7);
-  } else applyGrain(ctx, W, H, 0.07);
+    applyGrain(ctx, W, H, 0.9);
+  } else applyGrain(ctx, W, H, GRAIN);
   return tex;
 }
 
@@ -663,10 +634,10 @@ export function paintKelp(seed: number, height = 360): Texture {
     const ang = side > 0 ? r.range(-1.0, -0.3) : Math.PI + r.range(0.3, 1.0);
     const lx = p.x + Math.cos(ang) * len * 0.55;
     const ly = p.y + Math.sin(ang) * len * 0.55;
-    enamel(ctx, blob(lx, ly, len * 0.55, len * r.range(0.16, 0.28), seed + 40 + i, 0.4, 11, ang), i % 2 ? col2 : col, seed + 60 + i, W);
+    solid(ctx, blob(lx, ly, len * 0.55, len * r.range(0.16, 0.28), seed + 40 + i, 0.4, 11, ang), i % 2 ? col2 : col, seed + 60 + i, W);
   }
-  enamel(ctx, [...left, ...right.reverse()], richShade(col, 0.15), seed + 1, W);
-  applyGrain(ctx, W, height, 0.07);
+  solid(ctx, [...left, ...right.reverse()], richShade(col, 0.15), seed + 1, W);
+  applyGrain(ctx, W, height, GRAIN);
   return tex;
 }
 
@@ -702,13 +673,8 @@ export function paintCoral(seed: number, size = 240): Texture {
   for (const [i, t] of tips.entries()) {
     layeredFill(ctx, blob(t.x, t.y, size * 0.035, size * 0.035, seed + i, 0.25, 7), col, seed + 100 + i, { passes: 2, alpha: 1, spread: 1, shift: 0.05 });
     if (r.chance(0.6)) layeredFill(ctx, blob(t.x, t.y, size * 0.015, size * 0.015, seed + 300 + i, 0.3, 6), spot, seed + 200 + i, { passes: 2, alpha: 1, spread: 0.5, shift: 0.05 });
-    // A wet dot of light on the tip.
-    ctx.fillStyle = 'rgba(255, 253, 244, 0.85)';
-    ctx.beginPath();
-    smoothPath(ctx, blob(t.x - size * 0.012, t.y - size * 0.014, size * 0.009, size * 0.006, seed + 400 + i, 0.3, 6));
-    ctx.fill();
   }
-  applyGrain(ctx, size, size, 0.07);
+  applyGrain(ctx, size, size, GRAIN);
   return tex;
 }
 
