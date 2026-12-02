@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FLOW</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #05070d; }
+      canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: none; }
+      #fatal {
+        position: fixed; inset: 0; display: none; padding: 24px; box-sizing: border-box;
+        background: rgba(5, 7, 13, 0.94); color: #ffb4a8; font: 14px/1.5 ui-monospace, Consolas, monospace;
+        white-space: pre-wrap; overflow: auto; z-index: 10;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <div id="fatal" role="alert"></div>
+    <noscript>FLOW needs JavaScript enabled.</noscript>
+    <script type="module" src="/dist/main.js"></script>
+  </body>
+</html>

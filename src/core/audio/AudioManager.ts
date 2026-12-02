@@ -1,0 +1,132 @@
+import type { StageId } from '../../stages/Stage.js';
+
+/**
+ * Audio layer: sound effects plus one music slot per stage.
+ *
+ * Final music is dropped in without code changes by setting a track URL for a stage
+ * (see MUSIC_TRACKS below, e.g. assets/audio/music/origin.mp3). A stage with no track is silent.
+ * Browsers only allow audio after a user gesture, so call unlock() from a click or key press.
+ */
+
+/** Placeholder music tracks per stage. Set a URL to enable one; null means "no track yet". */
+const MUSIC_TRACKS: Record<StageId, string | null> = {
+  origin: null,
+  hunt: null,
+  breathe: null,
+  civilization: null,
+  expansion: null,
+  alone: null,
+};
+
+const MUSIC_FADE_SECONDS = 1.5;
+
+export class AudioManager {
+  private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private sfxBuffers = new Map<string, AudioBuffer>();
+  private musicTracks: Record<StageId, string | null> = { ...MUSIC_TRACKS };
+  private currentMusic: { stage: StageId; element: HTMLAudioElement } | null = null;
+
+  get unlocked(): boolean {
+    return this.ctx !== null && this.ctx.state === 'running';
+  }
+
+  /** Create/resume the audio context. Must be called from a user gesture. */
+  async unlock(): Promise<void> {
+    if (!this.ctx) {
+      const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) throw new Error('Web Audio is not available in this browser.');
+      this.ctx = new Ctor();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = 0.8;
+      this.master.connect(this.ctx.destination);
+    }
+    if (this.ctx.state === 'suspended') await this.ctx.resume();
+  }
+
+  /** Short synthesized two-note blip used to confirm audio works. */
+  playTestSound(): void {
+    if (!this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const notes = [440, 660];
+    notes.forEach((freq, i) => {
+      const start = now + i * 0.16;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.35, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.3);
+      osc.connect(gain).connect(this.master!);
+      osc.start(start);
+      osc.stop(start + 0.32);
+    });
+  }
+
+  /** Load a sound effect file so it can be played by name. */
+  async loadSfx(name: string, url: string): Promise<void> {
+    if (!this.ctx) throw new Error('Call unlock() before loading sound effects.');
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Could not load sound effect "${name}" (${response.status}) from ${url}`);
+    const buffer = await this.ctx.decodeAudioData(await response.arrayBuffer());
+    this.sfxBuffers.set(name, buffer);
+  }
+
+  playSfx(name: string, volume = 1): void {
+    if (!this.ctx || !this.master) return;
+    const buffer = this.sfxBuffers.get(name);
+    if (!buffer) return;
+    const source = this.ctx.createBufferSource();
+    const gain = this.ctx.createGain();
+    gain.gain.value = volume;
+    source.buffer = buffer;
+    source.connect(gain).connect(this.master);
+    source.start();
+  }
+
+  /** Point a stage's music slot at a track (or null to clear it). */
+  setMusicTrack(stage: StageId, url: string | null): void {
+    this.musicTracks[stage] = url;
+  }
+
+  /** Crossfade to the given stage's music. Stages with no track simply fade the music out. */
+  playMusic(stage: StageId): void {
+    if (this.currentMusic?.stage === stage) return;
+    this.fadeOutCurrentMusic();
+
+    const url = this.musicTracks[stage];
+    if (!url) return;
+
+    const element = new Audio(url);
+    element.loop = true;
+    element.volume = 0;
+    element.play().catch((err) => console.warn(`[flow] Could not play music for "${stage}":`, err));
+    this.currentMusic = { stage, element };
+    fadeVolume(element, 0.6, MUSIC_FADE_SECONDS);
+  }
+
+  stopMusic(): void {
+    this.fadeOutCurrentMusic();
+  }
+
+  private fadeOutCurrentMusic(): void {
+    const previous = this.currentMusic;
+    this.currentMusic = null;
+    if (!previous) return;
+    fadeVolume(previous.element, 0, MUSIC_FADE_SECONDS, () => previous.element.pause());
+  }
+}
+
+function fadeVolume(element: HTMLAudioElement, target: number, seconds: number, done?: () => void): void {
+  const startVolume = element.volume;
+  const startTime = performance.now();
+  const step = () => {
+    const t = Math.min(1, (performance.now() - startTime) / (seconds * 1000));
+    element.volume = startVolume + (target - startVolume) * t;
+    if (t < 1) requestAnimationFrame(step);
+    else done?.();
+  };
+  requestAnimationFrame(step);
+}

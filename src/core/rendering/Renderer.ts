@@ -1,0 +1,32 @@
+/** Owns the canvas: keeps it sharp on high-DPI screens and exposes CSS-pixel dimensions. */
+export class Renderer {
+  readonly ctx: CanvasRenderingContext2D;
+  /** Width in CSS pixels. */
+  width = 0;
+  /** Height in CSS pixels. */
+  height = 0;
+  private onResizeCallbacks: Array<(w: number, h: number) => void> = [];
+
+  constructor(readonly canvas: HTMLCanvasElement) {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas 2D is not available in this browser.');
+    this.ctx = ctx;
+    window.addEventListener('resize', () => this.resize());
+    this.resize();
+  }
+
+  onResize(callback: (w: number, h: number) => void): void {
+    this.onResizeCallbacks.push(callback);
+  }
+
+  resize(): void {
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    this.width = Math.max(1, window.innerWidth);
+    this.height = Math.max(1, window.innerHeight);
+    this.canvas.width = Math.round(this.width * dpr);
+    this.canvas.height = Math.round(this.height * dpr);
+    // Draw in CSS pixels; the transform handles the device pixel ratio.
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    for (const cb of this.onResizeCallbacks) cb(this.width, this.height);
+  }
+}

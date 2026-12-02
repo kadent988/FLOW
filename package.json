@@ -1,0 +1,19 @@
+{
+  "name": "flow",
+  "version": "0.0.1",
+  "private": true,
+  "description": "FLOW — a 2D mouse-controlled game about the progression of life, civilization, and creation.",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node scripts/serve.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
