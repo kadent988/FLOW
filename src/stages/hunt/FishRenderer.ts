@@ -124,7 +124,7 @@ export class FishBody {
     ctx.save();
     ctx.globalAlpha = look.alpha;
     ctx.lineJoin = 'round';
-    const lw = Math.max(1, length * 0.022);
+    const lw = Math.max(0.8, length * 0.012);
     const depth = (i: number): number => {
       const u = i / (JOINTS - 1);
       return length * look.width * Math.sin(Math.PI * (0.12 + 0.88 * Math.pow(u, 0.7))) * (1 - 0.6 * u);
@@ -204,23 +204,60 @@ export class FishBody {
       for (let i = bottom.length - 1; i >= 0; i--) ctx.lineTo((bottom[i] as Point).x, (bottom[i] as Point).y);
       ctx.closePath();
     };
+    // Shaded across the body: a darker back, the body colour, a pale belly (lit from above).
+    const mid = 4;
+    const pm = pts[mid] as Point;
+    const um = ups[mid] as Point;
+    const dm = depth(mid);
+    const shade = ctx.createLinearGradient(pm.x + um.x * dm, pm.y + um.y * dm, pm.x - um.x * dm, pm.y - um.y * dm);
+    shade.addColorStop(0, `rgba(${mixRgb(look.body, '0,0,0', 0.35)}, 0.97)`);
+    shade.addColorStop(0.4, `rgba(${look.body}, 0.97)`);
+    shade.addColorStop(0.78, `rgba(${look.belly}, 0.97)`);
+    shade.addColorStop(1, `rgba(${mixRgb(look.belly, '255,255,255', 0.25)}, 0.97)`);
     outline();
-    ctx.fillStyle = `rgba(${look.body}, 0.95)`;
+    ctx.fillStyle = shade;
     ctx.fill();
-    // Lighter belly: the lower half of the body.
-    ctx.save();
-    outline();
-    ctx.clip();
+    // Lateral line.
+    ctx.strokeStyle = `rgba(${mixRgb(look.body, '0,0,0', 0.4)}, 0.35)`;
+    ctx.lineWidth = lw * 0.6;
     ctx.beginPath();
-    ctx.moveTo(nose.x, nose.y);
-    for (const p of pts) ctx.lineTo(p.x, p.y);
-    for (let i = bottom.length - 1; i >= 0; i--) ctx.lineTo((bottom[i] as Point).x, (bottom[i] as Point).y);
-    ctx.closePath();
-    ctx.fillStyle = `rgba(${look.belly}, 0.7)`;
-    ctx.fill();
+    for (let i = 2; i < JOINTS - 1; i++) {
+      const p = pts[i] as Point;
+      const u = ups[i] as Point;
+      const off = depth(i) * 0.12;
+      if (i === 2) ctx.moveTo(p.x + u.x * off, p.y + u.y * off);
+      else ctx.lineTo(p.x + u.x * off, p.y + u.y * off);
+    }
+    ctx.stroke();
+    // Shine: a highlight along the back, and a glint that travels down the body like light on scales.
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = `rgba(255, 255, 255, ${0.22 * (1 - look.fray * 0.7)})`;
+    ctx.lineWidth = Math.max(1, length * 0.018);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 1; i < JOINTS - 3; i++) {
+      const p = pts[i] as Point;
+      const u = ups[i] as Point;
+      const off = depth(i) * 0.6;
+      if (i === 1) ctx.moveTo(p.x + u.x * off, p.y + u.y * off);
+      else ctx.lineTo(p.x + u.x * off, p.y + u.y * off);
+    }
+    ctx.stroke();
+    const glint = Math.floor(((time * 1.5) % 1.6) * JOINTS);
+    if (glint >= 1 && glint < JOINTS - 2) {
+      const p = pts[glint] as Point;
+      const q = pts[glint + 1] as Point;
+      ctx.strokeStyle = `rgba(200, 255, 250, ${0.28 * (1 - look.fray)})`;
+      ctx.lineWidth = depth(glint) * 1.2;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(q.x, q.y);
+      ctx.stroke();
+    }
     ctx.restore();
     outline();
-    ctx.strokeStyle = `rgba(${look.edge}, 0.9)`;
+    ctx.strokeStyle = `rgba(${look.edge}, 0.6)`;
     ctx.lineWidth = lw;
     ctx.stroke();
 
@@ -290,6 +327,10 @@ export class FishBody {
     ctx.beginPath();
     ctx.arc(ex + hx * er * 0.25, ey + hy * er * 0.25, er * 0.8, 0, Math.PI * 2);
     ctx.fill();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.beginPath();
+    ctx.arc(ex + hx * er * 0.45 + eu.x * er * 0.35, ey + hy * er * 0.45 + eu.y * er * 0.35, er * 0.28, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
 
@@ -300,6 +341,7 @@ export class FishBody {
     ctx.lineTo(a.x, a.y);
     const steps = 6;
     const mid = notch ?? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const edge: Point[] = [a];
     for (let k = 1; k <= steps; k++) {
       const t = k / steps;
       const from = t <= 0.5 ? a : mid;
@@ -313,12 +355,27 @@ export class FishBody {
         y += (base.y - y) * pull;
       }
       ctx.lineTo(x, y);
+      edge.push({ x, y });
     }
     ctx.closePath();
-    ctx.fillStyle = `rgba(${look.body}, ${0.6 * (1 - 0.4 * look.fray)})`;
+    // Translucent: lighter toward the edge.
+    const fg = ctx.createLinearGradient(base.x, base.y, mid.x, mid.y);
+    fg.addColorStop(0, `rgba(${look.body}, ${0.75 * (1 - 0.4 * look.fray)})`);
+    fg.addColorStop(1, `rgba(${mixRgb(look.body, '255,255,255', 0.3)}, ${0.35 * (1 - 0.4 * look.fray)})`);
+    ctx.fillStyle = fg;
     ctx.fill();
     ctx.strokeStyle = `rgba(${look.edge}, 0.7)`;
     ctx.lineWidth = lw * 0.8;
+    ctx.stroke();
+    // Fin rays.
+    ctx.strokeStyle = `rgba(${mixRgb(look.body, '0,0,0', 0.3)}, 0.35)`;
+    ctx.lineWidth = lw * 0.4;
+    ctx.beginPath();
+    for (let k = 1; k < edge.length - 1; k++) {
+      const e = edge[k] as Point;
+      ctx.moveTo(base.x, base.y);
+      ctx.lineTo(base.x + (e.x - base.x) * 0.92, base.y + (e.y - base.y) * 0.92);
+    }
     ctx.stroke();
   }
 }

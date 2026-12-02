@@ -133,8 +133,8 @@ export interface HuntConfig {
 }
 
 export const DEFAULT_HUNT: Readonly<HuntConfig> = {
-  fishLength: 60,
-  lengthPerStep: 0.3,
+  fishLength: 90,
+  lengthPerStep: 0.25,
   stepFood: [10, 14, 18, 24],
   mouthReach: 0.12,
 

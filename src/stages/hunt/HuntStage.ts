@@ -8,11 +8,15 @@ import { FishBody, mixRgb, type FishLook } from './FishRenderer.js';
 import { HuntEnding, PLANET_UNITS } from './HuntEnding.js';
 import { HuntSim, type Crab, type HuntEvent, type Predator, type Prey } from './HuntSim.js';
 import { IDLE_KINDS, ballistic, idleTarget, leapSpeed, type IdleKind } from './Motion.js';
+import { SurfaceWater, SwayField, type Pusher } from './Ripples.js';
 import {
   drawCoral,
+  drawFog,
+  drawGlow,
   drawFar,
   drawJellyfish,
   drawKelp,
+  drawSeaGrass,
   drawSeabed,
   drawShoals,
   drawSky,
@@ -94,6 +98,15 @@ export class HuntStage implements PlayableStage {
   private camY = 0;
   private zoom = 1;
   private uiScale = 1;
+  /** Ripples on the surface, pushed by anything moving near it. */
+  private water = new SurfaceWater(10, 420, 60);
+  /** Kelp and jellyfish pushed aside by swimmers. */
+  private readonly swayField = new SwayField();
+  private pushers: Pusher[] = [];
+  private lastDt = 1 / 60;
+  /** Detail level (0.35 to 1), lowered automatically when the frame rate drops. */
+  private quality = 1;
+  private frameAvg = 1 / 60;
   private width: number;
   private height: number;
   private time = 0;
@@ -180,11 +193,18 @@ export class HuntStage implements PlayableStage {
   }
 
   resize(width: number, height: number): void {
+    const u = Math.min(width, height) / 1000;
+    if (Math.abs(u - this.uiScale) > 1e-6) this.water = new SurfaceWater(10 * u, 420, 60 * u);
     this.width = width;
     this.height = height;
     this.uiScale = Math.min(width, height) / 1000;
     this.handling.scale = this.uiScale / Math.max(this.zoom, 0.05);
     this.sim.resize(width, height, this.uiScale);
+  }
+
+  /** Height of the water surface at x: the regular waves plus ripples from things moving near it. */
+  private surface(x: number): number {
+    return surfaceAt(x, this.time, this.uiScale) + this.water.heightAt(x);
   }
 
   // --- Update ---------------------------------------------------------------------------------
@@ -230,7 +250,7 @@ export class HuntStage implements PlayableStage {
       s.heading = Math.atan2(body.vy, body.vx);
       // The player-chosen moment: at the top step, a click in mid-air ends HUNT.
       if ((pressed && sim.step >= sim.topStep) || (this.autoEnd && body.vy >= 0)) this.startEnding();
-      else if (s.y >= surfaceAt(s.x, this.time, this.uiScale) && body.vy > 0) this.splashDown();
+      else if (s.y >= this.surface(s.x) && body.vy > 0) this.splashDown();
     } else {
       // Normal swimming: steer to the pointer, or idle when the mouse has been left alone.
       let tx = this.camX + (this.input.x - this.width / 2) / this.zoom;
@@ -254,7 +274,7 @@ export class HuntStage implements PlayableStage {
         if (s.vy > 0) s.vy = 0;
       }
       // Breaking the surface: a leap.
-      if (s.y < surfaceAt(s.x, this.time, this.uiScale)) this.leap(vx, vy, worldScale);
+      if (s.y < this.surface(s.x)) this.leap(vx, vy, worldScale);
     }
 
     const maxV = this.handling.params.maxSpeed * worldScale;
@@ -267,11 +287,65 @@ export class HuntStage implements PlayableStage {
     this.updatePredatorBodies(dt, scale);
     this.updateEffects(dt, worldScale);
     this.updateCamera(dt, s.x, s.y);
+    this.updateSurroundings(dt, vx, vy);
 
     // Plankton is pushed aside by everything that swims, so fish leave wakes.
     const bodies: Body[] = [{ x: s.x, y: s.y, radius: sim.fishLength * 0.18, vx, vy }];
     for (const q of sim.predators) bodies.push({ x: q.x, y: q.y, radius: q.length * 0.15, vx: Math.cos(q.heading) * q.speed, vy: Math.sin(q.heading) * q.speed });
     this.plankton.update(dt, { cx: this.camX, cy: this.camY, halfW: this.width / 2 / this.zoom, halfH: this.height / 2 / this.zoom }, bodies, worldScale);
+  }
+
+  /** Ripples, swaying plants, sand stirred up from the seabed, and the automatic detail level. */
+  private updateSurroundings(dt: number, vx: number, vy: number): void {
+    const s = this.handling.state;
+    const sim = this.sim;
+    const u = this.uiScale;
+    this.lastDt = dt;
+    // Detail level follows the frame rate (slowly, so it does not flicker).
+    this.frameAvg += (dt - this.frameAvg) * 0.05;
+    const fps = 1 / Math.max(1e-3, this.frameAvg);
+    const target = Math.max(0.35, Math.min(1, (fps - 28) / 25));
+    this.quality += (target - this.quality) * Math.min(1, dt * 0.8);
+
+    // Everything that swims pushes plants and ripples the surface.
+    this.pushers = [{ x: s.x, y: s.y, vx, vy, radius: sim.fishLength * 0.35 }];
+    for (const q of sim.predators) {
+      if (!this.visible(q.x, q.y, 400 * u)) continue;
+      this.pushers.push({ x: q.x, y: q.y, vx: Math.cos(q.heading) * q.speed, vy: Math.sin(q.heading) * q.speed, radius: q.length * 0.3 });
+    }
+    this.swayField.tick(dt);
+    this.water.follow(this.camX);
+    if (!this.airborne && !this.ending) {
+      for (const b of this.pushers) {
+        const below = b.y - this.surface(b.x);
+        const near = 1 - below / (b.radius * 3 + 30 * u);
+        if (near <= 0) continue;
+        // Rising under the surface lifts it; moving along just below it raises a travelling bulge.
+        this.water.disturb(b.x, (b.vy * 0.35 - Math.hypot(b.vx, b.vy) * 0.06) * near * dt * 8, b.radius * 1.6);
+      }
+    }
+    this.water.step(dt);
+
+    // Sand kicked up by fast swimming close to the seabed.
+    for (const b of this.pushers) {
+      const speed = Math.hypot(b.vx, b.vy);
+      const gap = sim.floorAt(b.x) - b.y;
+      if (gap > b.radius * 1.5 + 40 * u || speed < 220 * u) continue;
+      if (Math.random() < dt * (speed / (40 * u)) * this.quality) {
+        const sx = b.x + (Math.random() - 0.5) * b.radius;
+        this.specks.push({
+          x: sx,
+          y: sim.floorAt(sx) - 4 * u,
+          vx: (Math.random() - 0.5) * 60 * u + b.vx * 0.1,
+          vy: -(20 + 50 * Math.random()) * u,
+          age: 0,
+          duration: 1.6 + Math.random(),
+          size: (2.5 + 4 * Math.random()) * u,
+          rgb: '196,178,136',
+          falls: false,
+        });
+      }
+    }
   }
 
   /** Track how long the mouse has been left alone, and pick and refresh idle patterns. */
@@ -309,20 +383,22 @@ export class HuntStage implements PlayableStage {
     this.airVy = leapSpeed(vy, MIN_HOP * worldScale);
     this.sim.burstVx = 0;
     this.sim.burstVy = 0;
-    const surface = surfaceAt(s.x, this.time, this.uiScale);
+    const surface = this.surface(s.x);
     s.y = Math.min(s.y, surface - 1);
     this.splash(s.x, surface, Math.hypot(vx, vy) / worldScale);
+    this.water.disturb(s.x, -Math.min(900, Math.abs(vy)) * 0.5, this.sim.fishLength);
   }
 
   private splashDown(): void {
     const s = this.handling.state;
     this.airborne = false;
-    const surface = surfaceAt(s.x, this.time, this.uiScale);
+    const surface = this.surface(s.x);
     s.y = surface + 1;
     // Some speed is lost hitting the water; the handling carries on from there.
     s.vx = this.airVx * 0.6;
     s.vy = this.airVy * 0.35;
     this.splash(s.x, surface, Math.hypot(this.airVx, this.airVy) / this.handling.scale);
+    this.water.disturb(s.x, Math.min(1400, Math.abs(this.airVy)) * 0.6, this.sim.fishLength * 1.2);
   }
 
   private splash(x: number, y: number, speedUnits: number): void {
@@ -334,7 +410,6 @@ export class HuntStage implements PlayableStage {
       this.specks.push({ x, y: y - 2, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, age: 0, duration: 1.1, size: (1.5 + 2 * Math.random()) * scale, rgb: '225,245,255', falls: true });
     }
     for (let i = 0; i < 8; i++) this.addBubble(x + (Math.random() - 0.5) * 40 * scale, y + 20 * scale + Math.random() * 40 * scale, 1.5 + Math.random() * 3);
-    this.addRing(x, y, 0.6, 6 * scale, 70 * scale * (0.5 + strength), 0.6, 2 * scale, '225,245,255');
     this.audio.playTone({ freq: 500, endFreq: 140, duration: 0.25, gain: 0.08 + 0.08 * strength, type: 'triangle' });
   }
 
@@ -373,7 +448,7 @@ export class HuntStage implements PlayableStage {
     const g = GRAVITY * worldScale;
     for (const p of this.specks) {
       p.age += dt;
-      if (p.falls && p.y < surfaceAt(p.x, this.time, this.uiScale)) p.vy += g * dt;
+      if (p.falls && p.y < this.surface(p.x)) p.vy += g * dt;
       else {
         p.vx *= Math.exp(-2 * dt);
         p.vy *= Math.exp(-2 * dt);
@@ -381,7 +456,7 @@ export class HuntStage implements PlayableStage {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
     }
-    this.specks = this.specks.filter((p) => p.age < p.duration && !(p.falls && p.y > surfaceAt(p.x, this.time, this.uiScale) + 4 && p.vy > 0));
+    this.specks = this.specks.filter((p) => p.age < p.duration && !(p.falls && p.y > this.surface(p.x) + 4 && p.vy > 0));
     this.hurt = Math.max(0, this.hurt - dt * 2);
     this.glowFlash = Math.max(0, this.glowFlash - dt * 1.2);
 
@@ -401,11 +476,22 @@ export class HuntStage implements PlayableStage {
       for (let i = 0; i < 2; i++) this.addBubble(s.x + Math.cos(s.heading) * this.sim.fishLength * 0.1, s.y, 1 + Math.random() * 1.5);
     }
     for (const b of this.bubbles) {
+      for (const q of this.pushers) {
+        const dx = b.x - q.x;
+        const dy = b.y - q.y;
+        const d2 = dx * dx + dy * dy;
+        const r = q.radius * 2;
+        if (d2 > r * r) continue;
+        const d = Math.sqrt(d2) || 1;
+        const k = (1 - d / r) * dt;
+        b.x += (dx / d) * 120 * this.uiScale * k + q.vx * 0.5 * k;
+        b.y += (dy / d) * 120 * this.uiScale * k + q.vy * 0.5 * k;
+      }
       b.vy = Math.max(b.vy - 40 * this.uiScale * dt, -(70 + 25 * b.r / this.uiScale) * this.uiScale);
       b.y += b.vy * dt;
       b.x += Math.sin(this.time * 3 + b.phase) * 12 * this.uiScale * dt;
     }
-    this.bubbles = this.bubbles.filter((b) => b.y > surfaceAt(b.x, this.time, this.uiScale) + 2 && Math.abs(b.x - this.camX) < halfW * 2);
+    this.bubbles = this.bubbles.filter((b) => b.y > this.surface(b.x) + 2 && Math.abs(b.x - this.camX) < halfW * 2);
   }
 
   private addBubble(x: number, y: number, r: number): void {
@@ -480,6 +566,10 @@ export class HuntStage implements PlayableStage {
       camX: this.camX,
       view,
       bright: this.sim.step >= this.sim.topStep ? 1 : 0,
+      surface: (x) => this.surface(x),
+      sway: (id, x, yTop, yBottom) => this.swayField.apply(id, x, yTop, yBottom, this.pushers, this.lastDt),
+      quality: this.quality,
+      pushers: this.pushers,
     };
     if (planet < 1) {
       ctx.save();
@@ -493,6 +583,9 @@ export class HuntStage implements PlayableStage {
       drawSeabed(ctx, ocean);
       drawKelp(ctx, ocean, 1, 1);
       drawCoral(ctx, ocean);
+      drawSeaGrass(ctx, ocean);
+      drawFog(ctx, ocean);
+      this.drawShadows(ctx);
       ctx.restore();
     }
     if (planet > 0) this.drawPlanet(ctx, planet);
@@ -758,6 +851,25 @@ export class HuntStage implements PlayableStage {
     body.draw(ctx, q.length, q.state === 'lunge' ? 1 : q.speed / (this.sim.config.predatorStalkSpeed * scale), look, scale, this.time);
   }
 
+  /** Soft shadows on the seabed under the fish and predators: darker and tighter the closer they are. */
+  private drawShadows(ctx: CanvasRenderingContext2D): void {
+    const u = this.uiScale;
+    const s = this.handling.state;
+    const list: { x: number; y: number; len: number }[] = [{ x: s.x, y: s.y, len: this.sim.fishLength }];
+    for (const q of this.sim.predators) if (this.visible(q.x, q.y, q.length)) list.push({ x: q.x, y: q.y, len: q.length });
+    for (const f of list) {
+      const floor = this.sim.floorAt(f.x);
+      const h = floor - f.y;
+      const reach = 700 * u;
+      if (h > reach || h < 0) continue;
+      const t = 1 - h / reach;
+      ctx.fillStyle = `rgba(0, 10, 20, ${0.3 * t * t})`;
+      ctx.beginPath();
+      ctx.ellipse(f.x, floor - 6 * u, f.len * (0.35 + 0.4 * (1 - t)), f.len * 0.06 * (0.6 + 0.6 * (1 - t)), 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   /** The player's fish: its colours are its health (vivid when healthy, grey and frayed when hurt). */
   private drawPlayer(ctx: CanvasRenderingContext2D, scale: number): void {
     const sim = this.sim;
@@ -809,7 +921,30 @@ export class HuntStage implements PlayableStage {
         ctx.stroke();
       }
     }
-    this.fish.draw(ctx, sim.fishLength, Math.max(s.speedNorm, Math.min(1, push / (sim.config.burstSpeed * scale))), look, scale, this.time);
+    const swim = Math.max(s.speedNorm, Math.min(1, push / (sim.config.burstSpeed * scale)));
+    // Leaping: a faint, wobbling reflection in the water below.
+    if (this.airborne || (this.ending && s.y < 0)) {
+      const sy = this.surface(s.x);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(s.x - sim.fishLength * 3, sy, sim.fishLength * 6, 220 * scale);
+      ctx.clip();
+      // Mirrored about the waterline, squashed and faint, wobbling with the water.
+      ctx.translate(Math.sin(this.time * 9) * 2 * scale, sy);
+      ctx.scale(1, -0.65);
+      ctx.translate(0, -sy);
+      this.fish.draw(ctx, sim.fishLength, swim, { ...look, alpha: look.alpha * 0.2 }, scale, this.time);
+      ctx.restore();
+    }
+    // Near the surface the fish catches the light: a glow on top of it.
+    const depthBelow = s.y - this.surface(s.x);
+    if (depthBelow > 0 && depthBelow < 300 * scale) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      drawGlow(ctx, s.x, s.y - sim.fishLength * 0.1, sim.fishLength * 0.7, '200,240,255', 0.18 * (1 - depthBelow / (300 * scale)) * (0.7 + 0.3 * Math.sin(this.time * 5 + s.x * 0.05)));
+      ctx.restore();
+    }
+    this.fish.draw(ctx, sim.fishLength, swim, look, scale, this.time);
   }
 
   private drawEffects(ctx: CanvasRenderingContext2D): void {
@@ -1018,7 +1153,7 @@ export class HuntStage implements PlayableStage {
     const sim = this.sim;
     const lines = [
       `HUNT · step ${sim.step}/${sim.topStep} · food ${sim.food}/${sim.foodNeeded === Infinity ? '-' : sim.foodNeeded} · health ${sim.health.toFixed(2)}${sim.recovery > 0 ? ` · recovering ${sim.recovery.toFixed(1)}s` : ''}${this.airborne ? ' · LEAPING' : ''}`,
-      `burst ${sim.hasBurst ? (sim.burstReady ? 'ready' : sim.burstCooldown.toFixed(1) + 's') : 'not learned'} · idle ${this.idleFor > IDLE_AFTER ? this.idleKind : '-'} · prey ${sim.prey.filter((p) => !p.eaten).length} · predators ${sim.predators.map((q) => q.state).join(', ')} · zoom ${this.zoom.toFixed(2)}`,
+      `burst ${sim.hasBurst ? (sim.burstReady ? 'ready' : sim.burstCooldown.toFixed(1) + 's') : 'not learned'} · idle ${this.idleFor > IDLE_AFTER ? this.idleKind : '-'} · prey ${sim.prey.filter((p) => !p.eaten).length} · predators ${sim.predators.map((q) => q.state).join(', ')} · zoom ${this.zoom.toFixed(2)} · detail ${this.quality.toFixed(2)}`,
     ];
     ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
     ctx.font = '12px monospace';

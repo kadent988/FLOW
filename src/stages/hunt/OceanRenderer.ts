@@ -1,11 +1,15 @@
 /**
- * Drawing of HUNT's ocean, seen from the side: sky and clouds, a moving wavy surface, water that
- * darkens with depth, light shafts and rippling light near the surface, drifting marine snow,
- * jellyfish and distant rays, and a seabed of rising and falling sand with caustic light, rocks,
- * starfish, coral and kelp.
+ * Drawing of HUNT's ocean, seen from the side: sky and clouds, a moving surface (waves plus
+ * ripples from whatever disturbs it), water that darkens and hazes with depth, light shafts and
+ * rippling light, marine snow, shoals, jellyfish and distant rays, and a seabed of rising and falling
+ * sand with caustic light, rocks, starfish, coral and kelp that bends when something swims through.
  *
- * Expression only: nothing here changes how anything moves. Everything is either animated from
- * the time or placed from a hash of its position, so the world looks the same when you return.
+ * Performance: anything that does not move (coral, rocks, clouds, glows) is drawn once into a cached
+ * sprite and stamped afterwards; kelp is drawn as a couple of paths per stalk; and the busier
+ * details scale with `quality`, which the stage lowers when the frame rate drops.
+ *
+ * Expression only: nothing here changes the rules. Things are placed from a hash of their position,
+ * so the world looks the same when you come back.
  */
 
 export interface View {
@@ -23,11 +27,19 @@ export interface OceanFrame {
   depth: number;
   /** Seabed height at x (pixels). */
   floorAt: (x: number) => number;
+  /** Water surface height at x (pixels): the waves plus any ripples. */
+  surface: (x: number) => number;
+  /** Sideways offset (pixels) of an anchored thing standing at x between yTop and yBottom; pushed by swimmers. */
+  sway: (id: number, x: number, yTop: number, yBottom: number) => number;
+  /** Things swimming nearby (sea grass leans away from them). */
+  pushers: { x: number; y: number; vx: number; radius: number }[];
   /** Camera centre x (for parallax). */
   camX: number;
   view: View;
   /** 0 to 1: extra light from above (the fish has reached the top step). */
   bright: number;
+  /** 0.3 to 1: detail level, lowered when the frame rate drops. */
+  quality: number;
 }
 
 export function hash2(ix: number, iy: number, k: number): number {
@@ -44,12 +56,12 @@ function mix(a: string, b: string, t: number): string {
   return pa.map((v, i) => Math.round(v + ((pb[i] ?? 0) - v) * t)).join(',');
 }
 
-/** Height of the water surface at x (pixels; 0 is calm sea level, negative is a crest). */
+/** The long, regular waves (pixels; 0 is calm sea level, negative is a crest). Ripples are added on top by the stage. */
 export function surfaceAt(x: number, time: number, u: number): number {
   return u * (-16 * Math.sin(x / (260 * u) - 0.9 * time) - 8 * Math.sin(x / (110 * u) + 1.4 * time + 1) - 3 * Math.sin(x / (45 * u) - 2.3 * time + 2));
 }
 
-/** Highest a wave can reach (pixels above sea level). */
+/** Highest the regular waves reach (pixels above sea level). */
 export function maxWave(u: number): number {
   return 27 * u;
 }
@@ -59,50 +71,110 @@ export function sandAt(o: OceanFrame, x: number): number {
   return o.floorAt(x) - (6 * Math.sin(x / (61 * o.u) + 2) + 4 * Math.sin(x / (23 * o.u))) * o.u;
 }
 
+// --- Sprite cache ----------------------------------------------------------------------------
+
+interface Sprite {
+  canvas: HTMLCanvasElement;
+  w: number;
+  h: number;
+  ox: number;
+  oy: number;
+}
+
+const sprites = new Map<string, Sprite>();
+
+/**
+ * A cached drawing: `draw` paints it once (origin at (ox, oy) inside a w x h box, in pixels); after
+ * that it is stamped with drawImage. Rendered at the device pixel ratio so it stays sharp.
+ */
+function sprite(key: string, w: number, h: number, ox: number, oy: number, draw: (c: CanvasRenderingContext2D) => void): Sprite {
+  let s = sprites.get(key);
+  if (s) return s;
+  if (sprites.size > 600) sprites.clear();
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.ceil(w * dpr));
+  canvas.height = Math.max(1, Math.ceil(h * dpr));
+  const c = canvas.getContext('2d');
+  if (c) {
+    c.scale(dpr, dpr);
+    c.translate(ox, oy);
+    draw(c);
+  }
+  s = { canvas, w, h, ox, oy };
+  sprites.set(key, s);
+  return s;
+}
+
+function stamp(ctx: CanvasRenderingContext2D, s: Sprite, x: number, y: number): void {
+  ctx.drawImage(s.canvas, x - s.ox, y - s.oy, s.w, s.h);
+}
+
+/** A soft round glow of the given colour (cached), radius r, multiplied by alpha. */
+export function drawGlow(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, rgb: string, alpha: number): void {
+  if (alpha <= 0.005 || r <= 0.5) return;
+  const s = sprite(`glow:${rgb}`, 64, 64, 32, 32, (c) => {
+    const g = c.createRadialGradient(0, 0, 0, 0, 0, 32);
+    g.addColorStop(0, `rgba(${rgb}, 1)`);
+    g.addColorStop(0.35, `rgba(${rgb}, 0.45)`);
+    g.addColorStop(1, `rgba(${rgb}, 0)`);
+    c.fillStyle = g;
+    c.fillRect(-32, -32, 64, 64);
+  });
+  const prev = ctx.globalAlpha;
+  ctx.globalAlpha = prev * alpha;
+  ctx.drawImage(s.canvas, x - r, y - r, r * 2, r * 2);
+  ctx.globalAlpha = prev;
+}
+
 // --- Sky -------------------------------------------------------------------------------------
 
 export function drawSky(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
   const v = o.view;
-  const top = maxWave(o.u);
+  const top = maxWave(o.u) + 40 * o.u;
   if (v.y0 >= top) return;
   const g = ctx.createLinearGradient(0, v.y0, 0, top);
-  g.addColorStop(0, 'rgb(96, 160, 215)');
-  g.addColorStop(0.75, 'rgb(190, 225, 242)');
-  g.addColorStop(1, 'rgb(235, 245, 248)');
+  g.addColorStop(0, 'rgb(86, 150, 210)');
+  g.addColorStop(0.7, 'rgb(186, 222, 242)');
+  g.addColorStop(1, 'rgb(238, 247, 250)');
   ctx.fillStyle = g;
   ctx.fillRect(v.x0, v.y0, v.x1 - v.x0, top - v.y0);
 
   // The sun, larger and brighter once the fish has reached the top step.
   const sx = o.camX + (v.x1 - v.x0) * 0.25;
-  const sy = Math.min(-90 * o.u, v.y0 + (v.y1 - v.y0) * 0.12);
-  const r = (170 + 110 * o.bright) * o.u;
-  const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, r);
-  sg.addColorStop(0, `rgba(255, 252, 230, ${0.75 + 0.2 * o.bright})`);
-  sg.addColorStop(0.2, `rgba(255, 240, 205, ${0.35 + 0.2 * o.bright})`);
-  sg.addColorStop(1, 'rgba(255, 240, 200, 0)');
-  ctx.fillStyle = sg;
+  const sy = Math.min(-110 * o.u, v.y0 + (v.y1 - v.y0) * 0.12);
+  drawGlow(ctx, sx, sy, (200 + 140 * o.bright) * o.u, '255,246,214', 0.8 + 0.2 * o.bright);
+  ctx.fillStyle = 'rgba(255, 253, 240, 0.95)';
   ctx.beginPath();
-  ctx.arc(sx, sy, r, 0, Math.PI * 2);
+  ctx.arc(sx, sy, 22 * o.u, 0, Math.PI * 2);
   ctx.fill();
 
-  // Soft clouds drifting by (slower than the camera, so they feel far away).
+  // Soft clouds drifting by (slower than the camera, so they feel far away). Each is a cached sprite.
   const p = 0.3;
   const shift = o.camX * (1 - p) + o.time * 8 * o.u;
   const cell = 700 * o.u;
   for (let i = Math.floor((v.x0 - shift) / cell) - 1; i <= Math.ceil((v.x1 - shift) / cell) + 1; i++) {
     if (hash2(i, 11, 1) < 0.4) continue;
     const cx = (i + hash2(i, 11, 2)) * cell + shift;
-    const cy = -(160 + 260 * hash2(i, 11, 3)) * o.u;
-    if (cy < v.y0 - 100 * o.u) continue;
+    const cy = -(180 + 260 * hash2(i, 11, 3)) * o.u;
     const w = (120 + 160 * hash2(i, 11, 4)) * o.u;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-    for (let k = 0; k < 5; k++) {
-      const bx = cx + (k - 2) * w * 0.28;
-      const by = cy - Math.sin((k / 4) * Math.PI) * w * 0.16;
-      ctx.beginPath();
-      ctx.ellipse(bx, by, w * (0.22 + 0.08 * hash2(i, k, 5)), w * (0.12 + 0.05 * hash2(i, k, 6)), 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    if (cy + w * 0.3 < v.y0) continue;
+    const cs = sprite(`cloud:${i}:${o.u.toFixed(3)}`, w * 1.7, w * 0.8, w * 0.85, w * 0.45, (c) => {
+      for (let k = 0; k < 6; k++) {
+        const bx = (k - 2.5) * w * 0.24;
+        const by = -Math.sin((k / 5) * Math.PI) * w * 0.15;
+        const rx = w * (0.2 + 0.08 * hash2(i, k, 5));
+        const ry = w * (0.12 + 0.05 * hash2(i, k, 6));
+        const cg = c.createRadialGradient(bx, by - ry * 0.3, 0, bx, by, rx);
+        cg.addColorStop(0, 'rgba(255, 255, 255, 0.9)');
+        cg.addColorStop(1, 'rgba(240, 246, 252, 0)');
+        c.fillStyle = cg;
+        c.beginPath();
+        c.ellipse(bx, by, rx, ry * 1.4, 0, 0, Math.PI * 2);
+        c.fill();
+      }
+    });
+    stamp(ctx, cs, cx, cy);
   }
 }
 
@@ -110,8 +182,8 @@ export function drawSky(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
 
 function wavePath(ctx: CanvasRenderingContext2D, o: OceanFrame, x0: number, x1: number, step: number): void {
   const start = Math.floor(x0 / step) * step - step;
-  ctx.moveTo(start, surfaceAt(start, o.time, o.u));
-  for (let x = start + step; x <= x1 + step; x += step) ctx.lineTo(x, surfaceAt(x, o.time, o.u));
+  ctx.moveTo(start, o.surface(start));
+  for (let x = start + step; x <= x1 + step; x += step) ctx.lineTo(x, o.surface(x));
 }
 
 /** The body of water below the waves, darkening with depth, with light from above. */
@@ -121,11 +193,11 @@ export function drawWater(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
   const bottom = Math.min(o.depth + 600 * u, v.y1 + 10);
   if (bottom <= v.y0) return;
   const g = ctx.createLinearGradient(0, 0, 0, o.depth);
-  g.addColorStop(0, 'rgb(52, 150, 178)');
-  g.addColorStop(0.12, 'rgb(30, 112, 150)');
-  g.addColorStop(0.35, 'rgb(14, 70, 112)');
-  g.addColorStop(0.7, 'rgb(7, 38, 72)');
-  g.addColorStop(1, 'rgb(3, 16, 36)');
+  g.addColorStop(0, 'rgb(58, 160, 186)');
+  g.addColorStop(0.1, 'rgb(34, 120, 158)');
+  g.addColorStop(0.32, 'rgb(20, 88, 132)');
+  g.addColorStop(0.65, 'rgb(11, 56, 96)');
+  g.addColorStop(1, 'rgb(6, 28, 56)');
   ctx.fillStyle = g;
   ctx.beginPath();
   wavePath(ctx, o, v.x0, v.x1, 16 * u);
@@ -134,53 +206,73 @@ export function drawWater(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
   ctx.closePath();
   ctx.fill();
 
-  if (v.y0 > o.depth * 0.8) return;
+  // Soft, slowly drifting patches of brighter and darker water far away, so open water has depth.
+  {
+    const p = 0.25;
+    const shift = o.camX * (1 - p);
+    const cell = 900 * u;
+    for (let i = Math.floor((v.x0 - shift) / cell) - 1; i <= Math.ceil((v.x1 - shift) / cell) + 1; i++) {
+      for (let j = 0; j < 4; j++) {
+        if (hash2(i, j, 51) < 0.45) continue;
+        const x = (i + hash2(i, j, 52)) * cell + shift + Math.sin(o.time * 0.05 + i + j) * 120 * u;
+        const y = (j + hash2(i, j, 53)) * o.depth * 0.25;
+        const r = (350 + 400 * hash2(i, j, 54)) * u;
+        if (x + r < v.x0 || x - r > v.x1 || y + r < v.y0 || y - r > v.y1) continue;
+        const light = hash2(i, j, 55) < 0.6;
+        drawGlow(ctx, x, y, r, light ? '110,190,225' : '2,14,32', light ? 0.12 * (1 - y / o.depth) : 0.25);
+      }
+    }
+  }
+
+  if (v.y0 > o.depth * 0.9) return;
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
 
   // Light shafts slanting down from the surface, gently swaying; brighter at the top step.
-  const strength = 0.09 + 0.06 * o.bright;
+  const strength = 0.085 + 0.06 * o.bright;
   const cell = 200 * u;
   const reach = o.depth * 0.95;
+  const skip = 0.4 + 0.3 * (1 - o.quality);
   const i0 = Math.floor((v.x0 - reach * 0.4) / cell) - 1;
   const i1 = Math.ceil(v.x1 / cell) + 1;
   for (let i = i0; i <= i1; i++) {
-    if (hash2(i, 3, 41) < 0.4) continue;
+    if (hash2(i, 3, 41) < skip) continue;
     const x = (i + hash2(i, 3, 42)) * cell + Math.sin(o.time * 0.22 + i) * 40 * u;
     const w = (40 + 110 * hash2(i, 3, 43)) * u * (0.8 + 0.2 * Math.sin(o.time * 0.5 + i * 3));
     const len = reach * (0.45 + 0.55 * hash2(i, 3, 44));
+    if (x + w * 2.4 + len * 0.3 < v.x0 || x - w > v.x1) continue;
     const slant = len * 0.3;
     const a = strength * (0.55 + 0.45 * Math.sin(o.time * 0.45 + i * 2.3));
     const lg = ctx.createLinearGradient(0, 0, 0, len);
     lg.addColorStop(0, `rgba(170, 230, 255, ${a})`);
     lg.addColorStop(0.5, `rgba(130, 205, 245, ${a * 0.7})`);
     lg.addColorStop(0.8, `rgba(110, 190, 235, ${a * 0.35})`);
-    lg.addColorStop(1, 'rgba(120, 200, 240, 0)');
+    lg.addColorStop(1, 'rgba(110, 190, 235, 0)');
     ctx.fillStyle = lg;
     ctx.beginPath();
-    ctx.moveTo(x, surfaceAt(x, o.time, u));
-    ctx.lineTo(x + w, surfaceAt(x + w, o.time, u));
+    ctx.moveTo(x, o.surface(x));
+    ctx.lineTo(x + w, o.surface(x + w));
     ctx.lineTo(x + w * 2.4 + slant, len);
     ctx.lineTo(x + slant - w * 0.4, len);
     ctx.closePath();
     ctx.fill();
   }
 
-  // Rippling light just under the surface (sunlight focused by the waves).
+  // Rippling light just under the surface (sunlight focused by the waves), as drifting broken lines.
   if (v.y0 < 500 * u) {
     const step = 18 * u;
-    for (let k = 0; k < 9; k++) {
+    const lines = Math.round(9 * o.quality);
+    for (let k = 0; k < lines; k++) {
       const depthK = (26 + k * 46) * u;
-      const a = 0.08 * (1 - k / 9) * (1 + 0.6 * o.bright);
+      const a = 0.085 * (1 - k / 9) * (1 + 0.6 * o.bright);
       ctx.strokeStyle = `rgba(200, 245, 255, ${a})`;
       ctx.lineWidth = (2.2 - k * 0.15) * u;
-      // Broken lines, drifting, so they read as shifting light rather than stripes.
       ctx.setLineDash([(50 + 30 * hash2(k, 0, 9)) * u, (35 + 40 * hash2(k, 1, 9)) * u]);
       ctx.lineDashOffset = o.time * (20 + 10 * k) * u * (k % 2 === 0 ? 1 : -1);
       ctx.beginPath();
       const start = Math.floor(v.x0 / step) * step - step;
       for (let x = start; x <= v.x1 + step; x += step) {
-        const y = depthK + surfaceAt(x, o.time, u) * 0.6 + Math.sin(x / (38 * u) + o.time * 1.7 + k * 1.3) * 7 * u + Math.sin(x / (17 * u) - o.time * 2.3 + k) * 3 * u;
+        const y = depthK + o.surface(x) * 0.6 + Math.sin(x / (38 * u) + o.time * 1.7 + k * 1.3) * 7 * u + Math.sin(x / (17 * u) - o.time * 2.3 + k) * 3 * u;
         if (x === start) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
@@ -190,47 +282,54 @@ export function drawWater(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
   }
   ctx.restore();
 
-  // A pale band under the surface: the underside of the waves reflecting the light.
-  const band = 70 * u;
-  const bg = ctx.createLinearGradient(0, -maxWave(u), 0, band);
-  bg.addColorStop(0, 'rgba(225, 250, 255, 0.45)');
-  bg.addColorStop(1, 'rgba(225, 250, 255, 0)');
-  ctx.fillStyle = bg;
-  ctx.beginPath();
-  wavePath(ctx, o, v.x0, v.x1, 16 * u);
-  ctx.lineTo(v.x1 + 16 * u, band);
-  ctx.lineTo(v.x0 - 32 * u, band);
-  ctx.closePath();
-  ctx.fill();
+  // A pale band under the surface: the underside of the waves reflecting the sky.
+  if (v.y0 < 120 * u) {
+    const band = 80 * u;
+    const bg = ctx.createLinearGradient(0, -maxWave(u), 0, band);
+    bg.addColorStop(0, 'rgba(230, 250, 255, 0.5)');
+    bg.addColorStop(0.35, 'rgba(200, 240, 255, 0.16)');
+    bg.addColorStop(1, 'rgba(200, 240, 255, 0)');
+    ctx.fillStyle = bg;
+    ctx.beginPath();
+    wavePath(ctx, o, v.x0, v.x1, 16 * u);
+    ctx.lineTo(v.x1 + 16 * u, band);
+    ctx.lineTo(v.x0 - 32 * u, band);
+    ctx.closePath();
+    ctx.fill();
+  }
 }
 
-/** The waterline: a bright edge with foam and glints of sunlight on the crests. */
+/** The waterline: a bright edge with foam on the crests, glints of sunlight, and a glare under the sun. */
 export function drawSurfaceLine(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
   const v = o.view;
   const u = o.u;
-  if (v.y0 > 80 * u || v.y1 < -80 * u) return;
+  if (v.y0 > 100 * u || v.y1 < -100 * u) return;
   ctx.save();
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = 'rgba(240, 253, 255, 0.9)';
-  ctx.lineWidth = 2.5 * u;
+  ctx.strokeStyle = 'rgba(220, 248, 255, 0.35)';
+  ctx.lineWidth = 7 * u;
   ctx.beginPath();
   wavePath(ctx, o, v.x0, v.x1, 10 * u);
   ctx.stroke();
-  // Foam where the surface is high (crests), and sparkles.
+  ctx.strokeStyle = 'rgba(245, 253, 255, 0.95)';
+  ctx.lineWidth = 2.2 * u;
+  ctx.stroke();
+  const sx = o.camX + (v.x1 - v.x0) * 0.25;
+  drawGlow(ctx, sx, o.surface(sx) + 6 * u, 160 * u, '255,250,225', 0.35 + 0.2 * o.bright);
   const step = 9 * u;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
   for (let x = Math.floor(v.x0 / step) * step; x <= v.x1; x += step) {
-    const y = surfaceAt(x, o.time, u);
-    const crest = -y / maxWave(u); // 1 at the very top of a wave
-    if (crest > 0.55) {
-      ctx.fillStyle = `rgba(255, 255, 255, ${0.55 * (crest - 0.55) / 0.45})`;
+    const y = o.surface(x);
+    const crest = -y / maxWave(u); // about 1 at the top of a wave (more where ripples pile up)
+    if (crest > 0.6) {
+      ctx.globalAlpha = Math.min(1, (crest - 0.6) / 0.4);
       ctx.beginPath();
       ctx.ellipse(x, y + 1.5 * u, 6 * u, 2.2 * u, 0, 0, Math.PI * 2);
       ctx.fill();
     }
     const i = Math.round(x / step);
-    const twinkle = Math.sin(o.time * 6 + hash2(i, 0, 7) * 40);
-    if (crest > 0.3 && twinkle > 0.93) {
-      ctx.fillStyle = 'rgba(255, 255, 240, 0.95)';
+    if (crest > 0.25 && Math.sin(o.time * 6 + hash2(i, 0, 7) * 40) > 0.93) {
+      ctx.globalAlpha = 1;
       ctx.fillRect(x - 1.5 * u, y - 2.5 * u, 3 * u, 3 * u);
     }
   }
@@ -243,40 +342,38 @@ export function drawSurfaceLine(ctx: CanvasRenderingContext2D, o: OceanFrame): v
 export function drawFar(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
   const v = o.view;
   const u = o.u;
-  // Rays gliding through the mid-water far away.
   {
     const p = 0.35;
     const shift = o.camX * (1 - p);
     const cell = 2600 * u;
+    ctx.fillStyle = 'rgba(10, 45, 75, 0.45)';
+    ctx.strokeStyle = 'rgba(10, 45, 75, 0.4)';
+    ctx.lineWidth = 2 * u;
     for (let i = Math.floor((v.x0 - shift) / cell) - 1; i <= Math.ceil((v.x1 - shift) / cell) + 1; i++) {
       if (hash2(i, 21, 1) < 0.45) continue;
       const dir = hash2(i, 21, 2) < 0.5 ? -1 : 1;
       const travel = ((o.time * 22 * u + hash2(i, 21, 3) * cell) % cell) * dir;
       const x = i * cell + shift + (dir > 0 ? travel : cell + travel);
       const y = o.depth * (0.3 + 0.35 * hash2(i, 21, 4)) + Math.sin(o.time * 0.3 + i) * 40 * u;
-      if (y < v.y0 - 200 * u || y > v.y1 + 200 * u) continue;
+      if (y < v.y0 - 200 * u || y > v.y1 + 200 * u || x < v.x0 - 300 * u || x > v.x1 + 300 * u) continue;
       const span = (140 + 120 * hash2(i, 21, 5)) * u;
       const flap = Math.sin(o.time * 1.2 + i) * 0.25;
-      ctx.fillStyle = 'rgba(10, 45, 75, 0.45)';
       ctx.beginPath();
       ctx.moveTo(x + dir * span * 0.45, y);
       ctx.quadraticCurveTo(x, y - span * (0.35 + flap), x - dir * span * 0.3, y - span * (0.05 + flap * 0.6));
       ctx.quadraticCurveTo(x - dir * span * 0.15, y, x - dir * span * 0.3, y + span * (0.05 - flap * 0.6));
       ctx.quadraticCurveTo(x, y + span * (0.35 - flap), x + dir * span * 0.45, y);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(10, 45, 75, 0.4)';
-      ctx.lineWidth = 2 * u;
       ctx.beginPath();
       ctx.moveTo(x - dir * span * 0.25, y);
       ctx.lineTo(x - dir * span * 0.8, y + Math.sin(o.time * 2 + i) * 6 * u);
       ctx.stroke();
     }
   }
-  if (v.y1 < o.depth - 1100 * u) return;
-  // Two layers of distant ridges: the further one is bluer.
+  if (v.y1 < o.depth - 1200 * u) return;
   for (const [p, col, lift] of [
-    [0.35, 'rgba(10, 52, 82, 0.9)', 420],
-    [0.6, 'rgba(7, 38, 62, 0.95)', 220],
+    [0.35, 'rgba(12, 56, 88, 0.9)', 420],
+    [0.6, 'rgba(8, 40, 66, 0.95)', 220],
   ] as [number, string, number][]) {
     const shift = o.camX * (1 - p);
     const step = 40 * u;
@@ -295,6 +392,18 @@ export function drawFar(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
   }
 }
 
+/** Haze that thickens with depth, drawn over the scenery but under the fish, so distance reads as blue. */
+export function drawFog(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
+  const v = o.view;
+  const top = Math.max(v.y0, o.depth * 0.25);
+  if (top >= v.y1) return;
+  const g = ctx.createLinearGradient(0, o.depth * 0.25, 0, o.depth);
+  g.addColorStop(0, 'rgba(10, 50, 85, 0)');
+  g.addColorStop(1, 'rgba(6, 30, 58, 0.26)');
+  ctx.fillStyle = g;
+  ctx.fillRect(v.x0, top, v.x1 - v.x0, v.y1 - top);
+}
+
 // --- Seabed ----------------------------------------------------------------------------------
 
 export function drawSeabed(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
@@ -304,40 +413,48 @@ export function drawSeabed(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
   if (v.y1 < minFloor) return;
   const step = 16 * u;
   const start = Math.floor(v.x0 / step) * step - step;
-  const sand = (): void => {
-    ctx.beginPath();
-    ctx.moveTo(start, v.y1 + 10);
-    for (let x = start; x <= v.x1 + step; x += step) ctx.lineTo(x, sandAt(o, x));
-    ctx.lineTo(v.x1 + step, v.y1 + 10);
-    ctx.closePath();
-  };
+  ctx.beginPath();
+  ctx.moveTo(start, v.y1 + 10);
+  for (let x = start; x <= v.x1 + step; x += step) ctx.lineTo(x, sandAt(o, x));
+  ctx.lineTo(v.x1 + step, v.y1 + 10);
+  ctx.closePath();
   const g = ctx.createLinearGradient(0, minFloor, 0, o.depth + 300 * u);
-  g.addColorStop(0, 'rgb(150, 136, 98)');
-  g.addColorStop(0.5, 'rgb(104, 94, 70)');
+  g.addColorStop(0, 'rgb(176, 160, 116)');
+  g.addColorStop(0.5, 'rgb(122, 108, 80)');
   g.addColorStop(1, 'rgb(40, 36, 30)');
   ctx.fillStyle = g;
-  sand();
   ctx.fill();
+  // Grainy sand: a small speckle texture repeated over the sand (made once).
+  const grain = sandPattern(ctx);
+  if (grain) {
+    ctx.save();
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = grain;
+    ctx.fill();
+    ctx.restore();
+  }
+  // A lighter crest along the top of the sand.
+  ctx.strokeStyle = 'rgba(205, 190, 145, 0.55)';
+  ctx.lineWidth = 3 * u;
+  ctx.beginPath();
+  for (let x = start; x <= v.x1 + step; x += step) {
+    if (x === start) ctx.moveTo(x, sandAt(o, x) + 1.5 * u);
+    else ctx.lineTo(x, sandAt(o, x) + 1.5 * u);
+  }
+  ctx.stroke();
 
+  // Caustics: moving nets of light lying on the sand.
   ctx.save();
-  sand();
-  ctx.clip();
-  // Depth shading: sand far below is dimmer and bluer.
-  const shade = ctx.createLinearGradient(0, minFloor, 0, o.depth);
-  shade.addColorStop(0, 'rgba(10, 40, 70, 0.15)');
-  shade.addColorStop(1, 'rgba(5, 20, 40, 0.5)');
-  ctx.fillStyle = shade;
-  ctx.fillRect(v.x0, minFloor, v.x1 - v.x0, v.y1 - minFloor + 10);
-  // Caustics: moving nets of light on the sand.
   ctx.globalCompositeOperation = 'lighter';
-  const cstep = 10 * u;
-  for (let k = 0; k < 6; k++) {
-    ctx.strokeStyle = `rgba(160, 230, 220, ${0.09 - k * 0.012})`;
+  const cstep = 12 * u;
+  const lines = Math.max(2, Math.round(6 * o.quality));
+  for (let k = 0; k < lines; k++) {
+    ctx.strokeStyle = `rgba(160, 230, 220, ${0.085 - k * 0.011})`;
     ctx.lineWidth = (2 - k * 0.2) * u;
     ctx.beginPath();
     const cs = Math.floor(v.x0 / cstep) * cstep - cstep;
     for (let x = cs; x <= v.x1 + cstep; x += cstep) {
-      const y = sandAt(o, x) + (6 + k * 15) * u + Math.sin(x / (34 * u) + o.time * 1.4 + k * 1.7) * 6 * u + Math.sin(x / (13 * u) - o.time * 2.1 + k) * 2.5 * u;
+      const y = sandAt(o, x) + (5 + k * 15) * u + Math.sin(x / (34 * u) + o.time * 1.4 + k * 1.7) * 6 * u + Math.sin(x / (13 * u) - o.time * 2.1 + k) * 2.5 * u;
       if (x === cs) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
@@ -345,37 +462,47 @@ export function drawSeabed(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
   }
   ctx.restore();
 
-  // Rocks, shells and starfish.
+  // Rocks (cached sprites) with weed that waves; shells and starfish.
   const cell = 90 * u;
   for (let i = Math.floor(v.x0 / cell) - 1; i <= Math.ceil(v.x1 / cell) + 1; i++) {
     const r = hash2(i, 5, 61);
+    if (r >= 0.42) continue;
     const x = (i + hash2(i, 5, 62)) * cell;
     const y = sandAt(o, x);
     if (r < 0.25) {
       const s = (12 + 26 * hash2(i, 5, 63)) * u;
-      const rg = ctx.createLinearGradient(0, y - s, 0, y + s * 0.3);
-      rg.addColorStop(0, 'rgb(98, 100, 98)');
-      rg.addColorStop(1, 'rgb(45, 46, 48)');
-      ctx.fillStyle = rg;
-      ctx.beginPath();
-      ctx.ellipse(x, y, s, s * 0.65, 0, Math.PI, Math.PI * 2);
-      ctx.lineTo(x + s, y + s * 0.3);
-      ctx.lineTo(x - s, y + s * 0.3);
-      ctx.closePath();
-      ctx.fill();
-      // A little seaweed on top.
-      ctx.strokeStyle = 'rgba(60, 120, 70, 0.8)';
+      const rs = sprite(`rock:${i}:${u.toFixed(3)}`, s * 2.4, s * 1.3, s * 1.2, s * 0.9, (c) => {
+        const rg = c.createLinearGradient(0, -s * 0.7, 0, s * 0.3);
+        rg.addColorStop(0, 'rgb(112, 114, 110)');
+        rg.addColorStop(1, 'rgb(42, 44, 48)');
+        c.fillStyle = rg;
+        c.beginPath();
+        c.moveTo(-s, s * 0.3);
+        for (let k = 0; k <= 8; k++) {
+          const a = Math.PI + (k / 8) * Math.PI;
+          const rr = s * (0.85 + 0.25 * hash2(i, k, 67));
+          c.lineTo(Math.cos(a) * rr, Math.sin(a) * rr * 0.65);
+        }
+        c.lineTo(s, s * 0.3);
+        c.closePath();
+        c.fill();
+        c.fillStyle = 'rgba(80, 130, 70, 0.5)';
+        c.beginPath();
+        c.ellipse(0, -s * 0.5, s * 0.55, s * 0.14, 0, 0, Math.PI * 2);
+        c.fill();
+      });
+      stamp(ctx, rs, x, y);
+      ctx.strokeStyle = 'rgba(70, 135, 75, 0.85)';
       ctx.lineWidth = 2 * u;
+      ctx.beginPath();
       for (let k = 0; k < 3; k++) {
         const bx = x + (k - 1) * s * 0.4;
         const sway = Math.sin(o.time * 1.5 + i + k) * 5 * u;
-        ctx.beginPath();
         ctx.moveTo(bx, y - s * 0.55);
         ctx.quadraticCurveTo(bx + sway * 0.5, y - s * 0.55 - 12 * u, bx + sway, y - s * 0.55 - 22 * u);
-        ctx.stroke();
       }
+      ctx.stroke();
     } else if (r < 0.32) {
-      // Starfish.
       const s = (8 + 6 * hash2(i, 5, 64)) * u;
       ctx.fillStyle = hash2(i, 5, 65) < 0.5 ? 'rgba(230, 120, 80, 0.95)' : 'rgba(210, 90, 140, 0.95)';
       ctx.beginPath();
@@ -389,8 +516,7 @@ export function drawSeabed(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
       }
       ctx.closePath();
       ctx.fill();
-    } else if (r < 0.42) {
-      // Shell.
+    } else {
       const s = (5 + 4 * hash2(i, 5, 66)) * u;
       ctx.fillStyle = 'rgba(235, 220, 200, 0.9)';
       ctx.beginPath();
@@ -400,7 +526,67 @@ export function drawSeabed(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
   }
 }
 
-/** Kelp stalks rising from the seabed, swaying. `parallax` < 1 draws a distant, dimmer layer standing on a ridge `lift` units up. */
+let grainPattern: CanvasPattern | null | undefined;
+function sandPattern(ctx: CanvasRenderingContext2D): CanvasPattern | null {
+  if (grainPattern !== undefined) return grainPattern;
+  const c = document.createElement('canvas');
+  c.width = c.height = 96;
+  const g = c.getContext('2d');
+  if (!g) return (grainPattern = null);
+  for (let i = 0; i < 520; i++) {
+    const light = hash2(i, 7, 1) < 0.5;
+    g.fillStyle = light ? 'rgba(235, 220, 180, 0.35)' : 'rgba(40, 34, 24, 0.35)';
+    const s = 0.6 + 1.8 * hash2(i, 7, 2);
+    g.fillRect(hash2(i, 7, 3) * 96, hash2(i, 7, 4) * 96, s, s);
+  }
+  grainPattern = ctx.createPattern(c, 'repeat');
+  return grainPattern;
+}
+
+/** Short sea grass in tufts along the sand, leaning in the current and bending away from swimmers. */
+export function drawSeaGrass(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
+  const v = o.view;
+  const u = o.u;
+  if (v.y1 < o.depth - 900 * u) return;
+  const cell = 34 * u;
+  ctx.lineCap = 'round';
+  for (const [shade, k] of [
+    ['64,120,64', 91],
+    ['96,150,70', 92],
+  ] as [string, number][]) {
+    ctx.strokeStyle = `rgba(${shade}, 0.9)`;
+    ctx.lineWidth = 2.2 * u;
+    ctx.beginPath();
+    for (let i = Math.floor(v.x0 / cell) - 1; i <= Math.ceil(v.x1 / cell) + 1; i++) {
+      // Meadows: grass grows in some stretches and not others.
+      if (hash2(i, 3, k) > 0.25 + 0.6 * (Math.sin(i * 0.05 + k) * 0.5 + 0.5)) continue;
+      const x = (i + hash2(i, 4, k)) * cell;
+      const y = sandAt(o, x) + 2 * u;
+      if (y < v.y0 || y - 60 * u > v.y1) continue;
+      let lean = Math.sin(o.time * 1.1 + x * 0.004) * 6 * u;
+      for (const b of o.pushers) {
+        const dx = x - b.x;
+        const dy = y - b.y;
+        const reach = b.radius * 2.5 + 30 * u;
+        if (Math.abs(dx) > reach || Math.abs(dy) > reach) continue;
+        lean += Math.sign(dx || 1) * (1 - Math.abs(dx) / reach) * (1 - Math.abs(dy) / reach) * 26 * u + b.vx * 0.02;
+      }
+      const blades = 3 + Math.floor(hash2(i, 5, k) * 3);
+      for (let j = 0; j < blades; j++) {
+        const bx = x + (j - blades / 2) * 3 * u;
+        const h = (18 + 26 * hash2(i, j, k + 10)) * u;
+        ctx.moveTo(bx, y);
+        ctx.quadraticCurveTo(bx + lean * 0.3, y - h * 0.6, bx + lean + (j - blades / 2) * 2 * u, y - h);
+      }
+    }
+    ctx.stroke();
+  }
+}
+
+/**
+ * Kelp stalks rising from the seabed, swaying in the current and bending away from anything that
+ * swims through them. `parallax` < 1 draws a distant, dimmer layer (not pushed) standing on a ridge.
+ */
 export function drawKelp(ctx: CanvasRenderingContext2D, o: OceanFrame, parallax: number, alpha: number, lift = 0): void {
   const v = o.view;
   const u = o.u;
@@ -410,9 +596,11 @@ export function drawKelp(ctx: CanvasRenderingContext2D, o: OceanFrame, parallax:
   const i0 = Math.floor((v.x0 - shift) / cell) - 1;
   const i1 = Math.ceil((v.x1 - shift) / cell) + 1;
   const k = far ? 71 : 72;
+  const segs = far ? 9 : 14;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
   for (let i = i0; i <= i1; i++) {
-    const chance = hash2(i, 1, k);
-    if (chance < (far ? 0.5 : 0.62)) continue;
+    if (hash2(i, 1, k) < (far ? 0.5 : 0.66)) continue;
     const baseX = (i + hash2(i, 1, k + 1)) * cell + shift;
     const height = (500 + 900 * hash2(i, 1, k + 2)) * u;
     let baseY: number;
@@ -421,54 +609,51 @@ export function drawKelp(ctx: CanvasRenderingContext2D, o: OceanFrame, parallax:
       baseY = o.floorAt(wx * 0.8 + 5000 * u * parallax) - lift * u * (0.6 + 0.4 * Math.sin(wx / (900 * u))) + 10 * u;
     } else baseY = sandAt(o, baseX) + 4 * u;
     if (baseY - height > v.y1 || baseY < v.y0) continue;
-    const segs = 14;
+    // Pushed by swimmers (near layer only); the push bends the upper part most.
+    const push = far ? 0 : o.sway(i, baseX, baseY - height, baseY);
     const seed = hash2(i, 1, k + 3) * 6.28;
-    const pts: { x: number; y: number }[] = [];
+    const xs: number[] = [];
+    const ys: number[] = [];
     for (let j = 0; j <= segs; j++) {
       const f = j / segs;
       const sway = Math.sin(o.time * 0.6 + seed + f * 2.4) * 46 * u * f * f + Math.sin(o.time * 1.6 + seed + f * 5) * 6 * u * f;
-      pts.push({ x: baseX + sway, y: baseY - height * f });
+      xs.push(baseX + sway + push * Math.pow(f, 1.5));
+      ys.push(baseY - height * f + Math.abs(push) * 0.15 * f * f);
     }
-    const col = far ? '12,52,58' : mix('34,110,62', '86,140,52', hash2(i, 1, k + 4));
-    const light = far ? col : mix(col, '170,220,120', 0.35);
+    const col = far ? '12,52,58' : mix('46,104,50', '120,140,50', hash2(i, 1, k + 4));
     ctx.strokeStyle = `rgba(${col}, ${alpha})`;
-    ctx.lineWidth = (far ? 5 : 7) * u;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
+    ctx.lineWidth = (far ? 5 : 9) * u;
     ctx.beginPath();
-    pts.forEach((p, j) => (j === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.moveTo(xs[0] as number, ys[0] as number);
+    for (let j = 1; j <= segs; j++) ctx.lineTo(xs[j] as number, ys[j] as number);
     ctx.stroke();
     if (!far) {
-      // A lighter line down one side, as if lit from above.
-      ctx.strokeStyle = `rgba(${light}, ${alpha * 0.6})`;
+      ctx.strokeStyle = `rgba(${mix(col, '190,235,140', 0.4)}, ${alpha * 0.5})`;
       ctx.lineWidth = 2 * u;
-      ctx.beginPath();
-      pts.forEach((p, j) => (j === 0 ? ctx.moveTo(p.x - 2 * u, p.y) : ctx.lineTo(p.x - 2 * u, p.y)));
       ctx.stroke();
     }
-    // Long leaves, alternating sides, trailing with the current.
-    for (let j = 2; j < segs; j += 1) {
-      const p = pts[j] as { x: number; y: number };
+    // All the blades of a stalk in one path, alternating sides, trailing with the current.
+    const len = (far ? 18 : 40) * u;
+    ctx.fillStyle = `rgba(${col}, ${alpha * 0.88})`;
+    ctx.beginPath();
+    for (let j = 2; j < segs; j++) {
+      const px = xs[j] as number;
+      const py = ys[j] as number;
       const side = j % 2 === 0 ? 1 : -1;
-      const lean = Math.sin(o.time * 0.8 + seed + j * 0.6) * 0.35;
-      const len = (far ? 14 : 22) * u;
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.rotate(side * (1.0 + lean));
-      ctx.fillStyle = `rgba(${j % 3 === 0 ? light : col}, ${alpha * 0.85})`;
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.quadraticCurveTo(len * 0.35, -len * 0.5, 0, -len);
-      ctx.quadraticCurveTo(-len * 0.35, -len * 0.5, 0, 0);
-      ctx.fill();
-      ctx.restore();
+      const a = side * (1.0 + Math.sin(o.time * 0.8 + seed + j * 0.6) * 0.35) + push * 0.004;
+      const dx = Math.sin(a);
+      const dy = -Math.cos(a);
+      const nx = -dy * len * 0.3;
+      const ny = dx * len * 0.3;
+      ctx.moveTo(px, py);
+      ctx.quadraticCurveTo(px + dx * len * 0.5 + nx, py + dy * len * 0.5 + ny, px + dx * len, py + dy * len);
+      ctx.quadraticCurveTo(px + dx * len * 0.5 - nx, py + dy * len * 0.5 - ny, px, py);
     }
-    // Gas bladders near the top.
+    ctx.fill();
     if (!far) {
-      const top = pts[segs - 1] as { x: number; y: number };
-      ctx.fillStyle = `rgba(${light}, ${alpha * 0.8})`;
+      ctx.fillStyle = `rgba(${mix(col, '190,235,140', 0.35)}, ${alpha * 0.85})`;
       ctx.beginPath();
-      ctx.arc(top.x, top.y, 4 * u, 0, Math.PI * 2);
+      ctx.arc(xs[segs - 1] as number, ys[segs - 1] as number, 4 * u, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -478,14 +663,13 @@ export function drawKelp(ctx: CanvasRenderingContext2D, o: OceanFrame, parallax:
 
 const CORAL = ['236,108,140', '246,150,80', '176,110,215', '236,204,96', '110,205,190', '240,90,90'];
 
-/** Coral on the seabed: branching coral, sea fans, round brain coral, tube sponges and anemones. Bunched into reefs. */
+/** Coral on the seabed, bunched into reefs. Each piece is drawn once into a sprite and swayed slightly when stamped. */
 export function drawCoral(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
   const v = o.view;
   const u = o.u;
   if (v.y1 < o.depth - 1000 * u) return;
   const cell = 70 * u;
   for (let i = Math.floor(v.x0 / cell) - 2; i <= Math.ceil(v.x1 / cell) + 2; i++) {
-    // Reefs: coral is common in some stretches and rare in others.
     const reef = Math.sin(i * 0.13) * 0.5 + 0.5;
     if (hash2(i, 2, 81) > 0.25 + 0.6 * reef) continue;
     const x = (i + hash2(i, 2, 82)) * cell;
@@ -493,26 +677,37 @@ export function drawCoral(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
     if (y < v.y0 - 200 * u) continue;
     const col = CORAL[Math.floor(hash2(i, 2, 83) * CORAL.length)] ?? '236,108,140';
     const size = (36 + 70 * hash2(i, 2, 84)) * u;
-    const kind = Math.floor(hash2(i, 2, 85) * 5);
+    // Kinds, weighted: branching 30 %, fan 14 %, brain 16 %, tubes 20 %, anemone 20 %.
+    const kr = hash2(i, 2, 85);
+    const kind = kr < 0.3 ? 0 : kr < 0.44 ? 1 : kr < 0.6 ? 2 : kr < 0.8 ? 3 : 4;
+    if (kind === 4) {
+      ctx.save();
+      ctx.translate(x, y);
+      anemone(ctx, o, size * 0.6, col, i);
+      ctx.restore();
+      continue;
+    }
+    const s = sprite(`coral:${i}:${u.toFixed(3)}`, size * 2.2, size * 1.6, size * 1.1, size * 1.45, (c) => {
+      if (kind === 0) branchCoral(c, size, col, i);
+      else if (kind === 1) fanCoral(c, size, col);
+      else if (kind === 2) brainCoral(c, size * 0.45, col);
+      else tubes(c, size, col, i);
+    });
     ctx.save();
     ctx.translate(x, y);
-    if (kind === 0) branchCoral(ctx, o, size, col, i);
-    else if (kind === 1) fanCoral(ctx, o, size, col, i);
-    else if (kind === 2) brainCoral(ctx, size * 0.45, col);
-    else if (kind === 3) tubes(ctx, o, size, col, i);
-    else anemone(ctx, o, size * 0.6, col, i);
+    ctx.rotate(Math.sin(o.time * 0.7 + i) * 0.035);
+    stamp(ctx, s, 0, 0);
     ctx.restore();
   }
 }
 
-function branchCoral(ctx: CanvasRenderingContext2D, o: OceanFrame, size: number, col: string, seed: number): void {
-  ctx.strokeStyle = `rgba(${col}, 0.95)`;
+function branchCoral(ctx: CanvasRenderingContext2D, size: number, col: string, seed: number): void {
+  ctx.strokeStyle = `rgba(${col}, 0.97)`;
   ctx.lineCap = 'round';
-  const tip = mix(col, '255,255,255', 0.35);
+  const tip = mix(col, '255,255,255', 0.4);
   const branch = (len: number, angle: number, depth: number, k: number): void => {
     ctx.lineWidth = Math.max(1, len * 0.18);
-    const sway = Math.sin(o.time * 0.8 + seed + k) * 0.04;
-    ctx.rotate(angle + sway);
+    ctx.rotate(angle);
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.lineTo(0, -len);
@@ -525,21 +720,20 @@ function branchCoral(ctx: CanvasRenderingContext2D, o: OceanFrame, size: number,
         ctx.restore();
       }
     } else {
-      ctx.fillStyle = `rgba(${tip}, 0.95)`;
+      ctx.fillStyle = `rgba(${tip}, 0.97)`;
       ctx.beginPath();
-      ctx.arc(0, 0, len * 0.2, 0, Math.PI * 2);
+      ctx.arc(0, 0, len * 0.22, 0, Math.PI * 2);
       ctx.fill();
     }
   };
   branch(size * 0.38, 0, 3, 1);
 }
 
-function fanCoral(ctx: CanvasRenderingContext2D, o: OceanFrame, size: number, col: string, seed: number): void {
-  ctx.rotate(Math.sin(o.time * 0.6 + seed) * 0.06);
+function fanCoral(ctx: CanvasRenderingContext2D, size: number, col: string): void {
   const r = size * 0.55;
   const g = ctx.createRadialGradient(0, -r * 0.2, 0, 0, -r * 0.5, r);
   g.addColorStop(0, `rgba(${col}, 0.25)`);
-  g.addColorStop(1, `rgba(${col}, 0.6)`);
+  g.addColorStop(1, `rgba(${col}, 0.65)`);
   ctx.fillStyle = g;
   ctx.beginPath();
   ctx.ellipse(0, -r, r, r, 0, Math.PI, Math.PI * 2);
@@ -556,12 +750,18 @@ function fanCoral(ctx: CanvasRenderingContext2D, o: OceanFrame, size: number, co
     ctx.quadraticCurveTo(Math.cos(a) * r * 0.4, -r * 0.6, Math.cos(a) * r, -r + Math.sin(a) * r);
     ctx.stroke();
   }
+  ctx.lineWidth = Math.max(0.6, size * 0.01);
+  for (let ring = 1; ring <= 3; ring++) {
+    ctx.beginPath();
+    ctx.ellipse(0, -r * (0.25 * ring), r * 0.3 * ring, r * 0.3 * ring, 0, Math.PI * 1.05, Math.PI * 1.95);
+    ctx.stroke();
+  }
 }
 
 function brainCoral(ctx: CanvasRenderingContext2D, r: number, col: string): void {
   const g = ctx.createRadialGradient(-r * 0.3, -r, r * 0.1, 0, -r * 0.6, r);
-  g.addColorStop(0, `rgba(${mix(col, '255,255,255', 0.3)}, 0.95)`);
-  g.addColorStop(1, `rgba(${mix(col, '0,0,0', 0.25)}, 0.95)`);
+  g.addColorStop(0, `rgba(${mix(col, '255,255,255', 0.35)}, 0.97)`);
+  g.addColorStop(1, `rgba(${mix(col, '0,0,0', 0.25)}, 0.97)`);
   ctx.fillStyle = g;
   ctx.beginPath();
   ctx.ellipse(0, -r * 0.6, r, r * 0.75, 0, 0, Math.PI * 2);
@@ -581,17 +781,20 @@ function brainCoral(ctx: CanvasRenderingContext2D, r: number, col: string): void
   }
 }
 
-function tubes(ctx: CanvasRenderingContext2D, o: OceanFrame, size: number, col: string, seed: number): void {
+function tubes(ctx: CanvasRenderingContext2D, size: number, col: string, seed: number): void {
   for (let k = 0; k < 4; k++) {
     const h = size * (0.45 + 0.5 * hash2(seed, k, 31));
     const x = (k - 1.5) * size * 0.16;
     const w = size * 0.08;
-    const lean = Math.sin(o.time * 0.7 + seed + k) * 0.03;
     ctx.save();
-    ctx.rotate(lean + (k - 1.5) * 0.08);
-    ctx.fillStyle = `rgba(${mix(col, '0,0,0', 0.15 * (k % 2))}, 0.95)`;
+    ctx.rotate((k - 1.5) * 0.08);
+    const g = ctx.createLinearGradient(x - w, 0, x + w, 0);
+    g.addColorStop(0, `rgba(${mix(col, '0,0,0', 0.25)}, 0.97)`);
+    g.addColorStop(0.4, `rgba(${mix(col, '255,255,255', 0.2)}, 0.97)`);
+    g.addColorStop(1, `rgba(${mix(col, '0,0,0', 0.35)}, 0.97)`);
+    ctx.fillStyle = g;
     ctx.fillRect(x - w, -h, w * 2, h);
-    ctx.fillStyle = `rgba(${mix(col, '0,0,0', 0.5)}, 0.9)`;
+    ctx.fillStyle = `rgba(${mix(col, '0,0,0', 0.55)}, 0.95)`;
     ctx.beginPath();
     ctx.ellipse(x, -h, w, w * 0.4, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -600,17 +803,17 @@ function tubes(ctx: CanvasRenderingContext2D, o: OceanFrame, size: number, col: 
 }
 
 function anemone(ctx: CanvasRenderingContext2D, o: OceanFrame, size: number, col: string, seed: number): void {
-  ctx.strokeStyle = `rgba(${col}, 0.9)`;
+  ctx.strokeStyle = `rgba(${col}, 0.92)`;
   ctx.lineCap = 'round';
   ctx.lineWidth = Math.max(1, size * 0.08);
+  ctx.beginPath();
   for (let k = 0; k < 11; k++) {
     const a = -Math.PI / 2 + (k / 10 - 0.5) * 1.9;
     const sway = Math.sin(o.time * 1.3 + seed + k * 0.7) * size * 0.16;
-    ctx.beginPath();
     ctx.moveTo(0, -size * 0.2);
     ctx.quadraticCurveTo(Math.cos(a) * size * 0.5 + sway, -size * 0.2 + Math.sin(a) * size * 0.5, Math.cos(a) * size + sway * 1.5, -size * 0.2 + Math.sin(a) * size);
-    ctx.stroke();
   }
+  ctx.stroke();
   ctx.fillStyle = `rgba(${mix(col, '0,0,0', 0.3)}, 0.95)`;
   ctx.beginPath();
   ctx.ellipse(0, -size * 0.1, size * 0.26, size * 0.16, 0, 0, Math.PI * 2);
@@ -619,7 +822,7 @@ function anemone(ctx: CanvasRenderingContext2D, o: OceanFrame, size: number, col
 
 // --- Drifting life ---------------------------------------------------------------------------
 
-/** Jellyfish drifting and pulsing in the mid-water; harmless scenery, softly glowing. */
+/** Jellyfish drifting and pulsing in the mid-water; harmless scenery that softly glows and is nudged by swimmers. */
 export function drawJellyfish(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
   const v = o.view;
   const u = o.u;
@@ -627,41 +830,34 @@ export function drawJellyfish(ctx: CanvasRenderingContext2D, o: OceanFrame): voi
   ctx.save();
   for (let i = Math.floor(v.x0 / cell) - 1; i <= Math.ceil(v.x1 / cell) + 1; i++) {
     if (hash2(i, 31, 1) < 0.5) continue;
-    const x = (i + 0.2 + 0.6 * hash2(i, 31, 2)) * cell + Math.sin(o.time * 0.12 + i) * 90 * u;
-    const y = (350 + (o.depth / u - 1400) * hash2(i, 31, 3)) * u + Math.sin(o.time * 0.35 + i * 2) * 70 * u;
     const r = (16 + 20 * hash2(i, 31, 4)) * u;
-    if (x < v.x0 - r * 6 || x > v.x1 + r * 6 || y < v.y0 - r * 8 || y > v.y1 + r * 3) continue;
+    const baseX = (i + 0.2 + 0.6 * hash2(i, 31, 2)) * cell + Math.sin(o.time * 0.12 + i) * 90 * u;
+    const y = (350 + (o.depth / u - 1400) * hash2(i, 31, 3)) * u + Math.sin(o.time * 0.35 + i * 2) * 70 * u;
+    if (baseX < v.x0 - r * 6 || baseX > v.x1 + r * 6 || y < v.y0 - r * 8 || y > v.y1 + r * 3) continue;
+    const x = baseX + o.sway(100000 + i, baseX, y - r, y + r * 3);
     const col = ['255,150,210', '170,160,255', '140,220,255'][Math.floor(hash2(i, 31, 5) * 3)] ?? '255,150,210';
     const pulse = Math.sin(o.time * 2.2 + i * 1.7);
     const bw = r * (1 + 0.12 * pulse);
     const bh = r * (0.8 - 0.1 * pulse);
-    // Glow.
     ctx.globalCompositeOperation = 'lighter';
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r * 3);
-    g.addColorStop(0, `rgba(${col}, 0.18)`);
-    g.addColorStop(1, `rgba(${col}, 0)`);
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(x, y, r * 3, 0, Math.PI * 2);
-    ctx.fill();
+    drawGlow(ctx, x, y, r * 3.2, col, 0.4);
     ctx.globalCompositeOperation = 'source-over';
-    // Tentacles trailing below.
     ctx.strokeStyle = `rgba(${col}, 0.45)`;
     ctx.lineWidth = 1.4 * u;
+    ctx.beginPath();
     for (let k = 0; k < 6; k++) {
       const tx = x + (k - 2.5) * bw * 0.3;
       const len = r * (2.5 + 1.5 * hash2(i, k, 6));
-      ctx.beginPath();
       ctx.moveTo(tx, y + bh * 0.2);
       for (let j = 1; j <= 6; j++) {
         const f = j / 6;
-        ctx.lineTo(tx + Math.sin(o.time * 2 + k + f * 4) * 7 * u * f, y + bh * 0.2 + len * f);
+        // The tentacles lag behind when the bell is pushed.
+        ctx.lineTo(tx + Math.sin(o.time * 2 + k + f * 4) * 7 * u * f - (x - baseX) * 0.6 * f, y + bh * 0.2 + len * f);
       }
-      ctx.stroke();
     }
-    // Bell.
+    ctx.stroke();
     const bg = ctx.createRadialGradient(x, y - bh * 0.4, 0, x, y, bw);
-    bg.addColorStop(0, `rgba(255, 255, 255, 0.55)`);
+    bg.addColorStop(0, 'rgba(255, 255, 255, 0.6)');
     bg.addColorStop(1, `rgba(${col}, 0.45)`);
     ctx.fillStyle = bg;
     ctx.beginPath();
@@ -674,24 +870,24 @@ export function drawJellyfish(ctx: CanvasRenderingContext2D, o: OceanFrame): voi
 
 /** Distant shoals: balls of tiny dark fish swirling far away (parallax), so the open water is never empty. */
 export function drawShoals(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
+  if (o.quality < 0.55) return;
   const v = o.view;
   const u = o.u;
   const p = 0.5;
   const shift = o.camX * (1 - p);
   const cell = 1100 * u;
+  ctx.strokeStyle = 'rgba(12, 40, 64, 0.5)';
+  ctx.lineWidth = 2.2 * u;
+  ctx.lineCap = 'round';
   for (let i = Math.floor((v.x0 - shift) / cell) - 1; i <= Math.ceil((v.x1 - shift) / cell) + 1; i++) {
     if (hash2(i, 41, 1) < 0.45) continue;
     const cx = (i + 0.5) * cell + shift + Math.sin(o.time * 0.08 + i) * 200 * u;
     const cy = (300 + (o.depth / u - 1200) * hash2(i, 41, 2)) * u + Math.sin(o.time * 0.15 + i * 3) * 80 * u;
     const r = (90 + 90 * hash2(i, 41, 3)) * u;
     if (cx < v.x0 - r * 2 || cx > v.x1 + r * 2 || cy < v.y0 - r * 2 || cy > v.y1 + r * 2) continue;
-    const n = 45;
     const spin = (hash2(i, 41, 4) < 0.5 ? -1 : 1) * 0.5;
-    ctx.strokeStyle = 'rgba(12, 40, 64, 0.5)';
-    ctx.lineWidth = 2.2 * u;
-    ctx.lineCap = 'round';
     ctx.beginPath();
-    for (let k = 0; k < n; k++) {
+    for (let k = 0; k < 45; k++) {
       const a = hash2(i, k, 5) * Math.PI * 2 + o.time * spin * (0.6 + 0.8 * hash2(i, k, 6));
       const rr = r * Math.sqrt(hash2(i, k, 7));
       const x = cx + Math.cos(a) * rr;
@@ -705,15 +901,17 @@ export function drawShoals(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
   }
 }
 
-/** Marine snow: tiny pale specks slowly sinking, in three depths of parallax. */
+/** Marine snow: tiny pale specks slowly sinking, in up to three depths of parallax. */
 export function drawSnow(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
   const v = o.view;
   const u = o.u;
-  for (const [p, cellU, size, alpha, k] of [
-    [0.55, 120, 1.2, 0.25, 1],
-    [0.8, 150, 1.8, 0.3, 2],
+  const layers: [number, number, number, number, number][] = [
     [1, 190, 2.4, 0.35, 3],
-  ] as [number, number, number, number, number][]) {
+    [0.8, 150, 1.8, 0.3, 2],
+    [0.55, 120, 1.2, 0.25, 1],
+  ];
+  const count = o.quality > 0.8 ? 3 : o.quality > 0.5 ? 2 : 1;
+  for (const [p, cellU, size, alpha, k] of layers.slice(0, count)) {
     const cell = cellU * u;
     const shift = o.camX * (1 - p);
     const fall = (o.time * 14 * u * p) % cell;
@@ -727,7 +925,7 @@ export function drawSnow(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
         if (hash2(i, j, k) < 0.55) continue;
         const x = (i + hash2(i, j, k + 10)) * cell + shift + Math.sin(o.time * 0.5 + i + j) * 6 * u;
         const y = (j + hash2(i, j, k + 20)) * cell + fall;
-        if (y < 30 * u) continue;
+        if (y < 40 * u) continue;
         const s = size * u * (0.6 + 0.8 * hash2(i, j, k + 30));
         ctx.fillRect(x, y, s, s);
       }

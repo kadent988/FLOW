@@ -89,7 +89,7 @@ src/core/rendering/Renderer.ts  canvas setup, DPR, resize
 src/core/errors/ErrorHandler.ts window error handlers, visible overlay
 src/stages/Stage.ts             Stage and PlayableStage interfaces, STAGE_ORDER
 src/stages/origin/              ORIGIN prototype: OriginConfig.ts (all numbers), OriginSim.ts (rules, no DOM), OriginStage.ts (camera, drawing, effects, SFX), CellRenderer.ts, EnemyRenderer.ts, AirField.ts (particles + wakes), FishTransition.ts (ending)
-src/stages/hunt/                HUNT prototype: HuntConfig.ts (all numbers), HuntSim.ts (rules, no DOM), HuntStage.ts (camera, drawing, leaps, idle, ending, SFX), FishRenderer.ts (side-view fish), OceanRenderer.ts (sky, waves, water, light, seabed, coral, kelp, jellyfish), Motion.ts (idle + leap maths), HuntEnding.ts (ending timing)
+src/stages/hunt/                HUNT prototype: HuntConfig.ts (all numbers), HuntSim.ts (rules, no DOM), HuntStage.ts (camera, drawing, leaps, idle, ending, SFX), FishRenderer.ts (side-view fish), OceanRenderer.ts (sky, waves, water, light, seabed, coral, kelp, sea grass, jellyfish; cached sprites, detail scaling), Ripples.ts (surface ripples + swaying plants), Motion.ts (idle + leap maths), HuntEnding.ts (ending timing)
 src/stages/sandbox/             Phase 1 handling test bed: HandlingSandbox.ts + forms/{CellForm,FishForm,StarForm}.ts
 src/stages/BootStage.ts         UNUSED Phase 0 placeholder; safe to delete
 src/ui/TuningPanel.ts           developer slider panel (saved in localStorage), "Weight now" bar, Copy values, loadSavedParams()
@@ -97,7 +97,8 @@ tests/handling.test.mjs         15 tests
 tests/origin.test.mjs           ORIGIN rules
 tests/fish.test.mjs             ORIGIN ending (cell-to-fish) timing and shape
 tests/hunt.test.mjs             HUNT rules
-tests/hunt-motion.test.mjs      HUNT side view: water band, leaps, idle, fish body, ending timing
+tests/hunt-motion.test.mjs      HUNT side view: water band, leaps, idle, fish body, ending timing, seabed, crabs, waves
+tests/ripples.test.mjs          HUNT surface ripples and swaying plants
 ```
 Planned folders (create only when a phase needs them): `src/stages/{breathe,civilization,expansion,alone}/`, `src/core/transitions/`.
 
