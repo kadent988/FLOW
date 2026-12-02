@@ -540,3 +540,17 @@ Owner: cap on duplicates changed to 21. `maxCells` is 22 (it includes the main c
 **Known issues / open**
 - ORIGIN's ending (cells bursting into the fish) and the electrons, rings and tethers are still in the old style.
 - The background does not zoom with the camera (same as the old look), so it does not take part in the ending's pull-out.
+
+### 2026-12-02 (21) — ORIGIN test look made matte, like HUNT (branch `painter`)
+
+**Owner decision:** ORIGIN should use the same procedural painter style as HUNT, so less glossy.
+
+**Implemented**
+- Removed every wet highlight (cells, vacuoles, nucleus, prey, hunters), the white streak in the cell wakes and the white dot on food (food now has a paler lemon dab).
+- Cells, prey and hunters get the painter's grain laid over them, pinned to each shape so it moves with it. Shapes too small on screen to show grain skip it. Hungry cells get a little more grain.
+- Background pours: the shiny streak is now a pale, dry, half-transparent one; colours a little less saturated; both tiles get the same grit as HUNT's baked textures.
+- `grit` moved from `PaintedOcean.ts` to `Painter.ts` so both stages share it (HUNT unchanged).
+- Speed fix: the background is now drawn in raw screen pixels. Before, it lost its fast copy whenever the automatic resolution dropped below 100 % (measured ~10 ms instead of ~0.4 ms in software mode).
+
+**Tested:** `npm test` 170 pass. Headless screenshots of ORIGIN (group, level 4, close-up at 2x) and HUNT; no page errors; 100 fps (the cap) with a GPU. Software-mode timings were noisy this time (the old look alone measured 4.7–14 ms); the grain adds roughly 1–3 ms there.
+**Not tested:** the look and frame rate on the owner's machine.

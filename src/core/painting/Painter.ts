@@ -169,6 +169,25 @@ export function layeredFill(ctx: CanvasRenderingContext2D, pts: Pt[], color: Rgb
 /** Grain on healthy paint (worn paint has more). */
 export const GRAIN = 0.6;
 
+/**
+ * Matte grit for a baked texture: the usual grain at full strength, then loose specks of dark and pale
+ * pigment a unit or two across, only where there is paint. Done once when a texture is painted.
+ */
+export function grit(ctx: CanvasRenderingContext2D, w: number, h: number, seed: number, amount = 1): void {
+  applyGrain(ctx, w, h, Math.min(1, GRAIN * 1.6 * amount));
+  const r = new Rng(seed);
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-atop';
+  const n = Math.round(((w * h) / 260) * amount);
+  for (let i = 0; i < n; i++) {
+    const dark = r.chance(0.7);
+    ctx.fillStyle = dark ? `rgba(0, 4, 10, ${r.range(0.12, 0.35)})` : `rgba(230, 225, 205, ${r.range(0.04, 0.1)})`;
+    const s = r.range(0.7, 2.2);
+    ctx.fillRect(r.float() * w, r.float() * h, s, s * r.range(0.5, 1.4));
+  }
+  ctx.restore();
+}
+
 /** Solid paint: one opaque pass and a second one not quite in register. */
 export function solid(ctx: CanvasRenderingContext2D, pts: Pt[], color: Rgb, seed: number, unit: number): void {
   const r = new Rng(seed);

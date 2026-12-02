@@ -9,7 +9,7 @@
  * multiplies the current globalAlpha, because the ending fades the ocean out.
  */
 import type { Pt } from '../../core/painting/FishDesign.js';
-import { GRAIN, applyGrain, blob, makeTexture, paintCoral, pull, smoothPath, solid, type Texture } from '../../core/painting/Painter.js';
+import { GRAIN, applyGrain, blob, grit, makeTexture, paintCoral, pull, smoothPath, solid, type Texture } from '../../core/painting/Painter.js';
 import { ribbon } from '../../core/painting/PaintTrail.js';
 import { PAINT, desaturate, glossLight, mix, rgba, richShade, type PaintName, type Rgb } from '../../core/painting/Palette.js';
 import { Rng, mixSeed, noise1 } from '../../core/painting/Random.js';
@@ -25,24 +25,6 @@ const WATER: readonly [number, Rgb][] = [
 ];
 const DEEP: Rgb = [8, 18, 32];
 
-/**
- * Matte grit for a baked texture: the usual grain at full strength, then loose specks of dark and pale
- * pigment a unit or two across, only where there is paint. Done once when a texture is painted.
- */
-function grit(ctx: CanvasRenderingContext2D, w: number, h: number, seed: number, amount = 1): void {
-  applyGrain(ctx, w, h, Math.min(1, GRAIN * 1.6 * amount));
-  const r = new Rng(seed);
-  ctx.save();
-  ctx.globalCompositeOperation = 'source-atop';
-  const n = Math.round(((w * h) / 260) * amount);
-  for (let i = 0; i < n; i++) {
-    const dark = r.chance(0.7);
-    ctx.fillStyle = dark ? `rgba(0, 4, 10, ${r.range(0.12, 0.35)})` : `rgba(230, 225, 205, ${r.range(0.04, 0.1)})`;
-    const s = r.range(0.7, 2.2);
-    ctx.fillRect(r.float() * w, r.float() * h, s, s * r.range(0.5, 1.4));
-  }
-  ctx.restore();
-}
 
 const P = (n: PaintName): Rgb => [...PAINT[n]] as Rgb;
 

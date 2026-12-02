@@ -1,15 +1,15 @@
 /**
  * TEST LOOK (proposal): ORIGIN painted in HUNT's style, leaning more on the second reference (shiny,
  * saturated blue enamel pours). The background is two baked tiles of poured paint, with the round
- * "cells" that real paint pours make; cells, enemies and food are wet glossy paint drawn live, so they
+ * "cells" that real paint pours make; cells, enemies and food are grainy matte paint drawn live, so they
  * keep their wobble and stretch. The older look stays in CellRenderer.ts / EnemyRenderer.ts (key P).
  *
  * Expression only: nothing here changes the rules.
  */
 import type { Pt } from '../../core/painting/FishDesign.js';
-import { blob, makeTexture, smoothPath, type Texture } from '../../core/painting/Painter.js';
+import { GRAIN, blob, grainTile, grit, makeTexture, smoothPath, type Texture } from '../../core/painting/Painter.js';
 import { ribbon } from '../../core/painting/PaintTrail.js';
-import { PAINT, desaturate, glossLight, mix, rgba, type PaintName, type Rgb } from '../../core/painting/Palette.js';
+import { PAINT, desaturate, mix, rgba, type PaintName, type Rgb } from '../../core/painting/Palette.js';
 import { Rng, noise1 } from '../../core/painting/Random.js';
 import type { CellDrawOptions } from './CellRenderer.js';
 import type { Cell, Enemy } from './OriginSim.js';
@@ -22,7 +22,7 @@ const ULTRA: Rgb = [34, 52, 188];
 const DEEP_BLUE: Rgb = [18, 34, 120];
 const PALE_BLUE: Rgb = [120, 170, 246];
 
-/** Where the light comes from (top left), for the gloss on everything. */
+/** Where the light comes from (top left): the pale side of a pour, the lighter dab on a drop of food. */
 const LIGHT_X = -0.38;
 const LIGHT_Y = -0.42;
 
@@ -60,7 +60,7 @@ function flowLine(r: Rng, seed: number, steps: number, stepLen: number): Pt[] {
   return out;
 }
 
-/** A pour: a wide ribbon of one colour, a glossy streak along one side, and sometimes a lace of round cells. */
+/** A pour: a wide ribbon of one colour, a paler dry streak along one side, and sometimes a lace of round cells. */
 function pour(ctx: CanvasRenderingContext2D, r: Rng, seed: number, c: Rgb, half: number, cellsToo: boolean): void {
   const line = flowLine(r, seed, r.int(10, 22), r.range(30, 55));
   const n = line.length - 1;
@@ -96,7 +96,7 @@ function pour(ctx: CanvasRenderingContext2D, r: Rng, seed: number, c: Rgb, half:
     ctx.beginPath();
     smoothPath(ctx, shifted(body, dx, dy));
     ctx.fill();
-    ctx.fillStyle = rgba(glossLight(c, 0.6), 0.55);
+    ctx.fillStyle = rgba(mix(c, [190, 196, 200], 0.22), 0.4);
     ctx.beginPath();
     smoothPath(ctx, shifted(sheen, dx, dy));
     ctx.fill();
@@ -122,13 +122,15 @@ function pourTile(layer: number, res: number): Texture {
     ctx.fillStyle = rgba(ORIGIN_BASE, 1);
     ctx.fillRect(0, 0, TILE, TILE);
     const colours: Rgb[] = [P('cobalt'), ULTRA, DEEP_BLUE, P('navy'), mix(P('sky'), DEEP_BLUE, 0.45), P('slate'), [24, 64, 160]];
-    for (let i = 0; i < 95; i++) pour(ctx, r, 6200 + i * 13, r.pick(colours), r.range(30, 110), r.chance(0.3));
+    for (let i = 0; i < 95; i++) pour(ctx, r, 6200 + i * 13, desaturate(r.pick(colours), 0.2), r.range(30, 110), r.chance(0.3));
     // Far away: pushed back into the deep blue.
     ctx.fillStyle = rgba(ORIGIN_BASE, 0.62);
     ctx.fillRect(0, 0, TILE, TILE);
+    grit(ctx, TILE, TILE, 6101, 0.9);
   } else {
     const colours: Rgb[] = [P('cobalt'), ULTRA, PALE_BLUE, P('sky'), DEEP_BLUE];
-    for (let i = 0; i < 6; i++) pour(ctx, r, 6900 + i * 17, mix(r.pick(colours), ORIGIN_BASE, 0.62), r.range(10, 26), false);
+    for (let i = 0; i < 6; i++) pour(ctx, r, 6900 + i * 17, desaturate(mix(r.pick(colours), ORIGIN_BASE, 0.62), 0.2), r.range(10, 26), false);
+    grit(ctx, TILE, TILE, 6102, 0.9);
   }
   return tex;
 }
@@ -153,27 +155,47 @@ export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number
     }
     if (!t.pattern) continue;
     // A repeating pattern wraps cleanly at the tile edges (no seams); shifts are whole device pixels.
-    const k = side < MAX_TILE_PX ? 1 / px : (units * scale) / t.tex.canvas.width;
-    const tx = Math.round(-camX * parallax * px) / px;
-    const ty = Math.round(-camY * parallax * px) / px;
-    t.pattern.setTransform(new DOMMatrix([k, 0, 0, k, tx, ty]));
+    // Drawn in raw device pixels with whole-pixel shifts, so it is a straight copy at any resolution.
+    const k = side < MAX_TILE_PX ? 1 : (units * scale * px) / t.tex.canvas.width;
+    t.pattern.setTransform(new DOMMatrix([k, 0, 0, k, Math.round(-camX * parallax * px), Math.round(-camY * parallax * px)]));
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = t.pattern;
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillRect(0, 0, Math.ceil(w * px), Math.ceil(h * px));
+    ctx.restore();
   }
 }
 
-// --- Gloss ----------------------------------------------------------------------------------------
+// --- Grain ----------------------------------------------------------------------------------------
 
-/** A wet highlight toward the light: a bright dab and a fainter smear beside it. */
-function gloss(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, seed: number, alpha = 0.85): void {
-  ctx.fillStyle = `rgba(255, 255, 250, ${alpha * 0.35})`;
+let grainPattern: CanvasPattern | null = null;
+let grainFor: CanvasRenderingContext2D | null = null;
+
+/**
+ * The painter's grain laid over a shape drawn live, the way HUNT's baked fish have it. The grain is
+ * pinned to the shape (it moves with it, it does not swim) and drawn one grain pixel per screen pixel.
+ */
+function grainOver(ctx: CanvasRenderingContext2D, pts: Pt[], x: number, y: number, size: number, strength = GRAIN): void {
+  if (grainFor !== ctx) {
+    grainPattern = ctx.createPattern(grainTile(), 'repeat');
+    grainFor = ctx;
+  }
+  if (!grainPattern) return;
+  const m = ctx.getTransform();
+  // Too small on screen for grain to show.
+  if (size * Math.hypot(m.a, m.b) < 7) return;
+  const a = Math.hypot(m.a, m.b) || 1;
+  // One grain pixel per screen pixel, its corner on a whole screen pixel (a plain copy, no resampling).
+  const tx = (Math.round(m.a * x + m.c * y + m.e) - m.e) / a;
+  const ty = (Math.round(m.b * x + m.d * y + m.f) - m.f) / a;
+  grainPattern.setTransform(new DOMMatrix([1 / a, 0, 0, 1 / a, tx, ty]));
+  const was = ctx.globalAlpha;
+  ctx.globalAlpha = was * strength;
+  ctx.fillStyle = grainPattern;
   ctx.beginPath();
-  smoothPath(ctx, blob(x + r * LIGHT_X * 0.85, y + r * LIGHT_Y * 0.85, r * 0.42, r * 0.17, seed, 0.3, 8, -0.75));
+  smoothPath(ctx, pts);
   ctx.fill();
-  ctx.fillStyle = `rgba(255, 255, 250, ${alpha})`;
-  ctx.beginPath();
-  smoothPath(ctx, blob(x + r * LIGHT_X * 1.05, y + r * LIGHT_Y * 1.05, r * 0.16, r * 0.09, seed + 1, 0.3, 7, -0.75));
-  ctx.fill();
+  ctx.globalAlpha = was;
 }
 
 // --- Cells ---------------------------------------------------------------------------------------
@@ -182,7 +204,7 @@ const POINTS = 22;
 const MEMBRANE: Rgb = P('cream');
 const BODY: Rgb = P('turquoise');
 
-/** The player's cells as wet paint: a cream skin, turquoise body, painted parts inside, gloss on top. */
+/** The player's cells as grainy paint: a cream skin, turquoise body, painted parts inside. */
 export function paintedCell(ctx: CanvasRenderingContext2D, cell: Cell, o: CellDrawOptions): void {
   const hunger = cell.isMain ? 0 : cell.hunger;
   const alpha = cell.alpha * (1 - 0.45 * hunger);
@@ -217,9 +239,10 @@ export function paintedCell(ctx: CanvasRenderingContext2D, cell: Cell, o: CellDr
   ctx.beginPath();
   smoothPath(ctx, outline(1.1, 1));
   ctx.fill();
+  const skin = outline(1, 2);
   ctx.fillStyle = rgba(tone(cell.isMain ? MEMBRANE : mix(MEMBRANE, BODY, 0.2)), 1);
   ctx.beginPath();
-  smoothPath(ctx, outline(1, 2));
+  smoothPath(ctx, skin);
   ctx.fill();
   // The body, not quite in register with the skin.
   const off = place(r * 0.04, -r * 0.03);
@@ -232,7 +255,7 @@ export function paintedCell(ctx: CanvasRenderingContext2D, cell: Cell, o: CellDr
   ctx.restore();
 
   insides(ctx, cell, r, o, t, place, tone);
-  gloss(ctx, cell.x, cell.y, r, cell.id * 31, 0.8 * (1 - 0.6 * hunger));
+  grainOver(ctx, skin, cell.x, cell.y, r, GRAIN * (1 + hunger));
   ctx.restore();
 }
 
@@ -279,7 +302,6 @@ function insides(ctx: CanvasRenderingContext2D, cell: Cell, r: number, o: CellDr
       ctx.beginPath();
       smoothPath(ctx, blob(p.x, p.y, r * 0.17, r * 0.15, id * 5 + k, 0.25, 8));
       ctx.fill();
-      gloss(ctx, p.x, p.y, r * 0.17, id + k, 0.7);
     }
   }
   if (level >= 1) {
@@ -318,7 +340,6 @@ function insides(ctx: CanvasRenderingContext2D, cell: Cell, r: number, o: CellDr
   ctx.beginPath();
   smoothPath(ctx, blob(n.x + nr * 0.12, n.y + nr * 0.08, nr * 0.5, nr * 0.45, id * 3 + 2, 0.25, 8));
   ctx.fill();
-  gloss(ctx, n.x, n.y, nr, id * 3 + 4, 0.75);
 }
 
 // --- Wakes -----------------------------------------------------------------------------------------
@@ -331,10 +352,6 @@ export function paintedWake(ctx: CanvasRenderingContext2D, pts: readonly { x: nu
   ctx.fillStyle = rgba(isMain ? mix(BODY, ORIGIN_BASE, 0.25) : mix(BODY, ORIGIN_BASE, 0.45), 0.9);
   ctx.beginPath();
   smoothPath(ctx, ribbon(pts as Pt[], half));
-  ctx.fill();
-  ctx.fillStyle = 'rgba(255, 255, 250, 0.35)';
-  ctx.beginPath();
-  smoothPath(ctx, ribbon(pts as Pt[], (i) => half(i) * 0.25));
   ctx.fill();
 }
 
@@ -370,7 +387,7 @@ export function paintedEnemy(ctx: CanvasRenderingContext2D, e: Enemy, time: numb
     ctx.beginPath();
     smoothPath(ctx, blob(e.x + r * 0.05, e.y + r * 0.04, r * 0.34, r * 0.3, e.id, 0.25, 7));
     ctx.fill();
-    gloss(ctx, e.x, e.y, r, e.id * 7, 0.8);
+    grainOver(ctx, pts, e.x, e.y, r);
   } else {
     const pulse = 0.5 + 0.5 * Math.sin(t);
     const spikes = 12;
@@ -405,7 +422,7 @@ export function paintedEnemy(ctx: CanvasRenderingContext2D, e: Enemy, time: numb
     ctx.beginPath();
     ctx.arc(ex + Math.cos(heading) * r * 0.06, ey + Math.sin(heading) * r * 0.06, Math.max(1.2 * scale, r * 0.09), 0, Math.PI * 2);
     ctx.fill();
-    gloss(ctx, e.x, e.y, r, e.id * 7, 0.45);
+    grainOver(ctx, pts, e.x, e.y, r);
   }
   ctx.restore();
 }
@@ -416,7 +433,7 @@ export function paintedEnemy(ctx: CanvasRenderingContext2D, e: Enemy, time: numb
 const seeds = new WeakMap<object, number>();
 let nextSeed = 1;
 
-/** A nutrient: a glossy drop of yellow on a dark rim, gently swelling. */
+/** A nutrient: a matte drop of yellow on a dark rim, gently swelling. */
 export function paintedNutrient(ctx: CanvasRenderingContext2D, n: { x: number; y: number; phase: number }, r: number): void {
   let seed = seeds.get(n);
   if (seed === undefined) {
@@ -434,9 +451,9 @@ export function paintedNutrient(ctx: CanvasRenderingContext2D, n: { x: number; y
   ctx.beginPath();
   smoothPath(ctx, blob(x, y, s, s * 0.92, seed + 1, 0.22, 7));
   ctx.fill();
-  ctx.fillStyle = 'rgba(255, 255, 248, 0.9)';
+  ctx.fillStyle = rgba(P('lemon'), 0.9);
   ctx.beginPath();
-  ctx.arc(x + s * LIGHT_X * 0.5, y + s * LIGHT_Y * 0.5, s * 0.26, 0, Math.PI * 2);
+  smoothPath(ctx, blob(x + s * LIGHT_X * 0.45, y + s * LIGHT_Y * 0.45, s * 0.42, s * 0.3, seed + 2, 0.35, 6, -0.7));
   ctx.fill();
 }
 
