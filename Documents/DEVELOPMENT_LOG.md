@@ -758,3 +758,37 @@ Owner: cap on duplicates changed to 21. `maxCells` is 22 (it includes the main c
 - Sound.
 - Hooking HUNT's ending into BREATHE (it still shows the placeholder).
 - Whether the sea should show any life.
+
+### 2026-12-02 (32) — BREATHE: WebGL globe (no library), closer view, detailed vegetation
+
+**Owner feedback:** the quality of the Canvas 2D globe is very low; "maybe try the other method for the sphere". Keep it similar to how it is, a little more zoomed in, and the vegetation needs to be much more detailed.
+
+**Decision:** I used WebGL, which is built into the browser, with no library (no new dependency, so nothing needed approval). The Canvas 2D renderer stays, and **G** switches between the two to compare (as the owner asked earlier, "leave room for the other options").
+
+**Implemented**
+- **`WebGLGlobeRenderer.ts`:** a shader works out every screen pixel at full resolution on the graphics card. It draws on its own hidden canvas, which is then copied onto the game's canvas.
+  - The planet map only supplies coarse data: height, fertility, tone, distance to the coast, and the vegetation grown so far.
+  - The shader adds the fine detail itself from noise on the sphere, so it stays sharp at any zoom:
+    - crisp, ragged coastlines with a little foam;
+    - shelves, ocean and deep water with ripples;
+    - land in painted bands, rock, snow and sand;
+    - grass, and **individual tree crowns** in two sizes. The crowns are lumpy, lit from one side and cast soft shadows. More trees grow where the vegetation is denser and the ground wetter. Wet places are dark lush green, dry places olive.
+  - The sunlight's lighting, the rim haze and a fine film grain match the Canvas version.
+- **Vegetation uploads:** the map keeps an 8-bit copy of the vegetation and tracks which rows changed, and only those rows are uploaded each frame.
+- **If WebGL is missing or the shader fails,** the stage falls back to Canvas 2D and logs a console warning.
+- **Zoom:** the globe's radius went from 0.9 to 1.1 of the screen's shorter side, so it now fills the screen.
+- No changes to the rules (plant growth, camera, handling).
+
+**Tested:**
+- `npm test` 208 pass.
+- Headless Chrome at 2x (4 million pixels per frame, software GPU): 100 fps, no page errors.
+- Screenshots: sharp coasts; forests as dense, lit tree crowns along the coasts; dry yellow-green edges inland.
+- One shader mistake during the work was hidden by the fallback; that is why the console warning was added.
+
+**Not tested:**
+- Speed on the owner's graphics card.
+- How the readout's "globe ms" should be read: for WebGL it only counts the time to send the work, not the drawing itself.
+- Feel and look in motion.
+- WebGL context loss (for example after the computer sleeps) is not handled yet.
+
+**Open:** the sea still looks a little grey and flat next to the land; it may want more colour, waves or life.

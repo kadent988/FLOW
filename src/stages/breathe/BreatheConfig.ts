@@ -13,7 +13,7 @@ export interface BreatheConfig {
   planetSeed: number;
   /** Globe radius as a share of the shorter screen side (above 0.5 the globe is bigger than the screen). */
   globeRadius: number;
-  /** Most pixels the globe is painted at per frame; the image is stretched over the screen. */
+  /** Canvas 2D renderer only: most pixels the globe is painted at per frame (stretched over the screen). */
   pixelBudget: number;
   /** Radius of the sunlight (angle on the planet). */
   sunRadius: number;
@@ -41,7 +41,7 @@ export const DEFAULT_BREATHE_CONFIG: BreatheConfig = {
   mapWidth: 2048,
   landShare: 0.38,
   planetSeed: 7123,
-  globeRadius: 0.9,
+  globeRadius: 1.1,
   pixelBudget: 300_000,
   sunRadius: 0.075,
   growRate: 1.6,

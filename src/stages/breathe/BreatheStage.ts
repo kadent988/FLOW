@@ -14,19 +14,28 @@ import type { PlayableStage } from '../Stage.js';
 import { DEFAULT_BREATHE_CONFIG, type BreatheConfig } from './BreatheConfig.js';
 import { GlobeMap } from './GlobeMap.js';
 import { CanvasGlobeRenderer, type GlobeRenderer } from './GlobeRenderer.js';
+import { WebGLGlobeRenderer } from './WebGLGlobeRenderer.js';
 import { fromView, toView, wrapAngle, type GlobeView } from './GlobeView.js';
 import { mulberry32 } from '../../core/painting/Random.js';
 
 export class BreatheStage implements PlayableStage {
   static readonly help = [
     'BREATHE (globe spike): you are the sunlight; move over the land to grow vegetation.',
-    'The globe turns to follow the light. The readout at the bottom is for development.',
+    'The globe turns when the light nears the edge. G switches the globe renderer (WebGL / Canvas 2D) to compare.',
+    'The readout at the bottom is for development.',
   ];
   readonly handling: HandlingModel;
   nextStage = null;
   readonly config: BreatheConfig = { ...DEFAULT_BREATHE_CONFIG };
   readonly map: GlobeMap;
-  readonly renderer: GlobeRenderer;
+  /** The globe renderer in use: WebGL when the browser has it, else Canvas 2D (G switches, to compare). */
+  renderer: GlobeRenderer;
+  private renderers: GlobeRenderer[];
+  private onKey = (e: KeyboardEvent): void => {
+    if (e.key.toLowerCase() !== 'g' || e.ctrlKey || e.metaKey || e.altKey) return;
+    const i = this.renderers.indexOf(this.renderer);
+    this.renderer = this.renderers[(i + 1) % this.renderers.length]!;
+  };
   private width = 0;
   private height = 0;
   private radius = 1;
@@ -46,7 +55,10 @@ export class BreatheStage implements PlayableStage {
   ) {
     const c = this.config;
     this.map = new GlobeMap(c.mapWidth, c.landShare, c.planetSeed, c.plants);
-    this.renderer = new CanvasGlobeRenderer(c.pixelBudget);
+    const gl = WebGLGlobeRenderer.create();
+    this.renderers = gl ? [gl, new CanvasGlobeRenderer(c.pixelBudget)] : [new CanvasGlobeRenderer(c.pixelBudget)];
+    this.renderer = this.renderers[0]!;
+    window.addEventListener('keydown', this.onKey);
     this.handling = new HandlingModel(0, 0, params);
     // Start over land, so the first movement already grows something.
     const start = this.findLand();
@@ -66,6 +78,10 @@ export class BreatheStage implements PlayableStage {
       if (m.land[i] && m.fertility[i]! > 0.7) return { lat, lon };
     }
     return { lat: 0.3, lon: 0 };
+  }
+
+  dispose(): void {
+    window.removeEventListener('keydown', this.onKey);
   }
 
   resize(width: number, height: number): void {

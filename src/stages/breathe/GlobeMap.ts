@@ -107,6 +107,13 @@ export class GlobeMap {
   readonly fertility: Float32Array;
   /** Vegetation 0..1 per texel. */
   readonly veg: Float32Array;
+  /** The same vegetation as bytes (0..255), for uploading to the GPU; rows changed since the last upload. */
+  readonly veg8: Uint8Array;
+  private dirtyLo: number;
+  private dirtyHi = -1;
+  /** Low-frequency tone variation 0..1 (for painted patches), and distance in texels to the coast. */
+  readonly tone: Float32Array;
+  readonly coastDist: Float32Array;
   /** Painted colour per texel (see `pack`). */
   readonly colour: Uint32Array;
   /** The bare colour of each texel (before vegetation). */
@@ -132,6 +139,10 @@ export class GlobeMap {
     this.land = new Uint8Array(N);
     this.fertility = new Float32Array(N);
     this.veg = new Float32Array(N);
+    this.veg8 = new Uint8Array(N);
+    this.dirtyLo = H;
+    this.tone = new Float32Array(N);
+    this.coastDist = new Float32Array(N);
     this.colour = new Uint32Array(N);
     this.bare = new Uint32Array(N);
     this.showAt = new Float32Array(N);
@@ -182,6 +193,8 @@ export class GlobeMap {
         const i = y * W + x;
         const h = this.elevation[i]!;
         const p = patch[i]!;
+        this.tone[i] = p;
+        this.coastDist[i] = this.land[i] ? toWater[i]! : toLand[i]!;
         const pick = (list: Rgb[]): Rgb => list[Math.min(list.length - 1, Math.floor(((p * 3.7 + grain() * 0.15) % 1) * list.length))]!;
         const g = (grain() - 0.5) * 12;
         let c: Rgb;
@@ -221,6 +234,15 @@ export class GlobeMap {
     this.landArea = landArea;
   }
 
+  /** Rows whose vegetation changed since the last call (inclusive), or null; then starts afresh. */
+  takeDirtyRows(): [number, number] | null {
+    if (this.dirtyHi < this.dirtyLo) return null;
+    const r: [number, number] = [this.dirtyLo, this.dirtyHi];
+    this.dirtyLo = this.height;
+    this.dirtyHi = -1;
+    return r;
+  }
+
   /** Share of the land that is green (0..1). */
   get coverage(): number {
     return this.landArea > 0 ? this.greenArea / this.landArea : 0;
@@ -248,6 +270,9 @@ export class GlobeMap {
     this.veg[i] = after;
     if (before < this.rules.greenAt && after >= this.rules.greenAt) this.greenArea += this.rowArea[y]!;
     if (after > 0) this.rowHasPlants[y] = 1;
+    this.veg8[i] = Math.round(after * 255);
+    if (y < this.dirtyLo) this.dirtyLo = y;
+    if (y > this.dirtyHi) this.dirtyHi = y;
     this.recolour(i);
   }
 
