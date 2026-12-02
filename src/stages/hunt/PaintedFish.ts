@@ -20,7 +20,7 @@ export const DEFAULT_SEEDS = {
   predator: 5005,
   shark: 8008,
   eel: 9009,
-  grouper: 1110,
+  grouper: 384871639,
   seahorse: 1212,
   nipper: 1414,
   seabed: 1313,

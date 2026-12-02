@@ -8,10 +8,10 @@ import { mixSeed } from '../../core/painting/Random.js';
 
 /** Locked seeds. Paste values from the designer's "Lock" here to make them permanent. */
 export const DEFAULT_CELL_SEEDS = {
-  player: 101,
+  player: 790666917,
   prey: 202,
-  hunter: 303,
-  food: 404,
+  hunter: 203320781,
+  food: 284322732,
   pours: 505,
 };
 

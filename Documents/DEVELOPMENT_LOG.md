@@ -727,3 +727,15 @@ Owner: cap on duplicates changed to 21. `maxCells` is 22 (it includes the main c
 - Antivirus reactions.
 
 **Proposal flagged:** the Edge app window, the console window and the auto-quit timings are my choices. An alternative with a real game window and no console is Electron, a large dependency that would need the owner's approval.
+
+### 2026-12-02 (34) — The owner's chosen designs locked into the code
+
+**Owner report:** the ORIGIN .exe showed the default cell and enemy designs, not the ones the owner had chosen.
+**Cause:** the designers' Lock saved the chosen seeds only in the owner's browser storage (on `localhost:5173`). They had never been pasted into the code, and the exe runs at another address.
+**Fix:** the owner's saved values are now the defaults in code:
+- ORIGIN (`CellSeeds.ts`): player 790666917, hunter 203320781, food 284322732; prey and pours unchanged.
+- HUNT (`PaintedFish.ts`): grouper 384871639.
+
+The saved camera and handling settings already matched the code defaults. The exe was rebuilt.
+**Tested:** `npm test` 200 pass. The built files contain the new seeds, and a headless screenshot of the exe shows the new player cell and food.
+**Note:** after locking a design in a designer, its seeds should be pasted into the code (the designer copies them to the clipboard), or builds for other computers will not have them.
