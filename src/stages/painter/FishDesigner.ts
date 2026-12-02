@@ -16,7 +16,7 @@ import { FishBody } from '../hunt/FishRenderer.js';
 import { DEFAULT_SEEDS, FishTrail, PaintedFishLibrary, POOL, clearSavedSeeds, loadSeeds, saveSeeds, trailStrands, type SeedSlot, type SeedTable } from '../hunt/PaintedFish.js';
 import type { PlayableStage } from '../Stage.js';
 
-const SLOTS: readonly SeedSlot[] = ['player', 'sardine', 'striped', 'tang', 'grouper', 'seahorse', 'predator', 'shark', 'eel', 'seabed', 'kelp', 'coral'];
+const SLOTS: readonly SeedSlot[] = ['player', 'sardine', 'striped', 'tang', 'grouper', 'seahorse', 'nipper', 'predator', 'shark', 'eel', 'seabed', 'kelp', 'coral'];
 const CRITTERS: readonly CritterKind[] = ['crab', 'shrimp', 'flatfish', 'snail', 'starfish', 'urchin', 'stargazer'];
 const isPredator = (s: SeedSlot): s is 'predator' | 'shark' | 'eel' => s === 'predator' || s === 'shark' || s === 'eel';
 const TOP_STEP = 4;

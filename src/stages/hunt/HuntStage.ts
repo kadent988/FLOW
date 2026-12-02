@@ -11,6 +11,7 @@ import { STARGAZER_TAIL } from '../../core/painting/Creatures.js';
 import { drawBent, simpleSpine, smoothPath, type Spine, type Texture } from '../../core/painting/Painter.js';
 import { ribbon } from '../../core/painting/PaintTrail.js';
 import { HuntSim, type Crab, type HuntEvent, type Predator, type Prey } from './HuntSim.js';
+import type { Attribute } from './HuntConfig.js';
 import { REEF_CELL, type BottomCreature, type Eel } from './HuntSeabed.js';
 import {
   drawDen,
@@ -101,6 +102,8 @@ const IDLE_AFTER = 1.5;
 const IDLE_SPELL = 7;
 
 const VIVID = '255,150,70';
+/** Colours of the upgrade flashes and marks (each mark also differs in shape and place, not only colour). */
+const UPGRADE_RGB: Record<Attribute, string> = { speed: '170,225,255', armour: '150,160,180', stab: '245,235,210', vitality: '170,240,190' };
 const DULL = '112,120,130';
 
 /** Change a spine in place: shorten or stretch it from the head, coil it into an S, and shake it. */
@@ -325,8 +328,12 @@ export class HuntStage implements PlayableStage {
       // The burst is pushed on top of the handling's own movement.
       s.x += sim.burstVx * dt;
       s.y += sim.burstVy * dt;
-      vx = s.vx + sim.burstVx;
-      vy = s.vy + sim.burstVy;
+      // The speed upgrade: a little extra push along the way the fish is already swimming, also on top.
+      const boost = sim.speedBoost;
+      s.x += s.vx * boost * dt;
+      s.y += s.vy * boost * dt;
+      vx = s.vx * (1 + boost) + sim.burstVx;
+      vy = s.vy * (1 + boost) + sim.burstVy;
       // The seabed stops the fish.
       const floor = sim.floorAt(s.x) - sim.fishLength * 0.2;
       if (s.y > floor) {
@@ -1264,6 +1271,116 @@ export class HuntStage implements PlayableStage {
       ctx.restore();
     }
     this.drawPlayerFish(ctx, swim, look, vivid, 1, scale);
+    this.drawUpgrades(ctx, swim, scale, look.alpha);
+  }
+
+  /**
+   * Upgrades show on the fish itself (no HUD): speed = pale streaks off the tail, armour = dark plates
+   * along the back, stab = a pale spike on the nose, vitality = soft green dots along the flank. When
+   * an upgrade is ready (the next thing eaten decides it) a ring of small dabs circles the fish.
+   */
+  private drawUpgrades(ctx: CanvasRenderingContext2D, swim: number, scale: number, alpha: number): void {
+    const sim = this.sim;
+    const L = sim.fishLength;
+    const lv = sim.levels;
+    if (alpha <= 0.01 || (sim.upgradeCount === 0 && !sim.primed)) return;
+    const { pts } = this.fish.swimSpine(L, swim, this.painted ? this.paint.design('player').tailLen : 0.3);
+    const n = pts.length;
+    // A point along the body (0 = nose, 1 = tail tip), the direction toward the tail, and "up" off the back.
+    const at = (u: number): { x: number; y: number; tx: number; ty: number; nx: number; ny: number } => {
+      const f = Math.max(0, Math.min(1, u)) * (n - 1);
+      const i = Math.min(n - 2, Math.floor(f));
+      const a = pts[i] as { x: number; y: number };
+      const b = pts[i + 1] as { x: number; y: number };
+      const t = f - i;
+      let tx = b.x - a.x;
+      let ty = b.y - a.y;
+      const l = Math.hypot(tx, ty) || 1;
+      tx /= l;
+      ty /= l;
+      let nx = -ty;
+      let ny = tx;
+      if (ny > 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, tx, ty, nx, ny };
+    };
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    if (lv.speed > 0 && swim > 0.15) {
+      const tail = at(1);
+      ctx.strokeStyle = `rgba(${UPGRADE_RGB.speed}, ${0.5 * Math.min(1, swim)})`;
+      ctx.lineWidth = Math.max(1, 1.6 * scale);
+      ctx.lineCap = 'round';
+      for (let k = 0; k < lv.speed; k++) {
+        const off = (k - (lv.speed - 1) / 2) * L * 0.07;
+        const len = L * (0.35 + 0.15 * k) * Math.min(1, swim);
+        const sx = tail.x + tail.nx * off;
+        const sy = tail.y + tail.ny * off;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + tail.tx * len, sy + tail.ty * len);
+        ctx.stroke();
+      }
+    }
+    if (lv.armour > 0) {
+      const count = lv.armour * 2;
+      for (let k = 0; k < count; k++) {
+        const q = at(0.22 + (0.42 * k) / Math.max(1, count - 1));
+        const r = L * 0.045;
+        const x = q.x + q.nx * L * 0.085;
+        const y = q.y + q.ny * L * 0.085;
+        ctx.fillStyle = 'rgba(48, 56, 72, 0.92)';
+        ctx.beginPath();
+        ctx.ellipse(x, y, r * 1.2, r * 0.8, Math.atan2(q.ty, q.tx), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `rgba(${UPGRADE_RGB.armour}, 0.8)`;
+        ctx.beginPath();
+        ctx.ellipse(x + q.nx * r * 0.25, y + q.ny * r * 0.25, r * 0.7, r * 0.35, Math.atan2(q.ty, q.tx), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    if (lv.stab > 0) {
+      const h = at(0);
+      const len = L * (0.1 + 0.07 * lv.stab);
+      const w = L * 0.022;
+      ctx.fillStyle = `rgba(${UPGRADE_RGB.stab}, 0.95)`;
+      ctx.beginPath();
+      ctx.moveTo(h.x + h.nx * w, h.y + h.ny * w);
+      ctx.lineTo(h.x - h.tx * len, h.y - h.ty * len);
+      ctx.lineTo(h.x - h.nx * w, h.y - h.ny * w);
+      ctx.closePath();
+      ctx.fill();
+    }
+    if (lv.vitality > 0) {
+      const count = lv.vitality * 2;
+      for (let k = 0; k < count; k++) {
+        const q = at(0.28 + (0.34 * k) / Math.max(1, count - 1));
+        const pulse = 0.55 + 0.35 * Math.sin(this.time * 2.2 + k * 1.3);
+        ctx.fillStyle = `rgba(${UPGRADE_RGB.vitality}, ${pulse})`;
+        ctx.beginPath();
+        ctx.arc(q.x - q.nx * L * 0.02, q.y - q.ny * L * 0.02, L * 0.026, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    if (sim.primed) {
+      const c = at(0.4);
+      const ang = Math.atan2(-c.ty, -c.tx);
+      const glow = 0.75 + 0.25 * Math.sin(this.time * 3);
+      for (let k = 0; k < 8; k++) {
+        const a = this.time * 0.9 + (k / 8) * Math.PI * 2;
+        const ex = Math.cos(a) * L * 0.62;
+        const ey = Math.sin(a) * L * 0.3;
+        const x = c.x + ex * Math.cos(ang) - ey * Math.sin(ang);
+        const y = c.y + ex * Math.sin(ang) + ey * Math.cos(ang);
+        ctx.fillStyle = `rgba(255, 240, 205, ${glow * (0.6 + 0.4 * Math.sin(a * 2 + this.time))})`;
+        ctx.beginPath();
+        ctx.arc(x, y, L * (0.028 + 0.008 * Math.sin(a * 3)), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
   }
 
   /** The player's fish body: painted (worn paint shows through as health drops) or the older drawing. */
@@ -1428,6 +1545,34 @@ export class HuntStage implements PlayableStage {
         const st = this.handling.state;
         this.addRing(st.x, st.y, 1.2, this.sim.fishLength * 0.3, this.sim.fishLength * 2.2, 0.7, 2.5 * scale, '255,235,200');
         this.addRing(st.x, st.y, 1.6, this.sim.fishLength * 0.2, this.sim.fishLength * 1.4, 0.5, 2 * scale, '255,235,200');
+        break;
+      }
+      case 'primed': {
+        const st = this.handling.state;
+        this.addRing(st.x, st.y, 0.9, this.sim.fishLength * 0.4, this.sim.fishLength * 1.1, 0.5, 2 * scale, '255,240,205');
+        a.playTone({ freq: 880, duration: 0.25, gain: 0.05 });
+        a.playTone({ freq: 1320, duration: 0.35, gain: 0.04, delay: 0.08 });
+        break;
+      }
+      case 'upgrade': {
+        const st = this.handling.state;
+        const rgb = UPGRADE_RGB[e.attribute];
+        this.glowFlash = Math.max(this.glowFlash, 0.6);
+        this.addRing(st.x, st.y, 1.0, this.sim.fishLength * 0.3, this.sim.fishLength * 1.8, 0.8, 3 * scale, rgb);
+        for (let i = 0; i < 14; i++) this.addSpeck(st.x, st.y, 140, 0.9, 2.2, rgb, scale);
+        const base = { speed: 587, armour: 294, stab: 440, vitality: 523 }[e.attribute];
+        for (const [i, k] of [1, 1.25, 1.5].entries()) a.playTone({ freq: base * k, duration: 0.5, gain: 0.08, delay: i * 0.06 });
+        break;
+      }
+      case 'stab': {
+        this.addRing(e.x, e.y, e.killed ? 0.9 : 0.5, 6 * scale, (e.killed ? 160 : 80) * scale, 0.9, 3 * scale, '255,235,215');
+        for (let i = 0; i < (e.killed ? 22 : 10); i++) this.addSpeck(e.x, e.y, e.killed ? 200 : 140, 0.8, 2.4, '230,90,80', scale);
+        a.playTone({ freq: 620, endFreq: 220, duration: 0.18, gain: 0.14, type: 'square' });
+        if (e.killed) a.playTone({ freq: 180, endFreq: 60, duration: 0.6, gain: 0.14, type: 'triangle', delay: 0.05 });
+        break;
+      }
+      case 'nip': {
+        for (let i = 0; i < 4; i++) this.addSpeck(e.x, e.y, 70, 0.4, 1.6, '255,150,110', scale);
         break;
       }
       case 'windup': {

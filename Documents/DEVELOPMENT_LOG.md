@@ -633,3 +633,22 @@ Owner: cap on duplicates changed to 21. `maxCells` is 22 (it includes the main c
 **Docs:** CLAUDE.md section 6 rewritten to the current, owner-confirmed rules (it still described the old automatic first reorganize, ring cue and goal 400); next steps and the header updated; branch is now `main`.
 
 **Tested:** `npm test` 177 pass (no code changes).
+
+### 2026-12-02 (28) — HUNT: attribute upgrades (eat to choose) and nippers
+
+**Owner playtest:** ORIGIN is good; Phase 2 signed off. Continue Phase 3 (attribute upgrades and enemy mechanics).
+
+**Owner-confirmed rule:** eating gives points; once there are enough for an upgrade, the **next thing eaten decides what is upgraded**: schooling prey → speed, crab → defence, a small hostile fish → a stab attack that can hurt larger fish.
+
+**Implemented (details and numbers are proposals)**
+- Points = food value of whatever is eaten. First upgrade 30 points, each further one +15; at most 3 levels per attribute. If the thing eaten points at a maxed attribute, the upgrade keeps waiting. Upgrades are kept through a regression.
+- **Speed** (sardine, striped, tang): +10 % per level as an extra push along the way the fish is already swimming, on top of the handling (the handling itself is unchanged).
+- **Armour** (crab): every bite, jab, sting and nip does 20 % less per level.
+- **Stab** (nipper): ramming a predator (hunter or shark) nose-first at over 55 % of top speed wounds it (wounds = stab level, a predator takes 3). A wounded predator flees for 4 s; one out of wounds dies and gives 12 food. A lunging predator cannot be stabbed (meeting its jaws head-on is still a bite).
+- **Vitality (my addition):** grouper, seahorse and seabed creatures (shrimp, flatfish). Health returns 60 % faster per level and eating heals 60 % more.
+- **Nippers (new enemy, owner's "hostile small fish"):** small, mean-faced fish in groups of 2–4 (painted with a predator's design, seed slot `nipper` in `?stage=painter`). They dart at the fish's body, nip (0.06 health), back off for 1.8 s, then come again. Facing them lets you eat them, which is what gives the stab upgrade.
+- **No HUD:** marks on the fish: pale streaks off the tail when swimming (speed), dark plates along the back (armour), a pale nose spike that grows (stab), pulsing green dots on the flank (vitality). When an upgrade is ready, a ring of cream dabs circles the fish, with a soft two-note chime. Each upgrade gives a flash in its colour and a chord with its own pitch. Stabs give a sharp sound and red specks.
+
+**Tested:** `npm test` 188 pass (11 new in `tests/upgrades.test.mjs`: points and readiness, eat-to-choose for each source, rising cost and cap, upgrades kept through regression, speed, armour, vitality, stab wounds/flee/kill, stab needs speed and fails against a lunge, nippers nip and back off). Headless screenshots at 1x and 2x with all upgrades and a nipper group; no page errors.
+**Not tested:** feel and balance in play: whether 30/+15 points pace the upgrades well across a run, whether nippers are too annoying or too weak, whether the stab is easy enough to land, and whether the marks read at normal zoom (they are small; the ready ring was made bigger after the first screenshot).
+**Open:** should the burst count toward a stab (it does, as long as the speed is high enough)? Should upgrades show their level more strongly? Do other seabed creatures (snail, starfish) deserve their own upgrade?

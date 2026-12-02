@@ -22,6 +22,7 @@ export const DEFAULT_SEEDS = {
   eel: 9009,
   grouper: 1110,
   seahorse: 1212,
+  nipper: 1414,
   seabed: 1313,
   kelp: 6006,
   coral: 7007,
@@ -67,7 +68,8 @@ export function clearSavedSeeds(): void {
 }
 
 export function roleFor(slot: SeedSlot): FishRole {
-  return slot === 'player' ? 'player' : slot === 'predator' || slot === 'shark' || slot === 'eel' ? 'predator' : 'prey';
+  // Nippers are small but hostile, so they get a predator's mean face.
+  return slot === 'player' ? 'player' : slot === 'predator' || slot === 'shark' || slot === 'eel' || slot === 'nipper' ? 'predator' : 'prey';
 }
 
 export function formFor(slot: SeedSlot): FishForm {

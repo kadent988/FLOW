@@ -2,7 +2,7 @@
 
 FLOW is a 2D, mouse-controlled, stage-based browser game about the progression of life, civilization, and creation. You are the project's designer-collaborator and implementer. Read this file first, then `Documents/GAME_DESIGN.md` (design source of truth), `Documents/DEVELOPMENT_ROADMAP.md` (plan), and `Documents/DEVELOPMENT_LOG.md` (what was built, tested, decided, and what is open). `Documents/CLAUDE.md` is the older project-instruction document; this file supersedes it and contains the same rules.
 
-Last updated: 2026-12-02. State: Phase 0 and 1 done; Phase 2 ORIGIN fully built and painted (awaiting the owner playtest); Phase 3 HUNT milestone 1 built and painted. Work is on `main`.
+Last updated: 2026-12-02. State: Phase 0 and 1 done; Phase 2 ORIGIN done (owner playtested and approved 2026-12-02); Phase 3 HUNT milestone 1 built and painted. Work is on `main`.
 
 ---
 
@@ -43,7 +43,7 @@ BREATHE + CIVILIZATION form one "Earth chapter" (BREATHE is the prologue; its ve
 - **Stages never share one generic glowing orb** as the player character; each has a distinct, readable form.
 
 ### Other stages (design summary; none built yet)
-- **HUNT:** fish driven by the shared handling; hunt prey, avoid predators; regression instead of death; health shown as fish vibrancy; abilities on mouse buttons (not locked: burst, dodge, hunt action, awareness); must feel distinct from ORIGIN. Open: abilities, upgrades, ending moment.
+- **HUNT:** attribute upgrades (owner rule, built entry 28): eating gives points; when enough, the next thing eaten picks the upgrade (schooling prey = speed, crab = armour, nipper = stab, others = vitality). Fish driven by the shared handling; hunt prey, avoid predators; regression instead of death; health shown as fish vibrancy; abilities on mouse buttons (not locked: burst, dodge, hunt action, awareness); must feel distinct from ORIGIN. Open: abilities, upgrades, ending moment.
 - **BREATHE:** prominent rotating 3D globe, sunlight path grows permanent vegetation, calm, no threats, ~5 min. Open: completion threshold, how the ending rule applies (shared globe, no outward zoom).
 - **CIVILIZATION:** warm glow (also shows limited sunlight supply). Development appears where the flow moves: fast = roads, slow/lingering = settlements → villages → towns → cities; only on vegetation; cities consume nearby vegetation (greying land = strain); holding a mouse button restores vegetation as sunlight (limited); a rocket is built in visible stages fuelled by connected healthy cities, flashes when done, red edge glint points to it, click to launch. Open: terrain features, sunlight limits, overdevelopment harshness, launch site, teaching the speed rule.
 - **EXPANSION:** star; restore dying stars that stay lit as a permanent constellation; progress decays; connected constellations slow decay; milestones set a progress floor; choose a few interacting hazards (gravity first). Environmental forces may push the flow but never change handling (proposed). Open: restoration action, energy, decay rate, completion moment.
@@ -110,6 +110,7 @@ tests/hunt-motion.test.mjs      HUNT side view: water band, leaps, idle, fish bo
 tests/ripples.test.mjs          HUNT surface ripples and swaying plants
 tests/seabed.test.mjs           leap dive, eels, sharks, seabed creatures, grouper and seahorse rules
 tests/resolution.test.mjs       automatic resolution steps
+tests/upgrades.test.mjs         HUNT attribute upgrades and nippers
 tests/painting.test.mjs         painter seeds, designs, variation, outlines, predator silhouette, paint trails
 tests/cells.test.mjs            cell designs, liquid outlines that keep morphing
 ```
@@ -173,9 +174,9 @@ Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts`. The dev
 
 ## 8. Next steps (in order)
 
-1. **Owner playtest of painted ORIGIN** (whole loop, start to the fish). Collect: difficulty at level 0 (see the bot finding in section 6), whether waiting to reorganize feels like a real choice, pacing toward 1000, the camera effects, frame rate.
-2. Act on feedback; tune `OriginConfig.ts` (a balance bot lives only in the session scratchpad; recreate one against `HandlingModel` + `OriginSim` if needed).
-3. HUNT: abilities and upgrades beyond burst, the ending (design questions for the owner, one at a time).
+1. Owner playtest of HUNT upgrades and nippers (entry 28); tune `HuntConfig.ts`.
+2. HUNT: more enemy mechanics, the ending (design questions for the owner, one at a time).
+3. Phase 3 exit criteria: a coherent, readable loop that feels distinct from ORIGIN.
 4. Earth globe technical spike (Canvas 2D first; ask before any library).
 5. Meet ORIGIN's exit criteria (loop understandable without text, enjoyable, legible, stable over several cycles) **before** extensive work on later stages.
 6. Run the **Earth globe technical spike** (Canvas 2D vs WebGL); discuss and get approval before adopting any library. Can run alongside Phase 3.

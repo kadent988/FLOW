@@ -27,9 +27,21 @@ export interface PreySpecies {
   cruise?: number;
   /** Stays near the seabed. */
   low?: boolean;
+  /** Small but hostile: it darts in to nip the fish, then backs off. It can still be eaten. */
+  hostile?: boolean;
+  /** The attribute upgraded when this is the first thing eaten once an upgrade is ready. */
+  upgrade: Attribute;
 }
 
-export type PreyKind = 'sardine' | 'striped' | 'tang' | 'grouper' | 'seahorse';
+/**
+ * Attributes the fish can upgrade. Owner-confirmed rule: eating gives upgrade points; once there are
+ * enough, the NEXT thing eaten decides which attribute is upgraded (schooling prey = speed, crab =
+ * defence, the small hostile fish = stab). Vitality (grouper, seahorse, seabed creatures) is a proposal.
+ */
+export type Attribute = 'speed' | 'armour' | 'stab' | 'vitality';
+export const ATTRIBUTES: readonly Attribute[] = ['speed', 'armour', 'stab', 'vitality'];
+
+export type PreyKind = 'sardine' | 'striped' | 'tang' | 'grouper' | 'seahorse' | 'nipper';
 
 import type { BottomKind } from './HuntSeabed.js';
 
@@ -56,6 +68,32 @@ export interface HuntConfig {
   /** Seconds before the next burst at the unlock step, and the shortest it gets at the top step. */
   burstCooldown: number;
   burstCooldownMin: number;
+
+  // --- Attribute upgrades (numbers are proposals) ---
+  /** Points (= food eaten) for the first upgrade, and how much more each further upgrade costs. */
+  upgradeCost: number;
+  upgradeCostGrowth: number;
+  /** Most upgrades per attribute. */
+  upgradeMax: number;
+  /** Speed: an extra push along the swimming direction, this fraction of the swimming speed per level (on top of the handling, which is unchanged). */
+  speedPerLevel: number;
+  /** Armour: each level takes this fraction off every bite, sting and jab. */
+  armourPerLevel: number;
+  /** Vitality: each level makes health return this much faster and eating heal this much more (fractions). */
+  vitalityPerLevel: number;
+  /** Stab: ramming a predator nose-first above this speed (0–1 of top speed) wounds it. */
+  stabSpeed: number;
+  /** Wounds a predator takes before it dies (each stab deals the stab level), how long a stabbed predator flees, and food for killing one. */
+  stabHealth: number;
+  stabFlee: number;
+  stabKillFood: number;
+
+  // --- Nippers: small hostile fish ---
+  nipperSight: number;
+  nipperSpeed: number;
+  nipperDamage: number;
+  /** After a nip it backs off for this long. */
+  nipperRest: number;
 
   // --- Health (shown as vibrancy) and regression ---
   /** Health lost per predator bite (health runs from 1 down to 0). */
@@ -198,6 +236,22 @@ export const DEFAULT_HUNT: Readonly<HuntConfig> = {
   burstCooldown: 2.4,
   burstCooldownMin: 1.3,
 
+  upgradeCost: 30,
+  upgradeCostGrowth: 15,
+  upgradeMax: 3,
+  speedPerLevel: 0.1,
+  armourPerLevel: 0.2,
+  vitalityPerLevel: 0.6,
+  stabSpeed: 0.55,
+  stabHealth: 3,
+  stabFlee: 4,
+  stabKillFood: 12,
+
+  nipperSight: 380,
+  nipperSpeed: 330,
+  nipperDamage: 0.06,
+  nipperRest: 1.8,
+
   biteDamage: 0.4,
   regenDelay: 3,
   regenRate: 0.06,
@@ -215,11 +269,12 @@ export const DEFAULT_HUNT: Readonly<HuntConfig> = {
   schoolRadius: 70,
   preyFood: 1,
   species: [
-    { kind: 'sardine', weight: 5, length: [0.22, 0.29], school: [10, 18], food: 1, flee: 1 },
-    { kind: 'striped', weight: 3, length: [0.34, 0.44], school: [4, 8], food: 2, flee: 1.1 },
-    { kind: 'tang', weight: 2, length: [0.3, 0.38], school: [3, 6], food: 2, flee: 1.15 },
-    { kind: 'grouper', weight: 1, length: [0.95, 1.15], school: [1, 1], food: 6, flee: 0.72, minStep: 2, cruise: 0.5, low: true },
-    { kind: 'seahorse', weight: 1, length: [0.42, 0.52], school: [1, 2], food: 3, flee: 0.3, heal: 0.3, cruise: 0.15, low: true },
+    { kind: 'sardine', weight: 5, length: [0.22, 0.29], school: [10, 18], food: 1, flee: 1, upgrade: 'speed' },
+    { kind: 'striped', weight: 3, length: [0.34, 0.44], school: [4, 8], food: 2, flee: 1.1, upgrade: 'speed' },
+    { kind: 'tang', weight: 2, length: [0.3, 0.38], school: [3, 6], food: 2, flee: 1.15, upgrade: 'speed' },
+    { kind: 'nipper', weight: 1.5, length: [0.4, 0.5], school: [2, 4], food: 3, flee: 1.2, hostile: true, upgrade: 'stab' },
+    { kind: 'grouper', weight: 1, length: [0.95, 1.15], school: [1, 1], food: 6, flee: 0.72, minStep: 2, cruise: 0.5, low: true, upgrade: 'vitality' },
+    { kind: 'seahorse', weight: 1, length: [0.42, 0.52], school: [1, 2], food: 3, flee: 0.3, heal: 0.3, cruise: 0.15, low: true, upgrade: 'vitality' },
   ],
 
   crabCount: 6,
