@@ -596,3 +596,16 @@ Owner: cap on duplicates changed to 21. `maxCells` is 22 (it includes the main c
 
 **Tested:** `npm test` 177 pass. Headless screenshots: reorganize ring and splashes, hurt splash and shake, ending at 2.5 s, 6 s and 9 s (cells → painted fish); no page errors. Software rendering (no GPU), busy level-3 scene: about 11 ms painted vs about 5 ms old look on the quietest run; timings were very noisy.
 **Not tested:** how the shake, kick and speed pull-out feel (strength may be too much or too little); whether the middle layer makes the background too busy; real-GPU frame rate; the ending's look and timing in motion. The ending's background tiles visibly repeat once they shrink far.
+
+### 2026-12-02 (25) — ORIGIN fat-blob middle layer, lag-spike fix; HUNT sun and leap fixes (branch `painter`)
+
+**Owner requests:** a middle background layer of fat blobs; fix small lag spikes in ORIGIN when attacked by predators; in HUNT, the sun in the background, and no black showing behind the waves when leaping out.
+
+**Implemented**
+- ORIGIN middle layer: 13 fat liquid blobs (lighter colours of the family, see-through, a soft shadow edge) instead of thin pours.
+- **Lag spikes (cause found by measurement):** a slow frame (e.g. the red hurt flash, about 2 ms in software) made the automatic resolution step down, and every step repainted all three background tiles (40–70 ms in software). Tiles are now kept for the last 4 sizes per layer, so stepping down and back up is free after the first time.
+- HUNT: the sun is drawn before the clouds (it was in front of them).
+- HUNT: a leap's splash can pull the surface below the deepest normal wave. Two things then showed as a dark band above the water: the plain wave fill folded over its flat bottom edge, and the painted water strip's top edge. The fill now stops at the surface, and the strip is clipped to the water.
+
+**Tested:** `npm test` 177 pass. Headless: tile repaint timing before and after (sizes already seen now cost a normal frame); ORIGIN screenshot of the new layer; HUNT with a forced deep dip in the surface (sky shows inside it, no band); no page errors.
+**Not tested:** that these were the owner's exact spikes (first-time steps to a new size still repaint once); the sun's new order was not checked in a screenshot; real leaps by hand.

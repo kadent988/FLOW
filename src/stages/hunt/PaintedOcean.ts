@@ -131,11 +131,7 @@ export function paintedSky(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
   ctx.fillStyle = rgba(P('sky'), 1);
   ctx.fillRect(v.x0, v.y0, v.x1 - v.x0, bottom - v.y0);
   if (wide(o)) return;
-  const t = skyTile(u);
-  const w = SKY_W * u;
-  const shift = o.camX * 0.75 + o.time * 5 * u;
-  for (let i = Math.floor((v.x0 - shift) / w); i * w + shift < v.x1; i++) ctx.drawImage(t.canvas, i * w + shift, bottom - SKY_H * u, w + 1, SKY_H * u);
-  // The sun: a lopsided dab in rings; bigger and paler once the fish has reached the top step.
+  // The sun, furthest back (behind the clouds): a lopsided dab in rings; bigger and paler once the fish has reached the top step.
   const sun = bake('sun', u, (res) => {
     const { tex, ctx: c } = makeTexture(220, 220, res * 1.4);
     solid(c, blob(110, 110, 84, 80, 31, 0.2, 13), [255, 214, 120], 1, 220);
@@ -148,6 +144,10 @@ export function paintedSky(ctx: CanvasRenderingContext2D, o: OceanFrame): void {
   const sy = Math.min(-120 * u, v.y0 + (v.y1 - v.y0) * 0.14);
   const r = (62 + 60 * o.bright) * u * (1 + 0.02 * Math.sin(o.time * 1.3));
   ctx.drawImage(sun.canvas, sx - r, sy - r, r * 2, r * 2);
+  const t = skyTile(u);
+  const w = SKY_W * u;
+  const shift = o.camX * 0.75 + o.time * 5 * u;
+  for (let i = Math.floor((v.x0 - shift) / w); i * w + shift < v.x1; i++) ctx.drawImage(t.canvas, i * w + shift, bottom - SKY_H * u, w + 1, SKY_H * u);
 }
 
 // --- Water ---------------------------------------------------------------------------------------
@@ -157,12 +157,17 @@ function onDen(o: OceanFrame, x: number): boolean {
   return (o.dens ?? []).some((d) => Math.abs(d - x) < 135 * o.u);
 }
 
+/**
+ * The water's outline from the surface down to `bottom`. The surface is kept above `bottom`: a leap's
+ * splash can pull it lower, and the outline then folded over and painted a dark band above the water.
+ */
 function waterPath(ctx: CanvasRenderingContext2D, o: OceanFrame, bottom: number): void {
   const step = Math.max(14 * o.u, (o.view.x1 - o.view.x0) / 400);
   const start = Math.floor(o.view.x0 / step) * step - step;
+  const top = (x: number): number => Math.min(o.surface(x), bottom);
   ctx.beginPath();
-  ctx.moveTo(start, o.surface(start));
-  for (let x = start + step; x <= o.view.x1 + step; x += step) ctx.lineTo(x, o.surface(x));
+  ctx.moveTo(start, top(start));
+  for (let x = start + step; x <= o.view.x1 + step; x += step) ctx.lineTo(x, top(x));
   ctx.lineTo(o.view.x1 + step * 2, bottom);
   ctx.lineTo(start, bottom);
   ctx.closePath();
@@ -234,7 +239,16 @@ export function paintedWater(ctx: CanvasRenderingContext2D, o: OceanFrame): void
   if (y1 > y0) {
     const w = WATER_W * u;
     const k = s.tex.canvas.height / s.h;
+    // Clipped to the water near the top: a leap's splash can pull the surface below the strip's top
+    // edge, and the edge then showed as a dark band above the water.
+    const clip = v.y0 < s.top + 200 * u;
+    if (clip) {
+      ctx.save();
+      waterPath(ctx, o, y1 + 2);
+      ctx.clip();
+    }
     for (let i = Math.floor(v.x0 / w); i * w < v.x1; i++) ctx.drawImage(s.tex.canvas, 0, (y0 - s.top) * k, s.tex.canvas.width, (y1 - y0) * k, i * w, y0, w + 1, y1 - y0);
+    if (clip) ctx.restore();
   }
 
   if (v.y0 > o.depth * 0.75) return;

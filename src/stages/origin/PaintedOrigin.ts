@@ -64,8 +64,14 @@ const LIGHT_Y = -0.42;
 /** Size of the tile being painted (units); the far layer uses a bigger tile so it repeats less visibly. */
 const TILES = [2000, 1600, 1200];
 let TILE = 1200;
-/** Baked background tiles, one per layer, and what they were painted for. */
-const tiles: ({ key: string; tex: Texture; pattern: CanvasPattern | null } | undefined)[] = [];
+/**
+ * Baked background tiles per layer, keyed by the pixel size they were painted for. A few sizes are
+ * kept, so when the automatic resolution steps down and back up the tiles are not repainted (a
+ * repaint took 40–70 ms and showed as a lag spike).
+ */
+type Tile = { tex: Texture; pattern: CanvasPattern | null };
+const tiles: Map<string, Tile>[] = [];
+const KEEP_SIZES = 4;
 /** Largest tile side in pixels; above this the tile is stretched instead (slower without a GPU). */
 const MAX_TILE_PX = 2048;
 
@@ -161,8 +167,37 @@ function pourTile(layer: number, res: number, d: PourDesign): Texture {
     ctx.fillRect(0, 0, TILE, TILE);
     grit(ctx, TILE, TILE, mixSeed(d.seed, 1), 0.9);
   } else if (layer === 1) {
-    // Middle distance: scattered pours with laces of round cells, half pushed back.
-    for (let i = 0; i < 20; i++) pour(ctx, r, mixSeed(d.seed, 6600, i), desaturate(mix(r.pick(d.colours), d.base, 0.42), 0.2), r.range(16, 55), r.chance(0.5), d.lace);
+    // Middle distance: fat liquid blobs (drawn wrapped so the tile repeats without a seam), half pushed back.
+    // Only the lighter colours of the family, so the blobs never read as dark holes.
+    const light = d.colours.filter((q) => q[0] + q[1] + q[2] > 220);
+    const pick = light.length > 0 ? light : d.colours;
+    ctx.globalAlpha = 0.6;
+    for (let i = 0; i < 13; i++) {
+      const c = desaturate(mix(r.pick(pick), d.base, 0.3), 0.2);
+      const cx = r.float() * TILE;
+      const cy = r.float() * TILE;
+      const rx = r.range(70, 190);
+      const ry = rx * r.range(0.6, 1);
+      const pts = liquidBlob(0, 0, rx, ry, mixSeed(d.seed, 6600, i), 0, 0.45, 12, r.float() * Math.PI);
+      const shade = mix(c, d.base, 0.35);
+      for (const ox of [-TILE, 0, TILE]) {
+        for (const oy of [-TILE, 0, TILE]) {
+          const x = cx + ox;
+          const y = cy + oy;
+          if (x + rx * 1.6 < 0 || x - rx * 1.6 > TILE || y + rx * 1.6 < 0 || y - rx * 1.6 > TILE) continue;
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.fillStyle = rgba(shade, 1);
+          smoothPath(ctx, pts.map((q) => ({ x: q.x * 1.06, y: q.y * 1.06 + rx * 0.05 })));
+          ctx.fill();
+          ctx.fillStyle = rgba(c, 1);
+          smoothPath(ctx, pts);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
     grit(ctx, TILE, TILE, mixSeed(d.seed, 3), 0.9);
   } else {
     for (let i = 0; i < 6; i++) pour(ctx, r, mixSeed(d.seed, 6900, i), desaturate(mix(r.pick(d.nearColours), d.base, 0.62), 0.2), r.range(10, 26), false, d.lace);
@@ -191,11 +226,17 @@ export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number
     // Painted at exactly the size it is shown, so the pattern is copied, not stretched.
     const side = Math.max(64, Math.min(MAX_TILE_PX, Math.round(units * scale * px)));
     const key = `${side}:${d.seed}`;
-    let t = tiles[layer];
-    if (!t || t.key !== key) {
+    const kept = (tiles[layer] ??= new Map());
+    let t = kept.get(key);
+    if (t) {
+      // Most recently used goes to the back.
+      kept.delete(key);
+      kept.set(key, t);
+    } else {
       const tex = pourTile(layer, side / (TILES[layer] ?? 1200), d);
-      t = { key, tex, pattern: ctx.createPattern(tex.canvas, 'repeat') };
-      tiles[layer] = t;
+      t = { tex, pattern: ctx.createPattern(tex.canvas, 'repeat') };
+      kept.set(key, t);
+      if (kept.size > KEEP_SIZES) kept.delete(kept.keys().next().value as string);
     }
     if (!t.pattern) continue;
     // Drawn in raw device pixels with whole-pixel shifts, so it is a straight copy at any resolution.
