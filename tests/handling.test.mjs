@@ -185,7 +185,8 @@ function overshoot(params, jump) {
 
 test('full precision lands without overshoot on small and medium jumps', () => {
   for (const jump of [20, 40, 100]) {
-    const { past } = overshoot({ precision: 1 }, jump);
+    // Pinned to the earlier owner-tuned values so this keeps testing the precision behaviour, not the current defaults.
+    const { past } = overshoot({ precision: 1, maxSpeed: 2150, acceleration: 16100, arriveRadius: 215, drag: 1.2, turnRate: 30 }, jump);
     assert.ok(past < 1, `jump ${jump}: overshoot ${past.toFixed(2)} px`);
   }
 });

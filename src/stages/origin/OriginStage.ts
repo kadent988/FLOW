@@ -42,7 +42,60 @@ function hash2(ix: number, iy: number, k: number): number {
  * the world. Everything below is drawn in world coordinates unless noted.
  * Keys: M pointer marker, G debug text, R restart.
  */
+/** Camera follow (proposals): a gentle constant drift, plus a pull that grows toward the edge. */
+const CAMERA_BASE_RATE = 0.8; // per second, when the cell is near the centre
+const CAMERA_EDGE_RATE = 14; // extra per second at offset = CAMERA_EDGE_REACH
+const CAMERA_EDGE_REACH = 0.7; // fraction of half the shorter screen side that counts as "at the edge"
+
+export type CameraMode = 'locked' | 'edge' | 'drift';
+export const CAMERA_MODES: { value: CameraMode; label: string }[] = [
+  { value: 'edge', label: 'Still until near the edge' },
+  { value: 'locked', label: 'Locked on cell' },
+  { value: 'drift', label: 'Always drifting, stronger at edge' },
+];
+
+/** Camera options, editable from the tuning panel and saved in the browser (proposals). */
+export interface CameraSettings {
+  mode: CameraMode;
+  /** 'edge' mode: how close to the screen edge (fraction of half-screen) before the camera moves. */
+  edgeZone: number;
+  /** How quickly the camera catches up (per second). Low = loose and lagging, high = tight. */
+  catchUp: number;
+  /** Steering target stays fixed in the world while the camera scrolls; it only updates when the mouse moves. */
+  steeringIgnoresCamera: boolean;
+}
+export const DEFAULT_CAMERA: CameraSettings = { mode: 'edge', edgeZone: 0.45, catchUp: 8, steeringIgnoresCamera: false };
+const CAMERA_STORAGE_KEY = 'flow.camera.v2';
+
+export function loadCameraSettings(): CameraSettings {
+  const out = { ...DEFAULT_CAMERA };
+  try {
+    const saved = JSON.parse(localStorage.getItem(CAMERA_STORAGE_KEY) ?? '{}') as Partial<CameraSettings>;
+    if (CAMERA_MODES.some((m) => m.value === saved.mode)) out.mode = saved.mode as CameraMode;
+    if (typeof saved.edgeZone === 'number' && saved.edgeZone >= 0.05 && saved.edgeZone <= 0.8) out.edgeZone = saved.edgeZone;
+    if (typeof saved.catchUp === 'number' && saved.catchUp >= 0.5 && saved.catchUp <= 20) out.catchUp = saved.catchUp;
+    if (typeof saved.steeringIgnoresCamera === 'boolean') out.steeringIgnoresCamera = saved.steeringIgnoresCamera;
+  } catch {
+    // Storage unavailable or corrupt: use the defaults.
+  }
+  return out;
+}
+
+export function saveCameraSettings(settings: CameraSettings): void {
+  try {
+    localStorage.setItem(CAMERA_STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    // Not critical.
+  }
+}
+
 export class OriginStage implements PlayableStage {
+  /** How the camera follows the main cell (edited from the tuning panel). */
+  readonly camera: CameraSettings = loadCameraSettings();
+  private lastPointerX = NaN;
+  private lastPointerY = NaN;
+  private steerX = 0;
+  private steerY = 0;
   readonly handling: HandlingModel;
   readonly sim: OriginSim;
   static readonly help: string[] = ['Click to reorganize once the group is ready (the ring around your cell fills as the duplicates eat)', '<b>R</b> restart · <b>G</b> debug text · <b>M</b> pointer marker', '<b>H</b> hide this panel · add <b>?stage=sandbox</b> to the address for the handling test bed'];
@@ -94,7 +147,16 @@ export class OriginStage implements PlayableStage {
     this.time += dt;
     const scale = this.handling.scale;
     // The pointer is a screen position; steer toward the world point under it.
-    this.handling.update(dt, this.camX + this.input.x - this.width / 2, this.camY + this.input.y - this.height / 2);
+    // Normally the target is the world point under the pointer. With steeringIgnoresCamera it is
+    // only re-read when the mouse moves, so camera scrolling alone never changes the steering.
+    const pointerMoved = this.input.x !== this.lastPointerX || this.input.y !== this.lastPointerY;
+    if (pointerMoved || !this.camera.steeringIgnoresCamera) {
+      this.steerX = this.camX + this.input.x - this.width / 2;
+      this.steerY = this.camY + this.input.y - this.height / 2;
+      this.lastPointerX = this.input.x;
+      this.lastPointerY = this.input.y;
+    }
+    this.handling.update(dt, this.steerX, this.steerY);
 
     const s = this.handling.state;
     this.sim.step(dt, { x: s.x, y: s.y, vx: s.vx, vy: s.vy, speedNorm: s.speedNorm, heading: s.heading });
@@ -111,10 +173,33 @@ export class OriginStage implements PlayableStage {
     }
     this.specks = this.specks.filter((p) => p.age < p.duration);
     this.flash = Math.max(0, this.flash - dt * 1.6);
-    // The camera follows the main cell with a little lag.
-    const follow = 1 - Math.exp(-10 * dt);
-    this.camX += (s.x - this.camX) * follow;
-    this.camY += (s.y - this.camY) * follow;
+    // The camera always drifts gently toward the main cell, and pulls harder the nearer the cell
+    // is to the screen edge (follow rate grows with the square of the offset), so it never lets
+    // the cell leave the screen.
+    const dx = s.x - this.camX;
+    const dy = s.y - this.camY;
+    if (this.camera.mode === 'locked') {
+      // Cell always centred: the pointer is purely relative to the cell, so the camera never
+      // changes where the cell is steering.
+      this.camX = s.x;
+      this.camY = s.y;
+    } else if (this.camera.mode === 'edge') {
+      // Completely still until the cell is within edgeZone of the screen edge.
+      const hx = (this.width / 2) * (1 - this.camera.edgeZone);
+      const hy = (this.height / 2) * (1 - this.camera.edgeZone);
+      const targetX = Math.abs(dx) > hx ? s.x - Math.sign(dx) * hx : this.camX;
+      const targetY = Math.abs(dy) > hy ? s.y - Math.sign(dy) * hy : this.camY;
+      const follow = 1 - Math.exp(-this.camera.catchUp * dt);
+      this.camX += (targetX - this.camX) * follow;
+      this.camY += (targetY - this.camY) * follow;
+    } else {
+      const half = Math.min(this.width, this.height) / 2;
+      const n = Math.min(1.5, Math.hypot(dx, dy) / (half * CAMERA_EDGE_REACH));
+      const rate = CAMERA_BASE_RATE + CAMERA_EDGE_RATE * n * n;
+      const follow = 1 - Math.exp(-rate * dt);
+      this.camX += dx * follow;
+      this.camY += dy * follow;
+    }
   }
 
   render(ctx: CanvasRenderingContext2D, width: number, height: number): void {

@@ -37,6 +37,8 @@ export interface TuningPanelOptions {
   params: HandlingParams;
   /** Lines of help text shown under the sliders. */
   help: string[];
+  /** Optional stage-specific controls added at the top of the panel (e.g. camera options). */
+  extra?: (container: HTMLElement) => void;
 }
 
 export class TuningPanel {
@@ -64,8 +66,10 @@ export class TuningPanel {
 
     this.root = document.createElement('div');
     this.root.className = 'flow-panel';
+    options.extra?.(this.root);
     const title = document.createElement('h2');
     title.textContent = 'Handling';
+    if (options.extra) title.style.marginTop = '14px';
     this.root.appendChild(title);
 
     // Live readout of how heavy the handling is right now (0 = light/pinpoint, 1 = heavy).

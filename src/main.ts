@@ -5,6 +5,7 @@ import { Renderer } from './core/rendering/Renderer.js';
 import { OriginStage } from './stages/origin/OriginStage.js';
 import { HandlingSandbox } from './stages/sandbox/HandlingSandbox.js';
 import type { PlayableStage } from './stages/Stage.js';
+import { addCameraControls } from './ui/CameraControls.js';
 import { TuningPanel, loadSavedParams } from './ui/TuningPanel.js';
 
 const MAX_FRAME_SECONDS = 0.1;
@@ -31,11 +32,28 @@ function start(): void {
   const panel = new TuningPanel({
     params: stage.handling.params,
     help: useSandbox ? HandlingSandbox.help : OriginStage.help,
+    extra: stage instanceof OriginStage ? (el) => addCameraControls(el, (stage as OriginStage).camera) : undefined,
   });
   if (!useSandbox) panel.toggle(); // Start hidden in ORIGIN; press H to tune.
   window.addEventListener('keydown', (e) => {
     if (e.key.toLowerCase() === 'h' && !e.ctrlKey && !e.metaKey && !e.altKey) panel.toggle();
   });
+
+  // On-screen button for the tuning (handling debug) panel; same as pressing H.
+  const tuneButton = document.createElement('button');
+  tuneButton.textContent = 'Tune handling (H)';
+  tuneButton.style.cssText =
+    'position:fixed;left:12px;bottom:12px;z-index:20;padding:6px 10px;font:12px system-ui,sans-serif;' +
+    'color:#bfeee4;background:rgba(10,20,24,0.7);border:1px solid rgba(160,230,215,0.35);' +
+    'border-radius:6px;cursor:pointer;';
+  for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click'] as const) {
+    tuneButton.addEventListener(type, (e) => e.stopPropagation()); // don't trigger game clicks
+  }
+  tuneButton.addEventListener('click', () => {
+    panel.toggle();
+    tuneButton.blur(); // keep keyboard focus off the button
+  });
+  document.body.appendChild(tuneButton);
 
   // Browsers only allow audio after a user gesture; unlock it on the first click.
   window.addEventListener(

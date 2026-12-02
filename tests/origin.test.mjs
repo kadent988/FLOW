@@ -29,7 +29,7 @@ const fillMeter = (s) => {
 
 test('the main cell starts small, at a size between a fresh daughter and a full cell', () => {
   const s = makeSim();
-  assert.ok(Math.abs(s.main.radius - 13.5) < 0.01, `radius ${s.main.radius}`);
+  assert.ok(Math.abs(s.main.radius - 11.7) < 0.01, `radius ${s.main.radius}`);
 });
 
 test('a cell absorbs a nutrient it touches and grows', () => {
@@ -38,12 +38,13 @@ test('a cell absorbs a nutrient it touches and grows', () => {
   s.drainEvents();
   s.step(1 / 60, MAIN);
   assert.equal(s.nutrients.length, 0);
-  assert.ok(Math.abs(s.main.growth - (0.5 + 1 / 6)) < 1e-9, `growth ${s.main.growth}`);
+  assert.ok(Math.abs(s.main.growth - (0.3 + 1 / 6)) < 1e-9, `growth ${s.main.growth}`);
   assert.ok(s.drainEvents().some((e) => e.type === 'eat'));
 });
 
 test('a full cell divides, and both cells end up half size', () => {
   const s = makeSim();
+  s.main.growth = 0.5;
   for (let i = 0; i < 3; i++) nutrientAt(s, 500, 500); // 0.5 growth + 3/6 = full
   const fullRadius = 18;
   s.drainEvents();
@@ -416,4 +417,39 @@ test('the stage scales with screen size', () => {
   }
   assert.ok(Math.abs(big.main.radius - small.main.radius * 2) < 0.5);
   assert.equal(big.nutrients.length, small.nutrients.length, 'same nutrient count around the same view');
+});
+
+test('followers move in their own ways instead of holding a rigid formation', () => {
+  const rigid = makeSim({ ...QUIET, wanderStrength: 0 });
+  const lively = makeSim({ ...QUIET });
+  for (const s of [rigid, lively]) {
+    for (let i = 0; i < 6; i++) s.spawnExtra(500 + i * 10, 500);
+    run(s, 3);
+  }
+  // Measure how much each follower's distance from the main cell changes over time.
+  const spread = (s) => {
+    const seen = extras(s).map(() => [Infinity, -Infinity]);
+    for (let f = 0; f < 600; f++) {
+      s.step(1 / 60, MAIN);
+      extras(s).forEach((c, i) => {
+        const d = Math.hypot(c.x - 500, c.y - 500);
+        seen[i][0] = Math.min(seen[i][0], d);
+        seen[i][1] = Math.max(seen[i][1], d);
+      });
+    }
+    return Math.max(...seen.map(([lo, hi]) => hi - lo));
+  };
+  assert.ok(spread(rigid) < 1, 'rigid formation should hold still');
+  assert.ok(spread(lively) > 8, 'lively followers should move around');
+});
+
+test('a duplicate cell that is fed enough divides itself', () => {
+  const s = makeSim({ ...QUIET });
+  const d = s.spawnExtra(700, 700);
+  d.growth = 1 - 1 / 6;
+  const before = s.aliveCount;
+  nutrientAt(s, d.x, d.y);
+  s.step(1 / 60, MAIN);
+  assert.equal(s.aliveCount, before + 1);
+  assert.ok(s.drainEvents().some((e) => e.type === 'divide'));
 });

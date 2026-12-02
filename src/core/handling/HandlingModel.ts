@@ -39,14 +39,14 @@ export interface HandlingParams {
 }
 
 export const DEFAULT_HANDLING: Readonly<HandlingParams> = {
-  // Owner-tuned (Phase 1 playtest round 3, 2026-12-01). The first five are the heavy-movement feel.
-  maxSpeed: 2150,
-  acceleration: 16100,
-  arriveRadius: 215,
-  drag: 1.2,
-  turnRate: 30,
-  precision: 0.5,
-  heavyRange: 600,
+  // Owner-tuned (ORIGIN playtest, 2026-12-01; replaces the Phase 1 round 3 values). The first five are the heavy-movement feel.
+  maxSpeed: 1060,
+  acceleration: 10000,
+  arriveRadius: 75,
+  drag: 0.8,
+  turnRate: 32,
+  precision: 0.6,
+  heavyRange: 500,
 };
 
 export interface ParamMeta {

@@ -50,6 +50,14 @@ export interface OriginConfig {
   stretchGain: number;
   /** How far the formation trails behind at full speed, in cell radii. */
   backShift: number;
+  /** Overall strength of the random-looking movement of followers (0 = rigid formation, 1 = as designed). */
+  wanderStrength: number;
+  /** Fastest circling of a follower around the main cell (radians per second). */
+  orbitSpeedMax: number;
+  /** Largest slow roaming offset of a follower from its slot, in cell radii. */
+  roamMax: number;
+  /** Largest fast shake of a follower, in cell radii. */
+  shakeMax: number;
 
   // --- Hunger (extra cells only) ---
   /** Hunger gained per second, by level (last value is used for higher levels). 0 = no hunger. */
@@ -93,7 +101,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   baseRadius: 18,
   levelGrowth: 0.35,
   minSizeFrac: 0.5,
-  startGrowth: 0.5,
+  startGrowth: 0.3,
   fuseGrowth: 0.6,
 
   nutrientRadius: 5,
@@ -112,6 +120,10 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   slotSpacing: 2.5,
   stretchGain: 0.5,
   backShift: 1.2,
+  wanderStrength: 1,
+  orbitSpeedMax: 1.1,
+  roamMax: 1.8,
+  shakeMax: 0.5,
 
   hungerRates: [0, 1 / 70, 1 / 50, 1 / 40, 1 / 35],
   driftStart: 0.55,

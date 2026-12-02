@@ -214,3 +214,15 @@ Use this file to record meaningful implementation progress and decisions. Keep e
 **Implementation:** None. **Tests:** None.
 
 **Next:** Design HUNT.
+
+### 2026-12-01 — ORIGIN: camera options, new handling defaults, lively duplicates
+
+**Owner-confirmed:** new handling defaults (maxSpeed 1060, acceleration 10000, arriveRadius 75, drag 0.8, turnRate 32, precision 0.6, heavyRange 500); camera "still until near the edge", edge zone 0.45, catch-up 8, camera scroll DOES change steering; slightly smaller starting cell.
+
+**Implemented**
+- Camera settings (mode: still-until-edge / locked / always-drifting; edge zone; catch-up; optional "steering ignores camera scroll") in the tuning panel, saved in the browser. On-screen "Tune handling (H)" button.
+- Starting cell smaller: `startGrowth` 0.5 → 0.3 (radius 13.5 → 11.7).
+- Proposal: followers get a fixed personality (calm / shaky / circling either way / roaming) so the group is not a rigid formation; `wanderStrength` 0 restores the rigid formation. Derived from cell id (no extra randomness). Numbers in `OriginConfig.ts` (`orbitSpeedMax`, `roamMax`, `shakeMax`).
+- Duplicates could already divide when fed enough (same rule as the main cell); added a test that pins this.
+
+**Tested:** `npm test` 49 pass (two new tests; three ORIGIN tests updated for the smaller start; one handling test now pins the earlier handling values so it keeps testing precision behaviour). **Not tested:** feel of the camera options, the follower motion, and the new handling defaults in ORIGIN. Needs owner playtest.

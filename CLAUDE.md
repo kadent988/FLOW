@@ -111,7 +111,7 @@ Planned folders (create only when a phase needs them): `src/stages/{hunt,breathe
 
 **Weight (0 light → 1 heavy):** effort = max(distance/heavyRange, smoothedPointerSpeed/(heavyRange*4)) through a smoothstep; rises instantly, releases at 3/s. Light end (small, slow movements) is tighter: response ×(1+3·light), acceleration ×(1+1.5·light), drag ×(1−light), turn rate ×(1+light), scaled by `precision`. The five core sliders describe the **heavy** feel.
 
-**Owner-tuned defaults (final, round 3 — do not change without being asked):** maxSpeed 2150, acceleration 16100, arriveRadius 215, drag 1.2, turnRate 30, precision 0.5, heavyRange 600. The owner may come back to retune.
+**Owner-tuned defaults (updated 2026-12-01 during ORIGIN playtest — do not change without being asked):** maxSpeed 1060, acceleration 10000, arriveRadius 75, drag 0.8, turnRate 32, precision 0.6, heavyRange 500. The owner may come back to retune.
 Owner's goal: small movements almost pinpoint and easy; fast, far movements heavier, with a little flow, never too exact.
 **Known limitation:** at extreme slider combinations the flow can ring/circle the target (turn limiter blocks straight-line reversal). Not seen near defaults; not changed to avoid altering the tuned feel.
 

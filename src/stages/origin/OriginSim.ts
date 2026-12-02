@@ -43,6 +43,18 @@ export class Cell {
   wanderTime = 0;
   /** While above 0 the cell will not start wandering. */
   graceTime = 0;
+  /** Personality of a follower's movement (fixed per cell, derived from its id so it needs no randomness). */
+  orbitSpeed = 0;
+  orbitAngle = 0;
+  roamAmp = 0;
+  roamFreqX = 0;
+  roamFreqY = 0;
+  roamPhaseX = 0;
+  roamPhaseY = 0;
+  shakeAmp = 0;
+  shakeFreq = 0;
+  shakePhase = 0;
+  distMul = 1;
 
   constructor(
     readonly id: number,
@@ -236,8 +248,36 @@ export class OriginSim {
     const cell = new Cell(this.nextId++, false, x, y, this.targetRadius(0));
     cell.vx = vx;
     cell.vy = vy;
+    this.givePersonality(cell);
     this.cells.push(cell);
     return cell;
+  }
+
+  /**
+   * Give a follower its own way of moving so the group does not look like a rigid formation:
+   * calm (stays put), shaky (fast jitter), circling (orbits the main cell, either direction) or
+   * roaming (slow wide drifting). Derived from the id, so the sim's random sequence is untouched.
+   */
+  private givePersonality(cell: Cell): void {
+    const c = this.config;
+    const h = (k: number): number => {
+      const v = Math.sin((cell.id + 1) * 127.1 + k * 311.7) * 43758.5453;
+      return v - Math.floor(v);
+    };
+    const kind = Math.floor(h(1) * 4);
+    const w = c.wanderStrength;
+    cell.roamPhaseX = h(2) * Math.PI * 2;
+    cell.roamPhaseY = h(3) * Math.PI * 2;
+    cell.roamFreqX = 0.4 + h(4) * 0.5;
+    cell.roamFreqY = 0.4 + h(5) * 0.5;
+    cell.shakePhase = h(6) * Math.PI * 2;
+    cell.shakeFreq = 9 + h(7) * 5;
+    cell.orbitAngle = h(8) * Math.PI * 2;
+    cell.distMul = 1 + (h(9) - 0.4) * 0.5 * w;
+    // Every cell has a little of each; its kind makes one of them stand out.
+    cell.roamAmp = c.roamMax * w * (kind === 3 ? 0.6 + 0.4 * h(10) : 0.12);
+    cell.shakeAmp = c.shakeMax * w * (kind === 1 ? 0.6 + 0.4 * h(11) : 0.06);
+    cell.orbitSpeed = kind === 2 ? c.orbitSpeedMax * w * (0.5 + 0.5 * h(12)) * (h(13) < 0.5 ? -1 : 1) : c.orbitSpeedMax * w * 0.08 * (h(13) - 0.5);
   }
 
   step(dt: number, main: MainInput): void {
@@ -468,8 +508,8 @@ export class OriginSim {
     const mainCell = this.main;
     const r = mainCell.radius;
     const i = cell.slot;
-    const angle = i * GOLDEN_ANGLE;
-    const dist = r * c.slotSpacing * (0.9 + 0.75 * Math.sqrt(i + 1));
+    const angle = i * GOLDEN_ANGLE + cell.orbitAngle;
+    const dist = r * c.slotSpacing * (0.9 + 0.75 * Math.sqrt(i + 1)) * cell.distMul;
     let ox = Math.cos(angle) * dist;
     let oy = Math.sin(angle) * dist;
 
@@ -483,12 +523,17 @@ export class OriginSim {
     const stretched = along * (1 + c.stretchGain * s) - c.backShift * r * s;
     ox = perpX + ux * stretched;
     oy = perpY + uy * stretched;
+    // Personal wandering: slow roaming plus a fast shake.
+    const t = this.time;
+    ox += r * (cell.roamAmp * Math.sin(t * cell.roamFreqX + cell.roamPhaseX) + cell.shakeAmp * Math.sin(t * cell.shakeFreq + cell.shakePhase));
+    oy += r * (cell.roamAmp * Math.sin(t * cell.roamFreqY + cell.roamPhaseY) + cell.shakeAmp * Math.cos(t * cell.shakeFreq * 1.13 + cell.shakePhase));
     return { x: main.x + ox, y: main.y + oy };
   }
 
   private moveFollower(cell: Cell, main: MainInput, dt: number): void {
     const c = this.config;
     if (cell.state === 'follow') {
+      cell.orbitAngle += cell.orbitSpeed * dt;
       const slot = this.slotPosition(cell, main);
       const k = c.followSpring;
       const damping = 2 * Math.sqrt(k);
