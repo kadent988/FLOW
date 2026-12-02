@@ -6,8 +6,9 @@ import type { CameraSettings } from '../origin/OriginStage.js';
 import type { PlayableStage, StageId } from '../Stage.js';
 import { FishBody, mixRgb, type FishLook } from './FishRenderer.js';
 import { HuntEnding, PLANET_UNITS } from './HuntEnding.js';
-import { PaintedFishLibrary, loadSeeds } from './PaintedFish.js';
-import { drawBent, simpleSpine } from '../../core/painting/Painter.js';
+import { FishTrail, PaintedFishLibrary, loadSeeds, trailStrands } from './PaintedFish.js';
+import { drawBent, simpleSpine, smoothPath, type Spine } from '../../core/painting/Painter.js';
+import { ribbon } from '../../core/painting/PaintTrail.js';
 import { HuntSim, type Crab, type HuntEvent, type Predator, type Prey } from './HuntSim.js';
 import { IDLE_KINDS, ballistic, idleTarget, leapSpeed, type IdleKind } from './Motion.js';
 import { SurfaceWater, SwayField, type Pusher } from './Ripples.js';
@@ -85,6 +86,25 @@ const IDLE_SPELL = 7;
 const VIVID = '255,150,70';
 const DULL = '112,120,130';
 
+/** Change a spine in place: shorten or stretch it from the head, coil it into an S, and shake it. */
+function reshape(spine: Spine, stretch: number, coil: number, shake: number): void {
+  const pts = spine.pts;
+  const head = pts[0];
+  const tail = pts[pts.length - 1];
+  if (!head || !tail) return;
+  const hx = head.x;
+  const hy = head.y;
+  const l = Math.hypot(tail.x - hx, tail.y - hy) || 1;
+  const nx = -(tail.y - hy) / l;
+  const ny = (tail.x - hx) / l;
+  pts.forEach((p, i) => {
+    const u = i / (pts.length - 1);
+    const side = Math.sin(u * Math.PI * 2) * coil * u ** 0.5 + shake;
+    p.x = hx + (p.x - hx) * stretch + nx * side;
+    p.y = hy + (p.y - hy) * stretch + ny * side;
+  });
+}
+
 export class HuntStage implements PlayableStage {
   static readonly help: string[] = [
     'Swim into small fish to eat them and evolve. Predators wind up, then lunge in a straight line: swerve.',
@@ -96,7 +116,10 @@ export class HuntStage implements PlayableStage {
   readonly sim: HuntSim;
   /** Painted fish (procedural painter) or the older drawn fish; P switches, for comparison. */
   private painted = true;
-  private paint = new PaintedFishLibrary(loadSeeds());
+  private paint: PaintedFishLibrary;
+  /** Short paint trails: the player's, and one per predator and prey near the screen (by id). */
+  private playerTrail = new FishTrail(1);
+  private trails = new Map<number, FishTrail>();
   nextStage: StageId | null = null;
 
   private camX = 0;
@@ -170,6 +193,8 @@ export class HuntStage implements PlayableStage {
     this.camX = 0;
     this.camY = startY;
     this.fish = new FishBody(0, startY, 0, this.sim.fishLength);
+    const preyPixels = Math.max(48, Math.min(240, 75 * this.uiScale * (window.devicePixelRatio || 1)));
+    this.paint = new PaintedFishLibrary(loadSeeds(), 0, preyPixels);
     this.paint.warmUp(this.sim.topStep);
     window.addEventListener('keydown', this.keyHandler);
     this.audio.playMusic('hunt');
@@ -291,6 +316,7 @@ export class HuntStage implements PlayableStage {
     const beat = this.ending ? 2 : this.airborne ? 10 : 3 + 12 * Math.min(1, s.speedNorm) + 18 * Math.min(1, burst);
     this.fish.update(s.x, s.y, s.heading, sim.fishLength, beat, dt);
     this.updatePredatorBodies(dt, scale);
+    this.updateTrails(dt, Math.hypot(vx, vy) / (maxV || 1));
     this.updateEffects(dt, worldScale);
     this.updateCamera(dt, s.x, s.y);
     this.updateSurroundings(dt, vx, vy);
@@ -448,6 +474,37 @@ export class HuntStage implements PlayableStage {
     for (const id of [...this.predatorBodies.keys()]) if (!live.has(id)) this.predatorBodies.delete(id);
   }
 
+  private updateTrails(dt: number, effort: number): void {
+    const sim = this.sim;
+    // Out of the water the brush is lifted.
+    this.playerTrail.update(this.fish.tail, sim.fishLength, this.airborne || this.ending ? 0 : effort, dt);
+    const live = new Set<number>();
+    const of = (id: number, small: boolean): FishTrail => {
+      live.add(id);
+      let t = this.trails.get(id);
+      if (!t) {
+        t = new FishTrail(id, small);
+        this.trails.set(id, t);
+      }
+      return t;
+    };
+    for (const q of sim.predators) {
+      const body = this.predatorBodies.get(q.id);
+      if (body && this.visible(q.x, q.y, q.length * 2)) of(q.id, false).update(body.tail, q.length, q.speed / (sim.config.predatorStalkSpeed * 2 * this.uiScale), dt);
+    }
+    // Small trails are the first thing to go when the frame rate drops.
+    if (this.quality > 0.5) {
+      const flee = sim.config.preyFleeSpeed * this.uiScale;
+      for (const p of sim.prey) {
+        if (p.eaten || !this.visible(p.x, p.y, p.length * 3)) continue;
+        const sp = Math.hypot(p.vx, p.vy);
+        const back = sp > 1 ? (p.length * 0.4) / sp : 0;
+        of(p.id, true).update({ x: p.x - p.vx * back, y: p.y - p.vy * back }, p.length, sp / flee, dt);
+      }
+    }
+    for (const id of this.trails.keys()) if (!live.has(id)) this.trails.delete(id);
+  }
+
   private updateEffects(dt: number, worldScale: number): void {
     for (const r of this.rings) r.age += dt;
     this.rings = this.rings.filter((r) => r.age < r.duration);
@@ -602,11 +659,16 @@ export class HuntStage implements PlayableStage {
       this.drawPlankton(ctx, scale);
       this.drawBubbles(ctx);
       for (const k of this.sim.crabs) if (this.visible(k.x, k.y, k.size * 2)) this.drawCrab(ctx, k);
+      if (this.painted) {
+        for (const p of this.sim.prey) this.trails.get(p.id)?.draw(ctx, this.paint.design(p.kind));
+        for (const q of this.sim.predators) this.trails.get(q.id)?.draw(ctx, this.paint.design('predator'));
+      }
       for (const p of this.sim.prey) if (this.visible(p.x, p.y, p.length * 2)) this.drawPrey(ctx, p);
       for (const q of this.sim.predators) if (this.visible(q.x, q.y, q.length * 1.5)) this.drawPredator(ctx, q, scale);
       drawSurfaceLine(ctx, ocean);
       ctx.restore();
     }
+    if (this.painted && !this.ending) this.playerTrail.draw(ctx, this.paint.design('player'), trailStrands(this.sim.step));
     this.drawPlayer(ctx, scale);
     this.drawEffects(ctx);
     ctx.restore();
@@ -819,6 +881,10 @@ export class HuntStage implements PlayableStage {
     const body = this.predatorBodies.get(q.id);
     if (!body) return;
     const hunting = q.state === 'stalk' || q.state === 'windup' || q.state === 'lunge';
+    if (this.painted) {
+      this.drawPaintedPredator(ctx, q, body, scale);
+      return;
+    }
     // The wind-up is the tell: the eyes flare and a glow gathers at the head.
     if (q.state === 'windup') {
       const t = 1 - q.timer / this.sim.config.lungeWindup;
@@ -861,11 +927,51 @@ export class HuntStage implements PlayableStage {
       pointed: true,
     };
     const swim = q.state === 'lunge' ? 1 : q.speed / (this.sim.config.predatorStalkSpeed * scale);
-    if (this.painted) {
-      drawBent(ctx, this.paint.predator(q.id), body.swimSpine(q.length, swim, this.paint.design('predator').tailLen));
-      return;
-    }
     body.draw(ctx, q.length, swim, look, scale, this.time);
+  }
+
+  /**
+   * Danger has to read without any colour. At rest a predator is told by its outline (one tall blade of
+   * a fin, sickle tail, long toothed jaw). Winding up, the whole shape changes: it stops, coils and
+   * bunches up, shakes, opens its mouth and raises its fins, while pale strokes jab in at its head.
+   * Lunging, it stretches out straight.
+   */
+  private drawPaintedPredator(ctx: CanvasRenderingContext2D, q: Predator, body: FishBody, scale: number): void {
+    const swim = q.state === 'lunge' ? 1 : q.speed / (this.sim.config.predatorStalkSpeed * scale);
+    const spine = body.swimSpine(q.length, swim, this.paint.design('predator').tailLen);
+    const strike = q.state === 'windup' || q.state === 'lunge';
+    let thick = 1;
+    if (q.state === 'windup') {
+      const t = Math.max(0, Math.min(1, 1 - q.timer / this.sim.config.lungeWindup));
+      const e = 1 - (1 - t) * (1 - t);
+      this.strikeMarks(ctx, q, e, scale);
+      thick = 1 + 0.22 * e;
+      reshape(spine, 1 - 0.2 * e, q.length * 0.085 * e, Math.sin(this.time * 70) * q.length * 0.012 * e);
+    } else if (q.state === 'lunge') {
+      thick = 0.88;
+      reshape(spine, 1.1, 0, 0);
+    }
+    drawBent(ctx, this.paint.predator(q.id, strike), spine, 1, 3, thick);
+  }
+
+  /** Loose pale strokes around a predator's head, closing in as the wind-up runs out. */
+  private strikeMarks(ctx: CanvasRenderingContext2D, q: Predator, t: number, scale: number): void {
+    const n = 7;
+    ctx.fillStyle = `rgba(250, 248, 242, ${Math.min(1, 0.5 + t)})`;
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const a = q.heading + (i / (n - 1) - 0.5) * 3.4 + (hash2(q.id, i, 5) - 0.5) * 0.25;
+      const near = q.length * (0.42 - 0.2 * t + 0.06 * hash2(q.id, i, 6));
+      const far = near + q.length * (0.05 + 0.12 * t) * (0.6 + 0.8 * hash2(q.id, i, 7));
+      const w = q.length * 0.013 * (0.6 + 0.8 * hash2(q.id, i, 8)) * (0.5 + t) + scale;
+      // A flick of the brush: pointed toward the head, fat and uneven at the far end.
+      const line = [0, 0.3, 0.65, 1].map((k) => {
+        const b = a + (hash2(q.id, i, 9) - 0.5) * 0.25 * k * k;
+        return { x: q.x + Math.cos(b) * (near + (far - near) * k), y: q.y + Math.sin(b) * (near + (far - near) * k) };
+      });
+      smoothPath(ctx, ribbon(line, (k) => w * ([0.15, 0.8, 1.3, 0.7][k] ?? 1) * (0.7 + 0.6 * hash2(q.id, i * 7 + k, 10))));
+    }
+    ctx.fill();
   }
 
   /** Soft shadows on the seabed under the fish and predators: darker and tighter the closer they are. */
@@ -911,16 +1017,19 @@ export class HuntStage implements PlayableStage {
       eye: '16,18,28',
       eyeSize: 0.026,
     };
-    // A soft glow around a healthy fish; during the ending, the light gathers around it.
+    // A soft glow around a healthy fish (the painted one stands out by its colours instead); during the
+    // ending, the light gathers around it.
     const endGlow = this.ending ? this.ending.glow : 0;
-    const gr = sim.fishLength * (0.8 + 2.5 * endGlow);
-    const g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, gr);
-    g.addColorStop(0, `rgba(${endGlow > 0 ? '255,245,215' : VIVID}, ${0.16 * vivid + 0.6 * endGlow})`);
-    g.addColorStop(1, `rgba(${VIVID}, 0)`);
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(s.x, s.y, gr, 0, Math.PI * 2);
-    ctx.fill();
+    if (!this.painted || endGlow > 0) {
+      const gr = sim.fishLength * (0.8 + 2.5 * endGlow);
+      const g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, gr);
+      g.addColorStop(0, `rgba(${endGlow > 0 ? '255,245,215' : VIVID}, ${0.16 * vivid + 0.6 * endGlow})`);
+      g.addColorStop(1, `rgba(${VIVID}, 0)`);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, gr, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     const push = Math.hypot(sim.burstVx, sim.burstVy);
     if (push > 150 * scale) {
@@ -1167,6 +1276,8 @@ export class HuntStage implements PlayableStage {
         this.autoEnd = false;
         this.idleFor = 0;
         this.predatorBodies.clear();
+        this.trails.clear();
+        this.playerTrail.clear();
         this.camY = y;
         this.fish.reset(this.handling.state.x, y, 0, this.sim.fishLength);
         break;

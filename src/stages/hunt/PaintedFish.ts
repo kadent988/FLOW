@@ -5,7 +5,8 @@
  *
  * Hybrid: each species has one fixed design; individuals vary slightly (a small pool per species).
  */
-import { designSpecies, individual, type FishDesign, type FishRole } from '../../core/painting/FishDesign.js';
+import { designSpecies, individual, striking, type FishDesign, type FishRole } from '../../core/painting/FishDesign.js';
+import { PaintTrail } from '../../core/painting/PaintTrail.js';
 import { paintFish, type Texture } from '../../core/painting/Painter.js';
 import { mixSeed } from '../../core/painting/Random.js';
 
@@ -67,14 +68,65 @@ export function roleFor(slot: SeedSlot): FishRole {
 /** How many slightly different individuals of each species are painted. */
 export const POOL = 6;
 
+/** How a fish's paint trail behaves, by the size of the fish. Lengths are fractions of the fish's length. */
+const BIG_TRAIL = { life: 0.9, reach: 24, spacing: 0.075, half: 0.055 };
+const SMALL_TRAIL = { life: 0.6, reach: 8, spacing: 0.17, half: 0.07 };
+
+/** Colours in the player's trail at an evolution step: one at first, then the second colour, then the accent. */
+export function trailStrands(step: number): number {
+  return step >= 3 ? 3 : step >= 1 ? 2 : 1;
+}
+
+/** The short trail of paint one fish leaves from its tail. */
+export class FishTrail {
+  private trail: PaintTrail;
+  private cfg: typeof BIG_TRAIL;
+  private length = 1;
+
+  constructor(
+    seed: number,
+    private small = false,
+  ) {
+    this.cfg = small ? SMALL_TRAIL : BIG_TRAIL;
+    this.trail = new PaintTrail(mixSeed(seed, 808), this.cfg.life, this.cfg.reach);
+  }
+
+  /** `effort`: 0 drifting (leaves nothing) to 1 swimming hard; a burst may go above 1 (thicker paint). */
+  update(tail: { x: number; y: number }, length: number, effort: number, dt: number): void {
+    this.length = length;
+    const e = Math.max(0, Math.min(1.5, (effort - 0.1) / 0.6));
+    this.trail.update(tail.x, tail.y, length * this.cfg.half * Math.sqrt(e), length * this.cfg.spacing, dt);
+  }
+
+  clear(): void {
+    this.trail.clear();
+  }
+
+  /**
+   * In the fish's own colours. `strands` 1 = body colour only; 2 adds the second colour beside it, 3 a
+   * thin line of the accent (the player earns these by evolving).
+   */
+  draw(ctx: CanvasRenderingContext2D, d: FishDesign, strands = 2): void {
+    const w = this.length * this.cfg.half;
+    this.trail.draw(ctx, d.base, { gloss: !this.small });
+    if (this.small) return;
+    if (strands >= 2) this.trail.draw(ctx, d.second, { strand: 1, shift: w * 1.1, scale: 0.6, gloss: true });
+    if (strands >= 3) this.trail.draw(ctx, d.accent, { strand: 2, shift: -w * 1.2, scale: 0.38 });
+  }
+}
+
 export class PaintedFishLibrary {
   private cache = new Map<string, Texture>();
   private designs = new Map<SeedSlot, FishDesign>();
 
-  /** `variant` shifts which individuals are painted (the designer uses it to show new ones). */
+  /**
+   * `variant` shifts which individuals are painted (the designer uses it to show new ones). `preyPixels`
+   * is how wide prey are painted: close to their size on screen, or they shimmer when drawn small.
+   */
   constructor(
     private seeds: SeedTable,
     private variant = 0,
+    private preyPixels = 240,
   ) {}
 
   design(slot: SeedSlot): FishDesign {
@@ -94,12 +146,16 @@ export class PaintedFishLibrary {
   /** One of the individuals of a prey species, chosen by the fish's id. */
   prey(slot: SeedSlot, id: number): Texture {
     const i = Math.abs(id) % POOL;
-    return this.get(`${slot}:${i}`, () => paintFish(individual(this.design(slot), mixSeed(i + this.variant * POOL, 3)), { width: 120 }));
+    return this.get(`${slot}:${i}`, () => paintFish(individual(this.design(slot), mixSeed(i + this.variant * POOL, 3)), { width: 120, res: this.preyPixels / 120 }));
   }
 
-  predator(id: number): Texture {
+  /** `strike`: the same individual with its mouth wide open and fins raised (winding up and lunging). */
+  predator(id: number, strike = false): Texture {
     const i = Math.abs(id) % POOL;
-    return this.get(`predator:${i}`, () => paintFish(individual(this.design('predator'), mixSeed(i + this.variant * POOL, 5)), { width: 260 }));
+    return this.get(`predator:${i}:${strike ? 1 : 0}`, () => {
+      const d = individual(this.design('predator'), mixSeed(i + this.variant * POOL, 5));
+      return paintFish(strike ? striking(d) : d, { width: 260 });
+    });
   }
 
   /** Paint everything likely to be needed now, so the first appearance does not stall a frame. */

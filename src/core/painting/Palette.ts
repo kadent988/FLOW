@@ -1,7 +1,7 @@
 /**
  * The curated paint box. Everything the painter makes uses these colours (with small shifts), never
  * fully random colours, so all generated art stays in one harmonious, saturated family: deep navy
- * water with bright reds, pinks, yellows, turquoise and greens.
+ * water with bright reds, pinks, yellows, turquoise and greens, as clean and loud as fresh enamel.
  */
 
 export type Rgb = [number, number, number];
@@ -9,24 +9,24 @@ export type Rgb = [number, number, number];
 export const PAINT = {
   navy: [14, 27, 48],
   ink: [20, 20, 26],
-  red: [226, 48, 40],
-  vermilion: [240, 92, 44],
-  orange: [244, 140, 40],
-  pink: [242, 138, 178],
-  rose: [222, 72, 120],
-  yellow: [246, 210, 46],
-  lemon: [236, 232, 110],
-  turquoise: [58, 204, 196],
-  teal: [26, 128, 132],
-  sky: [104, 178, 232],
-  cobalt: [40, 84, 200],
-  green: [62, 170, 88],
-  leaf: [148, 200, 70],
-  moss: [70, 112, 60],
-  cream: [244, 236, 220],
+  red: [232, 24, 32],
+  vermilion: [252, 78, 28],
+  orange: [255, 140, 12],
+  pink: [255, 132, 190],
+  rose: [236, 34, 110],
+  yellow: [255, 206, 10],
+  lemon: [246, 238, 78],
+  turquoise: [22, 212, 196],
+  teal: [0, 124, 134],
+  sky: [70, 172, 250],
+  cobalt: [28, 82, 226],
+  green: [12, 172, 82],
+  leaf: [146, 212, 34],
+  moss: [56, 110, 44],
+  cream: [252, 242, 220],
   white: [250, 248, 242],
-  plum: [92, 40, 86],
-  slate: [56, 66, 84],
+  plum: [98, 22, 92],
+  slate: [44, 58, 92],
 } as const satisfies Record<string, Rgb>;
 
 export type PaintName = keyof typeof PAINT;
@@ -44,6 +44,18 @@ export const CORALS: readonly PaintName[] = ['red', 'pink', 'rose', 'orange', 'y
 
 export function mix(a: Rgb, b: Rgb, t: number): Rgb {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+}
+
+/**
+ * The painter's light and shade, a very slight colour grade: light leans warm and shade leans
+ * ultramarine, never plain white or black, so mixed colours stay clean.
+ */
+export function glossLight(c: Rgb, t: number): Rgb {
+  return mix(c, [255, 250, 226], t);
+}
+
+export function richShade(c: Rgb, t: number): Rgb {
+  return mix(c, [26, 14, 92], t);
 }
 
 /** Toward grey by `t` (0 = unchanged, 1 = grey of the same brightness). */

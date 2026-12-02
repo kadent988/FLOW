@@ -1,13 +1,15 @@
 /**
  * The procedural painter. Turns designs into hand-painted-looking images: irregular shapes smoothed
- * into curves, filled with several slightly offset translucent passes (uneven gouache edges), loose
- * brush strokes, patterns clipped inside the body, and a paper/paint grain.
+ * into curves (with a few hard knife corners), filled with solid, clean colour like poured enamel,
+ * with raised glossy edges, wet highlights, pulled ribbons of paint and patterns inside the body.
+ * Paint that is worn (low health) is dry instead: matt, grainy and flaking.
  *
  * Everything is painted ONCE into an offscreen canvas ("baked") and reused every frame; nothing is
  * repainted while the game runs. Fish are then drawn bent along their spine with `drawBent`.
  */
-import { bodyOutline, edgeFin, eyePosition, pectoralFin, tailOutline, verticalExtent, type FishDesign, type Pt } from './FishDesign.js';
-import { BRIGHTS, CORALS, PAINT, PLANTS, desaturate, mix, rgba, type Rgb } from './Palette.js';
+import { bodyOutline, edgeFin, edgeY, eyePosition, pectoralFin, tailOutline, teeth, verticalExtent, type FishDesign, type Pt } from './FishDesign.js';
+import { BRIGHTS, CORALS, PAINT, PLANTS, desaturate, glossLight, mix, rgba, richShade, type Rgb } from './Palette.js';
+import { ribbon } from './PaintTrail.js';
 import { Rng, mixSeed, mulberry32, noise1 } from './Random.js';
 
 /** A baked image: `w` x `h` in logical units, stored at `res` pixels per unit. */
@@ -82,7 +84,7 @@ export function applyGrain(ctx: CanvasRenderingContext2D, w: number, h: number, 
 // ---------------------------------------------------------------------------------------------
 // Shapes and paint passes
 
-/** A closed (or open) path through the points, smoothed into curves through their midpoints. */
+/** A closed (or open) path through the points, smoothed into curves through their midpoints; `sharp` points stay corners. */
 export function smoothPath(ctx: CanvasRenderingContext2D, pts: Pt[], close = true): void {
   const n = pts.length;
   if (n < 2) return;
@@ -93,7 +95,10 @@ export function smoothPath(ctx: CanvasRenderingContext2D, pts: Pt[], close = tru
     for (let i = 0; i < n; i++) {
       const p = pts[i] as Pt;
       const m = mid(p, pts[(i + 1) % n] as Pt);
-      ctx.quadraticCurveTo(p.x, p.y, m.x, m.y);
+      if (p.sharp) {
+        ctx.lineTo(p.x, p.y);
+        ctx.lineTo(m.x, m.y);
+      } else ctx.quadraticCurveTo(p.x, p.y, m.x, m.y);
     }
     ctx.closePath();
   } else {
@@ -111,6 +116,7 @@ export function smoothPath(ctx: CanvasRenderingContext2D, pts: Pt[], close = tru
 /** The same outline pushed about smoothly (neighbouring points move together), like a second brush pass. */
 function jitter(pts: Pt[], seed: number, amount: number): Pt[] {
   return pts.map((p, i) => ({
+    ...p,
     x: p.x + noise1(seed, i * 0.45) * amount,
     y: p.y + noise1(seed + 17, i * 0.45) * amount,
   }));
@@ -160,22 +166,47 @@ export function layeredFill(ctx: CanvasRenderingContext2D, pts: Pt[], color: Rgb
   }
 }
 
-/** Loose brush strokes inside the current clip, mostly along `angle`. */
-function strokes(ctx: CanvasRenderingContext2D, box: { x: number; y: number; w: number; h: number }, color: Rgb, seed: number, count: number, width: number, angle = 0): void {
+/**
+ * Solid glossy paint: one clean opaque pass, a second one not quite in register, then the raised rim
+ * of a thick pour (light along the top, rich shade along the bottom). `unit` is the size of the
+ * whole object; `gloss` 0 leaves it flat.
+ */
+export function enamel(ctx: CanvasRenderingContext2D, pts: Pt[], color: Rgb, seed: number, unit: number, gloss = 1): void {
   const r = new Rng(seed);
-  for (let i = 0; i < count; i++) {
-    const x = box.x + r.float() * box.w;
-    const y = box.y + r.float() * box.h;
-    const len = box.w * r.range(0.08, 0.3);
-    const a = angle + r.wobble() * 0.3;
-    const bend = r.wobble() * len * 0.15;
-    ctx.strokeStyle = rgba(vary(color, r, 0.35), r.range(0.08, 0.22));
-    ctx.lineWidth = width * r.range(0.5, 1.4);
+  ctx.fillStyle = rgba(color, 1);
+  ctx.beginPath();
+  smoothPath(ctx, pts);
+  ctx.fill();
+  ctx.fillStyle = rgba(vary(color, r, 0.06), 0.8);
+  ctx.beginPath();
+  smoothPath(ctx, jitter(pts, seed + 31, unit * 0.006));
+  ctx.fill();
+  if (gloss <= 0) return;
+  const t = unit * 0.011;
+  ctx.save();
+  ctx.beginPath();
+  smoothPath(ctx, pts);
+  ctx.clip();
+  // The part of the shape left uncovered by a shifted copy of itself is its upper (or lower) edge.
+  const rim = (dx: number, dy: number, fill: string): void => {
+    ctx.fillStyle = fill;
     ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.quadraticCurveTo(x + Math.cos(a) * len * 0.5 - Math.sin(a) * bend, y + Math.sin(a) * len * 0.5 + Math.cos(a) * bend, x + Math.cos(a) * len, y + Math.sin(a) * len);
-    ctx.stroke();
-  }
+    smoothPath(ctx, pts);
+    smoothPath(ctx, jitter(pts, seed + 47, t * 0.8).map((p) => ({ ...p, x: p.x + dx, y: p.y + dy })));
+    ctx.fill('evenodd');
+  };
+  rim(t * 0.5, -t * 1.5, rgba(richShade(color, 0.5), 0.4 * gloss));
+  rim(-t * 0.3, t, rgba(glossLight(color, 0.6), 0.6 * gloss));
+  ctx.restore();
+}
+
+/** A pulled ribbon of paint, thick in the middle and wandering in width. */
+function pull(ctx: CanvasRenderingContext2D, line: Pt[], half: number, color: Rgb, seed: number, alpha = 1): void {
+  const n = line.length - 1;
+  ctx.fillStyle = rgba(color, alpha);
+  ctx.beginPath();
+  smoothPath(ctx, ribbon(line, (i) => half * Math.pow(Math.sin((Math.PI * (i + 0.35)) / (n + 0.7)), 0.7) * (1 + 0.45 * noise1(seed, i * 0.9))));
+  ctx.fill();
 }
 
 /** A broken, darker line along an edge, like where gouache dries thicker. */
@@ -223,20 +254,24 @@ export function paintFish(design: FishDesign, opts: FishPaintOptions = {}): Text
   const c = (col: Rgb): Rgb => (worn ? mix(desaturate(col, 0.65), [...PAINT.slate] as Rgb, 0.2) : col);
   const seed = d.detailSeed;
   const spread = W * 0.008;
-  const passes = worn ? 3 : 4;
 
   const body = toPx(bodyOutline(d));
   const tail = toPx(tailOutline(d));
-  const dorsal = toPx(edgeFin(d, d.dorsal, -1));
-  const anal = toPx(edgeFin(d, d.anal, 1));
+  const edgeFins = d.fins.map((f) => toPx(edgeFin(d, f)));
   const pect = toPx(pectoralFin(d));
+  const gloss = worn ? 0 : 1;
+  /** Wet paint is solid and glossy; worn paint is thin, matt passes. */
+  const lay = (pts: Pt[], col: Rgb, sd: number): void => {
+    if (pts.length < 3) return;
+    if (worn) layeredFill(ctx, pts, col, sd, { passes: 3, alpha: 0.5, spread });
+    else enamel(ctx, pts, col, sd, W);
+  };
 
-  // Fins behind the body: translucent so they read as fins.
+  // Fins behind the body.
   const finCol = c(d.fin);
-  for (const [i, fin] of [tail, dorsal, anal].entries()) {
+  for (const [i, fin] of [tail, ...edgeFins].entries()) {
     if (fin.length < 3) continue;
-    layeredFill(ctx, fin, finCol, seed + 100 + i, { passes, alpha: 0.42, spread });
-    // Fin rays: a few loose strokes fanning out.
+    lay(fin, finCol, seed + 100 + i);
     ctx.save();
     ctx.beginPath();
     smoothPath(ctx, fin);
@@ -244,26 +279,25 @@ export function paintFish(design: FishDesign, opts: FishPaintOptions = {}): Text
     const r = new Rng(seed + 150 + i);
     const root = fin[0] as Pt;
     const far = fin[Math.floor(fin.length / 2)] as Pt;
-    for (let k = 0; k < 6; k++) {
-      ctx.strokeStyle = rgba(mix(finCol, [...PAINT.ink] as Rgb, 0.3), 0.15);
-      ctx.lineWidth = W * 0.005;
-      ctx.beginPath();
-      ctx.moveTo(root.x + (far.x - root.x) * 0.1, root.y + (far.y - root.y) * 0.1);
-      ctx.lineTo(far.x + r.wobble() * W * 0.08, far.y + r.wobble() * W * 0.08);
-      ctx.stroke();
+    // A few pulled strokes fanning out, some of them skipping.
+    for (let k = 0; k < (i === 0 ? 4 : 3); k++) {
+      const end = { x: far.x + r.wobble() * W * 0.1, y: far.y + r.wobble() * W * 0.1 };
+      const from = { x: root.x + (end.x - root.x) * r.range(0.1, 0.35), y: root.y + (end.y - root.y) * r.range(0.1, 0.35) };
+      const bend = { x: (from.x + end.x) / 2 + r.wobble() * W * 0.015, y: (from.y + end.y) / 2 + r.wobble() * W * 0.015 };
+      pull(ctx, [from, bend, end], W * r.range(0.002, 0.006), k % 2 ? glossLight(finCol, 0.4) : richShade(finCol, 0.35), seed + 170 + i * 5 + k, 0.55);
     }
     if (!worn && (full || layers >= 4)) {
       // Bright tips on the fins.
-      ctx.fillStyle = rgba(c(d.accent), 0.35);
+      ctx.fillStyle = rgba(c(d.accent), 0.9);
       ctx.beginPath();
-      smoothPath(ctx, blob(far.x, far.y, W * 0.04, W * 0.03, seed + 160 + i, 0.4));
+      smoothPath(ctx, blob(far.x, far.y, W * 0.035, W * 0.022, seed + 160 + i, 0.5));
       ctx.fill();
     }
     ctx.restore();
   }
 
   // Body.
-  layeredFill(ctx, body, c(d.base), seed + 1, { passes, alpha: 0.55, spread });
+  lay(body, c(d.base), seed + 1);
 
   // Everything else on the body is clipped to it.
   ctx.save();
@@ -271,24 +305,65 @@ export function paintFish(design: FishDesign, opts: FishPaintOptions = {}): Text
   smoothPath(ctx, body);
   ctx.clip();
   const box = { x: d.tailLen * W, y: H / 2 - d.depth * W * 0.7, w: (1 - d.tailLen) * W, h: d.depth * W * 1.4 };
+  /** A point inside the body: along 0..1 from tail to snout, across 0 (back) .. 1 (belly). */
+  const inside = (along: number, across: number): Pt => {
+    const x = d.tailLen + (1 - d.tailLen) * along;
+    const top = edgeY(d, x, -1);
+    return P({ x, y: top + (edgeY(d, x, 1) - top) * across });
+  };
+  const stripe = (from: number, to: number, across: number, sd: number, wander = 0.12): Pt[] =>
+    Array.from({ length: 7 }, (_, i) => inside(from + ((to - from) * i) / 6, across + wander * noise1(sd, i * 0.4)));
 
-  // A lighter belly and a darker back, painted loosely (not a gradient).
-  strokes(ctx, { x: box.x, y: H / 2 + d.depth * W * 0.15, w: box.w, h: d.depth * W * 0.3 }, mix(c(d.base), [...PAINT.cream] as Rgb, 0.45), seed + 2, 10, W * 0.03);
-  strokes(ctx, { x: box.x, y: H / 2 - d.depth * W * 0.55, w: box.w, h: d.depth * W * 0.25 }, mix(c(d.base), [...PAINT.ink] as Rgb, 0.3), seed + 3, 8, W * 0.03);
+  // The belly: a loose patch of its own colour with a torn upper edge.
+  if (full && d.bellyColor) {
+    const top = Array.from({ length: 15 }, (_, i) => ({ ...inside(i / 14, 0.66 + 0.14 * noise1(d.shapeSeed + 9, i * 0.5) + 0.1 * noise1(seed + 11, i * 1.7)), sharp: i % 4 === 2 }));
+    ctx.fillStyle = rgba(c(d.bellyColor), worn ? 0.6 : 0.97);
+    ctx.beginPath();
+    smoothPath(ctx, [...top, { x: W * 1.05, y: H }, { x: 0, y: H }]);
+    ctx.fill();
+  }
+  // Paint pulled along the body: rich along the back, light toward the belly.
+  const pulls = new Rng(seed + 2);
+  for (let i = 0; i < 2 + Math.round(3 * d.strokes); i++) {
+    const back = i % 2 === 0;
+    const from = pulls.range(0, 0.45);
+    pull(ctx, stripe(from, from + pulls.range(0.25, 0.5), back ? pulls.range(0.08, 0.3) : pulls.range(0.6, 0.85), seed + 12 + i), d.depth * W * pulls.range(0.03, 0.09), back ? richShade(c(d.base), 0.28) : glossLight(c(d.base), 0.4), seed + 13 + i, worn ? 0.3 : 0.5);
+  }
 
   const pattern = full ? d.pattern : layers >= 2 ? (d.pattern === 'none' ? 'dots' : d.pattern) : 'none';
-  if (!full && layers >= 1 && pattern !== 'split') paintPattern(ctx, d, 'split', W, H, c, seed + 20, true);
-  if (pattern !== 'none') paintPattern(ctx, d, pattern, W, H, c, seed + 21, false);
+  if (!full && layers >= 1 && pattern !== 'split') paintPattern(ctx, d, 'split', W, H, c, seed + 20, worn);
+  if (pattern !== 'none') paintPattern(ctx, d, pattern, W, H, c, seed + 21, worn);
   if (!full && layers >= 3) {
-    // Accent marks: small bright dots and dashes scattered over the body.
+    // Accent marks: small bright dabs flicked over the body.
     const r = new Rng(seed + 30);
     for (let i = 0; i < 9; i++) {
-      const x = box.x + box.w * r.range(0.15, 0.85);
-      const y = H / 2 + r.wobble() * d.depth * W * 0.35;
-      layeredFill(ctx, blob(x, y, W * r.range(0.008, 0.016), W * r.range(0.006, 0.012), seed + 31 + i, 0.4, 7), c(d.accent), seed + 40 + i, { passes: 2, alpha: 0.6, spread: W * 0.002 });
+      const q = inside(r.range(0.12, 0.8), r.range(0.15, 0.8));
+      const col = c(d.accent);
+      ctx.fillStyle = rgba(col, worn ? 0.6 : 1);
+      ctx.beginPath();
+      smoothPath(ctx, blob(q.x, q.y, W * r.range(0.007, 0.02), W * r.range(0.005, 0.011), seed + 31 + i, 0.7, 7, r.wobble()));
+      ctx.fill();
     }
   }
-  strokes(ctx, box, c(d.base), seed + 4, Math.round(14 * d.strokes), W * 0.018);
+
+  if (gloss > 0) {
+    // The rim again, over the patterns, so the whole body is one thick, wet layer of paint.
+    const t = W * 0.012;
+    ctx.fillStyle = rgba(richShade(d.base, 0.75), 0.3);
+    ctx.beginPath();
+    smoothPath(ctx, body);
+    smoothPath(ctx, body.map((q) => ({ ...q, y: q.y - t * 1.6 })));
+    ctx.fill('evenodd');
+    // Wet highlights along the back: a long one, broken, and a short one by the head.
+    const r = new Rng(seed + 45);
+    let at = r.range(0.22, 0.36);
+    for (let i = 0; i < 3; i++) {
+      const len = i === 0 ? r.range(0.18, 0.28) : r.range(0.04, 0.12);
+      if (at + len > 0.88) break;
+      pull(ctx, stripe(at, at + len, 0.19, seed + 46 + i, 0.03), W * r.range(0.006, 0.0095), [255, 253, 244], seed + 49 + i, 0.9);
+      at += len + r.range(0.03, 0.06);
+    }
+  }
   ctx.restore();
 
   if (!full && layers >= 4 && !worn) {
@@ -297,111 +372,134 @@ export function paintFish(design: FishDesign, opts: FishPaintOptions = {}): Text
     ctx.beginPath();
     smoothPath(ctx, body);
     ctx.clip();
-    ctx.strokeStyle = rgba(d.accent, 0.5);
-    ctx.lineWidth = W * 0.014;
+    ctx.strokeStyle = rgba(d.accent, 0.95);
+    ctx.lineWidth = W * 0.017;
+    ctx.setLineDash([W * 0.21, W * 0.025, W * 0.12, W * 0.04]);
     ctx.beginPath();
-    smoothPath(ctx, body.slice(0, Math.floor(body.length / 2)), false);
+    smoothPath(ctx, body.slice(0, Math.floor(body.length / 2) - 2), false);
     ctx.stroke();
     ctx.restore();
   }
-  dryEdge(ctx, body, c(d.base), W * 0.006, seed + 5);
+  if (worn) dryEdge(ctx, body, c(d.base), W * 0.006, seed + 5);
+
+  // Teeth, for fish that have a real mouth: pale, so an open mouth shows against any water.
+  for (const t of teeth(d)) {
+    ctx.fillStyle = rgba(worn ? PAINT_CREAM : PAINT_WHITE, 1);
+    ctx.beginPath();
+    smoothPath(ctx, toPx(t));
+    ctx.fill();
+  }
 
   // Side fin over the body.
-  layeredFill(ctx, pect, c(mix(d.fin, d.base, 0.3)), seed + 6, { passes: 3, alpha: 0.4, spread: spread * 0.6 });
+  lay(pect, c(mix(d.fin, d.base, 0.15)), seed + 6);
 
-  // Eye: a small dark dot with a light, broken ring.
+  // Eye. Predators: white with a red pupil. Everyone else: a tiny black dot.
   const e = P(eyePosition(d));
   const er = d.eye * W;
-  layeredFill(ctx, blob(e.x, e.y, er * 1.25, er * 1.2, seed + 7, 0.2, 8), worn ? [...PAINT.cream] as Rgb : [...PAINT.white] as Rgb, seed + 8, { passes: 2, alpha: 0.75, spread: er * 0.1 });
-  layeredFill(ctx, blob(e.x + er * 0.15, e.y, er * 0.7, er * 0.7, seed + 9, 0.15, 7), d.role === 'predator' ? [...PAINT.red] as Rgb : [...PAINT.ink] as Rgb, seed + 10, { passes: 2, alpha: 0.9, spread: er * 0.05 });
+  const dab = (rx: number, ry: number, col: Rgb, sd: number, x = e.x, y = e.y): void => {
+    ctx.fillStyle = rgba(col, 1);
+    ctx.beginPath();
+    smoothPath(ctx, blob(x, y, rx, ry, sd, 0.3, 8));
+    ctx.fill();
+  };
+  if (d.role === 'predator') {
+    dab(er * 1.25, er * 1.1, worn ? PAINT_CREAM : PAINT_WHITE, seed + 7);
+    dab(er * 0.68, er * 0.72, [...PAINT.red] as Rgb, seed + 9, e.x + er * 0.2);
+  } else {
+    // On dark paint the dot sits on a touch of lighter paint so it can still be seen.
+    const lum = (0.3 * d.base[0] + 0.59 * d.base[1] + 0.11 * d.base[2]) / 255;
+    if (lum < 0.45) dab(er * 2.1, er * 1.8, glossLight(c(d.base), 0.45), seed + 7);
+    dab(er * 1.1, er, [12, 10, 18], seed + 9);
+  }
 
-  if (worn) flake(ctx, W, H, [body, tail, dorsal, anal], seed + 50);
-  applyGrain(ctx, W, H, worn ? 0.9 : 0.6);
+  if (worn) {
+    flake(ctx, W, H, [body, tail, ...edgeFins], seed + 50);
+    applyGrain(ctx, W, H, 0.7);
+  } else applyGrain(ctx, W, H, 0.07);
   return tex;
 }
 
-function paintPattern(
-  ctx: CanvasRenderingContext2D,
-  d: FishDesign,
-  kind: string,
-  W: number,
-  H: number,
-  c: (x: Rgb) => Rgb,
-  seed: number,
-  quiet: boolean,
-): void {
+const PAINT_WHITE: Rgb = [...PAINT.white] as Rgb;
+const PAINT_CREAM: Rgb = [...PAINT.cream] as Rgb;
+
+/** The colour areas inside the body. Solid paint with torn, uneven edges; worn paint is thinner. */
+function paintPattern(ctx: CanvasRenderingContext2D, d: FishDesign, kind: string, W: number, H: number, c: (x: Rgb) => Rgb, seed: number, worn: boolean): void {
   const r = new Rng(seed);
   const x0 = d.tailLen * W;
   const x1 = W;
-  const top = H / 2 - d.depth * W * 0.75;
-  const bottom = H / 2 + d.depth * W * 0.75;
+  const mid = (x: number): number => H / 2 + ((edgeY(d, x / W, -1) + edgeY(d, x / W, 1)) / 2) * W;
   const col = c(d.second);
-  const alpha = quiet ? 0.45 : 0.6;
+  const alpha = worn ? 0.55 : 0.98;
+  const fill = (pts: Pt[], color: Rgb): void => {
+    ctx.fillStyle = rgba(color, alpha);
+    ctx.beginPath();
+    smoothPath(ctx, pts);
+    ctx.fill();
+  };
   switch (kind) {
     case 'split': {
-      // The back painted in the second colour down to a wavy line.
+      // The back painted in the second colour down to a torn line.
+      const n = 16;
       const pts: Pt[] = [];
-      const n = 10;
       for (let i = 0; i <= n; i++) {
         const x = x0 - W * 0.05 + ((x1 - x0 + W * 0.1) * i) / n;
-        pts.push({ x, y: H / 2 + d.depth * W * (-0.05 + 0.12 * noise1(seed, i * 0.7)) });
+        const tear = 0.2 * noise1(seed, i * 0.45) + 0.1 * noise1(seed + 3, i * 1.6);
+        pts.push({ x, y: mid(Math.min(x, W)) + d.depth * W * (-0.04 + tear), sharp: r.chance(0.25) });
       }
-      pts.push({ x: x1 + W * 0.05, y: top - W * 0.1 }, { x: x0 - W * 0.05, y: top - W * 0.1 });
-      layeredFill(ctx, pts, col, seed + 1, { passes: 3, alpha, spread: W * 0.006 });
+      pts.push({ x: x1 + W * 0.05, y: 0 }, { x: x0 - W * 0.05, y: 0 });
+      fill(pts, col);
       break;
     }
     case 'stripes':
     case 'chevrons': {
       const n = d.patternCount;
       for (let i = 0; i < n; i++) {
-        const cx = x0 + (x1 - x0) * (0.12 + (0.7 * (i + 0.5)) / n) + r.wobble() * W * 0.012;
-        const bw = W * r.range(0.018, 0.035);
-        const lean = r.wobble() * W * 0.02;
-        const left: Pt[] = [];
-        const right: Pt[] = [];
-        for (let k = 0; k <= 6; k++) {
-          const t = k / 6;
-          const y = top + (bottom - top) * t;
-          const v = kind === 'chevrons' ? Math.abs(t - 0.5) * W * 0.06 : 0;
-          const wob = noise1(seed + i, k * 0.8) * W * 0.008;
-          left.push({ x: cx + lean * t - v + wob - bw / 2, y });
-          right.push({ x: cx + lean * t - v + wob + bw / 2, y });
+        const cx = x0 + (x1 - x0) * (0.1 + (0.72 * (i + 0.5)) / n) + r.wobble() * W * 0.02;
+        const reach = d.depth * W * 0.8;
+        // Some stripes stop short, as if the brush was lifted.
+        const from = -reach * r.range(0.6, 1);
+        const to = reach * (r.chance(0.3) ? r.range(0, 0.4) : 1);
+        const lean = r.wobble() * W * 0.05;
+        const line: Pt[] = [];
+        for (let k = 0; k <= 9; k++) {
+          const t = k / 9;
+          const v = kind === 'chevrons' ? (Math.abs(t - 0.5) * 0.09 - 0.02) * W : 0;
+          // Chevrons wriggle; stripes wander.
+          const wob = noise1(seed + i, k * (kind === 'chevrons' ? 1.3 : 0.6)) * W * (kind === 'chevrons' ? 0.014 : 0.012);
+          line.push({ x: cx + lean * (t - 0.5) - v + wob, y: mid(Math.max(x0, Math.min(W * 0.97, cx))) + from + (to - from) * t });
         }
-        layeredFill(ctx, [...left, ...right.reverse()], i % 2 && kind === 'stripes' ? c(d.accent) : col, seed + 10 + i, { passes: 3, alpha, spread: W * 0.004 });
+        const w = W * r.range(0.005, kind === 'chevrons' ? 0.013 : 0.024);
+        fill(ribbon(line, (k) => w * (1 + 0.6 * noise1(seed + 40 + i, k * 0.8))), kind === 'stripes' && r.chance(0.4) ? c(d.accent) : col);
       }
       break;
     }
     case 'dots': {
       const n = d.patternCount * 3;
       for (let i = 0; i < n; i++) {
-        const x = x0 + (x1 - x0) * r.range(0.05, 0.85);
-        const y = H / 2 + r.wobble() * d.depth * W * 0.4;
-        const s = W * r.range(0.012, 0.026);
-        layeredFill(ctx, blob(x, y, s, s * r.range(0.8, 1.1), seed + 30 + i, 0.3, 8), r.chance(0.7) ? col : c(d.accent), seed + 60 + i, { passes: 2, alpha: alpha + 0.1, spread: s * 0.12 });
+        const x = x0 + (x1 - x0) * r.range(0.05, 0.82);
+        const s = W * (r.chance(0.2) ? r.range(0.025, 0.045) : r.range(0.006, 0.02));
+        fill(blob(x, mid(x) + r.wobble() * d.depth * W * 0.42, s * r.range(0.9, 1.6), s * r.range(0.6, 1), seed + 30 + i, 0.6, 8, r.wobble()), r.chance(0.7) ? col : c(d.accent));
       }
       break;
     }
     case 'blotches': {
-      const n = Math.max(2, Math.round(d.patternCount / 2));
+      const n = Math.max(2, Math.round(d.patternCount / 1.6));
       for (let i = 0; i < n; i++) {
-        const x = x0 + (x1 - x0) * r.range(0.1, 0.8);
-        const y = H / 2 + r.wobble() * d.depth * W * 0.3;
-        const s = W * r.range(0.05, 0.1);
-        layeredFill(ctx, blob(x, y, s * 1.3, s, seed + 70 + i, 0.45, 10, r.wobble()), i === 0 ? c(d.accent) : col, seed + 80 + i, { passes: 3, alpha, spread: s * 0.08 });
+        const x = x0 + (x1 - x0) * r.range(0.08, 0.8);
+        const s = W * r.range(0.035, 0.1);
+        const pts = blob(x, mid(x) + r.wobble() * d.depth * W * 0.4, s * r.range(1.1, 2), s * r.range(0.5, 1), seed + 70 + i, 0.75, 12, r.wobble() * 0.6);
+        fill(pts.map((q) => (r.chance(0.25) ? { ...q, sharp: true } : q)), i === 0 ? c(d.accent) : col);
       }
       break;
     }
     case 'band': {
-      const top2: Pt[] = [];
-      const bot2: Pt[] = [];
-      const thick = d.depth * W * 0.14;
-      for (let k = 0; k <= 10; k++) {
-        const x = x0 - W * 0.02 + ((x1 - x0) * k) / 10;
-        const y = H / 2 - d.depth * W * 0.05 + noise1(seed, k * 0.6) * thick * 0.6;
-        top2.push({ x, y: y - thick });
-        bot2.push({ x, y: y + thick });
+      const thick = d.depth * W * r.range(0.07, 0.16);
+      const line: Pt[] = [];
+      for (let k = 0; k <= 12; k++) {
+        const x = x0 - W * 0.02 + ((x1 - x0) * k) / 12;
+        line.push({ x, y: mid(Math.max(x0, x)) + d.depth * W * (-0.05 + 0.13 * noise1(seed, k * 0.5)) });
       }
-      layeredFill(ctx, [...top2, ...bot2.reverse()], col, seed + 90, { passes: 3, alpha, spread: W * 0.005 });
+      fill(ribbon(line, (k) => thick * (1 + 0.65 * noise1(seed + 5, k * 0.7))), col);
       break;
     }
   }
@@ -445,9 +543,10 @@ export interface Spine {
 
 /**
  * Draw a baked fish so it follows a bent spine. The texture is cut into one slice per spine segment;
- * each slice is placed along its segment. Slices overlap a little so no seams show.
+ * each slice is placed along its segment. Slices overlap a little so no seams show. `thick` makes
+ * the fish deeper (or thinner) without changing its length.
  */
-export function drawBent(ctx: CanvasRenderingContext2D, tex: Texture, spine: Spine, alpha = 1, subdivide = 3): void {
+export function drawBent(ctx: CanvasRenderingContext2D, tex: Texture, spine: Spine, alpha = 1, subdivide = 3, thick = 1): void {
   const pts = subdivide > 1 ? smoothSpine(spine.pts, subdivide) : spine.pts;
   const n = pts.length;
   if (n < 2 || alpha <= 0.01) return;
@@ -461,7 +560,16 @@ export function drawBent(ctx: CanvasRenderingContext2D, tex: Texture, spine: Spi
   if (total <= 0) return;
   const k = total / tex.w; // world units per texture unit
   const res = tex.res;
-  const overlap = 2;
+  // Where the spine turns sharply, slices overlap more so the outside of the bend does not open up.
+  const dir = (j: number): number => {
+    const a = pts[Math.max(0, Math.min(n - 2, j))] as Pt;
+    const b = pts[Math.max(0, Math.min(n - 2, j)) + 1] as Pt;
+    return Math.atan2(a.y - b.y, a.x - b.x);
+  };
+  const turn = (j: number): number => {
+    const t = Math.abs(dir(j) - dir(j - 1)) % (Math.PI * 2);
+    return Math.min(0.5, t > Math.PI ? Math.PI * 2 - t : t);
+  };
   ctx.save();
   ctx.globalAlpha *= alpha;
   for (let j = 0; j < n - 1; j++) {
@@ -472,12 +580,12 @@ export function drawBent(ctx: CanvasRenderingContext2D, tex: Texture, spine: Spi
     const xa = tex.w * (1 - (cum[j] as number) / total);
     const xb = tex.w * (1 - (cum[j + 1] as number) / total);
     const sw = xa - xb;
-    const sx0 = Math.max(0, xb - overlap);
-    const sx1 = Math.min(tex.w, xa + overlap);
+    const sx0 = Math.max(0, xb - Math.max(2, turn(j + 1) * tex.h * 0.28));
+    const sx1 = Math.min(tex.w, xa + Math.max(2, turn(j) * tex.h * 0.28));
     ctx.save();
     ctx.translate(b.x, b.y);
     ctx.rotate(Math.atan2(a.y - b.y, a.x - b.x));
-    ctx.scale(seg / sw, spine.facing * k);
+    ctx.scale(seg / sw, spine.facing * k * thick);
     ctx.drawImage(tex.canvas, sx0 * res, 0, (sx1 - sx0) * res, tex.h * res, sx0 - xb, -tex.h / 2, sx1 - sx0, tex.h);
     ctx.restore();
   }
@@ -555,10 +663,10 @@ export function paintKelp(seed: number, height = 360): Texture {
     const ang = side > 0 ? r.range(-1.0, -0.3) : Math.PI + r.range(0.3, 1.0);
     const lx = p.x + Math.cos(ang) * len * 0.55;
     const ly = p.y + Math.sin(ang) * len * 0.55;
-    layeredFill(ctx, blob(lx, ly, len * 0.55, len * r.range(0.16, 0.28), seed + 40 + i, 0.3, 10, ang), i % 2 ? col2 : col, seed + 60 + i, { passes: 3, alpha: 0.45, spread: W * 0.01 });
+    enamel(ctx, blob(lx, ly, len * 0.55, len * r.range(0.16, 0.28), seed + 40 + i, 0.4, 11, ang), i % 2 ? col2 : col, seed + 60 + i, W);
   }
-  layeredFill(ctx, [...left, ...right.reverse()], mix(col, [...PAINT.ink] as Rgb, 0.15), seed + 1, { passes: 3, alpha: 0.55, spread: W * 0.008 });
-  applyGrain(ctx, W, height, 0.6);
+  enamel(ctx, [...left, ...right.reverse()], richShade(col, 0.15), seed + 1, W);
+  applyGrain(ctx, W, height, 0.07);
   return tex;
 }
 
@@ -575,7 +683,7 @@ export function paintCoral(seed: number, size = 240): Texture {
     const mx = (x + ex) / 2 + r.wobble() * len * 0.15;
     const my = (y + ey) / 2;
     for (let k = 0; k < 3; k++) {
-      ctx.strokeStyle = rgba(vary(col, r, 0.12), 0.45);
+      ctx.strokeStyle = rgba(k === 0 ? col : vary(col, r, 0.06), k === 0 ? 1 : 0.6);
       ctx.lineWidth = w * r.range(0.85, 1.1);
       ctx.beginPath();
       ctx.moveTo(x + r.wobble() * w * 0.1, y);
@@ -592,10 +700,15 @@ export function paintCoral(seed: number, size = 240): Texture {
   branch(size / 2, size, size * 0.3, -Math.PI / 2 + r.wobble() * 0.2, size * 0.09, 3);
   // Rounded, blobby tips with spots.
   for (const [i, t] of tips.entries()) {
-    layeredFill(ctx, blob(t.x, t.y, size * 0.035, size * 0.035, seed + i, 0.25, 7), col, seed + 100 + i, { passes: 2, alpha: 0.6, spread: 1 });
-    if (r.chance(0.6)) layeredFill(ctx, blob(t.x, t.y, size * 0.015, size * 0.015, seed + 300 + i, 0.3, 6), spot, seed + 200 + i, { passes: 2, alpha: 0.6, spread: 0.5 });
+    layeredFill(ctx, blob(t.x, t.y, size * 0.035, size * 0.035, seed + i, 0.25, 7), col, seed + 100 + i, { passes: 2, alpha: 1, spread: 1, shift: 0.05 });
+    if (r.chance(0.6)) layeredFill(ctx, blob(t.x, t.y, size * 0.015, size * 0.015, seed + 300 + i, 0.3, 6), spot, seed + 200 + i, { passes: 2, alpha: 1, spread: 0.5, shift: 0.05 });
+    // A wet dot of light on the tip.
+    ctx.fillStyle = 'rgba(255, 253, 244, 0.85)';
+    ctx.beginPath();
+    smoothPath(ctx, blob(t.x - size * 0.012, t.y - size * 0.014, size * 0.009, size * 0.006, seed + 400 + i, 0.3, 6));
+    ctx.fill();
   }
-  applyGrain(ctx, size, size, 0.6);
+  applyGrain(ctx, size, size, 0.07);
   return tex;
 }
 
@@ -606,7 +719,7 @@ export function paintBackdrop(w: number, h: number, seed: number): Texture {
   const navy: Rgb = [...PAINT.navy] as Rgb;
   ctx.fillStyle = rgba(navy, 1);
   ctx.fillRect(0, 0, w, h);
-  const tints: Rgb[] = [[...PAINT.teal] as Rgb, [...PAINT.cobalt] as Rgb, [...PAINT.ink] as Rgb, [...PAINT.slate] as Rgb];
+  const tints: Rgb[] = [[...PAINT.teal] as Rgb, [...PAINT.cobalt] as Rgb, [...PAINT.ink] as Rgb, [...PAINT.cobalt] as Rgb];
   for (let i = 0; i < 46; i++) {
     const s = Math.max(w, h) * r.range(0.08, 0.3);
     layeredFill(ctx, blob(r.float() * w, r.float() * h, s * r.range(1, 2), s * r.range(0.4, 0.8), seed + i, 0.4, 10, r.wobble() * 0.3), mix(navy, r.pick(tints), r.range(0.1, 0.35)), seed + 100 + i, {
@@ -627,6 +740,6 @@ export function paintBackdrop(w: number, h: number, seed: number): Texture {
     ctx.quadraticCurveTo(x + len / 2, y + r.wobble() * 20, x + len, y + r.wobble() * 10);
     ctx.stroke();
   }
-  applyGrain(ctx, w, h, 0.22);
+  applyGrain(ctx, w, h, 0.05);
   return tex;
 }

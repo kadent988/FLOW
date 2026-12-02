@@ -5,6 +5,11 @@
  * the species varies it slightly with its own seed, like a real school. Locking a species = keeping
  * its seed.
  *
+ * Shapes are drawn "by hand": the back and the belly are two separate wandering lines, each tail lobe
+ * and each fin is made on its own, edges carry knife slips, and nothing is mirrored or perfectly
+ * smooth. The big, recognisable bumps come from the species seed, only the small ones from the
+ * individual.
+ *
  * Geometry is in "fish units": x runs from 0 (tail tip) to 1 (snout), y is a fraction of the length
  * with negative = the fish's back.
  */
@@ -12,12 +17,39 @@ import { PAINT, BRIGHTS, DARKS, mix, type PaintName, type Rgb } from './Palette.
 import { Rng, mixSeed, noise1 } from './Random.js';
 
 export type FishRole = 'player' | 'prey' | 'predator';
-export type TailShape = 'fork' | 'fan' | 'lunate' | 'round';
+export type TailShape = 'fork' | 'fan' | 'lunate' | 'round' | 'rag';
 export type PatternKind = 'none' | 'split' | 'stripes' | 'chevrons' | 'dots' | 'blotches' | 'band';
 
 export interface Pt {
   x: number;
   y: number;
+  /** A hard corner, as a palette knife leaves; other points are rounded over. */
+  sharp?: boolean;
+}
+
+/** One fin growing out of the back (side -1) or the belly (+1). */
+export interface FinShape {
+  side: -1 | 1;
+  /** Where it starts (nearer the tail) and ends along the body. */
+  x0: number;
+  x1: number;
+  /** Heights along the fin from x0 to x1 (fractions of the fish length); uneven on purpose. */
+  heights: number[];
+  /** How far the fin's edge leans back toward the tail. */
+  lean: number;
+  sharp: boolean;
+}
+
+/** Half of a tail fin. The two halves are made separately, so they never match. */
+export interface TailLobe {
+  /** Tip position: 0 = the very end of the fish, 1 = at the tail stalk. */
+  tip: number;
+  /** Height of the tip above or below the middle. */
+  span: number;
+  /** How much the front edge bulges. */
+  bulge: number;
+  /** Uneven trailing edge, from the tip toward the middle. */
+  ragged: number[];
 }
 
 export interface FishDesign {
@@ -26,41 +58,56 @@ export interface FishDesign {
   seed: number;
   /** Seed for the small, per-individual things: wobble of edges, where stripes/dots land. */
   detailSeed: number;
+  /** Seed for the species' own big irregularities (the same for every individual). */
+  shapeSeed: number;
   /** Full body height at its deepest, as a fraction of the length. */
   depth: number;
   /** Where the body is deepest (0 tail .. 1 snout). */
   peak: number;
   /** 0 = blunt, rounded head; 1 = sharp snout. */
   snout: number;
-  /** How much deeper the back is than the belly (1 = symmetric). */
+  /** How much deeper the back is than the belly (1 = the same). */
   backBias: number;
   /** Tail stalk height. */
   stalk: number;
   tail: TailShape;
   /** How much of the length the tail fin takes. */
   tailLen: number;
-  /** Tail fin height (half). */
-  tailSpan: number;
-  /** Dorsal fin: start and end along the back, height. */
-  dorsal: [number, number, number];
-  /** Fin under the belly near the tail (anal fin). */
-  anal: [number, number, number];
+  /** Upper and lower half of the tail fin. */
+  lobes: [TailLobe, TailLobe];
+  /** Where the tail's trailing edge meets the middle (0 end of the fish .. 1 stalk), and how far off centre. */
+  notch: [number, number];
+  /** Swelling of the back and the belly line at evenly spaced places from tail to snout (1 = the plain curve). */
+  back: number[];
+  belly: number[];
+  /** The whole fish sags or arches by this much in the middle. */
+  bow: number;
+  fins: FinShape[];
   pectoral: number;
+  /** Angle of the side fin (radians, 0 = straight back). */
+  pectoralAngle: number;
+  /** Length of the mouth slit, and how far the lower jaw falls short of the upper (negative = juts out). */
+  jaw: number;
+  underbite: number;
+  /** How wide the mouth is open: half the gap at the lips. */
+  gape: number;
   /** How hand-made (irregular) the edges are. */
   wobble: number;
   base: Rgb;
   second: Rgb;
   accent: Rgb;
   fin: Rgb;
+  /** Colour of a loose patch along the belly, or null for none. */
+  bellyColor: Rgb | null;
   pattern: PatternKind;
   patternCount: number;
-  /** Size of the eye as a fraction of the length. */
+  /** Radius of the eye as a fraction of the length. */
   eye: number;
-  /** Visible brush strokes inside the body, 0..1. */
+  /** How much loose paint is pulled through the body, 0..1. */
   strokes: number;
 }
 
-const TAILS: readonly TailShape[] = ['fork', 'fan', 'lunate', 'round'];
+const TAILS: readonly TailShape[] = ['fork', 'fan', 'lunate', 'round', 'rag'];
 const PATTERNS: readonly PatternKind[] = ['none', 'split', 'stripes', 'chevrons', 'dots', 'blotches', 'band'];
 
 function paint(name: PaintName): Rgb {
@@ -76,36 +123,100 @@ export function designSpecies(seed: number, role: FishRole): FishDesign {
   while (secondName === baseName) secondName = r.pick(BRIGHTS);
   const accentName = predator ? r.pick<PaintName>(['red', 'vermilion', 'cream', 'yellow']) : r.pick(BRIGHTS);
   const finName = r.chance(0.5) ? secondName : r.pick(BRIGHTS);
-  const depth = predator ? r.range(0.13, 0.2) : role === 'prey' ? r.range(0.22, 0.4) : r.range(0.2, 0.3);
-  const tail: TailShape = predator ? r.pick<TailShape>(['lunate', 'fork']) : r.pick(TAILS);
-  const tailLen = r.range(0.16, 0.24);
+  const pattern = predator ? r.pick<PatternKind>(['none', 'band', 'blotches', 'split']) : r.pick(PATTERNS);
+  const patternCount = r.int(3, 7);
+  const strokes = r.range(0.3, 1);
+
+  // Shapes come from their own generator, so changing them never changes a seed's colours.
+  const shapeSeed = mixSeed(seed, 401, role === 'player' ? 1 : role === 'prey' ? 2 : 3);
+  const q = new Rng(shapeSeed);
+  const depth = predator ? q.range(0.12, 0.2) : role === 'prey' ? (q.chance(0.35) ? q.range(0.1, 0.2) : q.range(0.22, 0.48)) : q.range(0.18, 0.3);
+  const tail: TailShape = predator ? q.pick<TailShape>(['lunate', 'fork']) : q.pick(TAILS);
+  const tailLen = q.range(0.13, 0.26);
+  const span = q.range(0.09, 0.16) * (predator ? 1.3 : 0.8 + depth);
   return {
     role,
     seed,
     detailSeed: mixSeed(seed, 7),
+    shapeSeed,
     depth,
-    peak: r.range(0.5, 0.7),
-    snout: predator ? r.range(0.75, 1) : r.range(0, 0.6),
-    backBias: r.range(1, 1.25),
-    stalk: depth * r.range(0.22, 0.38),
+    peak: q.range(0.42, 0.74),
+    snout: predator ? q.range(0.78, 1) : q.range(0, 0.6),
+    backBias: q.range(0.85, 1.3),
+    stalk: depth * q.range(0.16, 0.42),
     tail,
     tailLen,
-    tailSpan: r.range(0.11, 0.18) * (predator ? 1.2 : 1),
-    dorsal: predator
-      ? [r.range(0.45, 0.55), r.range(0.6, 0.68), r.range(0.1, 0.16)]
-      : [r.range(0.3, 0.45), r.range(0.55, 0.75), r.range(0.05, 0.12)],
-    anal: [r.range(0.28, 0.34), r.range(0.4, 0.5), r.range(0.03, 0.08)],
-    pectoral: r.range(0.06, 0.1),
-    wobble: r.range(0.015, 0.045),
+    lobes: [makeLobe(q, tail, span), makeLobe(q, tail, span)],
+    notch: [tail === 'fork' ? q.range(0.4, 0.65) : tail === 'lunate' ? q.range(0.55, 0.75) : q.range(0, 0.18), q.wobble() * span * 0.4],
+    back: swelling(q, predator ? 0.14 : 0.26),
+    belly: swelling(q, predator ? 0.14 : 0.3),
+    bow: q.wobble() * 0.05,
+    fins: makeFins(q, role, tailLen),
+    pectoral: q.range(0.05, 0.12),
+    pectoralAngle: q.range(-1.1, 0.1),
+    jaw: predator ? q.range(0.12, 0.17) : q.range(0.02, 0.05),
+    underbite: predator ? q.range(0.01, 0.04) : q.range(-0.012, 0.02),
+    gape: predator ? 0.012 : q.range(0.004, 0.009),
+    wobble: q.range(0.02, 0.05),
     base: paint(baseName),
     second: paint(secondName),
     accent: paint(accentName),
     fin: paint(finName),
-    pattern: predator ? r.pick<PatternKind>(['none', 'band', 'blotches', 'split']) : r.pick(PATTERNS),
-    patternCount: r.int(3, 7),
-    eye: r.range(0.025, 0.04),
-    strokes: r.range(0.3, 1),
+    bellyColor: predator ? (q.chance(0.5) ? paint('cream') : null) : q.chance(0.6) ? paint(q.pick(BRIGHTS)) : null,
+    pattern,
+    patternCount,
+    // Tiny dots, as in the reference painting. Predators keep a readable white-and-red eye.
+    eye: predator ? q.range(0.02, 0.026) : q.range(0.0085, 0.0125),
+    strokes,
   };
+}
+
+/** Seven swellings from tail to snout; one is pushed further to give a hump, a dip or a paunch. */
+function swelling(q: Rng, amount: number): number[] {
+  const out = Array.from({ length: 7 }, () => 1 + q.wobble() * amount);
+  const k = q.int(1, 5);
+  out[k] = (out[k] as number) + (q.chance(0.65) ? 1 : -0.7) * amount * q.range(0.4, 1);
+  out[0] = 1;
+  return out;
+}
+
+const TIP_RANGE: Record<TailShape, [number, number]> = { fork: [0, 0.15], lunate: [0, 0.12], fan: [0.1, 0.45], round: [0.3, 0.6], rag: [0.02, 0.35] };
+
+function makeLobe(q: Rng, kind: TailShape, span: number): TailLobe {
+  const rough = kind === 'rag' ? 0.3 : kind === 'fan' ? 0.16 : 0.08;
+  const [a, b] = TIP_RANGE[kind];
+  return {
+    tip: q.range(a, b),
+    span: span * q.range(0.7, 1.3),
+    bulge: q.range(-0.15, 0.3),
+    ragged: Array.from({ length: q.int(1, 3) }, () => q.wobble() * rough),
+  };
+}
+
+function makeFins(q: Rng, role: FishRole, tailLen: number): FinShape[] {
+  const heights = (n: number, h: number): number[] => Array.from({ length: n }, () => h * q.range(0.45, 1.15));
+  const fins: FinShape[] = [];
+  if (role === 'predator') {
+    // One tall blade: the silhouette that says danger. No prey ever has it.
+    const x0 = q.range(0.44, 0.54);
+    fins.push({ side: -1, x0, x1: x0 + q.range(0.12, 0.17), heights: [q.range(0.13, 0.18), q.range(0.05, 0.08)], lean: q.range(0.03, 0.06), sharp: true });
+    fins.push({ side: -1, x0: tailLen + 0.06, x1: tailLen + 0.12, heights: [q.range(0.02, 0.04)], lean: 0.02, sharp: true });
+  } else {
+    const style = q.int(0, 4);
+    // 0: a long uneven sail; 1: a small flag; 2: two separate dabs; 3: a ragged crest; 4: a bare back.
+    if (style === 0) fins.push({ side: -1, x0: q.range(0.3, 0.42), x1: q.range(0.65, 0.82), heights: heights(q.int(3, 6), q.range(0.04, 0.09)), lean: q.range(0, 0.04), sharp: false });
+    else if (style === 1) fins.push({ side: -1, x0: q.range(0.42, 0.55), x1: q.range(0.6, 0.7), heights: [q.range(0.06, 0.1), q.range(0.02, 0.05)], lean: q.range(0.02, 0.06), sharp: q.chance(0.5) });
+    else if (style === 2) {
+      fins.push({ side: -1, x0: q.range(0.28, 0.36), x1: q.range(0.42, 0.48), heights: heights(2, 0.05), lean: 0.03, sharp: false });
+      fins.push({ side: -1, x0: q.range(0.54, 0.6), x1: q.range(0.68, 0.78), heights: heights(q.int(2, 3), 0.07), lean: 0.03, sharp: q.chance(0.5) });
+    } else if (style === 3) fins.push({ side: -1, x0: q.range(0.35, 0.45), x1: q.range(0.7, 0.8), heights: heights(q.int(4, 7), 0.05), lean: 0.01, sharp: true });
+  }
+  const below = role === 'predator' ? 1 : q.int(0, 2);
+  for (let i = 0; i < below; i++) {
+    const x0 = i === 0 ? q.range(0.27, 0.38) : q.range(0.52, 0.62);
+    fins.push({ side: 1, x0, x1: x0 + q.range(0.06, 0.16), heights: heights(q.int(1, 3), q.range(0.03, 0.07)), lean: q.range(0.01, 0.05), sharp: q.chance(0.4) });
+  }
+  return fins;
 }
 
 /**
@@ -117,24 +228,35 @@ export function individual(d: FishDesign, seed: number, amount = 1): FishDesign 
   const v = (x: number, frac: number): number => x * (1 + r.wobble() * frac * amount);
   const shift = (c: Rgb): Rgb => {
     const toward = r.chance(0.5) ? ([255, 255, 255] as Rgb) : ([0, 0, 0] as Rgb);
-    return mix(c, toward, Math.abs(r.wobble()) * 0.12 * amount);
+    return mix(c, toward, Math.abs(r.wobble()) * 0.08 * amount);
   };
+  const lobe = (l: TailLobe): TailLobe => ({ ...l, span: v(l.span, 0.12), ragged: l.ragged.map((x) => v(x, 0.5)) });
   return {
     ...d,
     detailSeed: amount === 0 ? d.detailSeed : mixSeed(d.detailSeed, seed),
     depth: v(d.depth, 0.08),
-    peak: Math.min(0.75, Math.max(0.45, d.peak + r.wobble() * 0.03 * amount)),
+    peak: Math.min(0.76, Math.max(0.4, d.peak + r.wobble() * 0.03 * amount)),
     stalk: v(d.stalk, 0.08),
-    tailSpan: v(d.tailSpan, 0.1),
-    dorsal: [d.dorsal[0], d.dorsal[1], v(d.dorsal[2], 0.15)],
-    anal: [d.anal[0], d.anal[1], v(d.anal[2], 0.15)],
+    lobes: [lobe(d.lobes[0]), lobe(d.lobes[1])],
+    back: d.back.map((x) => v(x, 0.05)),
+    belly: d.belly.map((x) => v(x, 0.05)),
+    bow: d.bow + r.wobble() * 0.012 * amount,
+    fins: d.fins.map((f) => ({ ...f, heights: f.heights.map((h) => v(h, 0.2)) })),
     base: shift(d.base),
     second: shift(d.second),
     patternCount: Math.max(2, d.patternCount + (amount > 0 && r.chance(0.3) ? (r.chance(0.5) ? 1 : -1) : 0)),
   };
 }
 
-/** Half the body height at x (0 at the snout), before wobble. */
+/**
+ * The same fish about to strike: mouth wide open and fins raised. Danger has to read from the
+ * silhouette alone, so this changes the outline and none of the colours.
+ */
+export function striking(d: FishDesign): FishDesign {
+  return { ...d, gape: 0.07, fins: d.fins.map((f) => ({ ...f, heights: f.heights.map((h) => h * (f.side < 0 ? 1.35 : 1.2)) })) };
+}
+
+/** Half the body height at x (0 at the snout), before any bumps. */
 export function halfDepth(d: FishDesign, x: number): number {
   const tb = d.tailLen;
   if (x <= tb) return d.stalk / 2;
@@ -146,80 +268,142 @@ export function halfDepth(d: FishDesign, x: number): number {
     return s + (H - s) * Math.pow(Math.sin((t * Math.PI) / 2), 1.2);
   }
   const t = (x - d.peak) / (1 - d.peak);
-  const k = 3 - 1.7 * d.snout; // blunt head = high power (stays deep), sharp snout = tapers early
+  const k = 2.4 - 1.1 * d.snout; // blunt head = high power (stays deep), sharp snout = tapers early
   return H * Math.sqrt(Math.max(0, 1 - Math.pow(t, k)));
 }
 
-/** The body outline (top from tail to snout, then belly back), with hand-made wobble. */
-export function bodyOutline(d: FishDesign, n = 26): Pt[] {
-  const top: Pt[] = [];
-  const bottom: Pt[] = [];
-  const tb = d.tailLen;
-  for (let i = 0; i <= n; i++) {
-    const x = tb + ((1 - tb) * i) / n;
-    const h = halfDepth(d, x);
-    const wTop = 1 + d.wobble * 4 * noise1(d.detailSeed, x * 7);
-    const wBot = 1 + d.wobble * 4 * noise1(d.detailSeed + 1, x * 7);
-    top.push({ x, y: -h * d.backBias * wTop });
-    bottom.push({ x, y: (h / d.backBias) * 1.05 * wBot });
-  }
-  return [...top, ...bottom.reverse().slice(1, -1)];
+/** Smoothly read a list of evenly spaced values at u (0..1). */
+function swell(list: number[], u: number): number {
+  const f = Math.max(0, Math.min(1, u)) * (list.length - 1);
+  const i = Math.min(list.length - 2, Math.floor(f));
+  const t = f - i;
+  const k = t * t * (3 - 2 * t);
+  return (list[i] as number) * (1 - k) + (list[i + 1] as number) * k;
 }
 
-/** The tail fin, attached at the tail stalk. */
+/** Height of the back (side -1) or belly (+1) line at x. The two are never mirror images. */
+export function edgeY(d: FishDesign, x: number, side: -1 | 1): number {
+  const u = Math.max(0, Math.min(1, (x - d.tailLen) / (1 - d.tailLen)));
+  const own = swell(side < 0 ? d.back : d.belly, u) * (side < 0 ? d.backBias : 1 / d.backBias);
+  // Big bumps belong to the species, small ones to the individual, the finest to the knife.
+  const bumps = 1 + d.wobble * (2.2 * noise1(d.shapeSeed + side, u * 5) + 1.5 * noise1(d.detailSeed + side, u * 11) + 0.9 * noise1(d.detailSeed + 5 + side, u * 27));
+  const middle = d.bow * Math.sin(Math.PI * u);
+  // The jaws swing open around the corner of the mouth.
+  const jaw = Math.max(0, (x - (1 - d.jaw)) / d.jaw);
+  return middle + side * (halfDepth(d, x) * own * bumps + d.gape * jaw);
+}
+
+function mouthCorner(d: FishDesign): Pt {
+  const x = 1 - d.jaw;
+  return { x, y: edgeY(d, x, -1) * 0.45 + edgeY(d, x, 1) * 0.55, sharp: true };
+}
+
+/** Where each jaw ends. */
+function lip(d: FishDesign, side: -1 | 1): Pt {
+  const x = Math.min(1, side < 0 ? 1 + d.underbite : 1 - d.underbite);
+  return { x, y: edgeY(d, x, side), sharp: true };
+}
+
+/** The body outline: along the back to the snout, into the mouth and out again, and back along the belly. */
+export function bodyOutline(d: FishDesign, n = 34): Pt[] {
+  const r = new Rng(mixSeed(d.detailSeed, 61));
+  const line = (side: -1 | 1): Pt[] => {
+    const end = lip(d, side).x - 0.006;
+    const out: Pt[] = [];
+    for (let i = 0; i < n; i++) {
+      // Uneven spacing: strokes of different lengths.
+      const t = Math.min(1, Math.max(0, (i + (i > 0 ? r.wobble() * 0.35 : 0)) / (n - 1)));
+      const x = d.tailLen + (end - d.tailLen) * t;
+      // Now and then the knife slips and leaves a small corner.
+      const slip = i > 2 && i < n - 5 && r.chance(0.09);
+      out.push(slip ? { x, y: edgeY(d, x, side) + side * d.depth * r.range(-0.05, 0.035), sharp: true } : { x, y: edgeY(d, x, side) });
+    }
+    return out;
+  };
+  return [...line(-1), lip(d, -1), mouthCorner(d), lip(d, 1), ...line(1).reverse()];
+}
+
+/** Teeth along both jaws: uneven points. Only for fish with a real mouth. */
+export function teeth(d: FishDesign): Pt[][] {
+  if (d.jaw < 0.1) return [];
+  const r = new Rng(mixSeed(d.shapeSeed, 71));
+  const out: Pt[][] = [];
+  const c = mouthCorner(d);
+  for (const side of [-1, 1] as const) {
+    const l = lip(d, side);
+    const at = (k: number): Pt => ({ x: c.x + (l.x - c.x) * k, y: c.y + (l.y - c.y) * k });
+    for (let i = 0; i < 5; i++) {
+      const t = (i + r.range(0.8, 1.3)) / 6.3;
+      const w = r.range(0.05, 0.085);
+      const a = at(t - w);
+      const b = at(Math.min(1, t + w));
+      const len = Math.min(0.022, 0.003 + d.gape * r.range(0.25, 0.5));
+      out.push([{ ...a, sharp: true }, { x: (a.x + b.x) / 2 - 0.003, y: (a.y + b.y) / 2 - side * len, sharp: true }, { ...b, sharp: true }]);
+    }
+  }
+  return out;
+}
+
+/** The tail fin, attached at the tail stalk: two different lobes and a ragged trailing edge. */
 export function tailOutline(d: FishDesign): Pt[] {
-  const tb = d.tailLen + 0.02; // overlaps the body a little
-  const s = d.stalk / 2;
-  const h = d.tailSpan;
-  switch (d.tail) {
-    case 'fork':
-      return [{ x: tb, y: -s }, { x: 0.02, y: -h }, { x: 0, y: -h * 1.02 }, { x: tb * 0.5, y: 0 }, { x: 0, y: h * 1.02 }, { x: 0.02, y: h }, { x: tb, y: s }];
-    case 'lunate':
-      return [{ x: tb, y: -s }, { x: tb * 0.35, y: -h * 0.6 }, { x: 0, y: -h * 1.15 }, { x: tb * 0.6, y: 0 }, { x: 0, y: h * 1.15 }, { x: tb * 0.35, y: h * 0.6 }, { x: tb, y: s }];
-    case 'fan':
-      return [{ x: tb, y: -s }, { x: tb * 0.3, y: -h }, { x: 0, y: -h * 0.6 }, { x: 0, y: h * 0.6 }, { x: tb * 0.3, y: h }, { x: tb, y: s }];
-    default:
-      return [{ x: tb, y: -s }, { x: tb * 0.45, y: -h * 0.9 }, { x: 0.01, y: -h * 0.35 }, { x: 0.01, y: h * 0.35 }, { x: tb * 0.45, y: h * 0.9 }, { x: tb, y: s }];
-  }
+  const root = d.tailLen + 0.035; // overlaps the body a little
+  const hard = d.tail === 'fork' || d.tail === 'lunate' || d.tail === 'rag';
+  const notch: Pt = { x: root * d.notch[0], y: d.notch[1], sharp: hard };
+  const lobe = (l: TailLobe, side: -1 | 1): Pt[] => {
+    const tip: Pt = { x: root * l.tip, y: side * l.span, sharp: hard };
+    const pts: Pt[] = [{ x: root, y: edgeY(d, root, side) * 0.85 }, { x: root * 0.55 + tip.x * 0.45, y: side * l.span * (0.4 + l.bulge) }, tip];
+    l.ragged.forEach((k, i) => {
+      const t = (i + 1) / (l.ragged.length + 1);
+      const x = tip.x + (notch.x - tip.x) * t + k * root;
+      pts.push({ x: Math.max(0, Math.min(root * 0.85, x)), y: tip.y + (notch.y - tip.y) * t, sharp: d.tail === 'rag' });
+    });
+    return pts;
+  };
+  return [...lobe(d.lobes[0], -1), notch, ...lobe(d.lobes[1], 1).reverse()];
 }
 
-/** A fin rising from the body edge between x0 and x1 (side -1 = back, +1 = belly). */
-export function edgeFin(d: FishDesign, fin: [number, number, number], side: -1 | 1): Pt[] {
-  const [x0, x1, height] = fin;
-  if (height <= 0) return [];
-  const edge = (x: number): number => (side < 0 ? -halfDepth(d, x) * d.backBias : (halfDepth(d, x) / d.backBias) * 1.05);
-  const inset = 0.7; // start slightly inside the body so the fin grows out of it
-  const peakX = x0 + (x1 - x0) * (side < 0 ? 0.35 : 0.3);
-  return [
-    { x: x0, y: edge(x0) * inset },
-    { x: peakX, y: edge(peakX) + side * height },
-    { x: x0 + (x1 - x0) * 0.75, y: edge(x0 + (x1 - x0) * 0.75) + side * height * 0.55 },
-    { x: x1, y: edge(x1) * inset },
-  ];
+/** A fin rising from the back or belly line, with uneven heights. */
+export function edgeFin(d: FishDesign, f: FinShape): Pt[] {
+  const inside = (x: number): number => edgeY(d, x, f.side) - f.side * d.depth * 0.12; // grows out of the body
+  const n = f.heights.length;
+  const pts: Pt[] = [{ x: f.x0, y: inside(f.x0) }];
+  f.heights.forEach((h, i) => {
+    const x = f.x0 + ((f.x1 - f.x0) * (i + 0.5)) / n;
+    pts.push({ x: Math.max(0, x - f.lean * (h / 0.08)), y: edgeY(d, x, f.side) + f.side * h, sharp: f.sharp });
+    // The edge dips between the rays.
+    if (f.sharp && i < n - 1) {
+      const xm = f.x0 + ((f.x1 - f.x0) * (i + 1)) / n;
+      pts.push({ x: xm, y: edgeY(d, xm, f.side) + f.side * Math.min(h, f.heights[i + 1] as number) * 0.5 });
+    }
+  });
+  pts.push({ x: f.x1, y: inside(f.x1) });
+  return pts;
 }
 
-/** The side fin behind the gills, swept back. */
+/** The side fin behind the gills: one loose dab, swept back. */
 export function pectoralFin(d: FishDesign): Pt[] {
-  const bx = d.peak + (1 - d.peak) * 0.25;
-  const by = halfDepth(d, bx) * 0.35;
-  const L = d.pectoral;
-  return [
-    { x: bx, y: by - L * 0.15 },
-    { x: bx - L * 0.6, y: by + L * 0.15 },
-    { x: bx - L * 1.0, y: by + L * 0.45 },
-    { x: bx - L * 0.4, y: by + L * 0.35 },
-    { x: bx + L * 0.05, y: by + L * 0.12 },
-  ];
+  const bx = d.peak + (1 - d.peak) * 0.2;
+  const by = edgeY(d, bx, 1) * 0.35;
+  const c = Math.cos(d.pectoralAngle);
+  const s = Math.sin(d.pectoralAngle);
+  const r = new Rng(mixSeed(d.shapeSeed, 81));
+  const dab: [number, number][] = [[0.08, -0.12], [-0.5, -0.2], [-1, 0.02], [-0.8, 0.22], [-0.35, 0.24], [0.04, 0.12]];
+  return dab.map(([dx, dy]) => {
+    const x = dx * d.pectoral * r.range(0.85, 1.15);
+    const y = dy * d.pectoral * r.range(0.7, 1.4);
+    return { x: bx + x * c - y * s, y: by + x * s + y * c };
+  });
 }
 
 export function eyePosition(d: FishDesign): Pt {
-  const x = 1 - (1 - d.peak) * (0.38 - 0.1 * d.snout);
-  return { x, y: -halfDepth(d, x) * 0.3 };
+  const x = d.role === 'predator' ? 1 - d.jaw - 0.02 : 0.98 - (1 - d.peak) * (0.3 - 0.1 * d.snout);
+  const up = edgeY(d, x, -1);
+  return { x, y: up + (edgeY(d, x, 1) - up) * 0.36 };
 }
 
-/** The extent of a design in fish units (for sizing the texture): top and bottom limits. */
+/** The furthest any part reaches above or below the middle line (for sizing the texture). */
 export function verticalExtent(d: FishDesign): number {
-  let m = d.tailSpan * 1.2;
-  for (const p of [...bodyOutline(d), ...edgeFin(d, d.dorsal, -1), ...edgeFin(d, d.anal, 1), ...pectoralFin(d)]) m = Math.max(m, Math.abs(p.y));
+  let m = 0;
+  for (const p of [...bodyOutline(d), ...tailOutline(d), ...d.fins.flatMap((f) => edgeFin(d, f)), ...pectoralFin(d)]) m = Math.max(m, Math.abs(p.y));
   return m;
 }

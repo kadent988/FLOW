@@ -12,7 +12,7 @@ import type { MouseInput } from '../../core/input/MouseInput.js';
 import { drawBent, paintBackdrop, paintCoral, paintKelp, simpleSpine, type Texture } from '../../core/painting/Painter.js';
 import { mixSeed } from '../../core/painting/Random.js';
 import { FishBody } from '../hunt/FishRenderer.js';
-import { DEFAULT_SEEDS, PaintedFishLibrary, POOL, clearSavedSeeds, loadSeeds, saveSeeds, type SeedSlot, type SeedTable } from '../hunt/PaintedFish.js';
+import { DEFAULT_SEEDS, FishTrail, PaintedFishLibrary, POOL, clearSavedSeeds, loadSeeds, saveSeeds, trailStrands, type SeedSlot, type SeedTable } from '../hunt/PaintedFish.js';
 import type { PlayableStage } from '../Stage.js';
 
 const SLOTS: readonly SeedSlot[] = ['player', 'sardine', 'striped', 'tang', 'predator', 'kelp', 'coral'];
@@ -22,7 +22,7 @@ export class FishDesigner implements PlayableStage {
   readonly handling: HandlingModel;
   static readonly help: string[] = [
     '<b>← / →</b> species · <b>R</b> new design · <b>U</b> undo',
-    '<b>V</b> new individuals · <b>[ / ]</b> player step · <b>W</b> worn paint',
+    '<b>V</b> new individuals · <b>[ / ]</b> player step · <b>W</b> worn paint · <b>S</b> predator strike',
     '<b>L</b> lock (save + copy) · <b>X</b> forget saved seeds',
   ];
 
@@ -32,6 +32,8 @@ export class FishDesigner implements PlayableStage {
   private variant = 0;
   private step = TOP_STEP;
   private worn = false;
+  private strike = false;
+  private trail = new FishTrail(1);
   private lib: PaintedFishLibrary;
   private body: FishBody;
   private backdrop: Texture | null = null;
@@ -104,6 +106,7 @@ export class FishDesigner implements PlayableStage {
       const L = this.fishLength();
       const s = this.handling.state;
       this.body.reset(s.x, s.y, s.heading, L);
+      this.trail = new FishTrail(1, this.swimmer !== 'player' && this.swimmer !== 'predator');
       this.say(`${this.current} · seed ${this.seeds[this.current]}`);
     } else if (k === 'r') {
       this.history.push({ slot, seed: this.seeds[slot] });
@@ -126,6 +129,9 @@ export class FishDesigner implements PlayableStage {
     } else if (k === 'w') {
       this.worn = !this.worn;
       this.say(this.worn ? 'Worn paint (low health).' : 'Healthy paint.');
+    } else if (k === 's') {
+      this.strike = !this.strike;
+      this.say(this.strike ? 'Predator striking (mouth open, fins raised).' : 'Predator at rest.');
     } else if (k === 'l') {
       const ok = saveSeeds(this.seeds);
       const json = JSON.stringify(this.seeds);
@@ -148,12 +154,13 @@ export class FishDesigner implements PlayableStage {
     this.handling.update(dt, this.input.x, this.input.y);
     const s = this.handling.state;
     this.body.update(s.x, s.y, s.heading, this.fishLength(), 5 + 14 * s.speedNorm, dt);
+    this.trail.update(this.body.tail, this.fishLength(), s.speedNorm, dt);
   }
 
   private swimTexture(): Texture {
     const slot = this.swimmer;
     if (slot === 'player') return this.lib.player(this.step, this.worn);
-    if (slot === 'predator') return this.lib.predator(0);
+    if (slot === 'predator') return this.lib.predator(0, this.strike);
     return this.lib.prey(slot, 0);
   }
 
@@ -195,6 +202,7 @@ export class FishDesigner implements PlayableStage {
     const tex = this.swimTexture();
     const d = this.lib.design(this.swimmer);
     const sp = this.body.swimSpine(L, this.handling.state.speedNorm, d.tailLen);
+    this.trail.draw(ctx, d, this.swimmer === 'player' ? trailStrands(this.step) : 2);
     drawBent(ctx, tex, sp);
 
     this.drawText(ctx);
@@ -212,7 +220,7 @@ export class FishDesigner implements PlayableStage {
     for (let i = 0; i < count; i++) {
       let tex: Texture;
       if (slot === 'player') tex = i <= TOP_STEP ? this.lib.player(i, false) : this.lib.player(this.step, true);
-      else if (slot === 'predator') tex = this.lib.predator(i);
+      else if (slot === 'predator') tex = this.lib.predator(i, this.strike);
       else tex = this.lib.prey(slot, i);
       const len = cell * 0.86;
       const wag = Math.sin(this.time * 3 + i) * 0.05;
@@ -228,7 +236,7 @@ export class FishDesigner implements PlayableStage {
   private drawText(ctx: CanvasRenderingContext2D): void {
     const lines: string[] = ['FISH DESIGNER'];
     for (const [i, s] of SLOTS.entries()) lines.push(`${i === this.slot ? '▶ ' : '   '}${s}  ${this.seeds[s]}${this.seeds[s] !== DEFAULT_SEEDS[s] ? '  (changed)' : ''}`);
-    lines.push('', '←/→ species  R new  U undo  V individuals', '[ ] player step  W worn  L lock  X forget saved');
+    lines.push('', '←/→ species  R new  U undo  V individuals', '[ ] player step  W worn  S strike', 'L lock  X forget saved');
     ctx.font = '12px ui-monospace, monospace';
     const lh = 16;
     const bw = 330;
