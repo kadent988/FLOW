@@ -583,3 +583,16 @@ Owner: cap on duplicates changed to 21. `maxCells` is 22 (it includes the main c
 
 **Tested:** `npm test` 177 pass (cell tests' bounds widened for the bigger swell: rim 0.42–2.4 of the radius). Headless time-lapse of one cell over 4.5 s (pear, bean, rounded shapes), the prey lineup, ORIGIN in play; zoom measured at 1.12 at the start and after `R`; no page errors.
 **Not tested:** whether this much movement is pleasant or distracting in play; whether 1.12 is the closeness the owner meant.
+
+### 2026-12-02 (24) — ORIGIN: third background layer, painted effects, camera effects, painted ending (branch `painter`)
+
+**Owner requests:** a third background layer; more effects; camera effects; then continue with the phase.
+
+**Implemented**
+- **Third background layer:** a middle parallax layer (1600-unit tile, about 20 pours mixed toward the base colour, lacy edges, grit) between the far and near layers. Parallax 0.12 / 0.24 / 0.4.
+- **Painted effects (proposals):** splashes are now painted teardrops in the colour of what made them (food, the cell's body, prey, red when hurt); rings are uneven painted strokes that thin and break up as they fade. The tethers to wandering cells, the ready ring and the orbiting "electrons" are painted too, so nothing in painted ORIGIN uses the old glow style.
+- **Camera effects (proposals):** small zoom kick on dividing and a bigger one on reorganizing; shake (noise-based, fades out) when hurt, when a cell is eaten and on reorganizing; slight pull-out at full speed (up to 4.5 %); a slow "breathing" zoom while the group is ready to reorganize. These change only the view; handling feel is unchanged.
+- **Painted ending (continuing Phase 2F):** the burst cells are painted blobs in the player's colours; the three background layers shrink toward the centre at different rates during the pull-out; the cells crossfade into HUNT's painted player fish (the same one HUNT uses) before the "HUNT" text.
+
+**Tested:** `npm test` 177 pass. Headless screenshots: reorganize ring and splashes, hurt splash and shake, ending at 2.5 s, 6 s and 9 s (cells → painted fish); no page errors. Software rendering (no GPU), busy level-3 scene: about 11 ms painted vs about 5 ms old look on the quietest run; timings were very noisy.
+**Not tested:** how the shake, kick and speed pull-out feel (strength may be too much or too little); whether the middle layer makes the background too busy; real-GPU frame rate; the ending's look and timing in motion. The ending's background tiles visibly repeat once they shrink far.

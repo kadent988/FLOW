@@ -5,10 +5,14 @@ import type { PlayableStage, StageId } from '../Stage.js';
 import { AirField, WakeTrails, type Body } from './AirField.js';
 import { drawCell } from './CellRenderer.js';
 import { drawEnemy } from './EnemyRenderer.js';
-import { FishTransition } from './FishTransition.js';
+import { FISH_DONE, FishTransition } from './FishTransition.js';
 import { OriginSim, type Cell, type SimEvent } from './OriginSim.js';
 import { CellLibrary, loadCellSeeds } from './CellSeeds.js';
-import { paintedCell, paintedEnemy, paintedNutrient, paintedOriginBackground, paintedWake } from './PaintedOrigin.js';
+import { paintedCell, paintedDrop, paintedElectron, paintedEndingCell, paintedEnemy, paintedNutrient, paintedOriginBackground, paintedRing, paintedTether, paintedWake } from './PaintedOrigin.js';
+import { drawBent, simpleSpine } from '../../core/painting/Painter.js';
+import { mix, rgba, type Rgb } from '../../core/painting/Palette.js';
+import { noise1 } from '../../core/painting/Random.js';
+import { PaintedFishLibrary, loadSeeds } from '../hunt/PaintedFish.js';
 
 interface Ring {
   x: number;
@@ -31,6 +35,9 @@ interface Speck {
   age: number;
   duration: number;
   size: number;
+  /** "r,g,b"; absent = the old pale colour. */
+  rgb?: string;
+  seed?: number;
 }
 
 /** Cheap deterministic hash to [0, 1) for placing background specks on an endless grid. */
@@ -138,6 +145,16 @@ export class OriginStage implements PlayableStage {
   /** Nutrients have no ids; each gets one the first time it is drawn, so it keeps its own shape. */
   private foodIds = new WeakMap<object, number>();
   private nextFoodId = 1;
+  /**
+   * Camera effects (proposals; expression only). `shake` 0..1 decays after a hit; `kick` briefly pushes
+   * the view in (fusing, dividing); `speedZoom` pulls the view out a little at speed. They change only
+   * what is shown and where the pointer lands in the world, never the handling (it uses the plain zoom).
+   */
+  private shake = 0;
+  private kick = 0;
+  private speedZoom = 1;
+  /** HUNT's painted player fish, which the ending's cells turn into (made when the ending starts). */
+  private fishLib: PaintedFishLibrary | null = null;
   private width: number;
   private height: number;
   private lastEatSound = -1;
@@ -206,13 +223,19 @@ export class OriginStage implements PlayableStage {
     this.sim.viewZoom = this.zoom;
     // Keep the handling feeling the same on screen: distances and speeds grow as the world gets bigger on screen.
     this.handling.scale = this.uiScale / Math.max(this.zoom, 0.05);
+    // Camera effects: a slight pull-out at speed, a faint breathing when the group is ready to fuse.
+    const sn = Math.min(1, this.handling.state.speedNorm);
+    const wantSpeedZoom = this.ending ? 1 : 1 - 0.045 * sn * sn + (this.sim.groupReady ? 0.006 * Math.sin(this.time * 2.4) : 0);
+    this.speedZoom += (wantSpeedZoom - this.speedZoom) * (1 - Math.exp(-1.6 * dt));
+    this.kick *= Math.exp(-3.2 * dt);
+    this.shake = Math.max(0, this.shake - dt * 2.5);
     // The pointer is a screen position; steer toward the world point under it.
     // Normally the target is the world point under the pointer. With steeringIgnoresCamera it is
     // only re-read when the mouse moves, so camera scrolling alone never changes the steering.
     const pointerMoved = this.input.x !== this.lastPointerX || this.input.y !== this.lastPointerY;
     if (pointerMoved || !this.camera.steeringIgnoresCamera) {
-      this.steerX = this.camX + (this.input.x - this.width / 2) / this.zoom;
-      this.steerY = this.camY + (this.input.y - this.height / 2) / this.zoom;
+      this.steerX = this.camX + (this.input.x - this.width / 2) / this.view;
+      this.steerY = this.camY + (this.input.y - this.height / 2) / this.view;
       this.lastPointerX = this.input.x;
       this.lastPointerY = this.input.y;
     }
@@ -230,6 +253,11 @@ export class OriginStage implements PlayableStage {
     if (this.sim.phase === 'complete' && !this.ending) {
       this.ending = new FishTransition();
       this.endZoom = this.zoom;
+      if (this.painted) {
+        // Paint the fish now, so it does not stall a frame when it appears.
+        this.fishLib = new PaintedFishLibrary(loadSeeds());
+        this.fishLib.player(0, false);
+      }
       // A long rising sweep for the pull-out, then a soft chord as the fish forms.
       this.audio.playTone({ freq: 140, endFreq: 640, duration: 8, gain: 0.1 });
       for (const [i, f] of [392, 494, 587].entries()) this.audio.playTone({ freq: f, duration: 3.5, gain: 0.07, delay: 6.2 + i * 0.12 });
@@ -290,7 +318,7 @@ export class OriginStage implements PlayableStage {
       wakeCells.push(cell);
     }
     for (const e of this.sim.enemies) if (!e.dying) bodies.push({ x: e.x, y: e.y, radius: e.radius, vx: e.vx, vy: e.vy });
-    this.air.update(dt, { cx: this.camX, cy: this.camY, halfW: this.width / 2 / this.zoom, halfH: this.height / 2 / this.zoom }, bodies, scale);
+    this.air.update(dt, { cx: this.camX, cy: this.camY, halfW: this.width / 2 / this.view, halfH: this.height / 2 / this.view }, bodies, scale);
     this.wake.update(wakeCells);
   }
 
@@ -298,8 +326,10 @@ export class OriginStage implements PlayableStage {
     const scale = this.uiScale;
     this.drawBackground(ctx, width, height);
     ctx.save();
-    ctx.translate(width / 2, height / 2);
-    ctx.scale(this.zoom, this.zoom);
+    // Shake: a smooth wobble (not random jumps), strongest right after a hit.
+    const amp = this.shake * this.shake * 14 * scale;
+    ctx.translate(width / 2 + noise1(11, this.time * 22) * amp, height / 2 + noise1(12, this.time * 22) * amp);
+    ctx.scale(this.view, this.view);
     ctx.translate(-this.camX, -this.camY);
     this.air.draw(ctx, scale);
     this.drawNutrients(ctx, scale);
@@ -333,9 +363,10 @@ export class OriginStage implements PlayableStage {
 
     if (this.ending) {
       const m = this.sim.main;
-      const sx = width / 2 + (m.x - this.camX) * this.zoom;
-      const sy = height / 2 + (m.y - this.camY) * this.zoom;
-      this.ending.draw(ctx, sx, sy, width, height, Math.max(6 * scale, m.radius * this.zoom));
+      const sx = width / 2 + (m.x - this.camX) * this.view;
+      const sy = height / 2 + (m.y - this.camY) * this.view;
+      if (this.painted) this.drawPaintedEnding(ctx, sx, sy, width, height, Math.max(6 * scale, m.radius * this.view));
+      else this.ending.draw(ctx, sx, sy, width, height, Math.max(6 * scale, m.radius * this.view));
     }
 
     if (this.showMarker) {
@@ -366,9 +397,14 @@ export class OriginStage implements PlayableStage {
 
   // ---------------------------------------------------------------------------------------
 
+  /** The zoom things are shown at: the camera zoom with the camera effects on top. */
+  private get view(): number {
+    return this.zoom * (1 + this.kick) * this.speedZoom;
+  }
+
   /** Is a world point inside (or near) the visible area? Used so off-screen events stay silent. */
   private visible(x: number, y: number, margin = 0): boolean {
-    return Math.abs(x - this.camX) < this.width / 2 / this.zoom + margin && Math.abs(y - this.camY) < this.height / 2 / this.zoom + margin;
+    return Math.abs(x - this.camX) < this.width / 2 / this.view + margin && Math.abs(y - this.camY) < this.height / 2 / this.view + margin;
   }
 
   private onEvent(event: SimEvent, scale: number): void {
@@ -376,6 +412,7 @@ export class OriginStage implements PlayableStage {
     switch (event.type) {
       case 'eat': {
         if (!this.visible(event.x, event.y)) break;
+        this.splash(event.x, event.y, 4, 110, 2, this.cells.design('food').skin);
         // Bigger nutrients make a bigger ring.
         this.addRing(event.x, event.y, 0.35, 4 * scale, 16 * scale * (0.7 + 0.3 * Math.sqrt(event.value)), 0.7, 1.5 * scale, '255,235,150');
         if (this.time - this.lastEatSound > 0.06) {
@@ -387,23 +424,30 @@ export class OriginStage implements PlayableStage {
       case 'divide': {
         if (!this.visible(event.x, event.y)) break;
         this.addRing(event.x, event.y, 0.6, 10 * scale, 70 * scale, 0.8, 2.5 * scale, '170,255,235');
+        this.splash(event.x, event.y, 7, 160, 2.6, this.cells.design('player').body);
+        this.kick += 0.008;
         a.playTone({ freq: 300, endFreq: 480, duration: 0.2, gain: 0.2 });
         break;
       }
       case 'eatEnemy': {
         if (!this.visible(event.x, event.y)) break;
         this.addRing(event.x, event.y, 0.45, 6 * scale, 40 * scale * (0.7 + 0.15 * Math.sqrt(event.value)), 0.9, 2.5 * scale, '255,225,160');
+        this.splash(event.x, event.y, 7, 170, 2.6, this.cells.design('prey').heart);
         a.playTone({ freq: 420, endFreq: 760, duration: 0.18, gain: 0.16 });
         break;
       }
       case 'cellEaten': {
         if (!this.visible(event.x, event.y, 200)) break;
         this.addRing(event.x, event.y, 0.5, 6 * scale, 50 * scale, 0.8, 2.5 * scale, '255,110,90');
+        this.splash(event.x, event.y, 9, 190, 2.6, this.cells.design('player').body);
+        this.shake = Math.max(this.shake, 0.4);
         a.playTone({ freq: 260, endFreq: 110, duration: 0.3, gain: 0.16, type: 'sawtooth' });
         break;
       }
       case 'hurt': {
         this.hurtFlash = 1;
+        this.shake = 1;
+        this.splash(event.x, event.y, 12, 230, 3, [232, 24, 32]);
         this.addRing(event.x, event.y, 0.7, 10 * scale, 110 * scale, 0.9, 3 * scale, '255,90,80');
         a.playTone({ freq: 180, endFreq: 60, duration: 0.45, gain: 0.25, type: 'sawtooth' });
         break;
@@ -442,6 +486,9 @@ export class OriginStage implements PlayableStage {
       }
       case 'fuse': {
         this.flash = 1;
+        this.kick += event.final ? 0.05 : 0.08;
+        this.shake = Math.max(this.shake, 0.55);
+        this.splash(event.x, event.y, 22, 320, 3.4, this.cells.design('player').skin);
         this.addRing(event.x, event.y, 1.1, 20 * scale, 380 * scale, 0.9, 4 * scale, '220,255,245');
         this.addRing(event.x, event.y, 1.6, 10 * scale, 260 * scale, 0.5, 2 * scale, '255,235,170');
         for (const [i, f] of [523, 659, 784, 1047].entries()) a.playTone({ freq: f, duration: event.final ? 2.2 : 1.0, gain: 0.1, delay: i * 0.05 });
@@ -452,6 +499,18 @@ export class OriginStage implements PlayableStage {
 
   private addRing(x: number, y: number, duration: number, from: number, to: number, alpha: number, width: number, rgb: string): void {
     this.rings.push({ x, y, age: 0, duration, from, to, alpha, width, rgb });
+  }
+
+  /** Drops of paint flung out from a point (painted look only); speeds and sizes in screen units. */
+  private splash(x: number, y: number, count: number, speed: number, size: number, c: Rgb): void {
+    if (!this.painted) return;
+    const s = this.uiScale;
+    const rgb = c.map((v) => Math.round(v)).join(',');
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const sp = speed * s * (0.4 + Math.random() * 0.8);
+      this.specks.push({ x, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, age: 0, duration: 0.5 + Math.random() * 0.4, size: size * s * (0.6 + Math.random() * 0.7), rgb, seed: Math.floor(Math.random() * 1e6) });
+    }
   }
 
   private onKey(e: KeyboardEvent): void {
@@ -469,6 +528,10 @@ export class OriginStage implements PlayableStage {
         this.hurtFlash = 0;
         this.ending = null;
         this.zoom = this.sim.config.cameraCloser;
+        this.shake = 0;
+        this.kick = 0;
+        this.speedZoom = 1;
+        this.fishLib = null;
         break;
       }
       case 'g':
@@ -488,7 +551,7 @@ export class OriginStage implements PlayableStage {
   /** Screen-space background: a gradient plus out-of-focus specks on two parallax layers, generated endlessly from a grid. */
   private drawBackground(ctx: CanvasRenderingContext2D, w: number, h: number): void {
     if (this.painted) {
-      paintedOriginBackground(ctx, w, h, this.camX, this.camY, this.uiScale, this.cells.pour);
+      paintedOriginBackground(ctx, w, h, this.camX, this.camY, this.uiScale, this.cells.pour, this.ending ? this.zoom / this.endZoom : 1);
       return;
     }
     const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.hypot(w, h) * 0.6);
@@ -568,6 +631,10 @@ export class OriginStage implements PlayableStage {
     for (const cell of this.sim.cells) {
       if (cell.isMain || cell.state !== 'forage') continue;
       const strength = 1 - cell.hunger;
+      if (this.painted) {
+        paintedTether(ctx, m.x, m.y, cell.x, cell.y, strength, 1.8 * scale, mix(this.cells.individual('player', cell.id).body, this.cells.pour.base, 0.25), cell.id, this.time);
+        continue;
+      }
       ctx.strokeStyle = `rgba(170, 245, 230, ${0.1 + 0.4 * strength})`;
       ctx.lineWidth = Math.max(0.5, 2.5 * strength) * scale;
       ctx.setLineDash([6 * scale, 8 * scale]);
@@ -580,6 +647,21 @@ export class OriginStage implements PlayableStage {
   }
 
   private drawEffects(ctx: CanvasRenderingContext2D): void {
+    if (this.painted) {
+      for (const ring of this.rings) {
+        const t = ring.age / ring.duration;
+        const e = 1 - (1 - t) * (1 - t);
+        const c = ring.rgb.split(',').map(Number) as Rgb;
+        paintedRing(ctx, ring.x, ring.y, Math.max(0.5, ring.from + (ring.to - ring.from) * e), ring.width * 2, t, c, Math.round(ring.x * 3 + ring.y * 7));
+      }
+      for (const p of this.specks) {
+        const t = p.age / p.duration;
+        const c = (p.rgb ?? '170,240,225').split(',').map(Number) as Rgb;
+        // Drops shrink away instead of fading, like the paint trails.
+        paintedDrop(ctx, p.x, p.y, p.vx, p.vy, p.size * (1 - t), c, p.seed ?? 1, this.time);
+      }
+      return;
+    }
     for (const ring of this.rings) {
       const t = ring.age / ring.duration;
       const e = 1 - (1 - t) * (1 - t);
@@ -614,6 +696,10 @@ export class OriginStage implements PlayableStage {
     if (this.sim.mainGrace <= 0) return;
     const m = this.sim.main;
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 10);
+    if (this.painted) {
+      paintedRing(ctx, m.x, m.y, m.radius * 1.5, 3.5 * scale, 0.45 - 0.3 * pulse, this.cells.design('player').skin, 77);
+      return;
+    }
     ctx.strokeStyle = `rgba(255, 255, 255, ${0.25 + 0.3 * pulse})`;
     ctx.lineWidth = 2 * scale;
     ctx.setLineDash([6 * scale, 6 * scale]);
@@ -659,6 +745,11 @@ export class OriginStage implements PlayableStage {
       const y = cell.y + ex * Math.sin(tilt) + ey * Math.cos(tilt);
       const size = (1.5 + 1.0 * pulse) * scale * (0.5 + 0.5 * fill) * (0.6 + 0.4 * strength);
       const bright = strength * 0.7;
+      if (this.painted) {
+        const d = this.cells.design('player');
+        paintedElectron(ctx, x, y, size * 1.3, pulse > 0.3 ? mix(d.skin, d.partA, pulse) : d.skin, Math.min(1, (0.6 + 0.4 * fill) * (0.5 + strength * 0.5)), i + cell.id * 13);
+        continue;
+      }
       const glow = ctx.createRadialGradient(x, y, 0, x, y, size * 3.2);
       glow.addColorStop(0, `rgba(210, 255, 245, ${(0.35 + 0.55 * pulse) * fill * bright})`);
       glow.addColorStop(1, 'rgba(210, 255, 245, 0)');
@@ -670,6 +761,31 @@ export class OriginStage implements PlayableStage {
       ctx.beginPath();
       ctx.arc(x, y, size, 0, Math.PI * 2);
       ctx.fill();
+    }
+  }
+
+  /**
+   * The ending in paint: the burst cells are little blobs of the player's paint; once they have formed
+   * the fish, HUNT's painted player fish fades in over them (so the fish you become is the fish you play).
+   */
+  private drawPaintedEnding(ctx: CanvasRenderingContext2D, cx: number, cy: number, w: number, h: number, cellRadius: number): void {
+    const e = this.ending;
+    if (!e) return;
+    if (e.dim > 0) {
+      ctx.fillStyle = rgba(mix(this.cells.pour.base, [0, 0, 0], 0.5), e.dim);
+      ctx.fillRect(0, 0, w, h);
+    }
+    const f = Math.min(1, Math.max(0, (e.t - (FISH_DONE - 1.4)) / 1.4));
+    const fade = f * f * (3 - 2 * f);
+    const d = this.cells.design('player');
+    if (fade < 1) {
+      for (const [i, dot] of e.dots(cx, cy, w, h, cellRadius).entries()) paintedEndingCell(ctx, dot.x, dot.y, dot.size, Math.min(1, dot.alpha * 1.1) * (1 - fade), dot.eye, d, i + 1, this.time);
+    }
+    if (fade > 0 && this.fishLib) {
+      ctx.save();
+      ctx.globalAlpha = fade;
+      drawBent(ctx, this.fishLib.player(0, false), simpleSpine(cx, cy, 0, e.fishHalfLength(w) * 2.5, Math.sin(this.time * 3.2) * 0.06));
+      ctx.restore();
     }
   }
 

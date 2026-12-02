@@ -1,6 +1,6 @@
 /**
  * ORIGIN painted in HUNT's procedural-painter style (owner: matte and grainy, not glossy). Everything is
- * made from seeds (CellSeeds.ts, designed in ?stage=cells): the background is two baked tiles of
+ * made from seeds (CellSeeds.ts, designed in ?stage=cells): the background is three baked tiles of
  * poured blue paint with the round "cells" real pours make; cells, enemies and food are blobs of liquid
  * paint drawn live, whose outlines keep morphing (CellDesign.ts). The older look stays in
  * CellRenderer.ts / EnemyRenderer.ts (key P).
@@ -62,7 +62,7 @@ const LIGHT_Y = -0.42;
 // --- Background: poured paint ----------------------------------------------------------------------
 
 /** Size of the tile being painted (units); the far layer uses a bigger tile so it repeats less visibly. */
-const TILES = [2000, 1200];
+const TILES = [2000, 1600, 1200];
 let TILE = 1200;
 /** Baked background tiles, one per layer, and what they were painted for. */
 const tiles: ({ key: string; tex: Texture; pattern: CanvasPattern | null } | undefined)[] = [];
@@ -160,6 +160,10 @@ function pourTile(layer: number, res: number, d: PourDesign): Texture {
     ctx.fillStyle = rgba(d.base, 0.62);
     ctx.fillRect(0, 0, TILE, TILE);
     grit(ctx, TILE, TILE, mixSeed(d.seed, 1), 0.9);
+  } else if (layer === 1) {
+    // Middle distance: scattered pours with laces of round cells, half pushed back.
+    for (let i = 0; i < 20; i++) pour(ctx, r, mixSeed(d.seed, 6600, i), desaturate(mix(r.pick(d.colours), d.base, 0.42), 0.2), r.range(16, 55), r.chance(0.5), d.lace);
+    grit(ctx, TILE, TILE, mixSeed(d.seed, 3), 0.9);
   } else {
     for (let i = 0; i < 6; i++) pour(ctx, r, mixSeed(d.seed, 6900, i), desaturate(mix(r.pick(d.nearColours), d.base, 0.62), 0.2), r.range(10, 26), false, d.lace);
     grit(ctx, TILE, TILE, mixSeed(d.seed, 2), 0.9);
@@ -167,14 +171,22 @@ function pourTile(layer: number, res: number, d: PourDesign): Texture {
   return tex;
 }
 
-/** The background in screen space: a far pour tile and a sparse near one, each with its own parallax. */
-export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number, h: number, camX: number, camY: number, scale: number, d: PourDesign): void {
+/** Background layers: tile index, parallax, size. Far, middle, near. */
+const LAYERS: readonly [number, number, number][] = [
+  [0, 0.12, 0.75],
+  [1, 0.24, 0.95],
+  [2, 0.4, 1.3],
+];
+
+/**
+ * The background in screen space: three tiles of pours, far to near, each with its own parallax.
+ * `shrink` (1 = normal) makes the layers recede toward the screen centre, nearer ones faster: used by
+ * the ending's pull-out, so the whole world falls away behind the fish.
+ */
+export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number, h: number, camX: number, camY: number, scale: number, d: PourDesign, shrink = 1): void {
   // Device pixels per CSS pixel right now (screen density times the automatic resolution).
   const px = Math.abs(ctx.getTransform().a) || 1;
-  for (const [layer, parallax, size] of [
-    [0, 0.12, 0.75],
-    [1, 0.4, 1.3],
-  ] as [number, number, number][]) {
+  for (const [layer, parallax, size] of LAYERS) {
     const units = (TILES[layer] ?? 1200) * size;
     // Painted at exactly the size it is shown, so the pattern is copied, not stretched.
     const side = Math.max(64, Math.min(MAX_TILE_PX, Math.round(units * scale * px)));
@@ -188,7 +200,10 @@ export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number
     if (!t.pattern) continue;
     // Drawn in raw device pixels with whole-pixel shifts, so it is a straight copy at any resolution.
     const k = side < MAX_TILE_PX ? 1 : (units * scale * px) / t.tex.canvas.width;
-    t.pattern.setTransform(new DOMMatrix([k, 0, 0, k, Math.round(-camX * parallax * px), Math.round(-camY * parallax * px)]));
+    const f = shrink >= 1 ? 1 : Math.pow(Math.max(1e-3, shrink), 0.35 + 0.2 * layer);
+    const tx = Math.round(-camX * parallax * px);
+    const ty = Math.round(-camY * parallax * px);
+    t.pattern.setTransform(new DOMMatrix([k * f, 0, 0, k * f, f * tx + (w * px * (1 - f)) / 2, f * ty + (h * px * (1 - f)) / 2]));
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = t.pattern;
@@ -438,4 +453,74 @@ export function paintedNutrient(ctx: CanvasRenderingContext2D, n: { x: number; y
   fill(ctx, liquidBlob(n.x, n.y, s * 1.3, s * 1.25, id, t, 0.2, 7), P('navy'), 0.6);
   fill(ctx, cellOutline(d, d.lobes, { x: n.x, y: n.y, r: s, heading: 0, stretch: 0, t, points: 10 }), d.skin);
   fill(ctx, liquidBlob(n.x + s * LIGHT_X * 0.45, n.y + s * LIGHT_Y * 0.45, s * 0.42, s * 0.3, id + 2, t, 0.35, 6, -0.7), d.body, 0.9);
+}
+
+// --- Effects ---------------------------------------------------------------------------------------
+
+/**
+ * A ring of paint (eating, dividing, fusing, being hurt): an uneven stroke round a circle that thins
+ * and breaks up as it spreads, instead of fading. `t` 0 fresh .. 1 gone.
+ */
+export function paintedRing(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, width: number, t: number, c: Rgb, seed: number): void {
+  if (t >= 1 || radius <= 0) return;
+  const m = ctx.getTransform();
+  const n = Math.max(12, Math.min(56, Math.round(radius * Math.hypot(m.a, m.b) * 0.35)));
+  const line: Pt[] = [];
+  for (let i = 0; i <= n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const rr = radius * (1 + 0.05 * noise1(seed, i * 0.7));
+    line.push({ x: x + Math.cos(a) * rr, y: y + Math.sin(a) * rr });
+  }
+  const thin = Math.pow(1 - t, 1.3);
+  // Where the noise is low the stroke runs out: the ring breaks into arcs as it thins.
+  fill(ctx, ribbon(line, (i) => Math.max(0, width * thin * (0.55 + 0.9 * noise1(seed + 5, (i % n) * 0.45)) - width * 0.35 * t)), c);
+}
+
+/** A flying drop of paint, drawn out along its motion like a splash. */
+export function paintedDrop(ctx: CanvasRenderingContext2D, x: number, y: number, vx: number, vy: number, size: number, c: Rgb, seed: number, time: number): void {
+  if (size <= 0) return;
+  const speed = Math.hypot(vx, vy);
+  const pull = Math.min(2.2, speed / (size * 18 + 1e-6));
+  fill(ctx, liquidBlob(x - vx * 0.012, y - vy * 0.012, size * (1 + pull), size, seed, time, 0.25, 7, Math.atan2(vy, vx)), c);
+}
+
+/** An electron of the reorganize meter: a small dab of paint on a dark rim. */
+export function paintedElectron(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, c: Rgb, alpha: number, seed: number): void {
+  if (alpha <= 0.01) return;
+  const was = ctx.globalAlpha;
+  ctx.globalAlpha = was * alpha;
+  fill(ctx, blob(x, y, size * 1.45, size * 1.35, seed, 0.25, 7), P('navy'), 0.6);
+  fill(ctx, blob(x, y, size, size * 0.9, seed + 1, 0.3, 7), c);
+  ctx.globalAlpha = was;
+}
+
+/** The thread to a foraging cell: dabs of paint along the line, thinning and spacing out as it gets hungry. */
+export function paintedTether(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, strength: number, size: number, c: Rgb, seed: number, time: number): void {
+  const len = Math.hypot(x1 - x0, y1 - y0);
+  const gap = size * (5 + 6 * (1 - strength));
+  const n = Math.min(80, Math.floor(len / gap));
+  const nx = -(y1 - y0) / (len || 1);
+  const ny = (x1 - x0) / (len || 1);
+  for (let i = 1; i < n; i++) {
+    const f = i / n;
+    const wave = Math.sin(f * 9 + time * 2 + seed) * size * 1.5;
+    const s = size * (0.5 + strength) * (0.7 + 0.3 * noise1(seed, i));
+    fill(ctx, blob(x0 + (x1 - x0) * f + nx * wave, y0 + (y1 - y0) * f + ny * wave, s, s * 0.8, seed + i, 0.3, 6), c, 0.35 + 0.5 * strength);
+  }
+}
+
+/** One cell of the ending as a small blob of paint; `eye` is the fish's tiny black dot eye (as in HUNT). */
+export function paintedEndingCell(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, alpha: number, eye: boolean, d: CellDesign, seed: number, time: number): void {
+  if (alpha <= 0.01) return;
+  const was = ctx.globalAlpha;
+  ctx.globalAlpha = was * Math.min(1, alpha);
+  fill(ctx, liquidBlob(x, y, size * 1.25, size * 1.15, seed, time, 0.3, 7), d.skin);
+  fill(ctx, liquidBlob(x + size * 0.1, y - size * 0.08, size * 0.85, size * 0.75, seed + 1, time, 0.3, 7), d.body);
+  if (eye) {
+    ctx.fillStyle = rgba(P('ink'), 1);
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(1, size * 0.45), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = was;
 }
