@@ -100,6 +100,8 @@ export class Cell {
   toxicLife = 0;
   /** Wear from attacking a carrier, 0 to 1 (1 = killed). */
   harm = 0;
+  /** Wandering because a trap lured it (being fed does not bring it back; the main cell coming close can). */
+  lured = false;
 
   constructor(
     readonly id: number,
@@ -742,7 +744,7 @@ export class OriginSim {
       cell.wanderTime += dt;
       const m = this.main;
       const reach = Math.max(c.reattachRadius * this.scale, m.radius * 4) * (1 + c.stickyReach * this.geneLevel(cell, 'sticky'));
-      if (cell.hunger <= c.rejoinBelow) this.rejoin(cell, true);
+      if (cell.hunger <= c.rejoinBelow && !cell.lured) this.rejoin(cell, true);
       else if (cell.wanderTime >= c.minWander && Math.hypot(cell.x - m.x, cell.y - m.y) <= reach) this.rejoin(cell, false);
     }
   }
@@ -756,6 +758,7 @@ export class OriginSim {
 
   private rejoin(cell: Cell, fed: boolean): void {
     cell.state = 'follow';
+    cell.lured = false;
     cell.graceTime = this.config.reattachGrace;
     cell.wanderTime = 0;
     cell.pulse = 1;
@@ -809,6 +812,18 @@ export class OriginSim {
     if (cell.state === 'follow') {
       cell.orbitAngle += cell.orbitSpeed * dt;
       const slot = this.slotPosition(cell, main);
+      // A trap close by draws the duplicate's place toward it, more the closer it gets (owner, 2026-12-02).
+      const lure = this.trapLure(cell);
+      if (lure) {
+        slot.x += (lure.x - slot.x) * lure.w * c.trapLean;
+        slot.y += (lure.y - slot.y) * lure.w * c.trapLean;
+        // Too close for too long and it breaks off and wanders toward the trap.
+        if (cell.graceTime <= 0 && this.rng() < lure.w * c.trapLureRate * dt) {
+          this.startWandering(cell);
+          cell.lured = true;
+          cell.wanderAngle = Math.atan2(lure.y - cell.y, lure.x - cell.x);
+        }
+      }
       const gs = this.speedMul(cell);
       const k = c.followSpring * cell.springMul * gs * gs;
       const damping = 2 * Math.sqrt(k) * (cell.springMul < 1 ? 0.55 : 1); // laggards are loosely damped, so they swing
@@ -824,6 +839,13 @@ export class OriginSim {
       // Wandering: a random walk. The cell does not seek food; it may bump into some.
       const speed = (c.forageSpeed * this.speedMul(cell) * this.scale) / Math.max(0.2, this.viewZoom);
       cell.wanderAngle += (this.rng() - 0.5) * 2 * c.wanderTurn * Math.sqrt(dt);
+      const lure = this.trapLure(cell);
+      if (lure) {
+        // Wandering cells turn toward a nearby trap.
+        const to = Math.atan2(lure.y - cell.y, lure.x - cell.x);
+        const diff = Math.atan2(Math.sin(to - cell.wanderAngle), Math.cos(to - cell.wanderAngle));
+        cell.wanderAngle += diff * Math.min(1, (0.5 + lure.w) * 6 * dt);
+      }
       const wantX = Math.cos(cell.wanderAngle) * speed;
       const wantY = Math.sin(cell.wanderAngle) * speed;
       const blend = 1 - Math.exp(-6 * dt);
@@ -1097,6 +1119,12 @@ export class OriginSim {
     const blend = 1 - Math.exp(-4 * dt);
     e.vx += (wantX - e.vx) * blend;
     e.vy += (wantY - e.vy) * blend;
+    const top = c.enemyMaxSpeed * this.scale;
+    const sp = Math.hypot(e.vx, e.vy);
+    if (sp > top) {
+      e.vx *= top / sp;
+      e.vy *= top / sp;
+    }
     e.x += (e.vx + e.kickX) * dt;
     e.y += (e.vy + e.kickY) * dt;
     const kickDecay = Math.exp(-2.2 * dt);
@@ -1203,6 +1231,7 @@ export class OriginSim {
     if (cell.isMain || cell.state === 'dying' || isToxic(cell.gene)) return;
     const gene = TOXIC_GENES[Math.floor(this.rng() * TOXIC_GENES.length)] as ToxicGene;
     cell.gene = gene;
+    cell.lured = false;
     cell.toxicLife = this.config.toxicLifetime;
     cell.pulse = 1;
     this.events.push({ type: 'infect', x: cell.x, y: cell.y, gene });
@@ -1294,6 +1323,24 @@ export class OriginSim {
         }
       }
     }
+  }
+
+  /**
+   * The nearest trap pulling on a healthy duplicate, and how hard (0..1): nothing beyond trapLure
+   * units from its edge, 1 at the edge. Infected cells are not pulled.
+   */
+  trapLure(cell: Cell): { x: number; y: number; w: number } | null {
+    if (cell.isMain || isToxic(cell.gene) || this.traps.length === 0) return null;
+    const c = this.config;
+    const range = c.trapLure * this.scale;
+    let best: { x: number; y: number; w: number } | null = null;
+    for (const t of this.traps) {
+      const gap = Math.hypot(cell.x - t.x, cell.y - t.y) - t.radius;
+      if (gap >= range) continue;
+      const w = Math.min(1, 1 - Math.max(0, gap) / range);
+      if (!best || w > best.w) best = { x: t.x, y: t.y, w };
+    }
+    return best;
   }
 
   /** Add a trap. Used when spawning, and by tests. */

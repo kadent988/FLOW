@@ -187,6 +187,16 @@ export interface OriginConfig {
   hurtLoss: number;
   /** ...and the main cell cannot be hurt again for this long (seconds); the hunter backs off for the same time. */
   hurtGrace: number;
+  /** Hard cap on any enemy's own speed (units/s, before its division kick). Owner: lower enemy top speed. */
+  enemyMaxSpeed: number;
+  /**
+   * Traps lure duplicates within trapLure units of their edge: the closer, the more a following
+   * duplicate leans toward the trap (up to trapLean of the way) and the likelier it breaks off and
+   * wanders into it (up to trapLureRate times a second at the edge).
+   */
+  trapLure: number;
+  trapLean: number;
+  trapLureRate: number;
 
   // --- Mutations (owner, 2026-12-02: the rules are confirmed; every number here is a PROPOSAL) ---
   /** Carriers, toxic cells and traps appear from this level (and only once enemies are on, enemyStartLevel). */
@@ -298,16 +308,16 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
 
   deathDuration: 0.6,
 
-  hunterSpeedRange: [0.7, 1.4],
+  hunterSpeedRange: [0.7, 1.25], // was [0.7, 1.4]; owner: lower enemy top speed
   enemyLevelGrowth: 0,
-  enemySpeedPerLevel: 0.3,
+  enemySpeedPerLevel: 0.15, // was 0.3
   enemyStartLevel: 0,
   preyBase: 88, // was 100; owner: slightly less food
   preyPerLevel: 1,
   preyMax: 230,
   preySize: [0.25, 0.85],
   preyWanderSpeed: 45,
-  preyFleeSpeed: 260,
+  preyFleeSpeed: 230, // was 260
   preyFleeRange: 230,
   hunterStartLevel: 0,
   hunterBase: 32,
@@ -320,13 +330,13 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   clumpMax: 5,
   clumpSpread: 70,
   enemyActiveRange: 2.2,
-  enemyDivideInterval: [5, 11],
+  enemyDivideInterval: [6.5, 13.5], // was [5, 11]; owner: divide slightly less often
   preyCap: 300,
   divideShootSpeed: 900,
   zoomExponent: 0.8,
   cameraCloser: 1.12,
   hunterWanderSpeed: 70,
-  hunterChaseSpeed: 360,
+  hunterChaseSpeed: 310, // was 360
   hunterSight: 420,
   hunterDivideAfter: 2,
   hunterCap: 140,
@@ -340,6 +350,10 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   hunterValue: 6,
   hurtLoss: 0.5,
   hurtGrace: 3,
+  enemyMaxSpeed: 420,
+  trapLure: 200,
+  trapLean: 0.25,
+  trapLureRate: 1.2,
 
   // Mutations (proposals; see the interface above).
   mutationStartLevel: 0, // owner 2026-12-02: everything appears immediately (was 1)

@@ -31,6 +31,10 @@ function start(): void {
   renderer.onResize((w, h) => stage.resize(w, h));
 
   window.addEventListener('pointerdown', () => audio.unlock().catch((err) => reportError(err, 'Audio')), { once: true });
+  // M switches the background music on or off.
+  window.addEventListener('keydown', (e) => {
+    if (e.key.toLowerCase() === 'm' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) audio.toggleMusic();
+  });
 
   // F shows or hides a small frame-rate counter (hidden at first).
   const fps = document.createElement('div');

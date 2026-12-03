@@ -624,7 +624,7 @@ export class OriginStage implements PlayableStage {
       case 'g':
         this.showDebug = !this.showDebug;
         break;
-      case 'm':
+      case 'k': // was M; M now switches the music
         this.showMarker = !this.showMarker;
         break;
       case 'p':

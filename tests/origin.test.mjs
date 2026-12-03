@@ -964,12 +964,48 @@ test('prey never shoot toward the player when they divide', () => {
   assert.equal(Math.hypot(daughter.kickX, daughter.kickY), 0);
 });
 
-test('hunters vary a lot in speed, and chase faster than before', () => {
+test('hunters vary a lot in speed (top speed lowered again by the owner, 2026-12-02)', () => {
   const s = makeSim({ ...QUIET, enemyStartLevel: 99 });
   const speeds = [];
   for (let i = 0; i < 30; i++) speeds.push(s.spawnEnemy('hunter', 5000 + i, 5000, 30).speedMul);
   assert.ok(Math.max(...speeds) - Math.min(...speeds) > 0.4, 'a wide spread of hunter speeds');
-  assert.ok(s.config.hunterChaseSpeed >= 360);
+  assert.ok(s.config.hunterChaseSpeed < 360);
+});
+
+test('no enemy moves faster than the enemy top speed, even at high levels', () => {
+  const s = makeSim({ enemyStartLevel: 0, hunterStartLevel: 0 }, 2);
+  s.level = 6;
+  for (let i = 0; i < 6; i++) s.spawnExtra(500 + i * 20, 500);
+  let top = 0;
+  for (let f = 0; f < 60 * 8; f++) {
+    s.step(1 / 60, MAIN);
+    for (const e of s.enemies) if (!e.dying) top = Math.max(top, Math.hypot(e.vx, e.vy));
+  }
+  assert.ok(top <= s.config.enemyMaxSpeed + 1e-6, `top speed ${top.toFixed(0)}`);
+});
+
+test('enemies divide slightly less often than before', () => {
+  const [lo, hi] = makeSim().config.enemyDivideInterval;
+  assert.ok(lo > 5 && hi > 11);
+});
+
+test('a trap draws nearby duplicates toward it, but not far-away or infected ones', () => {
+  const s = makeSim();
+  const near = s.spawnExtra(500, 530);
+  const trap = s.spawnTrap(500, 760, 60);
+  const lure = s.trapLure(near);
+  assert.ok(lure && lure.w > 0, 'a duplicate near the trap is lured');
+  const far = s.spawnExtra(500, 100);
+  assert.equal(s.trapLure(far), null);
+  assert.equal(s.trapLure(s.main), null, 'the main cell is never lured');
+  // Left alone next to the main cell, the lured duplicate drifts into the trap and is infected.
+  let infected = false;
+  for (let f = 0; f < 60 * 6 && !infected; f++) {
+    s.step(1 / 60, MAIN);
+    infected = near.gene !== null;
+  }
+  assert.ok(infected, `still ${Math.hypot(near.x - trap.x, near.y - trap.y).toFixed(0)} from the trap`);
+  assert.equal(s.trapLure(near), null, 'once infected it is no longer pulled');
 });
 
 test('prey are the most valuable things to eat', () => {

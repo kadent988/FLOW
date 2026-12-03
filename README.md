@@ -25,7 +25,8 @@ Move the mouse to steer your cell through an endless world. Cells eat nutrients 
 |---|---|
 | `R` | Restart |
 | `G` | Debug text |
-| `M` | Show or hide the pointer marker |
+| `K` | Show or hide the pointer marker |
+| `M` | Background music on or off (remembered) |
 | `H` | Show or hide the tuning panel (hidden by default here) |
 | `F` | Show or hide the frame-rate counter |
 | `1` / `2` / `3` / `4` | Development: ORIGIN from the start / ORIGIN's ending (click to dive into HUNT) / HUNT / HUNT's ending |
@@ -42,7 +43,8 @@ right tunes the shared handling live (values are saved in your browser).
 | `1` `2` `3` | Switch form: cell, fish, star (same handling, different expression) |
 | `T` | Trail mode: fading, permanent, off |
 | `C` | Clear the permanent trail |
-| `M` | Show or hide the pointer marker |
+| `K` | Show or hide the pointer marker |
+| `M` | Background music on or off (remembered) |
 | `H` | Show or hide the tuning panel |
 
 Use **Copy values** in the panel to copy the current handling numbers.

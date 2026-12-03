@@ -801,3 +801,34 @@ The saved camera and handling settings already matched the code defaults. The ex
 **Open questions for the owner (one at a time):** the final mutation list and strengths; what traps should be and how toxic enemies behave; how carriers are introduced across cycles and how many.
 
 **Change (owner, same day):** "change it so everything appears immediately". `mutationStartLevel` is now 0 and `carrierMinGroup` 0, so carriers, toxic cells and traps appear from the very start, even for a lone cell. Tests updated: 214 pass. Not playtested; a lone cell cannot hurt a carrier, since only duplicates damage it.
+
+### 2026-12-02 (36) — ORIGIN: slower enemies, less dividing, traps lure duplicates, soft sounds, background music
+
+**Owner request:** lower enemy top speed; enemies divide slightly less often; toxic traps draw duplicates toward them if you get too close; make every sound effect very soft, quieter and subtler; add background music you can switch on and off (simple, soft, microtonal).
+
+**Implemented** (all numbers are proposals)
+- **Enemy speed:**
+  - New hard cap: `enemyMaxSpeed` 420 units/s.
+  - `hunterChaseSpeed` 360 → 310, `preyFleeSpeed` 260 → 230.
+  - `hunterSpeedRange` [0.7, 1.4] → [0.7, 1.25].
+  - `enemySpeedPerLevel` 0.3 → 0.15.
+- **Dividing:** `enemyDivideInterval` [5, 11] s → [6.5, 13.5] s.
+- **Traps lure** (`trapLure` 200 units from the edge, `trapLean` 0.25, `trapLureRate` 1.2/s):
+  - A healthy duplicate near a trap leans toward it, more the closer it is.
+  - It may also break off and wander straight into the trap; the chance rises toward the edge, up to 1.2 times a second.
+  - A lured duplicate is not brought back by being fed. The main cell coming close after 2.5 s still reattaches it.
+  - Infected duplicates and the main cell are not lured.
+- **Sound effects** (`AudioManager`, applies to every stage):
+  - Every synthesized effect now goes through one bus at 30% volume with a soft low-pass at 1.6 kHz.
+  - Square and sawtooth tones play as triangles.
+  - Attacks are softer (45 ms instead of 20 ms).
+- **Background music** (`src/core/audio/SoftMusic.ts`, a placeholder until the owner's music):
+  - Made live in Web Audio. A slow drone of two or three soft sines that beat gently, plus sparse plucked notes wandering a quarter-tone scale (0, 150, 350, 500, 700, 850 and 1050 cents), through a low-pass and a soft echo.
+  - Starts on the first click. **M** switches it on or off, and the choice is remembered; this works in the full game and in the ORIGIN edition.
+  - The pointer marker (dev) moved from M to **K**.
+
+**Tested**
+- `npm test`: 217 pass. New tests cover the enemy top-speed cap at level 6, the slower division, and traps luring nearby duplicates (but not far-away ones, infected ones or the main cell) until infected. The test that pinned "hunters chase faster" (an earlier owner request) now pins the lower speed.
+- **Headless Chrome:** audio unlocked on a click, music started, M switched it off and on again, a former sawtooth effect played. No page errors.
+
+**Not tested:** how anything sounds (headless cannot hear): the music's mood, volume against the effects, and whether the effects are now soft enough. The feel of the slower enemies and the lure strength. The ORIGIN .exe has not been rebuilt.

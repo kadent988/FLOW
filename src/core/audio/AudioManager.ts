@@ -1,4 +1,14 @@
 import type { StageId } from '../../stages/Stage.js';
+import { SoftMusic } from './SoftMusic.js';
+
+/** Where the music on/off choice is kept between visits. */
+const MUSIC_KEY = 'flow.music';
+/**
+ * Owner, 2026-12-02: "make all the sound effects very soft and quieter and more subtle". Every
+ * synthesized effect goes through one quiet, muffled bus; harsh waveforms are played as soft ones.
+ */
+const SFX_VOLUME = 0.3;
+const SFX_LOWPASS_HZ = 1600;
 
 /**
  * Audio layer: sound effects plus one music slot per stage.
@@ -26,6 +36,10 @@ export class AudioManager {
   private sfxBuffers = new Map<string, AudioBuffer>();
   private musicTracks: Record<StageId, string | null> = { ...MUSIC_TRACKS };
   private currentMusic: { stage: StageId; element: HTMLAudioElement } | null = null;
+  private sfx: AudioNode | null = null;
+  private soft: SoftMusic | null = null;
+  /** Background music on or off (key M); remembered between visits. On by default. */
+  musicOn = readMusicChoice();
 
   get unlocked(): boolean {
     return this.ctx !== null && this.ctx.state === 'running';
@@ -40,8 +54,32 @@ export class AudioManager {
       this.master = this.ctx.createGain();
       this.master.gain.value = 0.8;
       this.master.connect(this.ctx.destination);
+      const sfxGain = this.ctx.createGain();
+      sfxGain.gain.value = SFX_VOLUME;
+      const muffle = this.ctx.createBiquadFilter();
+      muffle.type = 'lowpass';
+      muffle.frequency.value = SFX_LOWPASS_HZ;
+      muffle.Q.value = 0.4;
+      muffle.connect(sfxGain).connect(this.master);
+      this.sfx = muffle;
+      this.soft = new SoftMusic(this.ctx, this.master);
     }
     if (this.ctx.state === 'suspended') await this.ctx.resume();
+    if (this.musicOn) this.soft?.start();
+  }
+
+  /** Switch the background music on or off. Returns whether it is now on. */
+  toggleMusic(): boolean {
+    this.musicOn = !this.musicOn;
+    try {
+      localStorage.setItem(MUSIC_KEY, this.musicOn ? '1' : '0');
+    } catch {
+      // storage unavailable: the choice lasts for this visit only
+    }
+    if (this.musicOn) {
+      if (this.unlocked) this.soft?.start();
+    } else this.soft?.stop();
+    return this.musicOn;
   }
 
   /** Short synthesized two-note blip used to confirm audio works. */
@@ -76,14 +114,16 @@ export class AudioManager {
     const end = start + options.duration;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = options.type ?? 'sine';
+    // Harsh waveforms (square, sawtooth) are played as soft triangles.
+    osc.type = options.type === 'square' || options.type === 'sawtooth' ? 'triangle' : (options.type ?? 'sine');
     osc.frequency.setValueAtTime(options.freq, start);
     if (options.endFreq) osc.frequency.exponentialRampToValueAtTime(options.endFreq, end);
     const peak = options.gain ?? 0.2;
     gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(peak, start + Math.min(0.02, options.duration / 3));
+    // A softer attack (no click) than before.
+    gain.gain.exponentialRampToValueAtTime(peak, start + Math.min(0.045, options.duration / 3));
     gain.gain.exponentialRampToValueAtTime(0.0001, end);
-    osc.connect(gain).connect(this.master);
+    osc.connect(gain).connect(this.sfx ?? this.master);
     osc.start(start);
     osc.stop(end + 0.02);
   }
@@ -139,6 +179,14 @@ export class AudioManager {
     this.currentMusic = null;
     if (!previous) return;
     fadeVolume(previous.element, 0, MUSIC_FADE_SECONDS, () => previous.element.pause());
+  }
+}
+
+function readMusicChoice(): boolean {
+  try {
+    return localStorage.getItem(MUSIC_KEY) !== '0';
+  } catch {
+    return true;
   }
 }
 

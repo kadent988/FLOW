@@ -85,6 +85,11 @@ function start(): void {
   let fpsFrames = 0;
   let fpsStart = performance.now();
 
+// M switches the background music on or off.
+  window.addEventListener('keydown', (e) => {
+    if (e.key.toLowerCase() === 'm' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) audio.toggleMusic();
+  });
+
   // Browsers only allow audio after a user gesture; unlock it on the first click.
   window.addEventListener(
     'pointerdown',

@@ -68,7 +68,7 @@ BREATHE + CIVILIZATION form one "Earth chapter" (BREATHE is the prologue; its ve
 | `npm start` | Serve the existing build |
 | `npm run build:origin` | Shareable ORIGIN-only, endless test build: `build/FLOW-ORIGIN.exe` (Node 25.5+ `--build-sea`, no dependencies; see log entry 33) |
 
-The page opens ORIGIN. `?stage=hunt` opens HUNT directly; `?stage=sandbox` opens the handling test bed; `?stage=painter` opens the fish designer and `?stage=cells` the cell designer (procedural painter test modes). ORIGIN's ending moves into HUNT on a click. Dev keys: `1` ORIGIN, `2` ORIGIN's ending, `3` HUNT, `4` HUNT's ending (stages cross-fade). `H` toggles the tuning panel (hidden by default in ORIGIN).
+The page opens ORIGIN. `?stage=hunt` opens HUNT directly; `?stage=sandbox` opens the handling test bed; `?stage=painter` opens the fish designer and `?stage=cells` the cell designer (procedural painter test modes). ORIGIN's ending moves into HUNT on a click. Dev keys: `1` ORIGIN, `2` ORIGIN's ending, `3` HUNT, `4` HUNT's ending (stages cross-fade). `H` toggles the tuning panel (hidden by default in ORIGIN). `M` music on/off (remembered), `K` pointer marker.
 
 ## 4. File structure (actual)
 
@@ -86,7 +86,7 @@ src/core/handling/HandlingModel.ts   THE shared handling model (see section 5)
 src/core/input/MouseInput.ts    pointer x/y, buttons, onClick, contextmenu suppressed
 src/core/trails/Trail.ts        reusable trails: 'fade' | 'persist' | 'off' (offscreen persist layer)
 src/core/expression/Form.ts     expression interface (how a form reacts to handling)
-src/core/audio/AudioManager.ts  Web Audio: unlock, loadSfx/playSfx, playTone (synth placeholder SFX), per-stage music slots with crossfade
+src/core/audio/AudioManager.ts  Web Audio: unlock, loadSfx/playSfx, playTone (synth placeholder SFX), per-stage music slots with crossfade; SoftMusic.ts placeholder generative music (M toggles)
 src/core/rendering/Renderer.ts  canvas setup, DPR (capped at 2), resize, resolution scale
 src/core/rendering/ResolutionGovernor.ts  lowers the resolution when frames drop (all stages)
 src/core/painting/              procedural painter: Random.ts (seeds, noise), Palette.ts (paint box), FishDesign.ts (pure species/individual designs + hand-drawn outlines, `striking` predator pose), Painter.ts (baked grainy painted textures, kelp, coral, backdrop, drawBent along a spine), PaintTrail.ts (ribbons of paint and the short trail behind a fish), CellDesign.ts (pure cell species/individuals, liquid morphing outlines, background pour designs)
@@ -151,6 +151,7 @@ Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts`. The dev
 - Camera effects (proposals): kick on divide/reorganize, shake on hurt/cell eaten/reorganize, slight pull-out at speed.
 - **Balance (entry 35, proposals):** `levelGrowth` 0.55; enemy targets scale with the area the camera shows (hunters ^0.85, prey ^0.55); slightly less food.
 - **Cursor lock (entry 35):** a click captures the mouse (pointer lock) while playing; Esc releases it.
+- **Entry 36 (proposals):** enemy top speed capped (`enemyMaxSpeed` 420) and lowered; enemies divide every 6.5–13.5 s; traps lure nearby duplicates (lean, then break off and wander in); all sound effects through a quiet, muffled bus; placeholder soft microtonal music (`src/core/audio/SoftMusic.ts`), M toggles it (remembered); pointer marker moved to K.
 - **Mutations (entry 35, branch `origin-mutations`):** the rules are owner-confirmed (GAME_DESIGN.md, ORIGIN → Mutations); the numbers and looks are proposals.
   - Carriers, toxic cells and traps appear from the very start (owner; `mutationStartLevel` 0, `carrierMinGroup` 0). Carriers hold one healthy gene. Attacking duplicates wear them down together, and the carrier wears them down. A kill gives the gene and unlocks it for new duplicates (35%).
   - Toxic cells and traps are the only sources of infection: a random toxic gene, death after 45 s.
