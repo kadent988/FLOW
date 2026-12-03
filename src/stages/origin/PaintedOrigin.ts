@@ -70,7 +70,7 @@ let TILE = 1200;
  * repaint took 40–70 ms and showed as a lag spike).
  */
 type Tile = { tex: Texture; pattern: CanvasPattern | null };
-const tiles: Map<string, Tile>[] = [];
+const tiles = new Map<string, Map<string, Tile>>();
 const KEEP_SIZES = 4;
 /** Tile sizes waiting to be painted between frames. */
 const pending = new Set<string>();
@@ -258,14 +258,36 @@ const LAYERS: readonly [number, number, number][] = [
  * the ending's pull-out, so the whole world falls away behind the fish.
  */
 export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number, h: number, camX: number, camY: number, scale: number, d: PourDesign, shrink = 1): void {
+  layeredBackground(ctx, w, h, camX, camY, scale, `paint:${d.seed}`, LAYERS, (layer, _size, res) => pourTile(layer, res, d), shrink);
+}
+
+/**
+ * Endless tiled layers with parallax, shared by every look of ORIGIN (OriginArt.ts). `look` names the
+ * set of tiles, `layers` is [tile, parallax, size] far to near, and `paint` makes one tile (layer,
+ * size in units, pixels per unit).
+ */
+export function layeredBackground(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  camX: number,
+  camY: number,
+  scale: number,
+  look: string,
+  layers: readonly [number, number, number][],
+  paint: (layer: number, size: number, res: number) => Texture,
+  shrink = 1,
+): void {
   // Device pixels per CSS pixel right now (screen density times the automatic resolution).
   const px = Math.abs(ctx.getTransform().a) || 1;
-  for (const [layer, parallax, size] of LAYERS) {
+  for (const [layer, parallax, size] of layers) {
     const units = (TILES[layer] ?? 1200) * size;
     // Painted at exactly the size it is shown, so the pattern is copied, not stretched.
     const side = Math.max(64, Math.min(MAX_TILE_PX, Math.round(units * scale * px)));
-    const key = `${side}:${d.seed}`;
-    const kept = (tiles[layer] ??= new Map());
+    const key = String(side);
+    const set = `${look}:${layer}`;
+    const kept = tiles.get(set) ?? new Map<string, Tile>();
+    tiles.set(set, kept);
     let t = kept.get(key);
     if (t) {
       // Most recently used goes to the back.
@@ -273,7 +295,7 @@ export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number
       kept.set(key, t);
     } else {
       const bake = (): Tile => {
-        const tex = pourTile(layer, side / (TILES[layer] ?? 1200), d);
+        const tex = paint(layer, TILES[layer] ?? 1200, side / (TILES[layer] ?? 1200));
         const made = { tex, pattern: ctx.createPattern(tex.canvas, 'repeat') };
         kept.set(key, made);
         if (kept.size > KEEP_SIZES) kept.delete(kept.keys().next().value as string);
@@ -284,10 +306,10 @@ export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number
       const old = [...kept.values()].pop();
       if (old && old.tex.canvas.width > 0) {
         t = old;
-        if (!pending.has(key + layer)) {
-          pending.add(key + layer);
+        if (!pending.has(set + key)) {
+          pending.add(set + key);
           setTimeout(() => {
-            pending.delete(key + layer);
+            pending.delete(set + key);
             if (!kept.has(key)) bake();
           }, 30 + layer * 40);
         }
@@ -677,10 +699,10 @@ export function paintedTrap(ctx: CanvasRenderingContext2D, trap: { id: number; x
  * A carrier: a large cell of its mutation's species (its own procedural design, complex inside) in a
  * shell of slate armour plates. Plates break away as its health drops; it shudders while being fed on.
  */
-export function paintedCarrier(ctx: CanvasRenderingContext2D, e: EnemyLike & { hp: number; maxHp: number; attackers: number; antidote?: boolean }, time: number, scale: number, d: CellDesign): void {
+export function paintedCarrier(ctx: CanvasRenderingContext2D, e: EnemyLike & { hp: number; maxHp: number; attackers: number; antidote?: boolean }, time: number, scale: number, d: CellDesign, body = paintedCell): void {
   if (e.alpha <= 0.01) return;
   const health = e.maxHp > 0 ? Math.max(0, e.hp / e.maxHp) : 1;
-  // Its health shows (owner): it shrinks to 65% and greys out as it is worn down,.
+  // Its health shows (owner): it shrinks to 65% and greys out as it is worn down.
   const r = e.radius * (0.65 + 0.35 * health) * (1 + 0.05 * e.pulse);
   const t = time * 0.3 + e.id * 1.7;
   const shake = e.attackers > 0 ? 0.035 * Math.sin(time * 28) : 0;
@@ -709,7 +731,7 @@ export function paintedCarrier(ctx: CanvasRenderingContext2D, e: EnemyLike & { h
   // The body: its species' own cell, fully complex inside, slow.
   const look: CellLook = { level: 3, time: time * 0.6, scale, heading: Math.atan2(e.vy, e.vx), stretch: 0, readyPulse: 0 };
   // Worn down, it fades toward grey (hunger is how painted cells pale).
-  paintedCell(ctx, { id: e.id, x: e.x, y: e.y, vx: e.vx, vy: e.vy, radius: r, alpha: e.alpha, hunger: 0.9 * (1 - health), isMain: false }, look, d);
+  body(ctx, { id: e.id, x: e.x, y: e.y, vx: e.vx, vy: e.vy, radius: r, alpha: e.alpha, hunger: 0.9 * (1 - health), isMain: false }, look, d);
 }
 
 /**

@@ -133,12 +133,12 @@ export class AirField {
   }
 
   /** Draw faint motes; disturbed ones stretch into streaks along their motion. */
-  draw(ctx: CanvasRenderingContext2D, scale: number): void {
+  draw(ctx: CanvasRenderingContext2D, scale: number, rgb = '190,235,235'): void {
     ctx.lineCap = 'round';
     for (const p of this.particles) {
       const speed = Math.hypot(p.vx, p.vy);
       const a = 0.12 + 0.5 * p.energy;
-      ctx.strokeStyle = `rgba(190, 235, 235, ${a})`;
+      ctx.strokeStyle = `rgba(${rgb}, ${a})`;
       ctx.fillStyle = ctx.strokeStyle;
       if (speed > 25 * scale) {
         ctx.lineWidth = p.size * (0.8 + 0.6 * p.energy);

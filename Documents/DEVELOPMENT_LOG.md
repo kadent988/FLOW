@@ -1235,3 +1235,20 @@ The saved camera and handling settings already matched the code defaults. The ex
 - Killed minions count toward "all minions killed" (the boss buds).
 
 **Tested:** `npm test`, 241 pass. The new test: a 1.5× minion is swarmed to death and wears down the duplicates; the swarm slot sits on its rim. **Not tested:** play.
+
+## 51. ORIGIN: three looks on P (branch `origin-styles`, 2026-12-02)
+
+**Owner (confirmed):** P cycles through styles as an aesthetic test: the current look, a simplified one, then a very painterly one (simple shapes, very patterned, pop-art, vibrant), in the spirit of three reference images (soft dye dots, patterned dye discs, a batik cell).
+
+**Implemented (how the two new looks are drawn is a proposal):**
+- `OriginArt` (`ArtKit.ts`) is what a look must draw; `OriginStage` draws through the chosen one. Rules and species are untouched, so each mutation keeps its colours in every look.
+- **Painted:** the existing functions, unchanged.
+- **Simplified:** flat colour, a few shapes per creature, hunters with a rose rim, almost empty background.
+- **Pop (`PopArt.ts`):** golden batik ground with brush strokes flowing round outlined organelles. Every creature is a disc of dye on a cream halo with seeded patterns (coral, petals, stipple, rings, ticks, folded beans), more of them as the cell evolves. Toxic cells always have ink veins; carriers lose beads as they are worn down. Patterns are baked and poured into the moving outline.
+- P also works in the exe and the choice lasts until the page is reloaded. The oldest glowing look moved from P to O (dev only).
+
+**Tested:** `npm test`, 241 pass (no new tests: drawing only). Headless Chrome at 1280x800: all three looks with a group, mutants, toxic cells, carriers, an antidote carrier, a trap, hunters and prey; the boss in pop only. Average render call: painted 2.9 ms, simplified 1.0 ms, pop 1.4 ms; longest frame when switching 20 ms. `npm run build:origin` succeeds.
+
+**Not tested:** play in the new looks, readability while moving fast, the packaged exe itself.
+
+**Known:** the ending (cells into fish) keeps its small painted cells in every look (faint on the gold ground), and HUNT has no such looks (its P still toggles its older art).

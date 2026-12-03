@@ -35,9 +35,9 @@ const ICONS: Record<MutationStat, string> = {
   erosion: '⌫',
 };
 import { CellLibrary, loadCellSeeds } from './CellSeeds.js';
-import { paintedCarrier, paintedFixedGenes, paintedTrap, stutter } from './PaintedOrigin.js';
 import type { CellDesign } from '../../core/painting/CellDesign.js';
-import { paintedCell, paintedDrop, paintedElectron, paintedEndingCell, paintedEnemy, paintedNutrient, paintedOriginBackground, paintedRing, paintedTether, paintedWake } from './PaintedOrigin.js';
+import { paintedDrop, paintedElectron, paintedEndingCell, paintedFixedGenes, paintedRing, paintedTether, paintedWake, stutter } from './PaintedOrigin.js';
+import { ORIGIN_ARTS, type OriginArt } from './OriginArt.js';
 import { drawBent, simpleSpine } from '../../core/painting/Painter.js';
 import { mix, rgba, type Rgb } from '../../core/painting/Palette.js';
 import { noise1 } from '../../core/painting/Random.js';
@@ -192,6 +192,13 @@ export class OriginStage implements PlayableStage {
   private iconsTimer = 0;
   /** Painted look like HUNT (proposal, owner asked for it matte); P switches back to the older look. */
   private painted = true;
+  /** The look in use; P cycles through ORIGIN_ARTS (owner's aesthetic test). Static: kept when the stage restarts. */
+  private static styleIndex = 0;
+  /** Seconds the look's name is still shown after switching. */
+  private styleLabel = 0;
+  private get art(): OriginArt {
+    return ORIGIN_ARTS[OriginStage.styleIndex] as OriginArt;
+  }
   /** The painted species, from the seeds locked in CellSeeds.ts or saved by the cell designer. */
   private cells = new CellLibrary(loadCellSeeds());
   /** Nutrients have no ids; each gets one the first time it is drawn, so it keeps its own shape. */
@@ -282,6 +289,7 @@ export class OriginStage implements PlayableStage {
 
   update(dt: number): void {
     this.frameDt = dt;
+    this.styleLabel = Math.max(0, this.styleLabel - dt);
     this.time += dt;
     const scale = this.uiScale;
     // Zoom out as the main cell grows (the cell gets much bigger in the world, a little bigger on screen).
@@ -411,7 +419,7 @@ export class OriginStage implements PlayableStage {
     }
     const look = { level: boss ? 4 : 2, time: this.time * (boss ? 0.5 : 1), scale, heading, stretch: 0, readyPulse: 0 };
     const d = enemy.shardGroup > 0 ? this.cells.mutantIndividual(ANTIDOTE_SEED, enemy.id) : this.cells.mutant(BOSS_SEED);
-    paintedCell(ctx, { id: enemy.id, x: enemy.x, y: enemy.y, vx: enemy.vx, vy: enemy.vy, radius: r, alpha: enemy.alpha, hunger: 0, isMain: true }, look, d);
+    this.art.cell(ctx, { id: enemy.id, x: enemy.x, y: enemy.y, vx: enemy.vx, vy: enemy.vy, radius: r, alpha: enemy.alpha, hunger: 0, isMain: true }, look, d);
   }
 
   private dangerGlow: HTMLCanvasElement | null = null;
@@ -477,7 +485,7 @@ export class OriginStage implements PlayableStage {
       const a = Math.atan2(sy - my, sx - mx);
       const alpha = Math.min(1, wv.v * 1.4) * flick;
       // A short bright arc on the side of your cell facing the danger.
-      ctx.strokeStyle = `rgba(255,235,225,${0.85 * alpha})`;
+      ctx.strokeStyle = `rgba(${this.art.warn},${0.85 * alpha})`;
       ctx.lineWidth = Math.max(2, mr * 0.22);
       ctx.beginPath();
       ctx.arc(mx, my, mr * 1.7, a - 0.45, a + 0.45);
@@ -528,35 +536,35 @@ export class OriginStage implements PlayableStage {
     ctx.translate(width / 2 + noise1(11, this.time * 7) * amp, height / 2 + noise1(12, this.time * 7) * amp);
     ctx.scale(this.view, this.view);
     ctx.translate(-this.camX, -this.camY);
-    this.air.draw(ctx, scale);
+    this.air.draw(ctx, scale, this.art.air);
     this.drawNutrients(ctx, scale);
     this.drawTethers(ctx);
 
     for (const trap of this.sim.traps) {
-      if (this.visible(trap.x, trap.y, trap.radius * 1.5)) paintedTrap(ctx, trap, this.time);
+      if (this.visible(trap.x, trap.y, trap.radius * 1.5)) this.art.trap(ctx, trap, this.time);
     }
     let boss: Enemy | null = null;
     for (const enemy of this.sim.enemies) {
       if (!this.visible(enemy.x, enemy.y, enemy.radius * 3)) continue;
       // Carriers and toxic cells have only the painted look (also with P's old look on).
-      if (enemy.kind === 'carrier') paintedCarrier(ctx, enemy, this.time, scale, this.cells.mutant(enemy.antidote ? ANTIDOTE_SEED : enemy.mutation?.seed ?? enemy.id));
+      if (enemy.kind === 'carrier') this.art.carrier(ctx, enemy, this.time, scale, this.cells.mutant(enemy.antidote ? ANTIDOTE_SEED : enemy.mutation?.seed ?? enemy.id));
       else if (enemy.kind === 'boss') boss = enemy; // drawn last, in front of everything
       else if (enemy.minion || enemy.shardGroup > 0) this.drawSpecial(ctx, enemy, scale);
       else if (enemy.kind === 'toxic') {
         // A toxic cell is a toxic version of the player's own cell, its pulse stuttering.
         const r = enemy.radius * (1 + 0.12 * stutter(enemy.id, this.time) + 0.1 * enemy.pulse);
         const look = { level: 1, time: this.time, scale, heading: Math.atan2(enemy.vy, enemy.vx), stretch: 0, readyPulse: 0 };
-        paintedCell(ctx, { id: enemy.id, x: enemy.x, y: enemy.y, vx: enemy.vx, vy: enemy.vy, radius: r, alpha: enemy.alpha, hunger: 0, isMain: true }, look, this.cells.toxic(null, enemy.id));
+        this.art.cell(ctx, { id: enemy.id, x: enemy.x, y: enemy.y, vx: enemy.vx, vy: enemy.vy, radius: r, alpha: enemy.alpha, hunger: 0, isMain: true }, look, this.cells.toxic(null, enemy.id));
       } else {
         const e = enemy as Enemy & { kind: 'prey' | 'hunter' };
-        if (this.painted) paintedEnemy(ctx, e, this.time, scale, this.cells.individual(e.kind, e.id));
+        if (this.painted) this.art.enemy(ctx, e, this.time, scale, this.cells.individual(e.kind, e.id));
         else drawEnemy(ctx, e, this.time, scale);
       }
     }
 
     const readyPulse = this.sim.groupReady ? 0.5 + 0.5 * Math.sin(this.time * 4) : 0;
     const living = this.sim.cells.filter((cell) => cell.state !== 'dying');
-    if (this.painted) for (const cell of living) paintedWake(ctx, this.wake.points(cell.id), cell.radius, cell.isMain, cell.id, this.cells.individual('player', cell.id), this.cells.pour.base);
+    if (this.painted) for (const cell of living) paintedWake(ctx, this.wake.points(cell.id), cell.radius, cell.isMain, cell.id, this.cells.individual('player', cell.id), this.art.ground(this.cells.pour));
     else this.wake.draw(ctx, living, scale);
     const maxSpeed = this.handling.params.maxSpeed * this.handling.scale;
     const order = [...this.sim.cells].sort((a, b) => Number(a.isMain) - Number(b.isMain));
@@ -569,7 +577,7 @@ export class OriginStage implements PlayableStage {
       // Mutant and infected duplicates have their own models in both looks.
       if (this.painted || cell.lookSeed !== null || sick) {
         const drawn = sick ? { ...cell, radius: cell.radius * (1 + 0.1 * stutter(cell.id, this.time)), hunger: cell.hunger } : cell;
-        paintedCell(ctx, drawn, look, this.cellDesign(cell));
+        this.art.cell(ctx, drawn, look, this.cellDesign(cell));
       } else drawCell(ctx, cell, look);
       if (cell.isMain && this.sim.genes.length > 0) paintedFixedGenes(ctx, cell, this.fixedGeneLooks(), this.time);
     }
@@ -991,13 +999,19 @@ export class OriginStage implements PlayableStage {
     }
   }
 
-  /** Developer keys (G debug, M marker, P old look); off in the shareable edition, where only R (restart) works. */
+  /** Developer keys (G debug, K marker, O oldest look); off in the shareable edition, where only R (restart), P, Y and B work. */
   devKeys = true;
 
   private onKey(e: KeyboardEvent): void {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key.toLowerCase() === 'y' && !e.repeat) {
       this.mutationView = (this.mutationView + 1) % 3; // works in the ORIGIN edition too
+      return;
+    }
+    if (e.key.toLowerCase() === 'p' && !e.repeat) {
+      this.painted = true;
+      OriginStage.styleIndex = (OriginStage.styleIndex + 1) % ORIGIN_ARTS.length; // works in the ORIGIN edition too
+      this.styleLabel = 1.8;
       return;
     }
     if (e.key.toLowerCase() === 'b' && !e.repeat) {
@@ -1030,7 +1044,7 @@ export class OriginStage implements PlayableStage {
       case 'k': // was M; M now switches the music
         this.showMarker = !this.showMarker;
         break;
-      case 'p':
+      case 'o': // the oldest, glowing look (was on P)
         this.painted = !this.painted;
         break;
     }
@@ -1041,7 +1055,7 @@ export class OriginStage implements PlayableStage {
   /** Screen-space background: a gradient plus out-of-focus specks on two parallax layers, generated endlessly from a grid. */
   private drawBackground(ctx: CanvasRenderingContext2D, w: number, h: number): void {
     if (this.painted) {
-      paintedOriginBackground(ctx, w, h, this.camX, this.camY, this.uiScale, this.cells.pour, this.ending ? this.zoom / this.endZoom : 1);
+      this.art.background(ctx, w, h, this.camX, this.camY, this.uiScale, this.cells.pour, this.ending ? this.zoom / this.endZoom : 1);
       return;
     }
     const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.hypot(w, h) * 0.6);
@@ -1096,7 +1110,7 @@ export class OriginStage implements PlayableStage {
           id = this.nextFoodId++;
           this.foodIds.set(n, id);
         }
-        paintedNutrient(ctx, n, r, this.time, id, this.cells.individual('food', id));
+        this.art.nutrient(ctx, n, r, this.time, id, this.cells.individual('food', id));
         continue;
       }
       const pulse = 1 + 0.2 * Math.sin(n.phase * 3);
@@ -1122,7 +1136,7 @@ export class OriginStage implements PlayableStage {
       if (cell.isMain || cell.state !== 'forage') continue;
       const strength = 1 - cell.hunger;
       if (this.painted) {
-        paintedTether(ctx, m.x, m.y, cell.x, cell.y, strength, 1.8 * scale, mix(this.cells.individual('player', cell.id).body, this.cells.pour.base, 0.25), cell.id, this.time);
+        paintedTether(ctx, m.x, m.y, cell.x, cell.y, strength, 1.8 * scale, mix(this.cells.individual('player', cell.id).body, this.art.ground(this.cells.pour), 0.25), cell.id, this.time);
         continue;
       }
       ctx.strokeStyle = `rgba(170, 245, 230, ${0.1 + 0.4 * strength})`;
@@ -1141,12 +1155,12 @@ export class OriginStage implements PlayableStage {
       for (const ring of this.rings) {
         const t = ring.age / ring.duration;
         const e = 1 - (1 - t) * (1 - t);
-        const c = ring.rgb.split(',').map(Number) as Rgb;
+        const c = this.art.effect(ring.rgb.split(',').map(Number) as Rgb);
         paintedRing(ctx, ring.x, ring.y, Math.max(0.5, ring.from + (ring.to - ring.from) * e), ring.width * 2, t, c, Math.round(ring.x * 3 + ring.y * 7));
       }
       for (const p of this.specks) {
         const t = p.age / p.duration;
-        const c = (p.rgb ?? '170,240,225').split(',').map(Number) as Rgb;
+        const c = this.art.effect((p.rgb ?? '170,240,225').split(',').map(Number) as Rgb);
         // Drops shrink away instead of fading, like the paint trails.
         paintedDrop(ctx, p.x, p.y, p.vx, p.vy, p.size * (1 - t), c, p.seed ?? 1, this.time);
       }
@@ -1176,8 +1190,12 @@ export class OriginStage implements PlayableStage {
     ctx.save();
     ctx.font = `${Math.round(13 * this.uiScale)}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(200, 235, 230, 0.45)';
+    ctx.fillStyle = `rgba(${this.art.mark}, 0.45)`;
     ctx.fillText(this.endless ? String(this.sim.banked) : `${this.sim.banked} / ${this.sim.config.goal}`, w / 2, h - 14 * this.uiScale);
+    if (this.styleLabel > 0) {
+      ctx.fillStyle = `rgba(${this.art.mark}, ${0.8 * Math.min(1, this.styleLabel)})`;
+      ctx.fillText(`${this.art.name} (P)`, w / 2, 26 * this.uiScale);
+    }
     ctx.restore();
   }
 
@@ -1187,7 +1205,7 @@ export class OriginStage implements PlayableStage {
     const m = this.sim.main;
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 10);
     if (this.painted) {
-      paintedRing(ctx, m.x, m.y, m.radius * 1.5, 3.5 * scale, 0.45 - 0.3 * pulse, this.cells.design('player').skin, 77);
+      paintedRing(ctx, m.x, m.y, m.radius * 1.5, 3.5 * scale, 0.45 - 0.3 * pulse, this.art.effect(this.cells.design('player').skin), 77);
       return;
     }
     ctx.strokeStyle = `rgba(255, 255, 255, ${0.25 + 0.3 * pulse})`;
