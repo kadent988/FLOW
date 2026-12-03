@@ -30,13 +30,17 @@ export type MutationStat =
   | 'cleanse'
   /** Healthy: slows enemies near it (fraction). */
   | 'slow'
+  /** Healthy (owner, round 4): every duplicate born afterwards is this much bigger (fraction). */
+  | 'growth'
   | 'frailty'
   /** Toxic (owner, round 3): spreads its toxin to healthy duplicates faster (fraction added to the spread rate). */
   | 'contagion'
   /** Toxic: drawn toward traps, toxic cells and enemies (fraction of the way its place is pulled). */
   | 'attraction'
   /** Toxic: now and then freezes in place for a few seconds (freezes per second). */
-  | 'freeze';
+  | 'freeze'
+  /** Toxic (owner, round 4): very slowly wears away a permanent buff (chance a second to remove one fused copy). */
+  | 'erosion';
 export type Effects = Record<MutationStat, number>;
 
 export interface Mutation {
@@ -67,6 +71,7 @@ export const DEFAULT_RANGES: MutationRanges = {
     extraLife: [1 / 50, 1 / 25],
     cleanse: [1 / 25, 1 / 10],
     slow: [0.15, 0.35],
+    growth: [0.05, 0.12],
   },
   toxic: {
     speed: [-0.15, -0.05],
@@ -77,13 +82,14 @@ export const DEFAULT_RANGES: MutationRanges = {
     contagion: [0.5, 1.5],
     attraction: [0.15, 0.35],
     freeze: [1 / 50, 1 / 20],
+    erosion: [1 / 90, 1 / 45],
   },
   healthyCount: [1, 2],
   toxicCount: [1, 1],
 };
 
 export function noEffects(): Effects {
-  return { speed: 0, hunger: 0, drift: 0, reach: 0, appetite: 0, spikes: 0, armour: 0, immunity: 0, extraLife: 0, cleanse: 0, slow: 0, frailty: 0, contagion: 0, attraction: 0, freeze: 0 };
+  return { speed: 0, hunger: 0, drift: 0, reach: 0, appetite: 0, spikes: 0, armour: 0, immunity: 0, extraLife: 0, cleanse: 0, slow: 0, growth: 0, frailty: 0, contagion: 0, attraction: 0, freeze: 0, erosion: 0 };
 }
 
 /**
@@ -102,10 +108,12 @@ export const EFFECT_LIMITS: Record<MutationStat, [number, number]> = {
   extraLife: [0, 1 / 15],
   cleanse: [0, 0.2],
   slow: [0, 0.5],
+  growth: [0, 0.25],
   frailty: [0, 0.3],
   contagion: [0, 3],
   attraction: [0, 0.6],
   freeze: [0, 0.1],
+  erosion: [0, 1 / 30],
 };
 
 /** Clamp every effect into its limits. */
@@ -184,6 +192,10 @@ export function describeEffect(stat: MutationStat, v: number): string {
       return `cures nearby toxic duplicates (about ${Math.round(1 / v)} s each)`;
     case 'slow':
       return `slows enemies near it by ${Math.round(v * 100)}%`;
+    case 'growth':
+      return `future duplicates are ${Math.round(v * 100)}% bigger`;
+    case 'erosion':
+      return `slowly wears away a permanent buff (about every ${Math.round(1 / v)} s)`;
     case 'contagion':
       return `spreads its toxin ${Math.round(v * 100)}% faster`;
     case 'attraction':

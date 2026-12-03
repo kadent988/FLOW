@@ -1138,13 +1138,17 @@ test('mutations: a carrier\'s health depends on its size', () => {
   assert.ok(fightCarrier(4, 40, 44).time > fightCarrier(4, 40, 22).time * 2, 'a bigger one takes longer to kill');
 });
 
-test('mutations: killing a carrier changes no duplicate; new duplicates can be born as its mutation', () => {
+test('mutations: killing a carrier gives one mutant duplicate; only reorganizing lets the main cell birth it', () => {
   const { s, carrier } = fightCarrier(6);
   const seed = carrier.mutation.seed;
   const killed = s.drainEvents().find((e) => e.type === 'carrierKilled');
   assert.equal(killed.seed, seed);
-  assert.deepEqual(s.unlocked.map((m) => m.seed), [seed]);
-  assert.ok(extras(s).every((c) => c.mutation === null && c.lookSeed === null), 'the attackers are unchanged');
+  assert.deepEqual(s.unlocked, [], 'nothing unlocked by the kill');
+  const mutants = extras(s).filter((c) => c.mutation?.seed === seed);
+  assert.equal(mutants.length, 1, 'one mutant duplicate');
+  // Losing it loses the mutation; reorganizing with it alive unlocks it for the main cell.
+  s.finishFuse();
+  assert.deepEqual(s.unlocked.map((m) => m.seed), [seed], "fused: the main cell may now birth it");
   // Divisions of the (unmutated) main cell sometimes make duplicates of that mutation.
   const t = mutationSim(0, { maxCells: 22, mutantChance: 0.5 });
   t.unlocked = [t.mutationFor(777, false)];
@@ -1183,7 +1187,7 @@ test('mutations: carriers only ever hold healthy mutations, and healthy mutation
     for (const e of s.enemies) if (e.kind === 'carrier' && !e.dying) seen.push(e.mutation);
   }
   assert.ok(new Set(seen.map((m) => m.seed)).size >= 5, 'many different carriers');
-  const good = { speed: 1, hunger: -1, drift: 1, reach: 1, appetite: 1, spikes: 1, armour: 1, immunity: 1, extraLife: 1, cleanse: 1, slow: 1 };
+  const good = { growth: 1, speed: 1, hunger: -1, drift: 1, reach: 1, appetite: 1, spikes: 1, armour: 1, immunity: 1, extraLife: 1, cleanse: 1, slow: 1 };
   for (const m of seen) {
     assert.equal(m.toxic, false);
     for (const [k, v] of Object.entries(m.effects)) assert.ok(good[k] !== undefined && Math.sign(v) === good[k], `healthy ${k} ${v}`);
@@ -1564,4 +1568,30 @@ test('carriers have no spawn timer: the area is filled at once and refills as yo
   const s = makeSim({ enemyStartLevel: 0, hunterStartLevel: 0, carrierMinGroup: 0 }, 3);
   s.step(1 / 60, MAIN);
   assert.equal(s.enemies.filter((e) => e.kind === 'carrier').length, s.config.carrierBase);
+});
+
+test('mutations: plain duplicates never birth unlocked mutants; only the main cell does', () => {
+  const t = mutationSim(1, { maxCells: 40, mutantChance: 1 });
+  t.unlocked = [t.mutationFor(555, false)];
+  const d = extras(t)[0];
+  d.growth = 1;
+  t.step(1 / 60, MAIN);
+  assert.ok(extras(t).every((c) => c.lookSeed !== 555));
+});
+
+test('mutations: growth makes newborn duplicates bigger; erosion wears away a permanent buff', () => {
+  const t = mutationSim(0, { maxCells: 40 });
+  const grow = { seed: 1, toxic: false, effects: { growth: 0.2 } };
+  t.genes = [{ mutation: grow, count: 1 }];
+  assert.ok(Math.abs(t.growthFor(null) - 0.2 * t.config.fixedStrength) < 1e-9);
+  const s = mutationSim(1);
+  const buff = { seed: 2, toxic: false, effects: { speed: 0.2 } };
+  s.genes = [{ mutation: buff, count: 2 }];
+  s.unlocked = [buff];
+  const sick = extras(s)[0];
+  sick.mutation = { seed: 3, toxic: true, effects: { erosion: 1 / 30 } };
+  sick.toxicLife = 1e6;
+  for (let i = 0; i < 60 * 200 && s.genes.length > 0; i++) s.step(1 / 60, MAIN);
+  assert.equal(s.genes.length, 0, 'both copies worn away');
+  assert.equal(s.unlocked.length, 0);
 });

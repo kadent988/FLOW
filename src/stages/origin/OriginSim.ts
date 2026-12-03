@@ -1,5 +1,5 @@
 import { DEFAULT_ORIGIN, type OriginConfig } from './OriginConfig.js';
-import { addEffects, capEffects, makeMutation, noEffects, type Effects, type Mutation } from './Mutations.js';
+import { addEffects, capEffects, EFFECT_LIMITS, makeMutation, noEffects, type Effects, type Mutation } from './Mutations.js';
 
 /**
  * ORIGIN's rules, with no drawing code so they can be tested. The main cell is steered by the
@@ -219,6 +219,7 @@ export type SimEvent =
   | { type: 'saved'; x: number; y: number }
   | { type: 'resist'; x: number; y: number }
   | { type: 'cured'; x: number; y: number }
+  | { type: 'eroded'; x: number; y: number }
   | { type: 'freeze'; x: number; y: number }
   | { type: 'disengage'; x: number; y: number }
   | { type: 'wither'; x: number; y: number }
@@ -548,6 +549,7 @@ export class OriginSim {
 
     this.trapContacts();
     this.spreadToxin(dt);
+    this.erodeGenes(dt);
     this.cleanseToxin(dt);
     this.separate();
     this.cells = this.cells.filter((cell) => cell.state !== 'dying' || cell.alpha > 0);
@@ -1337,6 +1339,36 @@ export class OriginSim {
     }
   }
 
+  /**
+   * Growth bonus for a newborn: fixed genes' growth (weaker) plus the parent's own (a mutant parent),
+   * capped like every effect.
+   */
+  growthFor(parent: Cell | null): number {
+    let g = 0;
+    for (const f of this.genes) g += (f.mutation.effects.growth ?? 0) * this.fixedFactor(f);
+    if (parent && !parent.isMain && parent.mutation && !parent.mutation.toxic) g += parent.mutation.effects.growth ?? 0;
+    const [lo, hi] = EFFECT_LIMITS.growth;
+    return Math.min(hi, Math.max(lo, g));
+  }
+
+  /** Infected duplicates with erosion now and then wear away one fused copy of a healthy permanent buff. */
+  private erodeGenes(dt: number): void {
+    for (const s of this.cells) {
+      if (s.isMain || s.state === 'dying' || !isToxic(s.mutation)) continue;
+      const v = (s.mutation as Mutation).effects.erosion ?? 0;
+      if (v <= 0 || this.rng() >= Math.min(EFFECT_LIMITS.erosion[1], v) * dt) continue;
+      const healthy = this.genes.filter((g) => !g.mutation.toxic);
+      if (healthy.length === 0) return;
+      const g = healthy[Math.floor(this.rng() * healthy.length)] as FixedGene;
+      g.count -= 1;
+      if (g.count <= 0) {
+        this.genes = this.genes.filter((x) => x !== g);
+        this.unlocked = this.unlocked.filter((u) => u.seed !== g.mutation.seed);
+      }
+      this.events.push({ type: 'eroded', x: s.x, y: s.y });
+    }
+  }
+
   /** Cleansers cure infected duplicates near them, slowly, back to what they were. */
   private cleanseToxin(dt: number): void {
     const c = this.config;
@@ -1529,8 +1561,14 @@ export class OriginSim {
     e.dying = true;
     e.deathTime = 0;
     const mutation = e.mutation ?? this.mutationFor(e.id * 7919 + 1, false);
-    // Owner: killing it changes none of the duplicates; it only lets future duplicates be born with its mutation.
-    if (!mutation.toxic && !this.unlocked.some((u) => u.seed === mutation.seed)) this.unlocked.push(mutation);
+    // Owner (round 4): killing it gives one mutant duplicate. Only that duplicate (and its daughters)
+    // pass the mutation on; the main cell can birth it only after a reorganize fuses a carrier of it.
+    if (this.aliveCount < this.config.maxCells) {
+      const born = this.spawnExtra(e.x, e.y);
+      born.sizeMul *= 1 + this.growthFor(null);
+      this.mutate(born, mutation);
+      born.pulse = 1.4;
+    }
     for (const p of touching) p.pulse = 1;
     this.extraEaten += Math.round(e.maxHp * c.carrierMeterPerHp);
     this.events.push({ type: 'carrierKilled', x: e.x, y: e.y, seed: mutation.seed });
@@ -1706,10 +1744,11 @@ export class OriginSim {
     // Both cells end up half size: the parent shrinks (growth 0) and the daughter starts at the parent's current size, then shrinks too.
     const daughter = this.spawnExtra(cell.x, cell.y, Math.cos(angle) * kick, Math.sin(angle) * kick);
     daughter.radius = cell.radius;
+    daughter.sizeMul *= 1 + this.growthFor(cell);
     // A healthy gene passes to the daughter; toxin does not (infection only comes from traps and toxic cells).
-    // Once the player has won healthy genes, a new duplicate may be born carrying one.
+    // Only the main cell births mutants from mutations fused by reorganizing (owner, round 4).
     if (cell.mutation && !isToxic(cell.mutation)) this.mutate(daughter, cell.mutation);
-    else if (this.unlocked.length > 0 && this.rng() < this.config.mutantChance) this.mutate(daughter, this.unlocked[Math.floor(this.rng() * this.unlocked.length)] as Mutation);
+    else if (cell.isMain && this.unlocked.length > 0 && this.rng() < this.config.mutantChance) this.mutate(daughter, this.unlocked[Math.floor(this.rng() * this.unlocked.length)] as Mutation);
     this.events.push({ type: 'divide', x: cell.x, y: cell.y });
   }
 
@@ -1823,6 +1862,7 @@ export class OriginSim {
       else fixed.set(key, { m: cell.mutation, n: 1 });
     }
     for (const { m, n } of fixed.values()) {
+      if (!m.toxic && !this.unlocked.some((u) => u.seed === m.seed)) this.unlocked.push(m);
       const have = this.genes.find((g) => g.mutation.seed === m.seed && g.mutation.toxic === m.toxic);
       if (have) have.count += n;
       else this.genes.push({ mutation: m, count: n });

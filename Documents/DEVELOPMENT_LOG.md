@@ -994,3 +994,21 @@ The saved camera and handling settings already matched the code defaults. The ex
   - All multipliers are in `OriginConfig` and are proposals.
 
 **Tested:** `npm test`, 235 pass. That includes 2 new tests (two hunter kinds; carriers fill without a timer), plus the eat-and-divide test now using a breeder. **Not tested:** feel, density and balance in play. Owner playtest needed.
+
+## 41. ORIGIN: carrier kill gives a mutant, unlock by reorganizing, growth and erosion (2026-12-02)
+
+**Owner rules (confirmed):**
+- Killing a carrier gives **one mutant duplicate**. Only that duplicate and its daughters can pass the mutation on; if they all die, it's lost.
+- The main cell can birth that mutant (the 35% chance) only after a reorganize fuses it.
+- Toxin spreads slightly slower.
+- New toxic debuff: very slowly removes a permanent buff.
+- New healthy buff: future duplicates are slightly bigger.
+
+**Implemented (numbers are proposals):**
+- The carrier kill spawns the mutant at the carrier's spot, if there's room under the cap. `unlocked` is now filled in `finishFuse` from the healthy mutations it fuses. Plain duplicates never birth unlocked mutants.
+- `spreadRate` 0.12 → 0.08.
+- **`erosion`** (toxic, 1/90–1/45 a second, cap 1/30): an infected duplicate now and then removes one fused copy of a random healthy gene. When a gene's copies reach 0, the gene and its unlock are gone. It shows a shrinking dull ring.
+- **`growth`** (healthy, +5–12%, cap 25%): newborn duplicates' size × (1 + growth). The growth comes from fixed genes (weaker) plus a mutant parent's own.
+- Y panel: "Fused by reorganizing (the main cell may birth them)".
+
+**Tested:** `npm test`, 237 pass. One test was rewritten for the new kill rule and 2 were added (only the main cell births unlocked mutants; growth and erosion). **Not tested:** play feel.

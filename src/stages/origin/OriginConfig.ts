@@ -433,7 +433,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   trapRadius: [55, 110],
   toxicLifetime: 45,
   fixedStrength: 0.35,
-  spreadRate: 0.12,
+  spreadRate: 0.08, // was 0.12; owner: toxin spreads slightly slower
   spreadRange: 1.4,
   slowRange: 220,
   cleanseRange: 200,

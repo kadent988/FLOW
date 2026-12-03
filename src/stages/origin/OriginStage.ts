@@ -652,6 +652,12 @@ export class OriginStage implements PlayableStage {
         a.playTone({ freq: 600, endFreq: 900, duration: 0.25, gain: 0.06 });
         break;
       }
+      case 'eroded': {
+        if (!this.visible(event.x, event.y, 200)) break;
+        this.addRing(event.x, event.y, 0.7, 40 * scale, 8 * scale, 0.6, 2 * scale, '120,140,90');
+        a.playTone({ freq: 300, endFreq: 200, duration: 0.3, gain: 0.05 });
+        break;
+      }
       case 'freeze': {
         if (!this.visible(event.x, event.y, 200)) break;
         this.addRing(event.x, event.y, this.sim.config.freezeTime, 30 * scale, 26 * scale, 0.6, 2 * scale, '190,220,255');
