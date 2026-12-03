@@ -1083,3 +1083,32 @@ The saved camera and handling settings already matched the code defaults. The ex
 **Open questions:**
 - Can the boss be beaten, and how?
 - What happens after it?
+
+## 44. ORIGIN: boss revised (shrinks when it buds, stomps, follows you), carrier band removed (2026-12-02)
+
+**Owner requests (confirmed):**
+- Every time the boss duplicates it gets smaller, so eventually you can absorb or kill it.
+- It starts a little bigger.
+- It stomps as it gets closer and moves somewhat slowly.
+- Once it finds you it orbits some distance away but follows your movement, so you can't run away.
+- It duplicates when it eats and every time you kill all of its duplicates (no timer).
+- Remove the HUD when killing things and just show the withering. I read this as the health band around carriers from entry 43.
+
+**Implemented (numbers are proposals):**
+- **Size and speed:** `bossSize` 9 → 11, `bossSpeed` 230 → 170.
+- **Stomping:** while hunting it moves in lurches, 0.8 a second, with speed dipping to 15% between them. Each lurch sends a `stomp` event, and its screen shake and thud grow louder as it nears you.
+- **Orbit:** it adds your velocity to its orbit, with a tighter blend. It goes back to hunting only beyond 3× the orbit distance. Node check: you run at 900 units/s for 6 s, and it stays orbiting 385–489 units away.
+- **Budding:**
+  - The timer is gone. It buds when it eats something, and when all its minions are dead.
+  - At most one bud per 1.2 s, up to 10 minions.
+  - Each bud shrinks it to 92%. Eating still grows it 1% per kill, up to 1.5×.
+- **Minions:** 0.85× your size (was 1×), so you can eat them.
+- **Defeat:** once you're big enough to eat it (the usual eat ratio) and touch it, you absorb it (`bossDefeated`: flash, burst, chord). Its remaining minions become ordinary hunters. Nothing happens after that yet (open).
+- **Carrier health band removed.** Carriers still shrink, grey out and lose plates as they're worn down.
+
+**Tested:**
+- `npm test`: 240 pass. The boss test was rewritten: bud on eat and shrink, bud after minions cleared, orbit, absorb.
+- The browser pane showed the boss stomping in from 900 units, orbiting, and budding.
+
+**Not tested:**
+- Stomp feel, sound and difficulty, and how long the fight takes.

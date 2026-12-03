@@ -239,6 +239,8 @@ export type SimEvent =
   | { type: 'bossSpawn'; x: number; y: number }
   | { type: 'bossKill'; x: number; y: number }
   | { type: 'minion'; x: number; y: number }
+  | { type: 'stomp'; x: number; y: number; near: number }
+  | { type: 'bossDefeated'; x: number; y: number }
   | { type: 'freeze'; x: number; y: number }
   | { type: 'disengage'; x: number; y: number }
   | { type: 'wither'; x: number; y: number }
@@ -322,7 +324,9 @@ export class OriginSim {
   boss: Enemy | null = null;
   bossSpawned = false;
   private bossBase = 0;
-  private minionTimer = 0;
+  private budCooldown = 0;
+  private hadMinions = false;
+  private stompPhase = 0;
   private nextShardGroup = 1;
   private shardsLeft = new Map<number, number>();
   /** Bumped whenever mutation effects may have changed (and every step). */
@@ -1497,11 +1501,37 @@ export class OriginSim {
     if (!this.bossSpawned && this.banked >= c.bossPoints) this.spawnBoss();
     const b = this.boss;
     if (!b || b.dying) return;
-    if (!b.orbiting) return;
-    this.minionTimer -= dt;
-    if (this.minionTimer > 0) return;
-    this.minionTimer = c.bossMinionInterval;
+    this.budCooldown = Math.max(0, this.budCooldown - dt);
+    // Owner: it duplicates whenever you have killed all its duplicates.
+    const minions = this.enemies.filter((e) => e.minion && !e.dying).length;
+    if (minions > 0) this.hadMinions = true;
+    else if (this.hadMinions) {
+      this.hadMinions = false;
+      this.budCooldown = 0;
+      this.bud(b);
+    }
+    // The main cell can absorb it once it has shrunk enough.
+    const m = this.main;
+    if (m.radius >= b.radius * this.eatRatioFor(m) && Math.hypot(m.x - b.x, m.y - b.y) <= m.radius) {
+      b.dying = true;
+      b.deathTime = 0;
+      for (const e of this.enemies) if (e.minion) e.minion = false; // its minions are ordinary hunters now
+      m.pulse = 1.6;
+      this.events.push({ type: 'bossDefeated', x: b.x, y: b.y });
+    }
+  }
+
+  /**
+   * The boss buds a minion toward the main cell and shrinks (owner: each duplication makes it smaller,
+   * so in the end you can absorb it). At most one bud per bossBudCooldown.
+   */
+  private bud(b: Enemy): void {
+    const c = this.config;
+    if (this.budCooldown > 0 || b.dying) return;
     if (this.enemies.filter((e) => e.minion && !e.dying).length >= c.bossMinionMax) return;
+    this.budCooldown = c.bossBudCooldown;
+    b.home *= c.bossShrinkPerBud;
+    b.units = Math.min(b.units, b.home);
     const m = this.main;
     const a = Math.atan2(m.y - b.y, m.x - b.x);
     const units = (m.radius / this.scale) * c.bossMinionSize;
@@ -1522,19 +1552,29 @@ export class OriginSim {
     const d = Math.max(1e-6, Math.hypot(dx, dy));
     const orbitR = b.radius + m.radius + c.bossOrbitGap * this.scale;
     if (!b.orbiting && d < orbitR * 1.05) b.orbiting = true;
-    else if (b.orbiting && d > orbitR * 2.2) b.orbiting = false; // you got away: it hunts again
+    else if (b.orbiting && d > orbitR * 3) b.orbiting = false; // only if you somehow got far away
     let wantX: number;
     let wantY: number;
     if (b.orbiting) {
       const t = c.bossOrbitSpeed * this.scale;
       const pull = (d - orbitR) * 2.5;
-      wantX = (-dy / d) * t + (dx / d) * pull;
-      wantY = (dx / d) * t + (dy / d) * pull;
+      // It follows your movement while circling, so you cannot simply run away (owner).
+      wantX = (-dy / d) * t + (dx / d) * pull + m.vx;
+      wantY = (dx / d) * t + (dy / d) * pull + m.vy;
     } else {
-      wantX = (dx / d) * c.bossSpeed * this.scale;
-      wantY = (dy / d) * c.bossSpeed * this.scale;
+      // Stomping (owner): slow lurches, each one a thud that grows as it nears you.
+      const before = this.stompPhase;
+      this.stompPhase += c.bossStompRate * dt;
+      if (Math.floor(this.stompPhase) !== Math.floor(before)) {
+        this.events.push({ type: 'stomp', x: b.x, y: b.y, near: Math.max(0, 1 - d / (this.spawnRadius() * 2)) });
+        b.pulse = 1;
+      }
+      const f = this.stompPhase % 1;
+      const lurch = c.bossStompLow + (1 - c.bossStompLow) * Math.pow(Math.sin(Math.PI * Math.min(1, f * 1.6)), 2) * 1.6;
+      wantX = (dx / d) * c.bossSpeed * this.scale * lurch;
+      wantY = (dy / d) * c.bossSpeed * this.scale * lurch;
     }
-    const blend = 1 - Math.exp(-3 * dt);
+    const blend = 1 - Math.exp(-(b.orbiting ? 6 : 3) * dt);
     b.vx += (wantX - b.vx) * blend;
     b.vy += (wantY - b.vy) * blend;
     b.x += b.vx * dt;
@@ -1572,6 +1612,7 @@ export class OriginSim {
     b.home = Math.min(this.bossBase * c.bossMaxGrowth, b.home * (1 + c.bossGrowPerKill * kills));
     b.pulse = Math.max(b.pulse, 0.5);
     this.events.push({ type: 'bossKill', x: b.x, y: b.y });
+    this.bud(b); // owner: it duplicates when it eats
   }
 
   /** Healthy mutant duplicates with purify now and then remove one fused copy of a toxic permanent debuff. */

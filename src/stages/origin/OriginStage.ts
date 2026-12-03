@@ -704,6 +704,19 @@ export class OriginStage implements PlayableStage {
         if (this.visible(event.x, event.y, 400)) a.playTone({ freq: 90, endFreq: 60, duration: 0.2, gain: 0.06 });
         break;
       }
+      case 'stomp': {
+        this.shake = Math.max(this.shake, 0.15 + 0.6 * event.near);
+        a.playTone({ freq: 55, endFreq: 35, duration: 0.35, gain: 0.08 + 0.2 * event.near });
+        break;
+      }
+      case 'bossDefeated': {
+        this.flash = Math.max(this.flash, 0.8);
+        this.shake = 1;
+        this.splash(event.x, event.y, 30, 400, 4, this.cells.mutant(BOSS_SEED).body);
+        this.addRing(event.x, event.y, 1.4, 40 * scale, 700 * scale, 0.9, 5 * scale, '255,240,210');
+        for (const [i, f] of [330, 440, 554, 659].entries()) a.playTone({ freq: f, duration: 0.7, gain: 0.1, delay: i * 0.09 });
+        break;
+      }
       case 'minion': {
         if (this.visible(event.x, event.y, 200)) a.playTone({ freq: 140, endFreq: 220, duration: 0.2, gain: 0.06 });
         break;

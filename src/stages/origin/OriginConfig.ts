@@ -189,7 +189,12 @@ export interface OriginConfig {
   bossMaxGrowth: number;
   bossOrbitGap: number;
   bossOrbitSpeed: number;
-  bossMinionInterval: number;
+  /** Shortest time between two buds (s); each bud shrinks the boss to bossShrinkPerBud of its size. */
+  bossBudCooldown: number;
+  bossShrinkPerBud: number;
+  /** Stomping (owner): the hunting boss lurches bossStompRate times a second; its speed dips to bossStompLow between lurches. */
+  bossStompRate: number;
+  bossStompLow: number;
   bossMinionMax: number;
   bossMinionSize: number;
   bossMinionSpeed: number;
@@ -417,17 +422,20 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   antidoteShardSize: 0.8,
   antidoteShardSpeed: 300,
   bossPoints: 5000,
-  bossSize: 9,
-  bossSpeed: 230,
+  bossSize: 11, // was 9; owner: a little bigger
+  bossSpeed: 170, // was 230; owner: somewhat slow
   bossHp: 100,
   bossHpPerKill: 1,
   bossGrowPerKill: 0.01,
   bossMaxGrowth: 1.5,
   bossOrbitGap: 260,
   bossOrbitSpeed: 160,
-  bossMinionInterval: 2.5,
+  bossBudCooldown: 1.2,
+  bossShrinkPerBud: 0.92,
+  bossStompRate: 0.8,
+  bossStompLow: 0.15,
   bossMinionMax: 10,
-  bossMinionSize: 1,
+  bossMinionSize: 0.85, // was 1; you can eat them
   bossMinionSpeed: 330,
   breederChance: 0.35,
   breederSizeMul: 1.6,

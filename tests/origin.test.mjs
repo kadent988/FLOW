@@ -1623,8 +1623,8 @@ test('antidote: killing one bursts into shards; eating them all cures toxic dupl
   assert.ok(s.drainEvents().some((e) => e.type === 'antidote'));
 });
 
-test('boss: appears at bossPoints, kills what it touches, orbits the player and buds minions', () => {
-  const s = makeSim({ bossMinionInterval: 0.5 });
+test('boss: appears at bossPoints, kills what it touches and buds (shrinking), orbits, can be absorbed', () => {
+  const s = makeSim({ bossBudCooldown: 0 });
   s.banked = 4999;
   s.step(1 / 60, MAIN);
   assert.equal(s.boss, null);
@@ -1634,12 +1634,25 @@ test('boss: appears at bossPoints, kills what it touches, orbits the player and 
   assert.ok(b.radius > s.main.radius * 3, 'very large');
   const prey = s.spawnEnemy('prey', b.x, b.y, 10);
   const hp = b.hp;
+  const home = b.home;
   s['bossContacts'](b, []);
   assert.ok(prey.dying && b.hp > hp, 'kills and gains health');
-  for (let i = 0; i < 60 * 40 && !b.orbiting; i++) s.step(1 / 60, { ...MAIN, x: s.main.x, y: s.main.y });
+  assert.equal(s.enemies.filter((e) => e.minion).length, 1, 'it duplicates when it eats');
+  assert.ok(b.home < home, 'and shrinks');
+  // Killing all its minions makes it bud again.
+  s['updateBoss'](1 / 60);
+  for (const e of s.enemies) if (e.minion) e.dying = true;
+  s['updateBoss'](1 / 60);
+  assert.equal(s.enemies.filter((e) => e.minion && !e.dying).length, 1, 'budded after its minions were killed');
+  for (let i = 0; i < 60 * 60 && !b.orbiting; i++) s.step(1 / 60, { ...MAIN, x: s.main.x, y: s.main.y });
   assert.ok(b.orbiting, 'found the player');
-  run(s, 3, { ...MAIN, x: s.main.x, y: s.main.y });
-  assert.ok(s.enemies.some((e) => e.minion), 'minions budded');
+  // Shrunk small enough, the main cell absorbs it.
+  b.home = b.units = 1;
+  b.radius = s.main.radius * 0.5;
+  b.x = s.main.x;
+  b.y = s.main.y;
+  s['updateBoss'](1 / 60);
+  assert.ok(b.dying && s.drainEvents().some((e) => e.type === 'bossDefeated'));
 });
 
 test('duplicates are smaller than the main cell by default', () => {
