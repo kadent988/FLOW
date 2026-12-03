@@ -342,8 +342,8 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   hurtGrace: 3,
 
   // Mutations (proposals; see the interface above).
-  mutationStartLevel: 1,
-  carrierMinGroup: 4,
+  mutationStartLevel: 0, // owner 2026-12-02: everything appears immediately (was 1)
+  carrierMinGroup: 0, // owner: immediately (was 4)
   carrierBase: 1,
   carrierPerLevel: 0.5,
   carrierMax: 3,

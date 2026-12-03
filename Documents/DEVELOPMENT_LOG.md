@@ -799,3 +799,5 @@ The saved camera and handling settings already matched the code defaults. The ex
 **Proposals flagged:** every number above; how toxic cells behave (drift toward duplicates, used up on infecting); traps as still puddles; the main cell popping toxic cells; carriers' look and spawn rules; gene marks; stacking (+1 per gene per reorganization, cap 3); mutant birth chance 35%; healthy genes passing to daughters.
 
 **Open questions for the owner (one at a time):** the final mutation list and strengths; what traps should be and how toxic enemies behave; how carriers are introduced across cycles and how many.
+
+**Change (owner, same day):** "change it so everything appears immediately". `mutationStartLevel` is now 0 and `carrierMinGroup` 0, so carriers, toxic cells and traps appear from the very start, even for a lone cell. Tests updated: 214 pass. Not playtested; a lone cell cannot hurt a carrier, since only duplicates damage it.

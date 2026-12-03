@@ -152,7 +152,7 @@ Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts`. The dev
 - **Balance (entry 35, proposals):** `levelGrowth` 0.55; enemy targets scale with the area the camera shows (hunters ^0.85, prey ^0.55); slightly less food.
 - **Cursor lock (entry 35):** a click captures the mouse (pointer lock) while playing; Esc releases it.
 - **Mutations (entry 35, branch `origin-mutations`):** the rules are owner-confirmed (GAME_DESIGN.md, ORIGIN → Mutations); the numbers and looks are proposals.
-  - Carriers (from level 1, with a group of 4 or more) hold one healthy gene. Attacking duplicates wear them down together, and the carrier wears them down. A kill gives the gene and unlocks it for new duplicates (35%).
+  - Carriers, toxic cells and traps appear from the very start (owner; `mutationStartLevel` 0, `carrierMinGroup` 0). Carriers hold one healthy gene. Attacking duplicates wear them down together, and the carrier wears them down. A kill gives the gene and unlocks it for new duplicates (35%).
   - Toxic cells and traps are the only sources of infection: a random toxic gene, death after 45 s.
   - Reorganizing fixes the group's genes into the cell (+1 stack per gene, cap 3).
   - Healthy genes: swift, hardy, spiked, sticky. Toxic genes, which are weaker: sluggish, ravenous, restless, frail.

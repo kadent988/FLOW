@@ -1255,8 +1255,16 @@ test('mutations: spiked duplicates eat enemies closer to their size, and hurt wh
   assert.ok(h.backoff > 0, 'and backs off');
 });
 
-test('mutations: carriers, toxic cells and traps appear only from the mutation level, carriers only for a big enough group', () => {
-  const cfg = { enemyStartLevel: 0, hunterStartLevel: 0, carrierSpawnInterval: 0 };
+test('mutations: by default carriers, toxic cells and traps appear from the very start (owner, 2026-12-02)', () => {
+  const s = makeSim({ enemyStartLevel: 0, hunterStartLevel: 0 }, 5);
+  run(s, 3);
+  assert.ok(s.enemies.some((e) => e.kind === 'carrier'), 'a carrier at level 0, even for a lone cell');
+  assert.ok(s.enemies.some((e) => e.kind === 'toxic'), 'toxic cells at level 0');
+  assert.ok(s.traps.length > 0, 'traps at level 0');
+});
+
+test('mutations: a later start level and a minimum group can still hold them back', () => {
+  const cfg = { enemyStartLevel: 0, hunterStartLevel: 0, carrierSpawnInterval: 0, mutationStartLevel: 1, carrierMinGroup: 4 };
   const s = makeSim(cfg, 5);
   run(s, 5);
   assert.ok(!s.enemies.some((e) => e.kind === 'carrier' || e.kind === 'toxic') && s.traps.length === 0, 'none at level 0');
