@@ -9,10 +9,11 @@
  * Pure: no DOM, testable in Node. Drawing lives in src/stages/origin/PaintedOrigin.ts.
  */
 import type { Pt } from './FishDesign.js';
-import { PAINT, mix, type PaintName, type Rgb } from './Palette.js';
+import { PAINT, desaturate, mix, type PaintName, type Rgb } from './Palette.js';
 import { Rng, mixSeed, noise1 } from './Random.js';
 
-export type CellRole = 'player' | 'prey' | 'hunter' | 'food';
+/** 'mutant': ORIGIN's carriers and the duplicates born with their mutation (any colours, one species per mutation seed). */
+export type CellRole = 'player' | 'prey' | 'hunter' | 'food' | 'mutant';
 
 /** One wave around the rim: `freq` bulges, rolling round at `speed`, its size breathing at `breath`. */
 export interface Lobe {
@@ -88,12 +89,14 @@ const SKINS: Record<CellRole, PaintName[]> = {
   prey: ['pink', 'cream', 'lemon', 'orange'],
   hunter: ['ink', 'plum', 'slate'],
   food: ['yellow', 'orange', 'lemon', 'vermilion'],
+  mutant: ['cream', 'white', 'lemon', 'pink', 'sky', 'orange', 'yellow', 'leaf'],
 };
 const BODIES: Record<CellRole, PaintName[]> = {
   player: ['turquoise', 'green', 'leaf', 'teal', 'lemon'],
   prey: ['pink', 'rose', 'orange', 'yellow', 'vermilion', 'lemon'],
   hunter: ['plum', 'ink', 'slate', 'moss', 'teal'],
   food: ['yellow', 'orange', 'lemon'],
+  mutant: ['vermilion', 'orange', 'yellow', 'pink', 'rose', 'sky', 'cobalt', 'plum', 'leaf', 'green', 'lemon', 'red'],
 };
 
 /** Colours far enough apart to read as two paints (sum of channel differences). */
@@ -181,6 +184,35 @@ export function designCell(seed: number, role: CellRole): CellDesign {
     granules: role === 'food' ? 0 : r.int(3, 8),
     spikes: role === 'hunter' ? r.int(7, 16) : 0,
     spikeLength: role === 'hunter' ? r.range(0.18, 0.4) : 0,
+  };
+}
+
+/**
+ * The toxic version of any cell design (owner: a toxic version of the cell's own model): the same
+ * make and liquid, but its paints turn murky moss-green and grey, it gets dark blotches, and its rim
+ * goes ragged. Infected duplicates and toxic cells are drawn with this.
+ */
+export function toxicCell(d: CellDesign): CellDesign {
+  const moss = P('moss');
+  const ink = P('ink');
+  const sick = (c: Rgb, k = 0.5): Rgb => desaturate(mix(c, moss, k), 0.45);
+  const r = new Rng(mixSeed(d.seed, 911));
+  const blotches: Spot[] = d.spots.map((s) => ({ ...s, s: s.s * 1.3 }));
+  for (let i = blotches.length; i < 5; i++) blotches.push({ a: r.float() * Math.PI * 2, d: r.range(0.3, 0.7), s: r.range(0.08, 0.16) });
+  return {
+    ...d,
+    skin: sick(mix(d.skin, ink, 0.2), 0.55),
+    body: sick(d.body, 0.55),
+    nucleus: mix(sick(d.nucleus, 0.3), ink, 0.35),
+    heart: mix(P('lemon'), moss, 0.55),
+    granule: sick(d.granule, 0.6),
+    partA: sick(d.partA, 0.5),
+    partB: sick(d.partB, 0.5),
+    fold: sick(d.fold, 0.5),
+    spots: blotches,
+    spotColour: mix(ink, P('plum'), 0.35),
+    // A ragged rim: an extra fine wave on top of its own.
+    lobes: [...d.lobes, { freq: 7, amp: 0.05, phase: r.float() * 6.28, speed: 1.6, breath: 1.1 }],
   };
 }
 

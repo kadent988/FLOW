@@ -5,6 +5,8 @@
  * Many of these implement design PROPOSALS or fill OPEN QUESTIONS from GAME_DESIGN.md; they are
  * first guesses to be playtested, not confirmed design. See the dev log.
  */
+import { DEFAULT_RANGES, type MutationRanges } from './Mutations.js';
+
 export interface OriginConfig {
   // --- Cell size (screen units) ---
   /** Radius of a fully grown level-0 cell. */
@@ -209,12 +211,26 @@ export interface OriginConfig {
   carrierMax: number;
   /** Seconds between carrier spawns while below the target. */
   carrierSpawnInterval: number;
-  /** Carrier radius, times the largest enemy size stage's base radius (clearly larger than a normal enemy). */
-  carrierSize: number;
+  /** Carrier radius range, times the largest enemy size stage's base radius (clearly larger than a normal enemy). */
+  carrierSize: [number, number];
   /** Carrier wander speed (units/s): slow. */
   carrierSpeed: number;
-  /** Carrier health in "attacker-seconds": each duplicate touching it takes carrierDamage a second off. */
-  carrierHp: number;
+  /**
+   * Carrier health in "attacker-seconds" (each duplicate touching it takes carrierDamage a second off),
+   * from its size (owner): carrierHpPerSize x (radius / its stage's base radius)^2.
+   */
+  carrierHpPerSize: number;
+  /**
+   * Feeding on a carrier (owner, 2026-12-02): when the main cell comes within carrierEngage units of a
+   * carrier's edge, the duplicates surround it and feed. Moving away from it faster than
+   * carrierFleeSpeed (units/s), or further than carrierLeash units, calls them back.
+   */
+  carrierEngage: number;
+  carrierFleeSpeed: number;
+  carrierLeash: number;
+  /** Hunger relieved per second for each duplicate feeding, and meter gained per hp when it dies. */
+  carrierFeed: number;
+  carrierMeterPerHp: number;
   carrierDamage: number;
   /** How fast a carrier wears down a duplicate touching it (fraction of the cell a second; 1 = dead). Wear heals at carrierHarmHeal a second. */
   carrierHarm: number;
@@ -236,21 +252,17 @@ export interface OriginConfig {
   trapRadius: [number, number];
   /** Seconds an infected duplicate lives before the toxin kills it. */
   toxicLifetime: number;
-  /** A gene can be fixed into the cell at most this many times (each reorganization with it adds one). */
+  /** A mutation can be fixed into the cell at most this many times (each reorganization with it adds one). */
   geneMaxStacks: number;
-  /** Healthy gene strengths, per stack (stronger than the toxic ones, owner rule). */
-  swiftSpeed: number;
-  hardyHunger: number;
-  /** A spiked duplicate eats enemies this much closer to its own size (eat ratio lowered), and a hunter that eats one shrinks to spikedShrink of its size. */
-  spikedEat: number;
+  /** Ranges the random mutations' bonuses and debuffs are drawn from (see Mutations.ts). */
+  mutationRanges: MutationRanges;
+  /** A hunter that eats a spiked duplicate shrinks to this fraction of its size and backs off. */
   spikedShrink: number;
-  stickyDrift: number;
-  stickyReach: number;
-  /** Toxic gene strengths, per stack. */
-  sluggishSpeed: number;
-  ravenousHunger: number;
-  restlessDrift: number;
-  frailHunger: number;
+  /** Floors and caps so toxic genes never end the stage: hunger, speed and growth multipliers, starving point. */
+  maxHungerMul: number;
+  minSpeedMul: number;
+  minAppetiteMul: number;
+  minStarveAt: number;
 }
 
 export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
@@ -362,9 +374,14 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   carrierPerLevel: 0.5,
   carrierMax: 3,
   carrierSpawnInterval: 12,
-  carrierSize: 2.6,
+  carrierSize: [1.8, 3.4],
   carrierSpeed: 22,
-  carrierHp: 14,
+  carrierHpPerSize: 2.1,
+  carrierEngage: 140,
+  carrierFleeSpeed: 380,
+  carrierLeash: 650,
+  carrierFeed: 0.08,
+  carrierMeterPerHp: 1,
   carrierDamage: 1,
   carrierHarm: 0.18,
   carrierHarmHeal: 0.05,
@@ -381,14 +398,10 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   trapRadius: [55, 110],
   toxicLifetime: 45,
   geneMaxStacks: 3,
-  swiftSpeed: 0.25,
-  hardyHunger: 0.3,
-  spikedEat: 0.12,
+  mutationRanges: DEFAULT_RANGES,
   spikedShrink: 0.65,
-  stickyDrift: 0.2,
-  stickyReach: 0.4,
-  sluggishSpeed: 0.12,
-  ravenousHunger: 0.18,
-  restlessDrift: 0.1,
-  frailHunger: 0.08,
+  maxHungerMul: 2.5,
+  minSpeedMul: 0.5,
+  minAppetiteMul: 0.5,
+  minStarveAt: 0.6,
 };

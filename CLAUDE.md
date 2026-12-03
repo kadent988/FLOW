@@ -95,7 +95,8 @@ src/stages/hunt/PaintedOcean.ts  the painted ocean (sky, water, reflections, mou
 src/stages/hunt/HuntSeabed.ts   rules for eels in dens and seabed creatures (no DOM)
 src/stages/painter/FishDesigner.ts  ?stage=painter: reroll/lock species seeds, view individuals, worn paint
 src/stages/painter/CellDesigner.ts  ?stage=cells: reroll/lock ORIGIN's cell, prey, hunter, food and background seeds
-src/stages/origin/CellSeeds.ts  ORIGIN's locked cell seeds (DEFAULT_CELL_SEEDS), browser overrides, CellLibrary
+src/stages/origin/CellSeeds.ts  ORIGIN's locked cell seeds (DEFAULT_CELL_SEEDS), browser overrides, CellLibrary; mutant(seed), mutantIndividual, toxic() designs for mutations
+src/stages/origin/Mutations.ts  procedural mutations (seed -> random bonuses/debuff), descriptions for the Y panel
 src/stages/hunt/PaintedFish.ts  HUNT's locked seeds (DEFAULT_SEEDS), browser overrides, texture cache
 src/core/errors/ErrorHandler.ts window error handlers, visible overlay
 src/stages/Stage.ts             Stage and PlayableStage interfaces, STAGE_ORDER
@@ -153,10 +154,11 @@ Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts`. The dev
 - **Cursor lock (entry 35):** a click captures the mouse (pointer lock) while playing; Esc releases it.
 - **Entry 36 (proposals):** enemy top speed capped (`enemyMaxSpeed` 420) and lowered; enemies divide every 6.5–13.5 s; traps lure nearby duplicates (lean, then break off and wander in); all sound effects through a quiet, muffled bus; placeholder soft microtonal music (`src/core/audio/SoftMusic.ts`), M toggles it (remembered); pointer marker moved to K.
 - **Mutations (entry 35, branch `origin-mutations`):** the rules are owner-confirmed (GAME_DESIGN.md, ORIGIN → Mutations); the numbers and looks are proposals.
-  - Carriers, toxic cells and traps appear from the very start (owner; `mutationStartLevel` 0, `carrierMinGroup` 0). Carriers hold one healthy gene. Attacking duplicates wear them down together, and the carrier wears them down. A kill gives the gene and unlocks it for new duplicates (35%).
+  - **Procedural since entry 37** (`Mutations.ts`): a mutation is a seed, giving random bonuses (healthy) or a debuff (toxic), and a matching cell species (`CellDesign` role `mutant`). Carriers are large cells of their species; mutant duplicates are individuals of it; infected cells are `toxicCell()` versions of their look. Near a carrier (140 units) the duplicates surround and feed on it; fleeing fast (380 u/s) or far (650) calls them back. Carrier health 2.1 x size squared. Y shows a dev panel of mutations and toxic genes.
+  - Carriers, toxic cells and traps appear from the very start (owner; `mutationStartLevel` 0, `carrierMinGroup` 0). Attacking duplicates wear them down together, and the carrier wears them down. A kill gives the gene and unlocks it for new duplicates (35%).
   - Toxic cells and traps are the only sources of infection: a random toxic gene, death after 45 s.
   - Reorganizing fixes the group's genes into the cell (+1 stack per gene, cap 3).
-  - Healthy genes: swift, hardy, spiked, sticky. Toxic genes, which are weaker: sluggish, ravenous, restless, frail.
+  - Healthy mutations are stronger than toxic ones (larger ranges).
   - Genes act on duplicates only.
 
 ### Open ORIGIN questions

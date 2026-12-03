@@ -3,7 +3,7 @@
  * LOCKED here; the cell designer (?stage=cells) can try new ones and save them in the browser, which
  * overrides these defaults until they are copied in here. Same pattern as HUNT's PaintedFish.ts.
  */
-import { cellIndividual, designCell, designPour, type CellDesign, type CellRole, type PourDesign } from '../../core/painting/CellDesign.js';
+import { cellIndividual, designCell, designPour, toxicCell, type CellDesign, type CellRole, type PourDesign } from '../../core/painting/CellDesign.js';
 import { mixSeed } from '../../core/painting/Random.js';
 
 /** Locked seeds. Paste values from the designer's "Lock" here to make them permanent. */
@@ -69,10 +69,47 @@ export class CellLibrary {
     this.pour = designPour(seeds.pours);
   }
 
+  private mutants = new Map<string, CellDesign>();
+
+  /** A mutation's species (its carrier), from the mutation's seed. */
+  mutant(seed: number): CellDesign {
+    const key = `s:${seed}`;
+    let d = this.mutants.get(key);
+    if (!d) {
+      d = designCell(seed, 'mutant');
+      this.mutants.set(key, d);
+    }
+    return d;
+  }
+
+  /** A duplicate born with a mutation: an individual of that mutation's species. */
+  mutantIndividual(seed: number, id: number): CellDesign {
+    const i = Math.abs(Math.floor(id)) % CELL_POOL;
+    const key = `i:${seed}:${i}`;
+    let d = this.mutants.get(key);
+    if (!d) {
+      d = cellIndividual(this.mutant(seed), mixSeed(i + this.variant * CELL_POOL, 9));
+      this.mutants.set(key, d);
+    }
+    return d;
+  }
+
+  /** The toxic version of a player cell (lookSeed null) or of a mutant duplicate. */
+  toxic(lookSeed: number | null, id: number): CellDesign {
+    const i = Math.abs(Math.floor(id)) % CELL_POOL;
+    const key = `t:${lookSeed ?? 'player'}:${i}`;
+    let d = this.mutants.get(key);
+    if (!d) {
+      d = toxicCell(lookSeed === null ? this.individual('player', id) : this.mutantIndividual(lookSeed, id));
+      this.mutants.set(key, d);
+    }
+    return d;
+  }
+
   design(role: CellRole): CellDesign {
     let d = this.species.get(role);
     if (!d) {
-      d = designCell(this.seeds[role], role);
+      d = designCell(role === 'mutant' ? 1 : this.seeds[role], role);
       this.species.set(role, d);
     }
     return d;

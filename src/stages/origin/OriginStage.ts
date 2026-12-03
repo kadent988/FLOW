@@ -6,9 +6,11 @@ import { AirField, WakeTrails, type Body } from './AirField.js';
 import { drawCell } from './CellRenderer.js';
 import { drawEnemy } from './EnemyRenderer.js';
 import { FISH_DONE, FishTransition } from './FishTransition.js';
-import { OriginSim, isToxic, type Cell, type Enemy, type Gene, type SimEvent } from './OriginSim.js';
+import { OriginSim, isToxic, type Cell, type Enemy, type SimEvent } from './OriginSim.js';
+import { describeMutation, mutationName, type Mutation } from './Mutations.js';
 import { CellLibrary, loadCellSeeds } from './CellSeeds.js';
-import { geneColour, paintedCarrier, paintedGenes, paintedToxic, paintedTrap, type GeneName } from './PaintedOrigin.js';
+import { paintedCarrier, paintedFixedGenes, paintedTrap, stutter } from './PaintedOrigin.js';
+import type { CellDesign } from '../../core/painting/CellDesign.js';
 import { paintedCell, paintedDrop, paintedElectron, paintedEndingCell, paintedEnemy, paintedNutrient, paintedOriginBackground, paintedRing, paintedTether, paintedWake } from './PaintedOrigin.js';
 import { drawBent, simpleSpine } from '../../core/painting/Painter.js';
 import { mix, rgba, type Rgb } from '../../core/painting/Palette.js';
@@ -142,6 +144,8 @@ export class OriginStage implements PlayableStage {
   private time = 0;
   private showMarker = false; // the cursor circle is off by default (M toggles it)
   private showDebug = false;
+  /** Developer panel listing mutations and toxic genes (Y). */
+  private showMutations = false;
   /** Painted look like HUNT (proposal, owner asked for it matte); P switches back to the older look. */
   private painted = true;
   /** The painted species, from the seeds locked in CellSeeds.ts or saved by the cell designer. */
@@ -377,9 +381,13 @@ export class OriginStage implements PlayableStage {
     for (const enemy of this.sim.enemies) {
       if (!this.visible(enemy.x, enemy.y, enemy.radius * 3)) continue;
       // Carriers and toxic cells have only the painted look (also with P's old look on).
-      if (enemy.kind === 'carrier') paintedCarrier(ctx, enemy, this.time, scale);
-      else if (enemy.kind === 'toxic') paintedToxic(ctx, enemy, this.time);
-      else {
+      if (enemy.kind === 'carrier') paintedCarrier(ctx, enemy, this.time, scale, this.cells.mutant(enemy.mutation?.seed ?? enemy.id));
+      else if (enemy.kind === 'toxic') {
+        // A toxic cell is a toxic version of the player's own cell, its pulse stuttering.
+        const r = enemy.radius * (1 + 0.12 * stutter(enemy.id, this.time) + 0.1 * enemy.pulse);
+        const look = { level: 1, time: this.time, scale, heading: Math.atan2(enemy.vy, enemy.vx), stretch: 0, readyPulse: 0 };
+        paintedCell(ctx, { id: enemy.id, x: enemy.x, y: enemy.y, vx: enemy.vx, vy: enemy.vy, radius: r, alpha: enemy.alpha, hunger: 0, isMain: true }, look, this.cells.toxic(null, enemy.id));
+      } else {
         const e = enemy as Enemy & { kind: 'prey' | 'hunter' };
         if (this.painted) paintedEnemy(ctx, e, this.time, scale, this.cells.individual(e.kind, e.id));
         else drawEnemy(ctx, e, this.time, scale);
@@ -397,12 +405,13 @@ export class OriginStage implements PlayableStage {
       const heading = cell.isMain ? hs.heading : Math.atan2(cell.vy, cell.vx);
       const stretch = cell.isMain ? Math.min(1, hs.speedNorm) * 0.6 : Math.min(1, Math.hypot(cell.vx, cell.vy) / (maxSpeed * 0.8));
       const look = { level: this.sim.visualLevel, time: this.time, scale, heading, stretch, readyPulse };
-      if (this.painted) paintedCell(ctx, cell, look, cell.isMain ? this.cells.design('player') : this.cells.individual('player', cell.id));
-      else drawCell(ctx, cell, look);
-      // Mutations: a duplicate shows the gene it carries, the main cell the genes fixed by reorganizing.
-      const genes: GeneName[] = cell.isMain ? this.fixedGenes() : cell.gene ? [cell.gene] : [];
-      const sick = isToxic(cell.gene) ? 1 - Math.max(0, cell.toxicLife) / this.sim.config.toxicLifetime : 0;
-      if (genes.length > 0 || sick > 0) paintedGenes(ctx, cell, genes, isToxic(cell.gene) ? Math.max(0.25, sick) : 0, this.time, scale, heading);
+      const sick = isToxic(cell.mutation);
+      // Mutant and infected duplicates have their own models in both looks.
+      if (this.painted || cell.lookSeed !== null || sick) {
+        const drawn = sick ? { ...cell, radius: cell.radius * (1 + 0.1 * stutter(cell.id, this.time)), hunger: cell.hunger } : cell;
+        paintedCell(ctx, drawn, look, this.cellDesign(cell));
+      } else drawCell(ctx, cell, look);
+      if (cell.isMain && this.sim.genes.length > 0) paintedFixedGenes(ctx, cell, this.fixedGeneLooks(), this.time);
     }
 
     this.drawEffects(ctx);
@@ -443,6 +452,7 @@ export class OriginStage implements PlayableStage {
     if (this.sim.phase === 'complete') this.drawComplete(ctx, width, height, scale);
     this.drawPoints(ctx, width, height);
     if (this.showDebug) this.drawDebug(ctx, height);
+    if (this.showMutations) this.drawMutationPanel(ctx);
   }
 
   // ---------------------------------------------------------------------------------------
@@ -457,9 +467,76 @@ export class OriginStage implements PlayableStage {
     return Math.abs(x - this.camX) < this.width / 2 / this.view + margin && Math.abs(y - this.camY) < this.height / 2 / this.view + margin;
   }
 
-  /** Genes fixed into the cell by reorganizing (each listed once, whatever its stacks). */
-  private fixedGenes(): Gene[] {
-    return (Object.keys(this.sim.genes) as Gene[]).filter((g) => this.sim.genes[g] > 0);
+  /**
+   * The model a player cell is drawn with: the main cell's design; a duplicate's individual; a mutant
+   * duplicate is an individual of its mutation's species; an infected one is the toxic version of
+   * whichever of those it looked like.
+   */
+  private cellDesign(cell: Cell): CellDesign {
+    if (cell.isMain) return this.cells.design('player');
+    if (isToxic(cell.mutation)) return this.cells.toxic(cell.lookSeed, cell.id);
+    if (cell.lookSeed !== null) return this.cells.mutantIndividual(cell.lookSeed, cell.id);
+    return this.cells.individual('player', cell.id);
+  }
+
+  /** Colour of a mutation: the body paint of its species (toxic ones: a seed-made murky tint). */
+  private mutationColour(m: Mutation): [number, number, number] {
+    return m.toxic ? this.cells.toxic(null, m.seed).body : this.cells.mutant(m.seed).body;
+  }
+
+  private fixedGeneLooks(): { colour: [number, number, number]; toxic: boolean; stacks: number }[] {
+    return this.sim.genes.map((g) => ({ colour: this.mutationColour(g.mutation), toxic: g.mutation.toxic, stacks: g.stacks }));
+  }
+
+  /**
+   * Developer panel (Y): the mutations the player has and what they do, and toxic genes and their
+   * debuffs. Screen space, left side.
+   */
+  private drawMutationPanel(ctx: CanvasRenderingContext2D): void {
+    const sim = this.sim;
+    const lines: { text: string; colour?: [number, number, number]; head?: boolean; dim?: boolean }[] = [];
+    lines.push({ text: 'MUTATIONS (Y)', head: true });
+    const healthyFixed = sim.genes.filter((g) => !g.mutation.toxic);
+    const toxicFixed = sim.genes.filter((g) => g.mutation.toxic);
+    lines.push({ text: 'Fixed into the cell (every duplicate gets these):', dim: true });
+    if (healthyFixed.length === 0) lines.push({ text: '  none' });
+    for (const g of healthyFixed) lines.push({ text: `  ${mutationName(g.mutation)} x${g.stacks}: ${describeMutation(g.mutation, g.stacks).join(', ')}`, colour: this.mutationColour(g.mutation) });
+    lines.push({ text: 'Won from carriers (new duplicates may be born with them):', dim: true });
+    if (sim.unlocked.length === 0) lines.push({ text: '  none' });
+    for (const m of sim.unlocked) {
+      const n = sim.cells.filter((c) => !c.isMain && c.state !== 'dying' && c.mutation?.seed === m.seed && !c.mutation.toxic).length;
+      lines.push({ text: `  ${mutationName(m)}: ${describeMutation(m).join(', ')}  (${n} duplicates)`, colour: this.mutationColour(m) });
+    }
+    lines.push({ text: 'TOXIC', head: true });
+    lines.push({ text: 'Fixed into the cell:', dim: true });
+    if (toxicFixed.length === 0) lines.push({ text: '  none' });
+    for (const g of toxicFixed) lines.push({ text: `  ${mutationName(g.mutation)} x${g.stacks}: ${describeMutation(g.mutation, g.stacks).join(', ')}`, colour: this.mutationColour(g.mutation) });
+    const infected = sim.cells.filter((c) => !c.isMain && c.state !== 'dying' && isToxic(c.mutation));
+    lines.push({ text: `Infected duplicates now: ${infected.length}`, dim: true });
+    for (const c of infected.slice(0, 8)) lines.push({ text: `  ${mutationName(c.mutation as Mutation)}: ${describeMutation(c.mutation as Mutation).join(', ')}  (${Math.ceil(c.toxicLife)} s left)`, colour: this.mutationColour(c.mutation as Mutation) });
+    const e = sim.engaged;
+    lines.push({ text: e ? `Feeding on a carrier: ${Math.max(0, e.hp).toFixed(1)} / ${e.maxHp.toFixed(1)} hp, ${e.attackers} attacking` : 'Not feeding on a carrier', dim: true });
+    ctx.save();
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.textBaseline = 'top';
+    const w = Math.min(560, Math.max(...lines.map((l) => ctx.measureText(l.text).width)) + 36);
+    ctx.fillStyle = 'rgba(5,10,25,0.72)';
+    ctx.fillRect(10, 10, w, lines.length * 17 + 14);
+    lines.forEach((l, i) => {
+      const y = 17 + i * 17;
+      let x = 18;
+      if (l.colour) {
+        ctx.fillStyle = `rgb(${l.colour.join(',')})`;
+        ctx.beginPath();
+        ctx.arc(x + 5, y + 7, 5, 0, Math.PI * 2);
+        ctx.fill();
+        x += 14;
+      }
+      ctx.font = l.head ? 'bold 12px system-ui, sans-serif' : '12px system-ui, sans-serif';
+      ctx.fillStyle = l.head ? '#ffe9a8' : l.dim ? 'rgba(200,220,230,0.7)' : '#e8f4f2';
+      ctx.fillText(l.text, x, y);
+    });
+    ctx.restore();
   }
 
   private onEvent(event: SimEvent, scale: number): void {
@@ -526,7 +603,7 @@ export class OriginStage implements PlayableStage {
       case 'infect': {
         if (!this.visible(event.x, event.y, 200)) break;
         this.addRing(event.x, event.y, 0.6, 6 * scale, 45 * scale, 0.8, 2.5 * scale, '150,160,90');
-        this.splash(event.x, event.y, 6, 120, 2.2, geneColour(event.gene));
+        this.splash(event.x, event.y, 6, 120, 2.2, this.cells.toxic(event.lookSeed, event.seed).body);
         // A sour, wavering tone (placeholder).
         a.playTone({ freq: 240, endFreq: 190, duration: 0.35, gain: 0.12, type: 'square' });
         break;
@@ -546,9 +623,18 @@ export class OriginStage implements PlayableStage {
       case 'carrierKilled': {
         this.kick += 0.02;
         this.shake = Math.max(this.shake, 0.35);
-        this.splash(event.x, event.y, 18, 260, 3, geneColour(event.gene));
+        this.splash(event.x, event.y, 18, 260, 3, this.cells.mutant(event.seed).body);
         this.addRing(event.x, event.y, 0.9, 20 * scale, 220 * scale, 0.9, 3.5 * scale, '255,240,200');
         for (const [i, f] of [440, 554, 659].entries()) a.playTone({ freq: f, duration: 0.5, gain: 0.1, delay: i * 0.07 });
+        break;
+      }
+      case 'engage': {
+        this.addRing(event.x, event.y, 0.6, 30 * scale, 120 * scale, 0.5, 2 * scale, '220,240,255');
+        a.playTone({ freq: 330, endFreq: 440, duration: 0.25, gain: 0.08 });
+        break;
+      }
+      case 'disengage': {
+        a.playTone({ freq: 440, endFreq: 330, duration: 0.2, gain: 0.06 });
         break;
       }
       case 'reattach': {
@@ -601,6 +687,10 @@ export class OriginStage implements PlayableStage {
 
   private onKey(e: KeyboardEvent): void {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key.toLowerCase() === 'y' && !e.repeat) {
+      this.showMutations = !this.showMutations; // works in the ORIGIN edition too
+      return;
+    }
     if (!this.devKeys && e.key.toLowerCase() !== 'r') return;
     switch (e.key.toLowerCase()) {
       case 'r': {

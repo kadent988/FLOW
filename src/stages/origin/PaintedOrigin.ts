@@ -623,31 +623,12 @@ export function paintedEndingCell(ctx: CanvasRenderingContext2D, x: number, y: n
 }
 
 // --- Mutations (expression only; rules in OriginSim) ------------------------------------------------
-// Proposals: carriers look armoured and slow, coloured and marked by the gene they hold; toxic cells,
-// traps and infected duplicates share one "sick" look (murky colour, stuttering pulse, ragged skin);
-// mutated duplicates and the reorganized cell show their genes as marks (shape first, colour second).
+// Owner, 2026-12-02: mutations are procedural cell species (CellDesign's 'mutant' role, one per
+// mutation seed). A carrier is a large cell of its species inside a shell of armour plates; the
+// duplicates born with its mutation are individuals of the same species; infected cells are the
+// toxic version (CellDesign.toxicCell) of whatever they looked like. Traps are toxic puddles.
 
-/** The genes as drawing knows them (same names as OriginSim's). */
-export type GeneName = 'swift' | 'hardy' | 'spiked' | 'sticky' | 'sluggish' | 'ravenous' | 'restless' | 'frail';
-const TOXIC_NAMES: readonly string[] = ['sluggish', 'ravenous', 'restless', 'frail'];
-
-/** Colour of each healthy gene's mark (shapes differ too, so colour is never the only cue). */
-export function geneColour(g: GeneName): Rgb {
-  switch (g) {
-    case 'swift':
-      return P('sky');
-    case 'hardy':
-      return P('yellow');
-    case 'spiked':
-      return P('cream');
-    case 'sticky':
-      return P('pink');
-    default:
-      return SICK.body;
-  }
-}
-
-/** The shared sick palette. */
+/** The shared sick palette (traps). */
 const SICK = {
   body: mix(P('moss'), P('slate'), 0.35),
   skin: mix(P('moss'), P('ink'), 0.45),
@@ -655,14 +636,14 @@ const SICK = {
   glint: mix(P('lemon'), P('moss'), 0.55),
 };
 
-/** A pulse that stutters: it holds, then jumps, like a failing heartbeat (0..1). */
-function stutter(seed: number, time: number): number {
+/** A pulse that stutters: it holds, then jumps, like a failing heartbeat (0..1). Used for everything toxic. */
+export function stutter(seed: number, time: number): number {
   const step = Math.floor(time * 5 + seed * 0.37);
   const v = noise1(seed, step * 0.9);
   return Math.max(0, v) * (step % 3 === 0 ? 1 : 0.35);
 }
 
-/** Murky blotches inside a sick body. */
+/** Murky blotches. */
 function blotches(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, seed: number, t: number, n: number): void {
   for (let k = 0; k < n; k++) {
     const q = drift(seed, 300 + k, t * 0.6, 0.2, 0.7);
@@ -670,23 +651,6 @@ function blotches(ctx: CanvasRenderingContext2D, x: number, y: number, r: number
     const py = y + Math.sin(q.a) * q.d * r;
     fill(ctx, liquidBlob(px, py, r * 0.16, r * 0.12, mixSeed(seed, 301, k), t, 0.45, 7), SICK.blotch, 0.85);
   }
-}
-
-/** A toxic cell: a ragged, murky blob whose pulse stutters. */
-export function paintedToxic(ctx: CanvasRenderingContext2D, e: EnemyLike & { kind: string }, time: number): void {
-  if (e.alpha <= 0.01) return;
-  const t = time + e.id * 3.3;
-  const r = e.radius * (1 + 0.12 * stutter(e.id, time) + 0.1 * e.pulse);
-  ctx.save();
-  ctx.globalAlpha = e.alpha;
-  fill(ctx, liquidBlob(e.x, e.y, r * 1.12, r * 1.08, e.id, t, 0.5, 11), P('navy'), 0.5);
-  fill(ctx, liquidBlob(e.x, e.y, r, r * 0.94, e.id + 1, t * 1.4, 0.55, 11), SICK.skin);
-  const body = liquidBlob(e.x + r * 0.05, e.y - r * 0.04, r * 0.78, r * 0.72, e.id + 2, t * 1.2, 0.5, 10);
-  fill(ctx, body, SICK.body);
-  blotches(ctx, e.x, e.y, r * 0.7, e.id, t, 3);
-  fill(ctx, liquidBlob(e.x + r * LIGHT_X * 0.4, e.y + r * LIGHT_Y * 0.4, r * 0.2, r * 0.13, e.id + 3, t, 0.4, 6, -0.7), SICK.glint, 0.7);
-  grainOver(ctx, body, e.x, e.y, r, GRAIN * 1.6);
-  ctx.restore();
 }
 
 /** A trap: a still, murky puddle of toxin with a stuttering ripple and slow bubbles. */
@@ -698,7 +662,6 @@ export function paintedTrap(ctx: CanvasRenderingContext2D, trap: { id: number; x
   fill(ctx, pool, SICK.skin, 0.75);
   fill(ctx, liquidBlob(trap.x, trap.y, r * 0.8, r * 0.72, trap.id + 2, t * 1.3, 0.4, 12), SICK.body, 0.7);
   blotches(ctx, trap.x, trap.y, r * 0.75, trap.id, t, 5);
-  // Ripple that jumps instead of flowing.
   const s = stutter(trap.id, time);
   if (s > 0.05) paintedRing(ctx, trap.x, trap.y, r * (0.55 + 0.4 * s), Math.max(1, r * 0.04), 0.3 + 0.5 * (1 - s), SICK.glint, trap.id + 9);
   for (let k = 0; k < 3; k++) {
@@ -711,124 +674,58 @@ export function paintedTrap(ctx: CanvasRenderingContext2D, trap: { id: number; x
 }
 
 /**
- * A carrier: a large, slow cell under a shell of armour plates, its body the colour of the healthy
- * gene it holds, with that gene's mark in the middle. Plates break off as duplicates wear it down.
+ * A carrier: a large cell of its mutation's species (its own procedural design, complex inside) in a
+ * shell of slate armour plates. Plates break away as its health drops; it shudders while being fed on.
  */
-export function paintedCarrier(ctx: CanvasRenderingContext2D, e: EnemyLike & { gene: string | null; hp: number; maxHp: number; attackers: number }, time: number, scale: number): void {
+export function paintedCarrier(ctx: CanvasRenderingContext2D, e: EnemyLike & { hp: number; maxHp: number; attackers: number }, time: number, scale: number, d: CellDesign): void {
   if (e.alpha <= 0.01) return;
-  const gene = (e.gene ?? 'swift') as GeneName;
-  const col = geneColour(gene);
-  const r = e.radius * (1 + 0.05 * e.pulse + 0.015 * Math.sin(time * 0.8 + e.id));
-  const t = time * 0.3 + e.id * 1.7;
+  const r = e.radius * (1 + 0.05 * e.pulse);
   const health = e.maxHp > 0 ? Math.max(0, e.hp / e.maxHp) : 1;
+  const t = time * 0.3 + e.id * 1.7;
+  const shake = e.attackers > 0 ? 0.035 * Math.sin(time * 28) : 0;
   ctx.save();
   ctx.globalAlpha = e.alpha;
-  fill(ctx, liquidBlob(e.x, e.y, r * 1.12, r * 1.1, e.id, t, 0.12, 14), P('navy'), 0.6);
-  // The body inside the shell.
-  const body = liquidBlob(e.x, e.y, r * 0.92, r * 0.9, e.id + 1, t, 0.12, 14);
-  fill(ctx, body, mix(col, P('slate'), 0.45));
-  fill(ctx, liquidBlob(e.x - r * 0.08, e.y - r * 0.1, r * 0.62, r * 0.58, e.id + 2, t, 0.15, 12), mix(col, P('cream'), 0.15));
-  // Armour plates round the rim; the number left shows its health.
-  const plates = 9;
+  // The shell behind the body: plates from just inside the rim to a little beyond it.
+  const plates = 10;
   const left = Math.ceil(plates * health);
-  const shake = e.attackers > 0 ? 0.04 * Math.sin(time * 30) : 0;
-  for (let i = 0; i < plates; i++) {
-    if (i >= left) continue;
-    const a0 = (i / plates) * Math.PI * 2 + t * 0.2 + shake;
-    const a1 = a0 + (Math.PI * 2) / plates * 0.92;
+  for (let i = 0; i < left; i++) {
+    const a0 = (i / plates) * Math.PI * 2 + t * 0.15 + shake;
+    const a1 = a0 + ((Math.PI * 2) / plates) * 0.9;
     const pts: Pt[] = [];
     for (let k = 0; k <= 4; k++) {
       const a = a0 + ((a1 - a0) * k) / 4;
-      pts.push({ x: e.x + Math.cos(a) * r * 1.02, y: e.y + Math.sin(a) * r * 1.02 });
+      pts.push({ x: e.x + Math.cos(a) * r * 1.2, y: e.y + Math.sin(a) * r * 1.2 });
     }
     for (let k = 4; k >= 0; k--) {
       const a = a0 + ((a1 - a0) * k) / 4;
-      pts.push({ x: e.x + Math.cos(a) * r * 0.78, y: e.y + Math.sin(a) * r * 0.78 });
+      pts.push({ x: e.x + Math.cos(a) * r * 0.85, y: e.y + Math.sin(a) * r * 0.85 });
     }
-    fill(ctx, pts, mix(P('slate'), P('ink'), 0.35));
+    fill(ctx, pts, mix(mix(P('slate'), P('ink'), 0.35), d.skin, 0.15));
     const mid = (a0 + a1) / 2;
-    fill(ctx, blob(e.x + Math.cos(mid) * r * 0.9, e.y + Math.sin(mid) * r * 0.9, r * 0.07, r * 0.05, e.id + i, 0.2, 6, mid), mix(P('slate'), P('white'), 0.35), 0.8);
+    fill(ctx, blob(e.x + Math.cos(mid) * r * 1.1, e.y + Math.sin(mid) * r * 1.1, r * 0.06, r * 0.045, e.id + i, 0.2, 6, mid), mix(P('slate'), P('white'), 0.35), 0.8);
   }
-  // The gene it holds, as a mark in the middle (the same mark mutated duplicates carry).
-  geneMark(ctx, gene, e.x, e.y, r * 0.42, time, e.id, scale, 0, mix(col, P('ink'), 0.6));
-  grainOver(ctx, body, e.x, e.y, r, GRAIN * 1.2);
   ctx.restore();
-}
-
-/** A gene's mark, drawn round a circle of radius r: swift a tail, hardy a band, spiked spines, sticky suckers. */
-function geneMark(ctx: CanvasRenderingContext2D, g: GeneName, x: number, y: number, r: number, time: number, seed: number, scale: number, heading = 0, colour?: Rgb): void {
-  const col = colour ?? geneColour(g);
-  const w = Math.max(1.2 * scale, r * 0.12);
-  switch (g) {
-    case 'swift': {
-      // A whipping tail behind.
-      const line: Pt[] = [];
-      for (let i = 0; i <= 8; i++) {
-        const f = i / 8;
-        const back = heading + Math.PI;
-        const wave = Math.sin(time * 9 - f * 5 + seed) * r * 0.35 * f;
-        line.push({ x: x + Math.cos(back) * r * (0.9 + 1.1 * f) - Math.sin(back) * wave, y: y + Math.sin(back) * r * (0.9 + 1.1 * f) + Math.cos(back) * wave });
-      }
-      fill(ctx, ribbon(line, (i) => w * 1.1 * (1 - i / 9)), col);
-      break;
-    }
-    case 'hardy': {
-      paintedRing(ctx, x, y, r * 0.95, w * 1.4, 0, col, seed + 21);
-      break;
-    }
-    case 'spiked': {
-      const n = 8;
-      ctx.fillStyle = rgba(col, 1);
-      for (let i = 0; i < n; i++) {
-        const a = (i / n) * Math.PI * 2 + seed;
-        const l = r * 0.38;
-        const ux = Math.cos(a);
-        const uy = Math.sin(a);
-        ctx.beginPath();
-        ctx.moveTo(x + ux * r * 0.85 - uy * w * 0.8, y + uy * r * 0.85 + ux * w * 0.8);
-        ctx.lineTo(x + ux * (r + l), y + uy * (r + l));
-        ctx.lineTo(x + ux * r * 0.85 + uy * w * 0.8, y + uy * r * 0.85 - ux * w * 0.8);
-        ctx.closePath();
-        ctx.fill();
-      }
-      break;
-    }
-    case 'sticky': {
-      for (let i = 0; i < 5; i++) {
-        const a = (i / 5) * Math.PI * 2 + seed + Math.sin(time * 1.5 + i) * 0.15;
-        fill(ctx, blob(x + Math.cos(a) * r * 0.92, y + Math.sin(a) * r * 0.92, w * 1.2, w, seed + i, 0.25, 6), col);
-        fill(ctx, blob(x + Math.cos(a) * r * 0.92, y + Math.sin(a) * r * 0.92, w * 0.5, w * 0.45, seed + i + 9, 0.25, 6), mix(col, P('plum'), 0.5));
-      }
-      break;
-    }
-    default: {
-      blotches(ctx, x, y, r, seed, time, 2);
-    }
-  }
+  // The body: its species' own cell, fully complex inside, slow.
+  const look: CellLook = { level: 3, time: time * 0.6, scale, heading: Math.atan2(e.vy, e.vx), stretch: 0, readyPulse: 0 };
+  paintedCell(ctx, { id: e.id, x: e.x, y: e.y, vx: e.vx, vy: e.vy, radius: r, alpha: e.alpha, hunger: 0, isMain: true }, look, d);
 }
 
 /**
- * Marks on one of the player's cells: its own gene (duplicates) and the genes fixed by reorganizing.
- * `sick` (0..1) is how far an infected duplicate's toxin has gone; it turns the cell murky and its
- * pulse stutters. Drawn over paintedCell.
+ * The genes fixed into the main cell: a small dab of each mutation's colour circling just inside the
+ * rim (bigger with more stacks; toxic ones murky and stuttering).
  */
-export function paintedGenes(ctx: CanvasRenderingContext2D, cell: CellLike, genes: readonly GeneName[], sick: number, time: number, scale: number, heading: number): void {
-  if (cell.alpha <= 0.01) return;
+export function paintedFixedGenes(ctx: CanvasRenderingContext2D, cell: CellLike, genes: readonly { colour: Rgb; toxic: boolean; stacks: number }[], time: number): void {
+  if (cell.alpha <= 0.01 || genes.length === 0) return;
   const r = cell.radius;
   ctx.save();
   ctx.globalAlpha = cell.alpha;
   for (const [i, g] of genes.entries()) {
-    if (TOXIC_NAMES.includes(g)) continue;
-    // Several fixed genes: each mark sits a little further out, so they do not cover each other.
-    geneMark(ctx, g, cell.x, cell.y, r * (1 + 0.12 * i), time, cell.id + i * 7, scale, heading);
-  }
-  const toxicFixed = genes.filter((g) => TOXIC_NAMES.includes(g)).length;
-  if (toxicFixed > 0) blotches(ctx, cell.x, cell.y, r * 0.75, cell.id + 50, time, Math.min(4, toxicFixed + 1));
-  if (sick > 0) {
-    const s = stutter(cell.id, time);
-    const rr = r * (1.02 + 0.1 * s);
-    fill(ctx, liquidBlob(cell.x, cell.y, rr, rr * 0.95, cell.id + 70, time * 1.6, 0.5, 11), SICK.skin, 0.35 + 0.35 * sick);
-    blotches(ctx, cell.x, cell.y, r * 0.7, cell.id + 71, time, 2 + Math.round(2 * sick));
+    const a = (i / genes.length) * Math.PI * 2 + time * 0.4;
+    const s = r * (0.09 + 0.03 * g.stacks) * (g.toxic ? 1 + 0.3 * stutter(cell.id + i, time) : 1);
+    const x = cell.x + Math.cos(a) * r * 0.72;
+    const y = cell.y + Math.sin(a) * r * 0.72;
+    fill(ctx, blob(x, y, s * 1.35, s * 1.25, cell.id + i * 5, 0.25, 7), P('navy'), 0.6);
+    fill(ctx, blob(x, y, s, s * 0.9, cell.id + i * 5 + 1, g.toxic ? 0.45 : 0.25, 7), g.toxic ? mix(g.colour, P('moss'), 0.6) : g.colour);
   }
   ctx.restore();
 }

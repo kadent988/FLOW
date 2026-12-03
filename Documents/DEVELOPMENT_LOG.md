@@ -832,3 +832,73 @@ The saved camera and handling settings already matched the code defaults. The ex
 - **Headless Chrome:** audio unlocked on a click, music started, M switched it off and on again, a former sawtooth effect played. No page errors.
 
 **Not tested:** how anything sounds (headless cannot hear): the music's mood, volume against the effects, and whether the effects are now soft enough. The feel of the slower enemies and the lure strength. The ORIGIN .exe has not been rebuilt.
+
+### 2026-12-02 (37) — ORIGIN: procedural mutations, feeding on carriers, matching models, Y panel
+
+**Owner request:**
+- When you get close to a carrier, all your duplicates surround it and feed on it; moving quickly away calls them back.
+- A carrier's health depends on its size.
+- Mutations are procedural, with random bonuses and no fixed list. Carriers are made with the procedural cell generator, and the duplicates born with a carrier's mutation match it.
+- A toxic version of the main cell's model. Carriers have a large model, a duplicate model and a toxic model, all in one colour style.
+- A dev panel on **Y** listing the mutations you have and what they do, and the toxic genes and their debuffs.
+
+**Implemented**
+- **Mutations are procedural** (`src/stages/origin/Mutations.ts`, pure). A mutation is made from a seed, and the same seed always gives the same mutation.
+  - **Healthy** (carriers only): 1–2 random bonuses from swim speed, less hunger, wanders later, reattach reach, growth from food, spikes, and less wear from carriers.
+  - **Toxic** (traps and toxic cells only): 1 random debuff from slower, hungrier, wanders sooner, less growth, and starves sooner.
+  - Healthy ranges are larger (owner rule); a test checks this.
+  - The ranges are in `OriginConfig.mutationRanges` and are proposals.
+  - The fixed four-and-four gene list is gone.
+- **Looks** (`CellDesign`):
+  - A new 'mutant' species role with a wide palette; each mutation seed is its own species.
+  - `toxicCell(design)` makes the toxic version of any design: murky moss and grey paints, dark blotches and a ragged rim.
+  - **Carrier:** a large cell of its species, fully complex inside, in a ring of armour plates that break away as it loses health.
+  - **Mutant duplicates:** individuals of the same species.
+  - **Infected duplicates:** the toxic version of what they looked like (the player's cell, or their mutation), with a stuttering pulse. Each cell remembers its look (`lookSeed`).
+  - **Toxic enemy cells:** toxic versions of the player's own cell.
+  - **The main cell:** small dabs in each fixed mutation's colour circle inside its rim.
+  - The old fixed gene marks (tails, bands, spines, suckers) are removed.
+- **Feeding on carriers:**
+  - When the main cell comes within 140 units of a carrier's edge, every following duplicate spreads evenly round its rim, feeding on it (hunger −0.08/s) and wearing it down.
+  - Moving away faster than 380 units/s, or further than 650 units, calls them back to the main cell.
+  - Killing a carrier also adds its health to the reorganize meter.
+  - Sounds for engaging and releasing (soft placeholders).
+- **Carrier health from size:** 2.1 × (radius / base radius of its stage)², with sizes from 1.8 to 3.4: about 7 to 24 hp.
+- **Y:** a developer panel on the left listing:
+  - mutations fixed into the cell (with stacks and combined effects);
+  - mutations won from carriers, with how many duplicates carry each;
+  - toxic genes fixed into the cell;
+  - infected duplicates and their time left;
+  - the carrier being fed on (health and attackers).
+
+  Y also works in the ORIGIN edition.
+
+**Tested**
+- `npm test`: 221 pass. The mutation tests were rewritten for procedural mutations:
+  - damage scales with attackers;
+  - a lone attacker dies;
+  - health from size;
+  - the kill gives that exact mutation, attackers then look like it, and new and daughter duplicates are born as it;
+  - mutations are procedural (more than 150 different ones from 200 seeds; same seed, same mutation; at least 6 kinds of bonus);
+  - carriers hold only healthy mutations, and those only help;
+  - carriers neither divide nor hunt;
+  - surround and feed on approach, a slow drift keeps them on it, fleeing fast releases them back to the main cell;
+  - infection only from traps and toxic cells;
+  - an infected mutant keeps its look;
+  - the toxin kills;
+  - mutations persist through reorganizing and stack to 3;
+  - healthy stronger than toxic;
+  - 12 fully stacked toxic mutations still never end the stage (floors);
+  - spikes;
+  - appear from the start;
+  - gating still works when configured.
+- **Headless Chrome** (2x pixel density):
+  - two carriers of different mutations, mutant, infected and infected-mutant duplicates, a toxic cell, fixed genes, and the Y panel;
+  - then steering to the big carrier: 9 duplicates surrounded it and fed (31.8 → 7.8 hp in about 3 s);
+  - no page errors.
+
+  In the screenshots, carriers, mutant duplicates and toxic versions share colours.
+
+**Not tested / cannot be judged headless:** feel and balance of feeding (engage distance, flee speed), how readable mutant duplicates are at normal play size (small cells show mostly their body colour), whether the armour plates read (big lobed carriers hide much of the shell), and the sounds.
+
+**Proposals flagged:** the stat list and ranges, 1–2 bonuses versus 1 debuff, the engage, flee and leash numbers, feeding hunger relief and the meter reward, the health formula, toxic enemies drawn as sick player cells, and the fixed-gene dabs on the main cell.
