@@ -396,73 +396,104 @@ export class OriginStage implements PlayableStage {
   }
 
   /** A red edge for the hurt flash, painted once per screen shape at a quarter size. */
+  /** The boss, its minions and antidote shards. */
+  private drawSpecial(ctx: CanvasRenderingContext2D, enemy: Enemy, scale: number): void {
+    // The boss and its minions share one dark, complex species; antidote shards are the antidote's.
+    const boss = enemy.kind === 'boss';
+    const r = enemy.radius * (1 + 0.08 * enemy.pulse);
+    // The boss turns its body slowly toward where it moves (its raw heading flickers when it is slow).
+    let heading = Math.atan2(enemy.vy, enemy.vx);
+    if (boss) {
+      const sp = Math.hypot(enemy.vx, enemy.vy);
+      const diff = Math.atan2(Math.sin(heading - this.bossHeading), Math.cos(heading - this.bossHeading));
+      this.bossHeading += diff * Math.min(1, 0.6 * this.frameDt * Math.min(1, sp / (80 * scale)));
+      heading = this.bossHeading;
+    }
+    const look = { level: boss ? 4 : 2, time: this.time * (boss ? 0.5 : 1), scale, heading, stretch: 0, readyPulse: 0 };
+    const d = enemy.shardGroup > 0 ? this.cells.mutantIndividual(ANTIDOTE_SEED, enemy.id) : this.cells.mutant(BOSS_SEED);
+    paintedCell(ctx, { id: enemy.id, x: enemy.x, y: enemy.y, vx: enemy.vx, vy: enemy.vy, radius: r, alpha: enemy.alpha, hunger: 0, isMain: true }, look, d);
+  }
+
   private dangerGlow: HTMLCanvasElement | null = null;
+  /** Quick collision warnings: threat id -> brightness (decays fast). */
+  private warnings = new Map<number, { v: number; x: number; y: number }>();
   private bossHeading = 0;
   private frameDt = 1 / 60;
 
   /**
-   * Danger ahead (owner, round 7; look is a proposal): moving fast, you cannot see far enough. Threats
-   * just off screen in the direction you are heading (the boss, its minions, antidote shards, toxic
-   * cells, hunters big enough to eat a duplicate) make a dark, throbbing glow on that screen edge,
-   * stronger the faster you go and the nearer they are. Brightness, size and pulse carry it, not colour alone.
+   * Collision warnings (owner, round 8): racing at full speed, the camera trails and you cannot see
+   * what you are about to hit. Any threat on a collision course within the next moment (the boss,
+   * minions, shards, toxic cells, hunters that can eat you or a duplicate) gives a quick, sharp
+   * flash: a short bright arc on the side of your cell facing it, and a small mark where it is (kept
+   * on screen). It fades in a fraction of a second once the danger passes. Proposal.
    */
   private drawDangerAhead(ctx: CanvasRenderingContext2D, w: number, h: number): void {
     const st = this.handling.state;
-    // Only at (nearly) full speed (owner: much more subtle).
-    const fast = Math.min(1, Math.max(0, (st.speedNorm - 0.9) / 0.08));
-    if (fast <= 0 || this.sim.phase !== 'playing') return;
+    const dt = this.frameDt;
+    for (const [id, wv] of this.warnings) {
+      wv.v -= dt * 3.5;
+      if (wv.v <= 0) this.warnings.delete(id);
+    }
     const m = this.sim.main;
-    const hx = st.vx / Math.max(1e-6, Math.hypot(st.vx, st.vy));
-    const hy = st.vy / Math.max(1e-6, Math.hypot(st.vx, st.vy));
-    const halfW = w / 2 / this.view;
-    const halfH = h / 2 / this.view;
-    // Only threats close beyond the screen's edge.
-    const range = Math.min(halfW, halfH) * 0.6;
-    const small = m.radius * this.sim.config.duplicateScale * this.sim.config.eatRatio * 0.85;
-    const hits: { ax: number; ay: number; v: number }[] = [];
-    for (const e of this.sim.enemies) {
-      if (e.dying) continue;
-      const danger = e.kind === 'boss' || e.minion || e.shardGroup > 0 || e.kind === 'toxic' || (e.kind === 'hunter' && e.radius >= small);
-      if (!danger) continue;
-      const dx = e.x - m.x;
-      const dy = e.y - m.y;
-      // Only what is off screen (or barely on it).
-      if (Math.abs(dx) - e.radius < halfW * 0.9 && Math.abs(dy) - e.radius < halfH * 0.9) continue;
-      const d = Math.hypot(dx, dy);
-      const beyond = Math.max(Math.abs(dx) - halfW, Math.abs(dy) - halfH) - e.radius;
-      if (beyond > range) continue;
-      const ahead = (dx * hx + dy * hy) / Math.max(1e-6, d);
-      if (ahead < 0.25) continue;
-      const weight = e.kind === 'boss' ? 1.6 : e.radius >= m.radius * this.sim.config.eatRatio ? 1 : 0.6;
-      const v = fast * Math.min(1, (ahead - 0.25) / 0.5) * (1 - Math.max(0, beyond) / range) * weight;
-      if (v > 0.03) hits.push({ ax: dx / d, ay: dy / d, v });
+    if (this.sim.phase === 'playing' && st.speedNorm > 0.85) {
+      const small = m.radius * this.sim.config.duplicateScale * this.sim.config.eatRatio * 0.85;
+      const horizon = 0.9; // seconds ahead
+      for (const e of this.sim.enemies) {
+        if (e.dying) continue;
+        const danger = e.kind === 'boss' || e.minion || e.shardGroup > 0 || e.kind === 'toxic' || (e.kind === 'hunter' && e.radius >= small);
+        if (!danger) continue;
+        // Closest approach of the two on their current courses.
+        const rx = e.x - m.x;
+        const ry = e.y - m.y;
+        const vx = e.vx - st.vx;
+        const vy = e.vy - st.vy;
+        const vv = vx * vx + vy * vy;
+        if (vv < 1) continue;
+        const t = -(rx * vx + ry * vy) / vv;
+        if (t <= 0 || t > horizon) continue;
+        const cx = rx + vx * t;
+        const cy = ry + vy * t;
+        const reach = e.radius + m.radius * 2.5;
+        if (cx * cx + cy * cy > reach * reach) continue;
+        const v = 1 - t / horizon;
+        const have = this.warnings.get(e.id);
+        if (!have || have.v < v) this.warnings.set(e.id, { v: Math.max(v, have?.v ?? 0), x: e.x, y: e.y });
+        else {
+          have.x = e.x;
+          have.y = e.y;
+        }
+      }
     }
-    if (hits.length === 0) return;
-    hits.sort((a, b) => b.v - a.v);
-    if (!this.dangerGlow) {
-      const c = document.createElement('canvas');
-      c.width = c.height = 128;
-      const g = c.getContext('2d') as CanvasRenderingContext2D;
-      const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-      grad.addColorStop(0, 'rgba(40,0,10,0.95)');
-      grad.addColorStop(0.45, 'rgba(120,20,30,0.55)');
-      grad.addColorStop(1, 'rgba(120,20,30,0)');
-      g.fillStyle = grad;
-      g.fillRect(0, 0, 128, 128);
-      this.dangerGlow = c;
-    }
-    const glow = this.dangerGlow;
-    const throb = 0.8 + 0.2 * Math.sin(this.time * 4);
-    const size = Math.min(w, h) * 0.32;
+    if (this.warnings.size === 0) return;
+    const mx = w / 2 + (m.x - this.camX) * this.view;
+    const my = h / 2 + (m.y - this.camY) * this.view;
+    const mr = Math.max(6, m.radius * this.view);
+    const flick = 0.75 + 0.25 * Math.sin(this.time * 30);
     ctx.save();
-    for (const hit of hits.slice(0, 5)) {
-      // Where the line from the screen centre toward the threat leaves the screen.
-      const t = Math.min(w / 2 / Math.max(1e-6, Math.abs(hit.ax)), h / 2 / Math.max(1e-6, Math.abs(hit.ay)));
-      const x = w / 2 + hit.ax * t;
-      const y = h / 2 + hit.ay * t;
-      const s2 = size * (0.6 + 0.6 * Math.min(1, hit.v)) * (0.9 + 0.1 * throb);
-      ctx.globalAlpha = 0.28 * Math.min(1, hit.v) * throb;
-      ctx.drawImage(glow, x - s2 / 2, y - s2 / 2, s2, s2);
+    ctx.lineCap = 'round';
+    for (const wv of this.warnings.values()) {
+      const sx = w / 2 + (wv.x - this.camX) * this.view;
+      const sy = h / 2 + (wv.y - this.camY) * this.view;
+      const a = Math.atan2(sy - my, sx - mx);
+      const alpha = Math.min(1, wv.v * 1.4) * flick;
+      // A short bright arc on the side of your cell facing the danger.
+      ctx.strokeStyle = `rgba(255,235,225,${0.85 * alpha})`;
+      ctx.lineWidth = Math.max(2, mr * 0.22);
+      ctx.beginPath();
+      ctx.arc(mx, my, mr * 1.7, a - 0.45, a + 0.45);
+      ctx.stroke();
+      // A small mark where it is, kept just inside the screen.
+      const pad = 18;
+      const px = Math.min(w - pad, Math.max(pad, sx));
+      const py = Math.min(h - pad, Math.max(pad, sy));
+      const size = 7 + 5 * wv.v;
+      ctx.fillStyle = `rgba(255,90,80,${0.8 * alpha})`;
+      ctx.beginPath();
+      ctx.moveTo(px + Math.cos(a) * size, py + Math.sin(a) * size);
+      ctx.lineTo(px + Math.cos(a + 2.4) * size, py + Math.sin(a + 2.4) * size);
+      ctx.lineTo(px + Math.cos(a - 2.4) * size, py + Math.sin(a - 2.4) * size);
+      ctx.closePath();
+      ctx.fill();
     }
     ctx.restore();
   }
@@ -504,26 +535,13 @@ export class OriginStage implements PlayableStage {
     for (const trap of this.sim.traps) {
       if (this.visible(trap.x, trap.y, trap.radius * 1.5)) paintedTrap(ctx, trap, this.time);
     }
+    let boss: Enemy | null = null;
     for (const enemy of this.sim.enemies) {
       if (!this.visible(enemy.x, enemy.y, enemy.radius * 3)) continue;
       // Carriers and toxic cells have only the painted look (also with P's old look on).
       if (enemy.kind === 'carrier') paintedCarrier(ctx, enemy, this.time, scale, this.cells.mutant(enemy.antidote ? ANTIDOTE_SEED : enemy.mutation?.seed ?? enemy.id));
-      else if (enemy.kind === 'boss' || enemy.minion || enemy.shardGroup > 0) {
-        // The boss and its minions share one dark, complex species; antidote shards are the antidote's.
-        const boss = enemy.kind === 'boss';
-        const r = enemy.radius * (1 + 0.08 * enemy.pulse);
-        // The boss turns its body slowly toward where it moves (its raw heading flickers when it is slow).
-        let heading = Math.atan2(enemy.vy, enemy.vx);
-        if (boss) {
-          const sp = Math.hypot(enemy.vx, enemy.vy);
-          const diff = Math.atan2(Math.sin(heading - this.bossHeading), Math.cos(heading - this.bossHeading));
-          this.bossHeading += diff * Math.min(1, 0.6 * this.frameDt * Math.min(1, sp / (80 * scale)));
-          heading = this.bossHeading;
-        }
-        const look = { level: boss ? 4 : 2, time: this.time * (boss ? 0.5 : 1), scale, heading, stretch: 0, readyPulse: 0 };
-        const d = enemy.shardGroup > 0 ? this.cells.mutantIndividual(ANTIDOTE_SEED, enemy.id) : this.cells.mutant(BOSS_SEED);
-        paintedCell(ctx, { id: enemy.id, x: enemy.x, y: enemy.y, vx: enemy.vx, vy: enemy.vy, radius: r, alpha: enemy.alpha, hunger: 0, isMain: true }, look, d);
-      }
+      else if (enemy.kind === 'boss') boss = enemy; // drawn last, in front of everything
+      else if (enemy.minion || enemy.shardGroup > 0) this.drawSpecial(ctx, enemy, scale);
       else if (enemy.kind === 'toxic') {
         // A toxic cell is a toxic version of the player's own cell, its pulse stuttering.
         const r = enemy.radius * (1 + 0.12 * stutter(enemy.id, this.time) + 0.1 * enemy.pulse);
@@ -559,6 +577,7 @@ export class OriginStage implements PlayableStage {
     this.drawEffects(ctx);
     this.drawElectrons(ctx, scale);
     this.drawGraceRing(ctx, scale);
+    if (boss) this.drawSpecial(ctx, boss, scale);
     ctx.restore();
 
     if (this.ending) {

@@ -1188,3 +1188,24 @@ The saved camera and handling settings already matched the code defaults. The ex
   - Peak opacity 0.28 (was 0.85), 0.32 of the screen size (was 0.55), slower and softer throb.
 
 **Tested:** `npm test`, 240 pass, and the Node orbit runs. **Not tested:** the look in play (owner).
+
+## 48. ORIGIN: boss drawn in front; collision warnings replace the edge glow (2026-12-02)
+
+**Owner feedback:**
+- The boss should be in the foreground.
+- The danger glow didn't work well. It's meant for racing at full speed, when you can't see what you're running into, so it should give quick warnings when you're about to hit something.
+
+**Implemented:**
+- **Boss in front:** it is drawn last in the world, over cells, effects and everything else. Minions and shards are drawn with the other enemies, through the new `drawSpecial`.
+- **Collision warnings** (proposal) replace the edge glow:
+  - Above 85% of top speed, any threat on a collision course within the next 0.9 s gives a quick flash. A collision course means the closest approach of the two current courses comes within its radius + 2.5× yours.
+  - Threats are the boss, minions, shards, toxic cells, and hunters that can eat a duplicate.
+  - The flash is a short bright flickering arc on the side of your cell facing the threat, plus a small red arrow-mark at the threat, kept just inside the screen.
+  - It's brighter the sooner the hit, and fades in about 0.3 s once the danger passes.
+
+**Tested:**
+- `npm test`: 240 pass.
+- Browser pane with full speed faked: the boss covers the cells; warnings fired for a hunter ahead (arc visible on your cell).
+
+**Not tested:**
+- Whether the warning reads in time in real play.
