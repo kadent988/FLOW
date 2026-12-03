@@ -1,7 +1,9 @@
 import { AudioManager } from './core/audio/AudioManager.js';
 import { installErrorHandling, reportError } from './core/errors/ErrorHandler.js';
 import { MouseInput } from './core/input/MouseInput.js';
+import { PostFX } from './core/rendering/PostFX.js';
 import { Renderer } from './core/rendering/Renderer.js';
+import { LookPanel, LookState } from './ui/LookPanel.js';
 import { ResolutionGovernor } from './core/rendering/ResolutionGovernor.js';
 import { HuntStage } from './stages/hunt/HuntStage.js';
 import { OriginStage, loadCameraSettings } from './stages/origin/OriginStage.js';
@@ -124,6 +126,20 @@ function start(): void {
     else if (e.key === '4') switchTo('hunt', (s) => (s as HuntStage).skipToEnding());
   });
 
+  // Visual spike (log entry 51): GPU post-processing over ORIGIN. V = new/old look, L = look panel.
+  const post = PostFX.create(canvas);
+  const look = new LookState();
+  const lookPanel = new LookPanel(look, () => undefined);
+  window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    const k = e.key.toLowerCase();
+    if (k === 'v') {
+      look.enabled = !look.enabled;
+      look.save();
+      lookPanel.build();
+    } else if (k === 'l') lookPanel.toggle();
+  });
+
   let last = performance.now();
   let running = true;
   // Lowers the resolution while frames are being dropped (proposal; shown next to the fps).
@@ -161,6 +177,11 @@ function start(): void {
           c.restore();
         }
       }
+      if (post) {
+        const on = look.enabled && stage instanceof OriginStage;
+        post.setActive(on);
+        if (on) post.render(now / 1000, look.effective, look.params.boilFps, renderer.pixelRatio);
+      }
     } catch (err) {
       running = false; // Stop the loop so one bug does not flood the console.
       reportError(err, 'Game loop');
@@ -171,7 +192,7 @@ function start(): void {
   requestAnimationFrame(frame);
 
   // Exposed for console debugging during development.
-  const debugHandle = { audio, renderer, input, stage };
+  const debugHandle = { audio, renderer, input, stage, post, look };
   (window as unknown as { flow: unknown }).flow = debugHandle;
 }
 
