@@ -16,7 +16,27 @@
  * (2026-12-02): speed, less hunger, wanders later, longer reattach reach, more growth from food,
  * spikes, takes less damage, avoids toxicity, an extra life on a cooldown.
  */
-export type MutationStat = 'speed' | 'hunger' | 'drift' | 'reach' | 'appetite' | 'spikes' | 'armour' | 'immunity' | 'extraLife' | 'frailty';
+export type MutationStat =
+  | 'speed'
+  | 'hunger'
+  | 'drift'
+  | 'reach'
+  | 'appetite'
+  | 'spikes'
+  | 'armour'
+  | 'immunity'
+  | 'extraLife'
+  /** Healthy (owner, round 3): cures nearby infected duplicates (cure progress per second). */
+  | 'cleanse'
+  /** Healthy: slows enemies near it (fraction). */
+  | 'slow'
+  | 'frailty'
+  /** Toxic (owner, round 3): spreads its toxin to healthy duplicates faster (fraction added to the spread rate). */
+  | 'contagion'
+  /** Toxic: drawn toward traps, toxic cells and enemies (fraction of the way its place is pulled). */
+  | 'attraction'
+  /** Toxic: now and then freezes in place for a few seconds (freezes per second). */
+  | 'freeze';
 export type Effects = Record<MutationStat, number>;
 
 export interface Mutation {
@@ -45,6 +65,8 @@ export const DEFAULT_RANGES: MutationRanges = {
     armour: [0.25, 0.55],
     immunity: [0.35, 0.75],
     extraLife: [1 / 50, 1 / 25],
+    cleanse: [1 / 25, 1 / 10],
+    slow: [0.15, 0.35],
   },
   toxic: {
     speed: [-0.15, -0.05],
@@ -52,13 +74,47 @@ export const DEFAULT_RANGES: MutationRanges = {
     drift: [-0.12, -0.04],
     appetite: [-0.25, -0.1],
     frailty: [0.04, 0.1],
+    contagion: [0.5, 1.5],
+    attraction: [0.15, 0.35],
+    freeze: [1 / 50, 1 / 20],
   },
   healthyCount: [1, 2],
   toxicCount: [1, 1],
 };
 
 export function noEffects(): Effects {
-  return { speed: 0, hunger: 0, drift: 0, reach: 0, appetite: 0, spikes: 0, armour: 0, immunity: 0, extraLife: 0, frailty: 0 };
+  return { speed: 0, hunger: 0, drift: 0, reach: 0, appetite: 0, spikes: 0, armour: 0, immunity: 0, extraLife: 0, cleanse: 0, slow: 0, frailty: 0, contagion: 0, attraction: 0, freeze: 0 };
+}
+
+/**
+ * Caps on the total of every effect on one duplicate (owner: "make sure there are caps on all the
+ * bonuses"), whatever mutations add up. Numbers are proposals.
+ */
+export const EFFECT_LIMITS: Record<MutationStat, [number, number]> = {
+  speed: [-0.4, 0.6],
+  hunger: [-0.6, 1],
+  drift: [-0.2, 0.3],
+  reach: [0, 1],
+  appetite: [-0.5, 0.8],
+  spikes: [0, 0.2],
+  armour: [0, 0.7],
+  immunity: [0, 0.85],
+  extraLife: [0, 1 / 15],
+  cleanse: [0, 0.2],
+  slow: [0, 0.5],
+  frailty: [0, 0.3],
+  contagion: [0, 3],
+  attraction: [0, 0.6],
+  freeze: [0, 0.1],
+};
+
+/** Clamp every effect into its limits. */
+export function capEffects(e: Effects): Effects {
+  for (const k of Object.keys(e) as MutationStat[]) {
+    const [lo, hi] = EFFECT_LIMITS[k];
+    e[k] = Math.min(hi, Math.max(lo, e[k]));
+  }
+  return e;
 }
 
 function rng(seed: number): () => number {
@@ -87,16 +143,6 @@ export function makeMutation(seed: number, toxic: boolean, ranges: MutationRange
     effects[stat] = Math.round((a + (b - a) * r()) * 10000) / 10000;
   }
   return { seed, toxic, effects };
-}
-
-/**
- * Strength of a mutation fixed by reorganizing, after `count` duplicates carrying it were fused
- * (owner: permanent but lesser; more copies add a little more each time, less with every one):
- * strength x (1 + decay + decay^2 + ... ), count terms. With 0.35 and 0.5: 0.35, 0.53, 0.61 ... up to 0.7.
- */
-export function fixedFactor(count: number, strength: number, decay: number): number {
-  if (count <= 0) return 0;
-  return (strength * (1 - Math.pow(decay, count))) / (1 - decay);
 }
 
 /** Add `m`'s effects times `times` into `into`. */
@@ -134,6 +180,16 @@ export function describeEffect(stat: MutationStat, v: number): string {
       return `an extra life, recharging every ${Math.round(1 / v)} s`;
     case 'frailty':
       return `starves ${Math.round(v * 100)}% sooner`;
+    case 'cleanse':
+      return `cures nearby toxic duplicates (about ${Math.round(1 / v)} s each)`;
+    case 'slow':
+      return `slows enemies near it by ${Math.round(v * 100)}%`;
+    case 'contagion':
+      return `spreads its toxin ${Math.round(v * 100)}% faster`;
+    case 'attraction':
+      return `drawn toward toxicity and enemies`;
+    case 'freeze':
+      return `sometimes freezes in place (about every ${Math.round(1 / v)} s)`;
   }
 }
 

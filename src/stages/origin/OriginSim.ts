@@ -1,5 +1,5 @@
 import { DEFAULT_ORIGIN, type OriginConfig } from './OriginConfig.js';
-import { addEffects, fixedFactor, makeMutation, noEffects, type Effects, type Mutation } from './Mutations.js';
+import { addEffects, capEffects, makeMutation, noEffects, type Effects, type Mutation } from './Mutations.js';
 
 /**
  * ORIGIN's rules, with no drawing code so they can be tested. The main cell is steered by the
@@ -26,7 +26,7 @@ export function isToxic(m: Mutation | null | undefined): boolean {
   return !!m && m.toxic;
 }
 
-/** A mutation fixed into the cell by reorganizing, and how many duplicates carrying it have been fused in all. */
+/** A mutation fixed into the cell by reorganizing (count: duplicates carrying it fused in all; for information only, genes do not stack). */
 export interface FixedGene {
   mutation: Mutation;
   count: number;
@@ -110,8 +110,12 @@ export class Cell {
   lifeCharge = 0;
   /** Seconds it cannot be infected again after resisting an infection. */
   resistTime = 0;
-  /** The healthy mutation it had before being infected (a saved life cures it back to this). */
+  /** The healthy mutation it had before being infected (a saved life or a cure brings it back). */
   before: Mutation | null = null;
+  /** Cure progress from nearby cleansers, 0 to 1 (toxic duplicates only). */
+  cure = 0;
+  /** Seconds left frozen in place (toxic freeze debuff). */
+  frozen = 0;
   /** Wandering because a trap lured it (being fed does not bring it back; the main cell coming close can). */
   lured = false;
 
@@ -212,6 +216,8 @@ export type SimEvent =
   | { type: 'engage'; x: number; y: number }
   | { type: 'saved'; x: number; y: number }
   | { type: 'resist'; x: number; y: number }
+  | { type: 'cured'; x: number; y: number }
+  | { type: 'freeze'; x: number; y: number }
   | { type: 'disengage'; x: number; y: number }
   | { type: 'wither'; x: number; y: number }
   | { type: 'carrierKilled'; x: number; y: number; seed: number }
@@ -309,6 +315,7 @@ export class OriginSim {
   private carrierTimer = 0;
 
   private followerCount = 0;
+  private slowers: { x: number; y: number; v: number }[] = [];
 
   /** width and height only place the main cell at the start; the world has no edges. */
   constructor(width: number, height: number, seed = 1, config: Partial<OriginConfig> = {}) {
@@ -512,6 +519,11 @@ export class OriginSim {
         cell.resistTime = Math.max(0, cell.resistTime - dt);
         const fx = this.effects(cell);
         if (fx.extraLife > 0) cell.lifeCharge = Math.min(1, cell.lifeCharge + fx.extraLife * dt);
+        cell.frozen = Math.max(0, cell.frozen - dt);
+        if (fx.freeze > 0 && cell.frozen <= 0 && this.rng() < fx.freeze * dt) {
+          cell.frozen = c.freezeTime;
+          this.events.push({ type: 'freeze', x: cell.x, y: cell.y });
+        }
         if (isToxic(cell.mutation)) {
           // The toxin kills an infected duplicate over time (slower for one that takes less damage).
           cell.toxicLife -= dt * (1 - Math.min(0.8, Math.max(0, fx.armour)));
@@ -535,6 +547,8 @@ export class OriginSim {
     }
 
     this.trapContacts();
+    this.spreadToxin(dt);
+    this.cleanseToxin(dt);
     this.separate();
     this.cells = this.cells.filter((cell) => cell.state !== 'dying' || cell.alpha > 0);
     this.updateRadii(dt);
@@ -841,6 +855,12 @@ export class OriginSim {
 
   private moveFollower(cell: Cell, main: MainInput, dt: number): void {
     const c = this.config;
+    if (cell.frozen > 0) {
+      // Frozen in place: it does not move at all for a moment.
+      cell.vx = 0;
+      cell.vy = 0;
+      return;
+    }
     if (cell.state === 'follow') {
       cell.orbitAngle += cell.orbitSpeed * dt;
       const e = this.engaged;
@@ -862,6 +882,15 @@ export class OriginSim {
           this.startWandering(cell);
           cell.lured = true;
           cell.wanderAngle = Math.atan2(lure.y - cell.y, lure.x - cell.x);
+        }
+      }
+      // Toxic attraction: its place is pulled toward the nearest trap, toxic cell or enemy.
+      const pull = this.effects(cell).attraction;
+      if (pull > 0) {
+        const t = this.nearestThreat(cell);
+        if (t) {
+          slot.x += (t.x - slot.x) * pull;
+          slot.y += (t.y - slot.y) * pull;
         }
       }
       const gs = this.speedMul(cell);
@@ -1009,6 +1038,12 @@ export class OriginSim {
     }
 
     const players = this.cells.filter((p) => p.state !== 'dying');
+    this.slowers = [];
+    for (const p of players) {
+      if (p.isMain) continue;
+      const v = this.effects(p).slow;
+      if (v > 0) this.slowers.push({ x: p.x, y: p.y, v });
+    }
     const activeRange = this.spawnRadius() * c.enemyActiveRange;
     for (const e of [...this.enemies]) {
       if (e.dying) {
@@ -1156,10 +1191,14 @@ export class OriginSim {
         e.wanderAngle = a;
       }
     }
+    // Duplicates with the slow bonus hold back enemies near them.
+    const slowed = this.slowers.length > 0 ? 1 - this.slowAt(e.x, e.y, this.slowers) : 1;
+    wantX *= slowed;
+    wantY *= slowed;
     const blend = 1 - Math.exp(-4 * dt);
     e.vx += (wantX - e.vx) * blend;
     e.vy += (wantY - e.vy) * blend;
-    const top = c.enemyMaxSpeed * this.scale;
+    const top = c.enemyMaxSpeed * this.scale * slowed;
     const sp = Math.hypot(e.vx, e.vy);
     if (sp > top) {
       e.vx *= top / sp;
@@ -1243,9 +1282,80 @@ export class OriginSim {
     return makeMutation(seed, toxic, this.config.mutationRanges);
   }
 
-  /** Strength of a fixed mutation (see Mutations.fixedFactor). */
-  fixedFactor(g: FixedGene): number {
-    return fixedFactor(g.count, this.config.fixedStrength, this.config.fixedDecay);
+  /** Strength of a fixed mutation: always the same, however many copies were fused (genes do not stack). */
+  fixedFactor(_g?: FixedGene): number {
+    return this.config.fixedStrength;
+  }
+
+  /** The nearest trap, toxic cell or hunter within attractRange of a cell (for the attraction debuff). */
+  private nearestThreat(cell: Cell): { x: number; y: number } | null {
+    let best: { x: number; y: number } | null = null;
+    let bestD = this.config.attractRange * this.scale;
+    for (const t of this.traps) {
+      const d = Math.hypot(t.x - cell.x, t.y - cell.y) - t.radius;
+      if (d < bestD) {
+        bestD = d;
+        best = t;
+      }
+    }
+    for (const e of this.enemies) {
+      if (e.dying || (e.kind !== 'toxic' && e.kind !== 'hunter')) continue;
+      const d = Math.hypot(e.x - cell.x, e.y - cell.y) - e.radius;
+      if (d < bestD) {
+        bestD = d;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  /** Infected duplicates slowly pass their toxin to healthy ones touching them (owner, round 3). */
+  private spreadToxin(dt: number): void {
+    const c = this.config;
+    const live = this.cells.filter((x) => !x.isMain && x.state !== 'dying');
+    const sick = live.filter((x) => isToxic(x.mutation));
+    if (sick.length === 0) return;
+    for (const s of sick) {
+      const rate = c.spreadRate * (1 + this.effects(s).contagion);
+      for (const h of live) {
+        if (isToxic(h.mutation) || h === s) continue;
+        if (Math.hypot(h.x - s.x, h.y - s.y) > (h.radius + s.radius) * c.spreadRange) continue;
+        if (this.rng() < rate * dt) this.infect(h, s.mutation);
+      }
+    }
+  }
+
+  /** Cleansers cure infected duplicates near them, slowly, back to what they were. */
+  private cleanseToxin(dt: number): void {
+    const c = this.config;
+    const live = this.cells.filter((x) => !x.isMain && x.state !== 'dying');
+    const healers = live.filter((x) => !isToxic(x.mutation)).map((x) => ({ x, v: this.effects(x).cleanse })).filter((h) => h.v > 0);
+    if (healers.length === 0) return;
+    const range = c.cleanseRange * this.scale;
+    for (const s of live) {
+      if (!isToxic(s.mutation)) continue;
+      let rate = 0;
+      for (const h of healers) if (Math.hypot(h.x.x - s.x, h.x.y - s.y) <= range) rate += h.v;
+      if (rate <= 0) continue;
+      s.cure += Math.min(0.2, rate) * dt;
+      if (s.cure >= 1) {
+        s.mutation = s.before;
+        s.before = null;
+        s.toxicLife = 0;
+        s.cure = 0;
+        s.pulse = 1.2;
+        s.resistTime = c.resistTime;
+        this.events.push({ type: 'cured', x: s.x, y: s.y });
+      }
+    }
+  }
+
+  /** How much enemies at (x, y) are slowed by nearby duplicates with the slow bonus (0..cap). */
+  private slowAt(x: number, y: number, slowers: { x: number; y: number; v: number }[]): number {
+    let v = 0;
+    const range = this.config.slowRange * this.scale;
+    for (const s of slowers) if (s.v > v && Math.hypot(s.x - x, s.y - y) <= range) v = s.v;
+    return v;
   }
 
   /** Spend a duplicate's spare life, if it has one ready. */
@@ -1266,7 +1376,7 @@ export class OriginSim {
     if (cell.isMain) return e;
     for (const g of this.genes) addEffects(e, g.mutation, this.fixedFactor(g));
     if (cell.mutation) addEffects(e, cell.mutation);
-    return e;
+    return capEffects(e);
   }
 
   /** Hunger speed (toxic genes can raise it only so far). */
@@ -1300,8 +1410,8 @@ export class OriginSim {
     return Math.max(1, this.config.eatRatio - Math.max(0, this.effects(cell).spikes));
   }
 
-  /** Infect a duplicate with a new random toxic mutation (only traps and toxic cells call this). */
-  private infect(cell: Cell): void {
+  /** Infect a duplicate with a new random toxic mutation (traps, toxic cells), or with `toxin` (spread from a toxic duplicate). */
+  private infect(cell: Cell, toxin?: Mutation | null): void {
     if (cell.isMain || cell.state === 'dying' || isToxic(cell.mutation) || cell.resistTime > 0) return;
     const immunity = Math.min(0.9, Math.max(0, this.effects(cell).immunity));
     if (immunity > 0 && this.rng() < immunity) {
@@ -1310,7 +1420,8 @@ export class OriginSim {
       this.events.push({ type: 'resist', x: cell.x, y: cell.y });
       return;
     }
-    const m = this.mutationFor(Math.floor(this.rng() * 2 ** 31), true);
+    const m = toxin && toxin.toxic ? toxin : this.mutationFor(Math.floor(this.rng() * 2 ** 31), true);
+    cell.cure = 0;
     cell.before = cell.mutation;
     cell.mutation = m;
     cell.lured = false;

@@ -254,12 +254,21 @@ export interface OriginConfig {
   toxicLifetime: number;
 
   /**
-   * Reorganizing fixes the group's mutations as permanent buffs for every later duplicate, weaker
-   * than on the mutant itself: fixedStrength of it for one copy, each further copy adding
-   * fixedDecay times what the last one added (Mutations.fixedFactor).
+   * Reorganizing fixes the group's mutations as permanent buffs for every later duplicate, at this
+   * fraction of the mutant's own strength. Genes do not stack (owner): one copy or many, once or
+   * again, the same buff.
    */
   fixedStrength: number;
-  fixedDecay: number;
+  /** Toxin spreading between duplicates: chance per second while a toxic one touches a healthy one (times 1 + contagion). */
+  spreadRate: number;
+  /** "Touching" for spreading: centres closer than this many times the two radii added. */
+  spreadRange: number;
+  /** Ranges (units) of slowing enemies, curing toxic duplicates and being drawn to threats. */
+  slowRange: number;
+  cleanseRange: number;
+  attractRange: number;
+  /** Seconds a freeze lasts. */
+  freezeTime: number;
   /** Duplicates' sizes vary by up to this fraction either way (owner: a little more variety). */
   duplicateSizeVariety: number;
   /** Seconds a duplicate that resisted an infection cannot be infected again. */
@@ -294,7 +303,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
 
   divisionCostBase: 6,
   divisionCostPerLevel: 3,
-  maxCells: 22, // includes the main cell: 21 duplicates at most
+  maxCells: 51, // includes the main cell: 50 duplicates at most (owner, 2026-12-02; was 21)
 
   followSpring: 70,
   followCap: 1800,
@@ -408,7 +417,12 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   trapRadius: [55, 110],
   toxicLifetime: 45,
   fixedStrength: 0.35,
-  fixedDecay: 0.5,
+  spreadRate: 0.12,
+  spreadRange: 1.4,
+  slowRange: 220,
+  cleanseRange: 200,
+  attractRange: 280,
+  freezeTime: 2.5,
   duplicateSizeVariety: 0.2,
   resistTime: 3,
   mutationRanges: DEFAULT_RANGES,

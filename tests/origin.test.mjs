@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { OriginSim, isToxic } from '../dist/stages/origin/OriginSim.js';
-import { makeMutation, DEFAULT_RANGES, fixedFactor } from '../dist/stages/origin/Mutations.js';
+import { makeMutation, DEFAULT_RANGES, EFFECT_LIMITS } from '../dist/stages/origin/Mutations.js';
 
 const MAIN = { x: 500, y: 500, vx: 0, vy: 0, speedNorm: 0, heading: 0 };
 /**
@@ -1183,7 +1183,7 @@ test('mutations: carriers only ever hold healthy mutations, and healthy mutation
     for (const e of s.enemies) if (e.kind === 'carrier' && !e.dying) seen.push(e.mutation);
   }
   assert.ok(new Set(seen.map((m) => m.seed)).size >= 5, 'many different carriers');
-  const good = { speed: 1, hunger: -1, drift: 1, reach: 1, appetite: 1, spikes: 1, armour: 1, immunity: 1, extraLife: 1 };
+  const good = { speed: 1, hunger: -1, drift: 1, reach: 1, appetite: 1, spikes: 1, armour: 1, immunity: 1, extraLife: 1, cleanse: 1, slow: 1 };
   for (const m of seen) {
     assert.equal(m.toxic, false);
     for (const [k, v] of Object.entries(m.effects)) assert.ok(good[k] !== undefined && Math.sign(v) === good[k], `healthy ${k} ${v}`);
@@ -1229,7 +1229,7 @@ test('mutations: coming close to a carrier sends the duplicates to surround and 
   assert.ok(extras(s).every((c) => Math.hypot(c.x - x, c.y - 500) < 150), 'back with the main cell');
 });
 
-test('mutations: infection only comes from traps and toxic cells, never from hunters, giants or prey', () => {
+test('mutations: infection comes from traps, toxic cells and toxic duplicates, never from hunters, giants or prey', () => {
   const s = mutationSim(6);
   s.spawnEnemy('hunter', 540, 500, 60);
   s.spawnEnemy('hunter', 460, 500, 300);
@@ -1284,7 +1284,7 @@ test('mutations: a mutation bonus acts only on the duplicates that carry it', ()
   assert.equal(s.speedMul(b), 1, 'losing the mutant loses the bonus');
 });
 
-test('mutations: reorganizing with mutants gives every later duplicate a weaker version; more copies add less and less', () => {
+test('mutations: reorganizing with mutants gives every later duplicate a weaker version, and genes do not stack', () => {
   const s = mutationSim(3);
   const [a, b, c] = extras(s);
   const fast = { seed: 11, toxic: false, effects: { speed: 0.3 } };
@@ -1307,11 +1307,16 @@ test('mutations: reorganizing with mutants gives every later duplicate a weaker 
   const boost = s.speedMul(d) - 1;
   assert.ok(boost > 0 && boost < 0.3, `permanent buff ${boost.toFixed(3)} is weaker than the mutant's 0.3`);
   assert.equal(s.speedMul(s.main), 1, 'the main cell is never affected');
-  // Diminishing: each further copy adds less than the one before, and it never reaches full strength.
-  const k = s.config;
-  const f = (n) => fixedFactor(n, k.fixedStrength, k.fixedDecay);
-  assert.ok(f(2) - f(1) > f(3) - f(2) && f(3) - f(2) > f(4) - f(3));
-  assert.ok(f(50) < 1);
+  // One copy or two, once or again: the same permanent buff.
+  for (let i = 0; i < 3; i++) {
+    for (let k = 0; k < 2; k++) s.spawnExtra(500 + k * 25, 530).mutation = fast;
+    fillMeter(s);
+    s.step(1 / 60, MAIN);
+    s.requestFuse();
+    run(s, 1.2);
+  }
+  const e = s.spawnExtra(520, 500);
+  assert.ok(Math.abs(s.speedMul(e) - 1 - boost) < 1e-9, 'no stacking');
 });
 
 test('mutations: healthy mutations are stronger than toxic ones', () => {
@@ -1434,4 +1439,111 @@ test('duplicates vary a little in size', () => {
   run(s, 2);
   const r = extras(s).map((c) => c.radius);
   assert.ok(Math.max(...r) / Math.min(...r) > 1.25, `sizes ${Math.min(...r).toFixed(1)}..${Math.max(...r).toFixed(1)}`);
+});
+
+test('duplicates: up to 50 of them (owner, 2026-12-02)', () => {
+  assert.equal(makeSim().config.maxCells, 51);
+});
+
+test('mutations: toxic duplicates slowly spread their toxin to healthy duplicates touching them', () => {
+  const s = mutationSim(2);
+  const [a, b] = extras(s);
+  const toxin = s.mutationFor(77, true);
+  a.mutation = toxin;
+  a.toxicLife = 1e6;
+  b.x = a.x + 5; b.y = a.y;
+  let t = 0;
+  for (; t < 60 * 60 && !isToxic(b.mutation); t++) {
+    b.x = a.x + 5; b.y = a.y;
+    s.step(1 / 60, MAIN);
+  }
+  assert.ok(isToxic(b.mutation), 'spread within a minute');
+  assert.ok(t > 30, `not instantly (${(t / 60).toFixed(1)} s)`);
+  assert.equal(b.mutation.seed, 77, 'the same toxin');
+  // Far apart, nothing spreads.
+  const u = mutationSim(2);
+  const [c, d] = extras(u);
+  c.mutation = toxin; c.toxicLife = 1e6;
+  for (let i = 0; i < 60 * 20; i++) { d.x = c.x + 400; d.y = c.y; u.step(1 / 60, MAIN); }
+  assert.ok(!isToxic(d.mutation));
+});
+
+test('mutations: contagion makes the toxin spread faster', () => {
+  const time = (contagion) => {
+    let total = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      const s = makeSim({}, seed);
+      const a = s.spawnExtra(500, 560), b = s.spawnExtra(505, 560);
+      a.mutation = { seed: 9, toxic: true, effects: { contagion } }; a.toxicLife = 1e6;
+      let t = 0;
+      for (; t < 60 * 60 && !isToxic(b.mutation); t++) { b.x = a.x + 5; b.y = a.y; s.step(1 / 60, MAIN); }
+      total += t;
+    }
+    return total;
+  };
+  assert.ok(time(2) < time(0) * 0.6);
+});
+
+test('mutations: a cleansing duplicate cures nearby toxic duplicates back to what they were', () => {
+  const s = mutationSim(2);
+  const [healer, sick] = extras(s);
+  healer.mutation = { seed: 5, toxic: false, effects: { cleanse: 0.1 } };
+  const old = { seed: 6, toxic: false, effects: { speed: 0.2 } };
+  sick.before = old;
+  sick.mutation = { seed: 7, toxic: true, effects: { hunger: 0.1 } };
+  sick.toxicLife = 1e6;
+  run(s, 12);
+  assert.equal(sick.mutation, old, 'cured');
+  assert.ok(s.drainEvents().some((e) => e.type === 'cured'));
+});
+
+test('mutations: a slowing duplicate holds back enemies near it', () => {
+  const speedNear = (slow) => {
+    const s = mutationSim(1);
+    const d = extras(s)[0];
+    if (slow) d.mutation = { seed: 8, toxic: false, effects: { slow: 0.4 } };
+    const h = s.spawnEnemy('hunter', d.x + 150, d.y, 60); // big enough to chase it
+    let top = 0;
+    for (let i = 0; i < 30; i++) { s.step(1 / 60, MAIN); top = Math.max(top, Math.hypot(h.vx, h.vy)); }
+    return top;
+  };
+  assert.ok(speedNear(true) < speedNear(false) * 0.8, `${speedNear(true).toFixed(0)} vs ${speedNear(false).toFixed(0)}`);
+});
+
+test('mutations: the freeze debuff now and then stops a duplicate dead for a couple of seconds', () => {
+  const s = mutationSim(1);
+  const d = extras(s)[0];
+  d.mutation = { seed: 10, toxic: true, effects: { freeze: 0.1 } };
+  d.toxicLife = 1e6;
+  let frozenFor = 0;
+  for (let i = 0; i < 60 * 60; i++) {
+    s.step(1 / 60, { ...MAIN, x: 500 + 200 * Math.sin(i / 60), vx: 200 });
+    if (d.frozen > 0) frozenFor++;
+  }
+  assert.ok(frozenFor > 60, 'it froze');
+  assert.ok(s.drainEvents().some((e) => e.type === 'freeze'));
+  d.frozen = 1;
+  const x = d.x;
+  s.step(1 / 60, { ...MAIN, x: 900, vx: 900 });
+  assert.equal(d.x, x, 'a frozen cell does not move');
+});
+
+test('mutations: attraction draws a duplicate toward a nearby enemy or toxin', () => {
+  const s = mutationSim(2);
+  const [a, b] = extras(s);
+  a.mutation = { seed: 12, toxic: true, effects: { attraction: 0.5 } };
+  a.toxicLife = 1e6;
+  const h = s.spawnEnemy('hunter', 500, 740, 4); // too small to eat them: it only pulls
+  h.speedMul = 0;
+  run(s, 2);
+  assert.ok(a.y > b.y + 30, `attracted ${a.y.toFixed(0)} vs ${b.y.toFixed(0)}`);
+});
+
+test('mutations: every effect is capped, however many mutations add up', () => {
+  const s = mutationSim(1);
+  const d = extras(s)[0];
+  for (let i = 0; i < 30; i++) s.genes.push({ mutation: { seed: i, toxic: false, effects: { speed: 1, armour: 1, immunity: 1, slow: 1, cleanse: 1, extraLife: 1 } }, count: 1 });
+  const e = s.effects(d);
+  for (const [k, [lo, hi]] of Object.entries(EFFECT_LIMITS)) assert.ok(e[k] >= lo && e[k] <= hi, `${k} ${e[k]}`);
+  assert.equal(e.speed, EFFECT_LIMITS.speed[1]);
 });

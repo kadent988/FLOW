@@ -936,3 +936,41 @@ The saved camera and handling settings already matched the code defaults. The ex
 - **Headless Chrome:** the Y panel with permanent and unlocked mutations, size variety visible, feeding on a carrier. No page errors.
 
 **Not tested:** feel and balance (birth chance, permanent strength, extra-life timing) and readability at play size.
+
+### 2026-12-02 (39) — ORIGIN: more bonuses and debuffs, toxin spreads, caps, no stacking, 50 duplicates
+
+**Owner request:**
+- New bonuses: slowly removes toxic duplicates; slows down oncoming enemies.
+- Toxic duplicates slowly spread toxicity to healthy ones.
+- Duplicate cap 50.
+- Caps on all bonuses.
+- Genes don't stack: reorganizing with one copy or two gives the same permanent buff.
+- New toxic debuffs: quicker spread to healthy duplicates; pulls toward toxicity and enemies; a freeze that rarely stops the duplicate in place for a couple of seconds.
+
+**Implemented** (all numbers are proposals)
+- **Cleanse** (healthy, cures one in about 10–25 s): infected duplicates within 200 units are cured back to what they were. I read "slowly removes toxic duplicates" as curing them, not killing them; the owner should confirm.
+- **Slow** (healthy, 15–35%): enemies within 220 units move that much slower (the strongest nearby slower counts).
+- **Toxin spreads:** an infected duplicate touching a healthy one (within 1.4x their radii) passes its own toxin at 12% a second. Immunity can resist it. This changes an earlier rule ("infection only from traps and toxic enemies") at the owner's request.
+- **Toxic debuffs:**
+  - **contagion** (+50–150% spread rate);
+  - **attraction** (15–35%): its place in the group is pulled toward the nearest trap, toxic cell or hunter within 280 units;
+  - **freeze** (about every 20–50 s): frozen completely for 2.5 s.
+- **Caps** on the total of every effect on a duplicate (`EFFECT_LIMITS` in Mutations.ts), for example speed −40% to +60%, less damage up to 70%, resist infections up to 85%, slow up to 50%. The older floors (hunger, speed, growth, starving point) also still hold.
+- **No stacking:** a mutation fixed by reorganizing gives 35% of its strength to every later duplicate, the same however many copies were fused or how often. Different mutations still add up, within the caps.
+- **maxCells** 22 → 51 (50 duplicates).
+- The Y panel and descriptions cover the new effects. Soft effects for a cure and a freeze.
+
+**Tested**
+- `npm test`: 233 pass. New tests:
+  - spreading (within a minute when touching, not instantly, the same toxin, nothing at a distance);
+  - contagion speeds spreading;
+  - cleanse cures back to the old mutation;
+  - slow holds a chasing hunter back;
+  - freeze stops movement and happens now and then;
+  - attraction pulls toward a hunter;
+  - every effect stays within its cap however many mutations add up;
+  - no stacking;
+  - the 50-duplicate cap.
+- **Headless Chrome** with 40 duplicates (cleansers, slowers, toxic ones with freeze, contagion and attraction): about 88 fps, no page errors; spreading and curing happened in play.
+
+**Not tested:** feel and balance (spread rate against cure rate, freeze annoyance), performance with 50 duplicates on the owner's machine, readability.

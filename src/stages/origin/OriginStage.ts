@@ -502,7 +502,7 @@ export class OriginStage implements PlayableStage {
     if (healthyFixed.length === 0) lines.push({ text: '  none' });
     for (const g of healthyFixed) {
       const f = sim.fixedFactor(g);
-      lines.push({ text: `  ${mutationName(g.mutation)} (${g.count} fused, ${Math.round(f * 100)}% strength): ${describeMutation(g.mutation, f).join(', ')}`, colour: this.mutationColour(g.mutation) });
+      lines.push({ text: `  ${mutationName(g.mutation)} (${Math.round(f * 100)}% strength, does not stack): ${describeMutation(g.mutation, f).join(', ')}`, colour: this.mutationColour(g.mutation) });
     }
     lines.push({ text: `Won from carriers (${Math.round(sim.config.mutantChance * 100)}% of new duplicates are born as one; full bonus on that duplicate only):`, dim: true });
     if (sim.unlocked.length === 0) lines.push({ text: '  none' });
@@ -515,7 +515,7 @@ export class OriginStage implements PlayableStage {
     if (toxicFixed.length === 0) lines.push({ text: '  none' });
     for (const g of toxicFixed) {
       const f = sim.fixedFactor(g);
-      lines.push({ text: `  ${mutationName(g.mutation)} (${g.count} fused, ${Math.round(f * 100)}% strength): ${describeMutation(g.mutation, f).join(', ')}`, colour: this.mutationColour(g.mutation) });
+      lines.push({ text: `  ${mutationName(g.mutation)} (${Math.round(f * 100)}% strength): ${describeMutation(g.mutation, f).join(', ')}`, colour: this.mutationColour(g.mutation) });
     }
     const infected = sim.cells.filter((c) => !c.isMain && c.state !== 'dying' && isToxic(c.mutation));
     lines.push({ text: `Infected duplicates now: ${infected.length}`, dim: true });
@@ -644,6 +644,18 @@ export class OriginStage implements PlayableStage {
         if (!this.visible(event.x, event.y, 200)) break;
         this.addRing(event.x, event.y, 0.4, 6 * scale, 40 * scale, 0.7, 2 * scale, '200,255,220');
         a.playTone({ freq: 700, endFreq: 760, duration: 0.12, gain: 0.05 });
+        break;
+      }
+      case 'cured': {
+        if (!this.visible(event.x, event.y, 200)) break;
+        this.addRing(event.x, event.y, 0.6, 8 * scale, 60 * scale, 0.8, 2.5 * scale, '210,255,230');
+        a.playTone({ freq: 600, endFreq: 900, duration: 0.25, gain: 0.06 });
+        break;
+      }
+      case 'freeze': {
+        if (!this.visible(event.x, event.y, 200)) break;
+        this.addRing(event.x, event.y, this.sim.config.freezeTime, 30 * scale, 26 * scale, 0.6, 2 * scale, '190,220,255');
+        a.playTone({ freq: 900, endFreq: 600, duration: 0.3, gain: 0.04 });
         break;
       }
       case 'engage': {
