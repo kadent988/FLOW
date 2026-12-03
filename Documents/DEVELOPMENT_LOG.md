@@ -1220,3 +1220,18 @@ The saved camera and handling settings already matched the code defaults. The ex
 - Warnings look 1.6 s ahead (was 0.9) and count anything passing within its radius + 4× yours (was 2.5×).
 
 **Tested:** `npm test`, 240 pass. **Not tested:** play.
+
+## 50. ORIGIN: duplicates swarm boss minions (2026-12-02)
+
+**Owner (confirmed):**
+- Duplicates swarm boss minions to kill them, and minions can kill duplicates.
+- This applies to boss minions only; normal hunters keep the plain size rule (agreed in conversation).
+
+**Implemented (numbers are proposals):**
+- Following duplicates within 320 units of a minion take places round its rim (`swarmSlot`).
+- **Minion health:** 2.5 × (its radius / yours)².
+- **Duplicates on a minion:** each takes `carrierDamage` (1) a second off it.
+- **The minion:** it wears down the duplicates on it at 0.3 a second (armour reduces this; an extra life can save one), and still eats small ones by size.
+- Killed minions count toward "all minions killed" (the boss buds).
+
+**Tested:** `npm test`, 241 pass. The new test: a 1.5× minion is swarmed to death and wears down the duplicates; the swarm slot sits on its rim. **Not tested:** play.

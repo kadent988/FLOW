@@ -915,7 +915,7 @@ export class OriginSim {
             const r = e.radius + cell.radius * 0.45;
             return { x: e.x + Math.cos(a) * r, y: e.y + Math.sin(a) * r };
           })()
-        : this.slotPosition(cell, main);
+        : this.swarmSlot(cell) ?? this.slotPosition(cell, main);
       // A trap close by draws the duplicate's place toward it, more the closer it gets (owner, 2026-12-02).
       const lure = this.trapLure(cell);
       if (lure) {
@@ -1304,6 +1304,8 @@ export class OriginSim {
       this.bossContacts(e, players);
       return;
     }
+    if (e.minion) this.minionSwarm(e, players, dt);
+    if (e.dying) return;
     // Minions and shards hurt the main cell on touch, whatever their size (unless it can eat them).
     if ((e.minion || e.shardGroup > 0) && this.mainGrace <= 0) {
       const mm = this.main;
@@ -1482,6 +1484,47 @@ export class OriginSim {
     this.events.push({ type: 'antidote', x, y, cured });
   }
 
+  /** A place on the rim of the nearest boss minion within swarm range, if any (duplicates surround it). */
+  private swarmSlot(cell: Cell): { x: number; y: number } | null {
+    const range = this.config.minionSwarmRange * this.scale;
+    let best: Enemy | null = null;
+    let bestD = range;
+    for (const e of this.enemies) {
+      if (!e.minion || e.dying) continue;
+      const d = Math.hypot(e.x - cell.x, e.y - cell.y) - e.radius;
+      if (d < bestD) {
+        bestD = d;
+        best = e;
+      }
+    }
+    if (!best) return null;
+    const a = (cell.slot / Math.max(1, this.followerCount)) * Math.PI * 2 * 3 + this.time * 0.4;
+    const r = best.radius + cell.radius * 0.45;
+    return { x: best.x + Math.cos(a) * r, y: best.y + Math.sin(a) * r };
+  }
+
+  /** Duplicates touching a minion wear it down together; it wears them down (and still eats small ones). */
+  private minionSwarm(e: Enemy, players: Cell[], dt: number): void {
+    const c = this.config;
+    let n = 0;
+    for (const p of players) {
+      if (p.isMain || p.state === 'dying') continue;
+      if (Math.hypot(p.x - e.x, p.y - e.y) > e.radius + p.radius * 0.95) continue;
+      n++;
+      p.harm += c.minionHarm * Math.max(0.2, 1 - Math.max(0, this.effects(p).armour)) * dt;
+      if (p.harm >= 1 && this.useExtraLife(p)) p.harm = 0;
+      if (p.harm >= 1) this.kill(p, 'cellEaten');
+    }
+    e.attackers = n;
+    if (n === 0) return;
+    e.hp -= n * c.carrierDamage * dt;
+    e.pulse = Math.max(e.pulse, 0.3);
+    if (e.hp > 0) return;
+    e.dying = true;
+    e.deathTime = 0;
+    this.events.push({ type: 'eatEnemy', x: e.x, y: e.y, value: 1 });
+  }
+
   // --- The boss (owner, round 5) -------------------------------------------------------------------
 
   /** Spawn the boss now (also the test key), banking up to bossPoints if needed. */
@@ -1543,6 +1586,7 @@ export class OriginSim {
     const units = (m.radius / this.scale) * (lo + (hi - lo) * Math.pow(this.rng(), 0.8));
     const x = this.spawnEnemy('hunter', b.x + Math.cos(a) * b.radius, b.y + Math.sin(a) * b.radius, units, false);
     x.minion = true;
+    x.hp = x.maxHp = c.minionHpPerSize * Math.pow(x.radius / Math.max(1e-6, m.radius), 2);
     x.kickX = Math.cos(a) * 300 * this.scale;
     x.kickY = Math.sin(a) * 300 * this.scale;
     b.pulse = 1;

@@ -212,6 +212,14 @@ export interface OriginConfig {
   bossMinionMax: number;
   /** Minion size range, as a fraction of your size (random each). */
   bossMinionSize: [number, number];
+  /**
+   * Swarming minions (owner, round 9): duplicates within minionSwarmRange of a minion surround it and
+   * wear it down together (carrierDamage each a second). A minion's health is minionHpPerSize x
+   * (its radius / yours)^2; it wears down the duplicates touching it at minionHarm a second.
+   */
+  minionSwarmRange: number;
+  minionHpPerSize: number;
+  minionHarm: number;
   bossMinionSpeed: number;
   /**
    * Two kinds of hunter (owner, 2026-12-02), same look: chasers are small, chase, and divide very
@@ -458,6 +466,9 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   bossMinionMax: 10,
   bossMinionSize: [0.7, 1.6], // owner: different sizes, larger in general (below ~0.87 you can eat them)
   bossMinionSpeed: 330,
+  minionSwarmRange: 320,
+  minionHpPerSize: 2.5,
+  minionHarm: 0.3,
   breederChance: 0.35,
   breederSizeMul: 1.6,
   breederSpeedMul: 0.4,

@@ -1664,3 +1664,22 @@ test('duplicates are smaller than the main cell by default', () => {
   run(s, 3);
   assert.ok(d.radius < s.main.radius * 0.85, `${d.radius} vs ${s.main.radius}`);
 });
+
+test('boss minions: duplicates swarm and kill even big ones, and minions wear duplicates down', () => {
+  const s = mutationSim(6, { bossBudCooldown: 0 });
+  s.skipToBoss();
+  s.boss.x = s.main.x + 1e5; // keep the boss out of it
+  const m = s.spawnEnemy('hunter', s.main.x + 200, s.main.y, (s.main.radius / s.scale) * 1.5, false);
+  m.minion = true;
+  m.hp = m.maxHp = s.config.minionHpPerSize * 2.25;
+  const dups = extras(s);
+  dups.forEach((d, i) => { d.x = m.x + Math.cos(i) * m.radius; d.y = m.y + Math.sin(i) * m.radius; });
+  for (let i = 0; i < 30 && !m.dying; i++) s['minionSwarm'](m, dups, 1 / 10);
+  assert.ok(m.dying, 'a minion 1.5x your size was swarmed to death');
+  assert.ok(dups.some((d) => d.harm > 0), 'it wore down the duplicates on it');
+  // A swarm slot is on the rim of a nearby minion.
+  const m2 = s.spawnEnemy('hunter', dups[0].x + 100, dups[0].y, 20, false);
+  m2.minion = true;
+  const slot = s['swarmSlot'](dups[0]);
+  assert.ok(slot && Math.abs(Math.hypot(slot.x - m2.x, slot.y - m2.y) - (m2.radius + dups[0].radius * 0.45)) < 1e-6);
+});
