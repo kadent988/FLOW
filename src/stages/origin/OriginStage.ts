@@ -213,6 +213,8 @@ export class OriginStage implements PlayableStage {
   }
 
   dispose(): void {
+    this.panelEl?.remove();
+    this.panelEl = null;
     window.removeEventListener('keydown', this.keyHandler);
     this.removeClick();
   }
@@ -453,6 +455,7 @@ export class OriginStage implements PlayableStage {
     this.drawPoints(ctx, width, height);
     if (this.showDebug) this.drawDebug(ctx, height);
     if (this.showMutations) this.drawMutationPanel(ctx);
+    else if (this.panelEl) this.panelEl.style.display = 'none';
   }
 
   // ---------------------------------------------------------------------------------------
@@ -504,7 +507,7 @@ export class OriginStage implements PlayableStage {
       const f = sim.fixedFactor(g);
       lines.push({ text: `  ${mutationName(g.mutation)} (${Math.round(f * 100)}% strength, does not stack): ${describeMutation(g.mutation, f).join(', ')}`, colour: this.mutationColour(g.mutation) });
     }
-    lines.push({ text: `Won from carriers (${Math.round(sim.config.mutantChance * 100)}% of new duplicates are born as one; full bonus on that duplicate only):`, dim: true });
+    lines.push({ text: `Fused by reorganizing (the main cell births ${Math.round(sim.config.mutantChance * 100)}% of its new duplicates as one):`, dim: true });
     if (sim.unlocked.length === 0) lines.push({ text: '  none' });
     for (const m of sim.unlocked) {
       const n = sim.cells.filter((c) => !c.isMain && c.state !== 'dying' && c.mutation?.seed === m.seed && !c.mutation.toxic).length;
@@ -521,28 +524,49 @@ export class OriginStage implements PlayableStage {
     lines.push({ text: `Infected duplicates now: ${infected.length}`, dim: true });
     for (const c of infected.slice(0, 8)) lines.push({ text: `  ${mutationName(c.mutation as Mutation)}: ${describeMutation(c.mutation as Mutation).join(', ')}  (${Math.ceil(c.toxicLife)} s left)`, colour: this.mutationColour(c.mutation as Mutation) });
     const e = sim.engaged;
+    lines.splice(lines.findIndex((l) => l.text === 'TOXIC'), 0, ...this.mutantLines());
     lines.push({ text: e ? `Feeding on a carrier: ${Math.max(0, e.hp).toFixed(1)} / ${e.maxHp.toFixed(1)} hp, ${e.attackers} attacking` : 'Not feeding on a carrier', dim: true });
-    ctx.save();
-    ctx.font = '12px system-ui, sans-serif';
-    ctx.textBaseline = 'top';
-    const w = Math.min(560, Math.max(...lines.map((l) => ctx.measureText(l.text).width)) + 36);
-    ctx.fillStyle = 'rgba(5,10,25,0.72)';
-    ctx.fillRect(10, 10, w, lines.length * 17 + 14);
-    lines.forEach((l, i) => {
-      const y = 17 + i * 17;
-      let x = 18;
-      if (l.colour) {
-        ctx.fillStyle = `rgb(${l.colour.join(',')})`;
-        ctx.beginPath();
-        ctx.arc(x + 5, y + 7, 5, 0, Math.PI * 2);
-        ctx.fill();
-        x += 14;
-      }
-      ctx.font = l.head ? 'bold 12px system-ui, sans-serif' : '12px system-ui, sans-serif';
-      ctx.fillStyle = l.head ? '#ffe9a8' : l.dim ? 'rgba(200,220,230,0.7)' : '#e8f4f2';
-      ctx.fillText(l.text, x, y);
-    });
-    ctx.restore();
+    // An HTML overlay, not canvas text: the canvas can run at a lowered resolution, which blurred it.
+    void ctx;
+    this.panelTimer -= 1;
+    if (this.panelTimer > 0 && this.panelEl) return;
+    this.panelTimer = 10; // refresh every 10 frames
+    const el = this.panelEl ?? this.makePanel();
+    const esc = (t: string): string => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    el.innerHTML = lines
+      .map((l) => {
+        const dot = l.colour ? `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;background:rgb(${l.colour.join(',')})"></span>` : '';
+        const style = l.head ? 'font-weight:bold;color:#ffe9a8' : l.dim ? 'color:rgba(200,220,230,0.7)' : 'color:#e8f4f2';
+        return `<div style="${style};white-space:pre">${dot}${esc(l.text)}</div>`;
+      })
+      .join('');
+    el.style.display = 'block';
+  }
+
+  private panelEl: HTMLDivElement | null = null;
+  private panelTimer = 0;
+
+  private makePanel(): HTMLDivElement {
+    const el = document.createElement('div');
+    el.style.cssText = 'position:fixed;left:10px;top:10px;max-width:600px;padding:7px 10px;background:rgba(5,10,25,0.72);font:12px/17px system-ui,sans-serif;pointer-events:none;z-index:20';
+    document.body.appendChild(el);
+    this.panelEl = el;
+    return el;
+  }
+
+  /** Living mutant duplicates, grouped by mutation (shown before any reorganize too). */
+  private mutantLines(): { text: string; colour?: [number, number, number]; dim?: boolean }[] {
+    const groups = new Map<number, { m: Mutation; n: number }>();
+    for (const c of this.sim.cells) {
+      if (c.isMain || c.state === 'dying' || !c.mutation || c.mutation.toxic) continue;
+      const g = groups.get(c.mutation.seed);
+      if (g) g.n++;
+      else groups.set(c.mutation.seed, { m: c.mutation, n: 1 });
+    }
+    const out: { text: string; colour?: [number, number, number]; dim?: boolean }[] = [{ text: 'Mutant duplicates alive now (their line passes it on):', dim: true }];
+    if (groups.size === 0) out.push({ text: '  none' });
+    for (const { m, n } of groups.values()) out.push({ text: `  ${mutationName(m)} x${n}: ${describeMutation(m).join(', ')}`, colour: this.mutationColour(m) });
+    return out;
   }
 
   private onEvent(event: SimEvent, scale: number): void {
@@ -650,6 +674,12 @@ export class OriginStage implements PlayableStage {
         if (!this.visible(event.x, event.y, 200)) break;
         this.addRing(event.x, event.y, 0.6, 8 * scale, 60 * scale, 0.8, 2.5 * scale, '210,255,230');
         a.playTone({ freq: 600, endFreq: 900, duration: 0.25, gain: 0.06 });
+        break;
+      }
+      case 'purified': {
+        if (!this.visible(event.x, event.y, 200)) break;
+        this.addRing(event.x, event.y, 0.6, 8 * scale, 60 * scale, 0.8, 2.5 * scale, '255,250,220');
+        a.playTone({ freq: 660, endFreq: 990, duration: 0.25, gain: 0.05 });
         break;
       }
       case 'eroded': {

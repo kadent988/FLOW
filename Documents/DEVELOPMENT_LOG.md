@@ -1012,3 +1012,28 @@ The saved camera and handling settings already matched the code defaults. The ex
 - Y panel: "Fused by reorganizing (the main cell may birth them)".
 
 **Tested:** `npm test`, 237 pass. One test was rewritten for the new kill rule and 2 were added (only the main cell births unlocked mutants; growth and erosion). **Not tested:** play feel.
+
+## 42. ORIGIN: Y panel, purify buff, lag fix (2026-12-02)
+
+**Owner requests:**
+- Show current mutant duplicates in Y even before reorganizing.
+- The Y panel looked fuzzy.
+- Add a buff that slowly removes permanent toxic debuffs.
+- It lagged with many duplicates.
+
+**Implemented:**
+- **Y panel:**
+  - It now has a "Mutant duplicates alive now" section, grouped by mutation with counts.
+  - The panel is an HTML overlay, not canvas text, and refreshes every 10 frames. The fuzziness came from the automatic resolution governor lowering the canvas resolution.
+- **`purify`** (healthy, 1/90–1/45 a second, cap 1/30; proposal): a mutant duplicate with it now and then removes one fused copy of a toxic permanent gene. It shows a pale ring.
+- **Lag:** `effects()` rebuilt and capped every total on each call, and enemy contacts asked for it per enemy × duplicate pair. It is now cached per cell per step and invalidated when mutations or genes change.
+  - Measured in Node (rules only, 51 cells): 3.9 ms → 0.43 ms a step with ~250 enemies.
+  - Measured in the browser pane: 50 duplicates, 126 enemies, about 2.6 ms render and 0.6 ms update.
+
+**Tested:**
+- `npm test`: 237 pass.
+- The Y panel was checked in the browser and is crisp, with mutants listed.
+
+**Not tested:**
+- Whether the lag the owner saw is fully gone on their machine.
+- Rendering cost is likely now the larger part.

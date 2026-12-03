@@ -106,6 +106,11 @@ export class Cell {
   harm = 0;
   /** Size of this duplicate relative to the others (owner: some variety). */
   sizeMul = 1;
+  /** Cached mutation effects (OriginSim.effects). */
+  fx: Effects | null = null;
+  fxVer = -1;
+  fxMutation: Mutation | null = null;
+  fxGenes: unknown = null;
   /** Extra life: charges up to 1 while the cell has the bonus; at 1 the next death is survived. */
   lifeCharge = 0;
   /** Seconds it cannot be infected again after resisting an infection. */
@@ -220,6 +225,7 @@ export type SimEvent =
   | { type: 'resist'; x: number; y: number }
   | { type: 'cured'; x: number; y: number }
   | { type: 'eroded'; x: number; y: number }
+  | { type: 'purified'; x: number; y: number }
   | { type: 'freeze'; x: number; y: number }
   | { type: 'disengage'; x: number; y: number }
   | { type: 'wither'; x: number; y: number }
@@ -299,6 +305,8 @@ export class OriginSim {
   genes: FixedGene[] = [];
   /** Healthy mutations won from carriers; new duplicates may be born with one. */
   unlocked: Mutation[] = [];
+  /** Bumped whenever mutation effects may have changed (and every step). */
+  private fxVersion = 0;
   /** The carrier the duplicates are surrounding and feeding on, if any. */
   engaged: Enemy | null = null;
   traps: Trap[] = [];
@@ -474,6 +482,7 @@ export class OriginSim {
   }
 
   step(dt: number, main: MainInput): void {
+    this.fxVersion++;
     if (!(dt > 0)) return;
     this.time += dt;
     const c = this.config;
@@ -550,6 +559,7 @@ export class OriginSim {
     this.trapContacts();
     this.spreadToxin(dt);
     this.erodeGenes(dt);
+    this.purifyGenes(dt);
     this.cleanseToxin(dt);
     this.separate();
     this.cells = this.cells.filter((cell) => cell.state !== 'dying' || cell.alpha > 0);
@@ -1351,6 +1361,22 @@ export class OriginSim {
     return Math.min(hi, Math.max(lo, g));
   }
 
+  /** Healthy mutant duplicates with purify now and then remove one fused copy of a toxic permanent debuff. */
+  private purifyGenes(dt: number): void {
+    for (const s of this.cells) {
+      if (s.isMain || s.state === 'dying' || !s.mutation || s.mutation.toxic) continue;
+      const v = s.mutation.effects.purify ?? 0;
+      if (v <= 0 || this.rng() >= Math.min(EFFECT_LIMITS.purify[1], v) * dt) continue;
+      const toxic = this.genes.filter((g) => g.mutation.toxic);
+      if (toxic.length === 0) return;
+      const g = toxic[Math.floor(this.rng() * toxic.length)] as FixedGene;
+      g.count -= 1;
+      this.fxVersion++;
+      if (g.count <= 0) this.genes = this.genes.filter((x) => x !== g);
+      this.events.push({ type: 'purified', x: s.x, y: s.y });
+    }
+  }
+
   /** Infected duplicates with erosion now and then wear away one fused copy of a healthy permanent buff. */
   private erodeGenes(dt: number): void {
     for (const s of this.cells) {
@@ -1361,6 +1387,7 @@ export class OriginSim {
       if (healthy.length === 0) return;
       const g = healthy[Math.floor(this.rng() * healthy.length)] as FixedGene;
       g.count -= 1;
+      this.fxVersion++;
       if (g.count <= 0) {
         this.genes = this.genes.filter((x) => x !== g);
         this.unlocked = this.unlocked.filter((u) => u.seed !== g.mutation.seed);
@@ -1384,6 +1411,7 @@ export class OriginSim {
       s.cure += Math.min(0.2, rate) * dt;
       if (s.cure >= 1) {
         s.mutation = s.before;
+        this.fxVersion++;
         s.before = null;
         s.toxicLife = 0;
         s.cure = 0;
@@ -1416,7 +1444,13 @@ export class OriginSim {
    * plus its own (full strength, only on that duplicate). The main cell is never affected.
    */
   effects(cell: Cell): Effects {
+    // Cached per step (asked for per enemy x duplicate pair); any change to mutations or genes bumps fxVersion.
+    if (cell.fxVer === this.fxVersion && cell.fx && cell.fxMutation === cell.mutation && cell.fxGenes === this.genes) return cell.fx;
     const e = noEffects();
+    cell.fx = e;
+    cell.fxVer = this.fxVersion;
+    cell.fxMutation = cell.mutation;
+    cell.fxGenes = this.genes;
     if (cell.isMain) return e;
     for (const g of this.genes) addEffects(e, g.mutation, this.fixedFactor(g));
     if (cell.mutation) addEffects(e, cell.mutation);
@@ -1456,6 +1490,7 @@ export class OriginSim {
 
   /** Infect a duplicate with a new random toxic mutation (traps, toxic cells), or with `toxin` (spread from a toxic duplicate). */
   private infect(cell: Cell, toxin?: Mutation | null): void {
+    this.fxVersion++;
     if (cell.isMain || cell.state === 'dying' || isToxic(cell.mutation) || cell.resistTime > 0) return;
     const immunity = Math.min(0.9, Math.max(0, this.effects(cell).immunity));
     if (immunity > 0 && this.rng() < immunity) {
@@ -1476,6 +1511,7 @@ export class OriginSim {
 
   /** Give a duplicate a healthy mutation: it now looks like (and acts like) that mutation. */
   private mutate(cell: Cell, m: Mutation): void {
+    this.fxVersion++;
     cell.mutation = m;
     cell.lookSeed = m.seed;
   }
@@ -1866,6 +1902,7 @@ export class OriginSim {
       const have = this.genes.find((g) => g.mutation.seed === m.seed && g.mutation.toxic === m.toxic);
       if (have) have.count += n;
       else this.genes.push({ mutation: m, count: n });
+      this.fxVersion++;
     }
     this.engaged = null;
     this.cells = [mainCell];

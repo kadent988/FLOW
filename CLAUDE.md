@@ -152,6 +152,7 @@ Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts`. The dev
 - Camera effects (proposals): kick on divide/reorganize, shake on hurt/cell eaten/reorganize, slight pull-out at speed.
 - **Balance (entry 35, proposals):** `levelGrowth` 0.55; enemy targets scale with the area the camera shows (hunters ^0.85, prey ^0.55); slightly less food.
 - **Cursor lock (entry 35):** a click captures the mouse (pointer lock) while playing; Esc releases it.
+- **Entry 42 (owner):** Y panel is an HTML overlay listing living mutants; healthy `purify` removes fused toxic genes; mutation effects cached per step (big sim speed-up).
 - **Entry 41 (owner):** a carrier kill gives one mutant duplicate (its line alone passes the mutation on); the main cell births that mutation only after a reorganize fuses it; toxin spreads slower (0.08); toxic `erosion` wears away permanent buffs; healthy `growth` makes newborn duplicates bigger.
 - **Entry 40 (owner):** carriers have no spawn timer, just a density around the player (base 3, max 6); hunters are small chasers (rarely divide) or large very slow breeders (divide often), same look; giants are breeders.
 - **Entry 36 (proposals):** enemy top speed capped (`enemyMaxSpeed` 420) and lowered; enemies divide every 6.5–13.5 s; traps lure nearby duplicates (lean, then break off and wander in); all sound effects through a quiet, muffled bus; placeholder soft microtonal music (`src/core/audio/SoftMusic.ts`), M toggles it (remembered); pointer marker moved to K.

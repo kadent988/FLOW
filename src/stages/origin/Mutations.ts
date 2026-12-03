@@ -32,6 +32,8 @@ export type MutationStat =
   | 'slow'
   /** Healthy (owner, round 4): every duplicate born afterwards is this much bigger (fraction). */
   | 'growth'
+  /** Healthy (owner, round 5): very slowly removes a permanent toxic debuff (chance a second to remove one fused copy). */
+  | 'purify'
   | 'frailty'
   /** Toxic (owner, round 3): spreads its toxin to healthy duplicates faster (fraction added to the spread rate). */
   | 'contagion'
@@ -72,6 +74,7 @@ export const DEFAULT_RANGES: MutationRanges = {
     cleanse: [1 / 25, 1 / 10],
     slow: [0.15, 0.35],
     growth: [0.05, 0.12],
+    purify: [1 / 90, 1 / 45],
   },
   toxic: {
     speed: [-0.15, -0.05],
@@ -89,7 +92,7 @@ export const DEFAULT_RANGES: MutationRanges = {
 };
 
 export function noEffects(): Effects {
-  return { speed: 0, hunger: 0, drift: 0, reach: 0, appetite: 0, spikes: 0, armour: 0, immunity: 0, extraLife: 0, cleanse: 0, slow: 0, growth: 0, frailty: 0, contagion: 0, attraction: 0, freeze: 0, erosion: 0 };
+  return { speed: 0, hunger: 0, drift: 0, reach: 0, appetite: 0, spikes: 0, armour: 0, immunity: 0, extraLife: 0, cleanse: 0, slow: 0, growth: 0, purify: 0, frailty: 0, contagion: 0, attraction: 0, freeze: 0, erosion: 0 };
 }
 
 /**
@@ -109,6 +112,7 @@ export const EFFECT_LIMITS: Record<MutationStat, [number, number]> = {
   cleanse: [0, 0.2],
   slow: [0, 0.5],
   growth: [0, 0.25],
+  purify: [0, 1 / 30],
   frailty: [0, 0.3],
   contagion: [0, 3],
   attraction: [0, 0.6],
@@ -194,6 +198,8 @@ export function describeEffect(stat: MutationStat, v: number): string {
       return `slows enemies near it by ${Math.round(v * 100)}%`;
     case 'growth':
       return `future duplicates are ${Math.round(v * 100)}% bigger`;
+    case 'purify':
+      return `slowly removes a permanent toxic debuff (about every ${Math.round(1 / v)} s)`;
     case 'erosion':
       return `slowly wears away a permanent buff (about every ${Math.round(1 / v)} s)`;
     case 'contagion':

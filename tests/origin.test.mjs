@@ -1187,7 +1187,7 @@ test('mutations: carriers only ever hold healthy mutations, and healthy mutation
     for (const e of s.enemies) if (e.kind === 'carrier' && !e.dying) seen.push(e.mutation);
   }
   assert.ok(new Set(seen.map((m) => m.seed)).size >= 5, 'many different carriers');
-  const good = { growth: 1, speed: 1, hunger: -1, drift: 1, reach: 1, appetite: 1, spikes: 1, armour: 1, immunity: 1, extraLife: 1, cleanse: 1, slow: 1 };
+  const good = { purify: 1, growth: 1, speed: 1, hunger: -1, drift: 1, reach: 1, appetite: 1, spikes: 1, armour: 1, immunity: 1, extraLife: 1, cleanse: 1, slow: 1 };
   for (const m of seen) {
     assert.equal(m.toxic, false);
     for (const [k, v] of Object.entries(m.effects)) assert.ok(good[k] !== undefined && Math.sign(v) === good[k], `healthy ${k} ${v}`);
