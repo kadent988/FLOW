@@ -23,6 +23,7 @@ function start(): void {
   const renderer = new Renderer(canvas);
   const audio = new AudioManager();
   const input = new MouseInput(canvas);
+  input.lockPointer = true; // the cursor stays inside the window while playing
   // The owner-tuned handling, always (saved developer tuning is not used here).
   const stage = new OriginStage(input, audio, renderer.width, renderer.height, { ...DEFAULT_HANDLING });
   stage.makeEndless();

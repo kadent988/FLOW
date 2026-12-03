@@ -30,6 +30,8 @@ function start(): void {
   const startId = new URLSearchParams(window.location.search).get('stage') ?? 'origin';
   const useSandbox = startId === 'sandbox';
   const testMode = useSandbox || startId === 'painter' || startId === 'cells';
+  // Keep the cursor inside the window while playing (not in the designers and test beds, which use the cursor).
+  input.lockPointer = !testMode;
   // One camera setting shared by every stage (edited in the tuning panel, saved in the browser).
   const camera = loadCameraSettings();
   const makeStage = (id: string): PlayableStage => {
