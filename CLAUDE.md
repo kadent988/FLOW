@@ -2,7 +2,7 @@
 
 FLOW is a 2D, mouse-controlled, stage-based browser game about the progression of life, civilization, and creation. You are the project's designer-collaborator and implementer. Read this file first, then `Documents/GAME_DESIGN.md` (design source of truth), `Documents/DEVELOPMENT_ROADMAP.md` (plan), and `Documents/DEVELOPMENT_LOG.md` (what was built, tested, decided, and what is open). `Documents/CLAUDE.md` is the older project-instruction document; this file supersedes it and contains the same rules.
 
-Last updated: 2026-12-02. State: Phase 0 and 1 done; Phase 2 ORIGIN done (owner playtested and approved 2026-12-02); Phase 3 HUNT milestone 1 built and painted. Work is on `main`.
+Last updated: 2026-12-02. State: Phase 0 and 1 done; Phase 2 ORIGIN done (owner playtested and approved 2026-12-02) and extended with mutations, antidotes and a boss (entries 35–50, merged into `main`); Phase 3 HUNT milestone 1 built and painted. Work is on `main`.
 
 ---
 
@@ -68,7 +68,7 @@ BREATHE + CIVILIZATION form one "Earth chapter" (BREATHE is the prologue; its ve
 | `npm start` | Serve the existing build |
 | `npm run build:origin` | Shareable ORIGIN-only, endless test build: `build/FLOW-ORIGIN.exe` (Node 25.5+ `--build-sea`, no dependencies; see log entry 33) |
 
-The page opens ORIGIN. `?stage=hunt` opens HUNT directly; `?stage=sandbox` opens the handling test bed; `?stage=painter` opens the fish designer and `?stage=cells` the cell designer (procedural painter test modes). ORIGIN's ending moves into HUNT on a click. Dev keys: `1` ORIGIN, `2` ORIGIN's ending, `3` HUNT, `4` HUNT's ending (stages cross-fade). `H` toggles the tuning panel (hidden by default in ORIGIN). `M` music on/off (remembered), `K` pointer marker.
+The page opens ORIGIN. `?stage=hunt` opens HUNT directly; `?stage=sandbox` opens the handling test bed; `?stage=painter` opens the fish designer and `?stage=cells` the cell designer (procedural painter test modes). ORIGIN's ending moves into HUNT on a click. Dev keys: `1` ORIGIN, `2` ORIGIN's ending, `3` HUNT, `4` HUNT's ending (stages cross-fade). `H` toggles the tuning panel (hidden by default in ORIGIN). `M` music on/off (remembered), `K` pointer marker. ORIGIN (also in the exe): `Y` cycles mutation icons → icons + panel, hold `Tab` to label icons, `B` spawns the boss.
 
 ## 4. File structure (actual)
 
@@ -159,7 +159,8 @@ Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts`. The dev
 - **Entry 41 (owner):** a carrier kill gives one mutant duplicate (its line alone passes the mutation on); the main cell births that mutation only after a reorganize fuses it; toxin spreads slower (0.08); toxic `erosion` wears away permanent buffs; healthy `growth` makes newborn duplicates bigger.
 - **Entry 40 (owner):** carriers have no spawn timer, just a density around the player (base 3, max 6); hunters are small chasers (rarely divide) or large very slow breeders (divide often), same look; giants are breeders.
 - **Entry 36 (proposals):** enemy top speed capped (`enemyMaxSpeed` 420) and lowered; enemies divide every 6.5–13.5 s; traps lure nearby duplicates (lean, then break off and wander in); all sound effects through a quiet, muffled bus; placeholder soft microtonal music (`src/core/audio/SoftMusic.ts`), M toggles it (remembered); pointer marker moved to K.
-- **Mutations (entry 35, branch `origin-mutations`):** the rules are owner-confirmed (GAME_DESIGN.md, ORIGIN → Mutations); the numbers and looks are proposals.
+- **Boss (entries 43–50, owner-confirmed rules, numbers proposals):** at 5000 banked points; stomps in slowly; once on screen circles at the screen edge, trailing your movement (`bossFollowCarry`); kills what it touches; buds minions (0.7–1.6x your size) when it eats and when all minions are dead, shrinking 8% each; absorb it once small enough; duplicates swarm minions (`swarmSlot`, `minionSwarm`). Collision warnings at full speed (OriginStage `drawDangerAhead`).
+- **Mutations (entry 35, merged from `origin-mutations`):** the rules are owner-confirmed (GAME_DESIGN.md, ORIGIN → Mutations); the numbers and looks are proposals.
   - **Procedural since entry 37** (`Mutations.ts`): a mutation is a seed, giving random bonuses (healthy) or a debuff (toxic), and a matching cell species (`CellDesign` role `mutant`). Carriers are large cells of their species; mutant duplicates are individuals of it; infected cells are `toxicCell()` versions of their look. Near a carrier (140 units) the duplicates surround and feed on it; fleeing fast (380 u/s) or far (650) calls them back. Carrier health 2.1 x size squared. Y shows a dev panel of mutations and toxic genes.
   - Carriers, toxic cells and traps appear from the very start (owner; `mutationStartLevel` 0, `carrierMinGroup` 0). Attacking duplicates wear them down together, and the carrier wears them down. A kill gives the gene and unlocks it for new duplicates (35%).
   - Toxic cells and traps are the only sources of infection: a random toxic gene, death after 45 s.

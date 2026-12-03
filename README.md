@@ -29,9 +29,12 @@ Move the mouse to steer your cell through an endless world. Cells eat nutrients 
 | `M` | Background music on or off (remembered) |
 | `H` | Show or hide the tuning panel (hidden by default here) |
 | `F` | Show or hide the frame-rate counter |
+| `Y` | Mutations: off → icons → icons and full panel |
+| `Tab` (hold) | Label the mutation icons (while they are shown) |
+| `B` | Testing: spawn the boss now (banks up to 5000 points) |
 | `1` / `2` / `3` / `4` | Development: ORIGIN from the start / ORIGIN's ending (click to dive into HUNT) / HUNT / HUNT's ending |
 
-Enemies and the cell-to-fish transition are not built yet.
+Enemies, mutations (carriers, toxic cells, traps, antidotes) and a boss at 5000 points are in; see `Documents/GAME_DESIGN.md`.
 
 ## Handling sandbox (Phase 1)
 

@@ -152,29 +152,37 @@ No tutorial text. The first reorganization happens automatically so the player s
 ### Mutations (owner, 2026-12-02)
 The player wants healthy mutations and avoids toxic ones. All effects are passive (no new controls) and act mostly on the duplicates, not the main cell. Nothing carries over into HUNT.
 
-**Confirmed decisions**
-- **Carriers:** a new enemy, larger than a normal enemy cell. It does not divide and does not hunt the player. Each carrier holds one **healthy** mutation; carriers only ever give healthy mutations.
-- **Fighting a carrier:** duplicates touching it slowly damage it, and it slowly kills those duplicates. The more duplicates attack at once, the faster it dies. Killing it gives the player its mutation.
-- **Spreading:** once the player has a mutation, new duplicates can be born carrying it.
-- **Healthy** mutations give buffs. **Toxic** mutations give debuffs and kill the duplicates that carry them over time.
-- **Toxic infection comes only from traps and specific toxic enemies**, never from hunters or giants (they keep absorbing cells as now).
-- Toxic duplicates look visibly sick (no HUD).
-- **Genes:** reorganizing with mutated duplicates keeps their genes. A healthy gene is a permanent buff, a toxic gene a permanent debuff.
-- Toxic genes make the stage harder but **never end it**.
-- Healthy and toxic genes balance each other: the debuffs are different from the buffs, and healthy genes are stronger.
+**Confirmed decisions** (owner, rounds 1–9, 2026-12-02)
+- **Procedural:** a mutation is made from a seed: random bonuses (healthy) or a debuff (toxic), and a matching cell species, so a carrier, its mutant duplicates and their toxic versions look alike.
+- **Carriers:** large, armoured, never divide or hunt. They are common around the map (a density, no spawn timer), appear from the start, and only ever hold healthy mutations. Health grows with size.
+- **Fighting a carrier:** near one, duplicates surround it and feed on it. Fleeing fast or far calls them back. Duplicates wear it down together and it wears them down. It visibly withers (shrinks, greys, loses plates); no health bar.
+- **Killing a carrier gives one mutant duplicate.** Only that duplicate and its daughters pass the mutation on; if they all die, it is lost. The main cell can birth that mutant (a chance per birth) only after a reorganize has fused it.
+- **Bonuses act only on the mutant itself.** Reorganizing fuses every mutation the group carried into a weaker permanent version that acts on every later duplicate. Genes do not stack, and every effect is capped.
+- **Healthy bonuses:** speed, less hunger, wanders later, longer reattach reach, more growth from food, spikes, armour, immunity (resists infection), an extra life on a cooldown, cleanse (cures nearby toxic duplicates), slow (slows nearby enemies), growth (later duplicates are bigger), purify (slowly removes a permanent toxic debuff).
+- **Toxic debuffs:** slower, hungrier, wanders sooner, less growth, starves sooner, contagion (spreads its toxin faster), attraction (drawn to toxicity and enemies), freeze, erosion (slowly removes a permanent buff).
+- **Infection** comes only from traps and toxic cells, never from hunters. Infected duplicates look sick, slowly spread the toxin to duplicates they touch, and die after a while. Traps lure nearby duplicates.
+- **Antidote carriers:** some carriers are antidotes. Killed, one bursts into hostile small cells; eating them all cures every toxic duplicate and removes one permanent toxic debuff.
+- Toxic genes make the stage harder but **never end it**. Healthy mutations are stronger than toxic ones.
+- Duplicates are smaller than the main cell, so the player stands out.
 
-**Proposals (not confirmed)**
-- Carriers look armoured and slow, clearly unlike hunters and giants; their colour or shape hints at their mutation. They appear only once the group is big enough to fight one.
-- Toxic enemies and traps share one readable "sick" look: murky colour, stuttering pulse, irregular membrane.
-- Mutated duplicates show their gene (a colour band, spikes, a tail and so on); a reorganized cell shows its permanent genes.
-- Healthy starter set: faster swimming, slower hunger, spikes that hurt enemies on contact, "sticky" (wanders less).
-- Toxic starter set: faster hunger, slower movement, wanders more, shorter life.
-- A spawn chance for mutated duplicates, and a rule for how genes stack.
+**Proposals (not confirmed):** every number and range in `OriginConfig.ts` and `Mutations.ts`; the looks of carriers, traps, toxic cells and the antidote.
+
+**Developer views (owner):** Y cycles nothing → a faint icon per active buff/debuff on the left → icons plus a full panel. Holding Tab labels the icons.
 
 **Open questions (asked one at a time)**
-- The final list of mutations and their strengths.
-- What toxic traps are (zones, contaminated nutrients, something else) and how toxic enemies behave.
-- How carriers are introduced across cycles, and how many per stage.
+- Final strengths and balance of all effects.
+
+### Boss (owner, 2026-12-02)
+**Confirmed**
+- Appears once 5000 points are banked. Very large, slow, stomps as it nears. It kills everything it touches, gaining a little health and size.
+- Once it is on the player's screen it has found them: it circles slowly at the screen's edge, follows the player's movement (trailing, faster when they are faster), so it cannot simply be outrun. It is drawn in front of everything.
+- It buds minions when it eats and whenever all its minions are killed. Each bud shrinks it, so in the end the player can absorb it.
+- Minions vary in size (often larger than the player), chase and hurt the player, and kill duplicates. Duplicates swarm minions to kill them.
+- B spawns it for testing.
+
+**Proposals:** at full speed, quick collision warnings (an arc on the player's cell and a mark at the threat) for dangers about to be hit; all boss numbers.
+
+**Open questions:** what happens after the boss is absorbed; how the 5000-point boss fits with the 1000-point stage goal outside the endless edition.
 
 ### Ending and transition into HUNT
 - After the final cycle, the player clicks for one last reorganization.
