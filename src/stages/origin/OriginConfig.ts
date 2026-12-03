@@ -161,6 +161,14 @@ export interface OriginConfig {
   /** A hunter that has eaten this many cells divides in two (up to hunterCap hunters in total). */
   hunterDivideAfter: number;
   hunterCap: number;
+  /**
+   * After a reorganization the camera zooms out, so the same number of enemies is spread over a
+   * bigger area and the screen empties. Enemy targets are multiplied by (area shown / level-0 area)
+   * to this power: 1 keeps the same density on screen, 0 keeps the old fixed counts. Hunters get
+   * more than prey (owner, 2026-12-02: "add more enemies after organizing"; numbers are proposals).
+   */
+  hunterAreaExponent: number;
+  preyAreaExponent: number;
   /** Enemies spawn this far from the main cell (units), just outside the screen, and are dropped beyond despawnDistance. */
   spawnDistance: number;
   despawnDistance: number;
@@ -183,17 +191,17 @@ export interface OriginConfig {
 
 export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   baseRadius: 18,
-  levelGrowth: 0.8,
+  levelGrowth: 0.55, // was 0.8; owner: grow less on reorganizing (2026-12-02)
   minSizeFrac: 0.5,
   startGrowth: 0.3,
   fuseGrowth: 0.6,
 
   nutrientRadius: 5,
-  nutrientDensity: 5,
+  nutrientDensity: 4.3, // was 5; owner: slightly less food
   clusterSize: 6,
   sparseChunkChance: 0.35,
   clusterSpread: 55,
-  nutrientsPerLevel: 2,
+  nutrientsPerLevel: 1.5, // was 2
   nutrientRespawn: 1.0,
   chunkSize: 600,
   nutrientDrift: 8,
@@ -240,17 +248,17 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   enemyLevelGrowth: 0,
   enemySpeedPerLevel: 0.3,
   enemyStartLevel: 0,
-  preyBase: 100,
+  preyBase: 88, // was 100; owner: slightly less food
   preyPerLevel: 1,
-  preyMax: 130,
+  preyMax: 230,
   preySize: [0.25, 0.85],
   preyWanderSpeed: 45,
   preyFleeSpeed: 260,
   preyFleeRange: 230,
   hunterStartLevel: 0,
   hunterBase: 32,
-  hunterPerLevel: 1,
-  hunterMax: 44,
+  hunterPerLevel: 4, // was 1 (+0.5 hunters a level); now +2
+  hunterMax: 110,
   hunterSize: [0.9, 3.0],
   giantChance: 0.12,
   giantSize: [3.5, 6],
@@ -259,7 +267,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   clumpSpread: 70,
   enemyActiveRange: 2.2,
   enemyDivideInterval: [5, 11],
-  preyCap: 220,
+  preyCap: 300,
   divideShootSpeed: 900,
   zoomExponent: 0.8,
   cameraCloser: 1.12,
@@ -267,7 +275,9 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   hunterChaseSpeed: 360,
   hunterSight: 420,
   hunterDivideAfter: 2,
-  hunterCap: 80,
+  hunterCap: 140,
+  hunterAreaExponent: 0.85,
+  preyAreaExponent: 0.55,
   spawnDistance: 900,
   despawnDistance: 1900,
   enemySpawnInterval: 0.6,

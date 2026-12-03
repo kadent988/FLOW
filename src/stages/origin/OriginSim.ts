@@ -806,12 +806,21 @@ export class OriginSim {
     return Math.min(1.25, Math.max(0.55, 1.3 - 0.3 * ratio)) * (1 + this.config.enemySpeedPerLevel * this.tier);
   }
 
-  private enemyTargets(): { prey: number; hunters: number } {
+  /** How much more area the camera shows now than at level 0 (it zooms out as the cell grows). */
+  get areaShown(): number {
+    const c = this.config;
+    const zoomOut = Math.pow(1 + c.levelGrowth * this.tier, c.zoomExponent);
+    return zoomOut * zoomOut;
+  }
+
+  /** Enemies wanted around the player right now: more with each level, and more again to fill the bigger view. */
+  enemyTargets(): { prey: number; hunters: number } {
     const c = this.config;
     if (this.tier < c.enemyStartLevel) return { prey: 0, hunters: 0 };
-    const prey = Math.min(c.preyMax, c.preyBase + c.preyPerLevel * (this.tier - c.enemyStartLevel));
-    const hunters = this.tier < c.hunterStartLevel ? 0 : Math.min(c.hunterMax, c.hunterBase + c.hunterPerLevel * (this.tier - c.hunterStartLevel) * 0.5);
-    return { prey, hunters: Math.floor(hunters) };
+    const area = this.areaShown;
+    const prey = Math.min(c.preyMax, (c.preyBase + c.preyPerLevel * (this.tier - c.enemyStartLevel)) * Math.pow(area, c.preyAreaExponent));
+    const hunters = this.tier < c.hunterStartLevel ? 0 : Math.min(c.hunterMax, (c.hunterBase + c.hunterPerLevel * (this.tier - c.hunterStartLevel) * 0.5) * Math.pow(area, c.hunterAreaExponent));
+    return { prey: Math.floor(prey), hunters: Math.floor(hunters) };
   }
 
   /** Add an enemy. Used when spawning, dividing, and by tests. */

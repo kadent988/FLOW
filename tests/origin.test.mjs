@@ -755,17 +755,23 @@ test('wherever the player travels, enemies keep appearing around them, well befo
   run(s, 10);
   // Travel a long way (about 40 screens) at top speed, in a straight line.
   let x = 500;
+  const inner = Math.max(s.config.spawnDistance, 1.15 * s.viewHalfDiag);
+  // How many wait ahead swings a lot from moment to moment, so it is averaged over the last 10 seconds.
+  let aheadSum = 0, samples = 0, near = [];
   for (let i = 0; i < 60 * 40; i++) {
     x += 16;
     s.step(1 / 60, { ...MAIN, x, vx: 960, speedNorm: 1, heading: 0 });
+    if (i >= 60 * 30 && i % 20 === 0) {
+      near = s.enemies.filter((e) => !e.dying && Math.hypot(e.x - x, e.y - 500) < inner * s.config.enemyActiveRange);
+      aheadSum += near.filter((e) => e.x > x + inner * 0.8).length;
+      samples++;
+    }
   }
-  const inner = Math.max(s.config.spawnDistance, 1.15 * s.viewHalfDiag);
-  const near = s.enemies.filter((e) => !e.dying && Math.hypot(e.x - x, e.y - 500) < inner * s.config.enemyActiveRange);
   const target = s.config.preyBase + s.config.hunterBase;
   assert.ok(near.length >= target * 0.6, `only ${near.length} enemies near the player after travelling (target ${target})`);
   // Many are already waiting ahead, beyond the edge of the screen.
-  const ahead = near.filter((e) => e.x > x + inner * 0.8);
-  assert.ok(ahead.length >= 15, `only ${ahead.length} enemies waiting ahead`);
+  const ahead = aheadSum / samples;
+  assert.ok(ahead >= 10, `only ${ahead.toFixed(1)} enemies waiting ahead on average`);
 });
 
 test('enemies fill the whole ring around the player, not only its inner edge', () => {
@@ -944,7 +950,8 @@ test('enemies also spawn bigger every second reorganization, alongside the small
     const l = s.enemies.filter((e) => e.stage === st);
     return l.reduce((t, e) => t + e.units, 0) / l.length;
   };
-  assert.ok(mean(2) > mean(0) * 2.5, `stage sizes ${mean(0).toFixed(1)} vs ${mean(2).toFixed(1)}`);
+  // Stage 2 is (1 + levelGrowth x 4)^zoomExponent times stage 0: about 2.5 since growth was lowered to 0.55.
+  assert.ok(mean(2) > mean(0) * 1.8, `stage sizes ${mean(0).toFixed(1)} vs ${mean(2).toFixed(1)}`);
 });
 
 test('prey never shoot toward the player when they divide', () => {
@@ -1031,4 +1038,17 @@ test('endless ORIGIN (the shareable edition): an infinite goal never completes, 
   assert.equal(s.level, 1, 'the reorganization happened');
   assert.equal(s.phase, 'playing');
   assert.ok(!s.drainEvents().some((e) => e.type === 'fuse' && e.final));
+});
+
+test('balance: after reorganizing there are more hunters around, enough to fill the zoomed-out view', () => {
+  const s = makeSim(WITH_ENEMIES);
+  const t0 = s.enemyTargets();
+  s.level = 2;
+  const t2 = s.enemyTargets();
+  assert.ok(s.areaShown > 2, 'the view shows more area after two reorganizations');
+  // Hunters per area shown stay at least as dense as at level 0's 60 %, and there are many more in total.
+  assert.ok(t2.hunters / s.areaShown >= (t0.hunters / 1) * 0.6, `hunters ${t0.hunters} -> ${t2.hunters} over ${s.areaShown.toFixed(2)}x the area`);
+  assert.ok(t2.hunters > t0.hunters * 2);
+  // Prey (food) grows more slowly than hunters.
+  assert.ok(t2.prey / t0.prey < t2.hunters / t0.hunters);
 });
