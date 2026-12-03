@@ -1,7 +1,7 @@
 // Tests for ORIGIN's rules (OriginSim). Run with `npm test`.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { OriginSim } from '../dist/stages/origin/OriginSim.js';
+import { OriginSim, HEALTHY_GENES, TOXIC_GENES, isToxic } from '../dist/stages/origin/OriginSim.js';
 
 const MAIN = { x: 500, y: 500, vx: 0, vy: 0, speedNorm: 0, heading: 0 };
 /**
@@ -1051,4 +1051,222 @@ test('balance: after reorganizing there are more hunters around, enough to fill 
   assert.ok(t2.hunters > t0.hunters * 2);
   // Prey (food) grows more slowly than hunters.
   assert.ok(t2.prey / t0.prey < t2.hunters / t0.hunters);
+});
+
+// --- Mutations (owner rules, 2026-12-02) ---------------------------------------------------------
+
+/** A quiet sim (no enemies, traps or nutrients of its own) with `n` duplicates around the main cell. */
+function mutationSim(n = 0, config = {}) {
+  const s = makeSim(config);
+  for (let i = 0; i < n; i++) s.spawnExtra(500 + Math.cos(i) * 30, 500 + Math.sin(i) * 30);
+  return s;
+}
+/** A carrier with `attackers` duplicates pinned against its rim. Returns seconds until it dies (or Infinity). */
+function fightCarrier(attackers, seconds = 40) {
+  const s = mutationSim(attackers);
+  const carrier = s.spawnEnemy('carrier', 2000, 2000, 40);
+  carrier.gene = 'swift';
+  carrier.hp = carrier.maxHp = s.config.carrierHp;
+  const dupes = extras(s);
+  for (let t = 0; t < seconds * 60; t++) {
+    dupes.forEach((d, i) => {
+      if (d.state === 'dying') return;
+      const a = (i / dupes.length) * Math.PI * 2;
+      d.x = carrier.x + Math.cos(a) * (carrier.radius + d.radius * 0.5);
+      d.y = carrier.y + Math.sin(a) * (carrier.radius + d.radius * 0.5);
+      d.hunger = 0;
+    });
+    s.step(1 / 60, MAIN);
+    if (carrier.dying) return { s, time: t / 60, carrier };
+  }
+  return { s, time: Infinity, carrier };
+}
+
+test('mutations: carrier damage scales with the number of duplicates attacking it', () => {
+  const two = fightCarrier(2).time;
+  const six = fightCarrier(6).time;
+  assert.ok(Number.isFinite(six), 'six duplicates kill a carrier');
+  assert.ok(six < two / 2.5, `two attackers ${two.toFixed(1)} s, six ${six.toFixed(1)} s`);
+});
+
+test('mutations: a carrier slowly wears down the duplicates touching it', () => {
+  const { s } = fightCarrier(1, 40);
+  // One duplicate alone cannot finish it: the carrier kills it first.
+  assert.equal(extras(s).length, 0);
+});
+
+test('mutations: killing a carrier gives its healthy gene to the attackers, and new duplicates can be born with it', () => {
+  const { s } = fightCarrier(6);
+  const events = s.drainEvents();
+  const killed = events.find((e) => e.type === 'carrierKilled');
+  assert.ok(killed, 'carrierKilled event');
+  assert.equal(killed.gene, 'swift');
+  assert.deepEqual(s.unlocked, ['swift']);
+  assert.ok(extras(s).every((c) => c.gene === 'swift'), 'surviving attackers carry the gene');
+  // Divisions of the (gene-less) main cell sometimes make mutated duplicates.
+  const t = mutationSim(0, { maxCells: 22, mutantChance: 0.5 });
+  t.unlocked = ['hardy'];
+  for (let i = 0; i < 20; i++) {
+    t.main.growth = 1;
+    t.step(1 / 60, MAIN);
+  }
+  const born = extras(t);
+  assert.ok(born.some((c) => c.gene === 'hardy') && born.some((c) => c.gene === null), born.map((c) => c.gene).join(','));
+});
+
+test('mutations: carriers only ever hold healthy genes', () => {
+  const s = makeSim({ enemyStartLevel: 0, hunterStartLevel: 0, carrierMinGroup: 1, carrierSpawnInterval: 0, carrierMax: 3, carrierPerLevel: 5 }, 3);
+  s.level = 2;
+  for (let i = 0; i < 5; i++) s.spawnExtra(500 + i * 20, 520);
+  const genes = new Set();
+  for (let round = 0; round < 30; round++) {
+    for (const e of s.enemies) if (e.kind === 'carrier') e.dying = true; // make room for new ones
+    run(s, 0.5);
+    extras(s).forEach((c) => (c.hunger = 0));
+    for (const e of s.enemies) if (e.kind === 'carrier' && !e.dying) genes.add(e.gene);
+  }
+  assert.ok(genes.size >= 2, `carriers seen: ${[...genes]}`);
+  for (const g of genes) assert.ok(HEALTHY_GENES.includes(g) && !isToxic(g), `carrier gene ${g}`);
+});
+
+test('mutations: carriers do not divide and do not hunt the player', () => {
+  const s = mutationSim(2);
+  const carrier = s.spawnEnemy('carrier', 700, 500, 40);
+  carrier.gene = 'sticky';
+  carrier.hp = carrier.maxHp = 1e9;
+  run(s, 30);
+  assert.equal(s.enemies.filter((e) => e.kind === 'carrier').length, 1);
+  assert.ok(s.drainEvents().every((e) => e.type !== 'hurt' && e.type !== 'enemyDivide'));
+});
+
+test('mutations: infection only comes from traps and toxic cells, never from hunters, giants or prey', () => {
+  // Hunters and a giant eat duplicates but never infect them.
+  const s = mutationSim(6);
+  s.spawnEnemy('hunter', 540, 500, 60);
+  s.spawnEnemy('hunter', 460, 500, 300);
+  s.spawnEnemy('prey', 500, 540, 3);
+  run(s, 3);
+  assert.ok(s.cells.every((c) => !isToxic(c.gene)), 'no toxic genes from hunters, giants or prey');
+  assert.ok(!s.drainEvents().some((e) => e.type === 'infect'));
+  // A trap infects the duplicate that touches it; the main cell is not affected.
+  const t = mutationSim(1);
+  const d = extras(t)[0];
+  t.spawnTrap(500, 500, 80);
+  run(t, 0.5);
+  assert.ok(isToxic(d.gene), `trap: ${d.gene}`);
+  assert.equal(t.main.gene, null);
+  // A toxic cell infects the first healthy duplicate it touches and is used up.
+  const u = mutationSim(1);
+  const e = extras(u)[0];
+  const toxic = u.spawnEnemy('toxic', e.x, e.y, 8);
+  u.step(1 / 60, MAIN);
+  assert.ok(isToxic(e.gene), `toxic cell: ${e.gene}`);
+  assert.ok(toxic.dying);
+});
+
+test('mutations: an infected duplicate is killed by the toxin over time', () => {
+  const s = mutationSim(1, { toxicLifetime: 5 });
+  s.spawnTrap(500, 500, 80);
+  run(s, 0.2);
+  s.traps = [];
+  assert.equal(extras(s).length, 1);
+  run(s, 5.5);
+  assert.equal(extras(s).length, 0);
+  assert.ok(s.drainEvents().some((e) => e.type === 'wither'));
+});
+
+test('mutations: genes carried into a reorganization become permanent, and stack up to a cap', () => {
+  const s = mutationSim(3);
+  const [a, b, c] = extras(s);
+  a.gene = 'swift';
+  b.gene = 'sluggish';
+  b.toxicLife = 30; // infected cells carry a toxin timer
+  c.gene = 'swift';
+  fillMeter(s);
+  s.step(1 / 60, MAIN);
+  assert.equal(s.requestFuse(), true);
+  run(s, 1.2);
+  assert.equal(s.genes.swift, 1, 'one stack per gene, however many cells carried it');
+  assert.equal(s.genes.sluggish, 1);
+  const fuse = s.drainEvents().find((e) => e.type === 'fuse');
+  assert.deepEqual(new Set(fuse.genes), new Set(['swift', 'sluggish']));
+  // A new duplicate without a gene of its own still has the permanent effects.
+  const d = s.spawnExtra(520, 500);
+  assert.ok(s.speedMul(d) !== 1, `speed ${s.speedMul(d)}`);
+  // The main cell is never affected.
+  assert.equal(s.speedMul(s.main), 1);
+  for (let i = 0; i < 6; i++) {
+    for (let k = 0; k < 2; k++) s.spawnExtra(500 + k * 25, 530).gene = 'swift';
+    fillMeter(s);
+    s.step(1 / 60, MAIN);
+    s.requestFuse();
+    run(s, 1.2);
+  }
+  assert.equal(s.genes.swift, s.config.geneMaxStacks);
+});
+
+test('mutations: healthy genes are stronger than toxic ones', () => {
+  const s = mutationSim(1);
+  const d = extras(s)[0];
+  const effect = (gene, f) => {
+    d.gene = gene;
+    const v = f(d);
+    d.gene = null;
+    return v;
+  };
+  const base = { speed: s.speedMul(d), hunger: s.hungerMul(d), drift: s.driftStartFor(d) };
+  assert.ok(effect('swift', (x) => s.speedMul(x)) - base.speed > base.speed - effect('sluggish', (x) => s.speedMul(x)));
+  assert.ok(base.hunger - effect('hardy', (x) => s.hungerMul(x)) > effect('ravenous', (x) => s.hungerMul(x)) - base.hunger);
+  assert.ok(effect('sticky', (x) => s.driftStartFor(x)) - base.drift > base.drift - effect('restless', (x) => s.driftStartFor(x)));
+});
+
+test('mutations: toxic genes never end the stage, even fully stacked', () => {
+  const s = mutationSim(0, { hungerRates: [0.05] });
+  for (const g of TOXIC_GENES) s.genes[g] = s.config.geneMaxStacks;
+  // The group can still grow, and the stage can still reorganize and bank points.
+  for (let i = 0; i < 4; i++) {
+    s.main.growth = 1;
+    s.step(1 / 60, MAIN);
+  }
+  assert.ok(s.aliveCount >= 3, `cells ${s.aliveCount}`);
+  extras(s).forEach((c) => (c.hunger = 0));
+  fillMeter(s);
+  s.step(1 / 60, MAIN);
+  assert.equal(s.requestFuse(), true);
+  run(s, 1.2);
+  assert.ok(s.banked > 0);
+  assert.equal(s.phase, 'playing');
+  // The main cell never starves, slows or gets infected, so the stage always goes on.
+  run(s, 60);
+  assert.equal(s.main.state, 'follow');
+  assert.ok(s.starveAt(extras(s)[0] ?? s.spawnExtra(520, 500)) >= 0.6);
+});
+
+test('mutations: spiked duplicates eat enemies closer to their size, and hurt what eats them', () => {
+  const s = mutationSim(1);
+  const d = extras(s)[0];
+  d.gene = 'spiked';
+  assert.ok(s.eatRatioFor(d) < s.config.eatRatio);
+  const h = s.spawnEnemy('hunter', d.x, d.y, 60);
+  const before = h.home;
+  s.step(1 / 60, MAIN);
+  assert.equal(d.state, 'dying');
+  assert.ok(h.home < before, 'the hunter shrank');
+  assert.ok(h.backoff > 0, 'and backs off');
+});
+
+test('mutations: carriers, toxic cells and traps appear only from the mutation level, carriers only for a big enough group', () => {
+  const cfg = { enemyStartLevel: 0, hunterStartLevel: 0, carrierSpawnInterval: 0 };
+  const s = makeSim(cfg, 5);
+  run(s, 5);
+  assert.ok(!s.enemies.some((e) => e.kind === 'carrier' || e.kind === 'toxic') && s.traps.length === 0, 'none at level 0');
+  s.level = 1;
+  run(s, 5);
+  assert.ok(s.enemies.some((e) => e.kind === 'toxic'), 'toxic cells from level 1');
+  assert.ok(s.traps.length > 0, 'traps from level 1');
+  assert.ok(!s.enemies.some((e) => e.kind === 'carrier'), 'no carrier for a lone cell');
+  for (let i = 0; i < s.config.carrierMinGroup; i++) s.spawnExtra(500 + i * 25, 540);
+  extras(s).forEach((c) => (c.hunger = 0));
+  s.step(1 / 60, MAIN);
+  assert.ok(s.enemies.some((e) => e.kind === 'carrier'), 'a carrier once the group is big enough');
 });

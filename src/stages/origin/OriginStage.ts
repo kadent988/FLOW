@@ -6,8 +6,9 @@ import { AirField, WakeTrails, type Body } from './AirField.js';
 import { drawCell } from './CellRenderer.js';
 import { drawEnemy } from './EnemyRenderer.js';
 import { FISH_DONE, FishTransition } from './FishTransition.js';
-import { OriginSim, type Cell, type SimEvent } from './OriginSim.js';
+import { OriginSim, isToxic, type Cell, type Enemy, type Gene, type SimEvent } from './OriginSim.js';
 import { CellLibrary, loadCellSeeds } from './CellSeeds.js';
+import { geneColour, paintedCarrier, paintedGenes, paintedToxic, paintedTrap, type GeneName } from './PaintedOrigin.js';
 import { paintedCell, paintedDrop, paintedElectron, paintedEndingCell, paintedEnemy, paintedNutrient, paintedOriginBackground, paintedRing, paintedTether, paintedWake } from './PaintedOrigin.js';
 import { drawBent, simpleSpine } from '../../core/painting/Painter.js';
 import { mix, rgba, type Rgb } from '../../core/painting/Palette.js';
@@ -370,10 +371,19 @@ export class OriginStage implements PlayableStage {
     this.drawNutrients(ctx, scale);
     this.drawTethers(ctx);
 
+    for (const trap of this.sim.traps) {
+      if (this.visible(trap.x, trap.y, trap.radius * 1.5)) paintedTrap(ctx, trap, this.time);
+    }
     for (const enemy of this.sim.enemies) {
       if (!this.visible(enemy.x, enemy.y, enemy.radius * 3)) continue;
-      if (this.painted) paintedEnemy(ctx, enemy, this.time, scale, this.cells.individual(enemy.kind, enemy.id));
-      else drawEnemy(ctx, enemy, this.time, scale);
+      // Carriers and toxic cells have only the painted look (also with P's old look on).
+      if (enemy.kind === 'carrier') paintedCarrier(ctx, enemy, this.time, scale);
+      else if (enemy.kind === 'toxic') paintedToxic(ctx, enemy, this.time);
+      else {
+        const e = enemy as Enemy & { kind: 'prey' | 'hunter' };
+        if (this.painted) paintedEnemy(ctx, e, this.time, scale, this.cells.individual(e.kind, e.id));
+        else drawEnemy(ctx, e, this.time, scale);
+      }
     }
 
     const readyPulse = this.sim.groupReady ? 0.5 + 0.5 * Math.sin(this.time * 4) : 0;
@@ -389,6 +399,10 @@ export class OriginStage implements PlayableStage {
       const look = { level: this.sim.visualLevel, time: this.time, scale, heading, stretch, readyPulse };
       if (this.painted) paintedCell(ctx, cell, look, cell.isMain ? this.cells.design('player') : this.cells.individual('player', cell.id));
       else drawCell(ctx, cell, look);
+      // Mutations: a duplicate shows the gene it carries, the main cell the genes fixed by reorganizing.
+      const genes: GeneName[] = cell.isMain ? this.fixedGenes() : cell.gene ? [cell.gene] : [];
+      const sick = isToxic(cell.gene) ? 1 - Math.max(0, cell.toxicLife) / this.sim.config.toxicLifetime : 0;
+      if (genes.length > 0 || sick > 0) paintedGenes(ctx, cell, genes, isToxic(cell.gene) ? Math.max(0.25, sick) : 0, this.time, scale, heading);
     }
 
     this.drawEffects(ctx);
@@ -441,6 +455,11 @@ export class OriginStage implements PlayableStage {
   /** Is a world point inside (or near) the visible area? Used so off-screen events stay silent. */
   private visible(x: number, y: number, margin = 0): boolean {
     return Math.abs(x - this.camX) < this.width / 2 / this.view + margin && Math.abs(y - this.camY) < this.height / 2 / this.view + margin;
+  }
+
+  /** Genes fixed into the cell by reorganizing (each listed once, whatever its stacks). */
+  private fixedGenes(): Gene[] {
+    return (Object.keys(this.sim.genes) as Gene[]).filter((g) => this.sim.genes[g] > 0);
   }
 
   private onEvent(event: SimEvent, scale: number): void {
@@ -502,6 +521,34 @@ export class OriginStage implements PlayableStage {
           this.specks.push({ x: event.x, y: event.y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, age: 0, duration: 0.9, size: (1.5 + Math.random() * 2) * scale });
         }
         a.playTone({ freq: 200, endFreq: 80, duration: 0.5, gain: 0.14, type: 'triangle' });
+        break;
+      }
+      case 'infect': {
+        if (!this.visible(event.x, event.y, 200)) break;
+        this.addRing(event.x, event.y, 0.6, 6 * scale, 45 * scale, 0.8, 2.5 * scale, '150,160,90');
+        this.splash(event.x, event.y, 6, 120, 2.2, geneColour(event.gene));
+        // A sour, wavering tone (placeholder).
+        a.playTone({ freq: 240, endFreq: 190, duration: 0.35, gain: 0.12, type: 'square' });
+        break;
+      }
+      case 'wither': {
+        if (!this.visible(event.x, event.y, 200)) break;
+        this.splash(event.x, event.y, 8, 120, 2.4, [110, 120, 70]);
+        a.playTone({ freq: 160, endFreq: 70, duration: 0.5, gain: 0.13, type: 'triangle' });
+        break;
+      }
+      case 'toxicPopped': {
+        if (!this.visible(event.x, event.y, 200)) break;
+        this.splash(event.x, event.y, 5, 100, 2, [110, 120, 70]);
+        a.playTone({ freq: 300, endFreq: 220, duration: 0.12, gain: 0.08, type: 'square' });
+        break;
+      }
+      case 'carrierKilled': {
+        this.kick += 0.02;
+        this.shake = Math.max(this.shake, 0.35);
+        this.splash(event.x, event.y, 18, 260, 3, geneColour(event.gene));
+        this.addRing(event.x, event.y, 0.9, 20 * scale, 220 * scale, 0.9, 3.5 * scale, '255,240,200');
+        for (const [i, f] of [440, 554, 659].entries()) a.playTone({ freq: f, duration: 0.5, gain: 0.1, delay: i * 0.07 });
         break;
       }
       case 'reattach': {

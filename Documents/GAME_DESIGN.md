@@ -149,6 +149,33 @@ Staying grouped covers more ground but leaves cells exposed to hunger and enemie
 ### Teaching (proposed)
 No tutorial text. The first reorganization happens automatically so the player sees what it looks like. After that, the cells pulse in sync or drift toward each other when ready, as an invitation to click. If the player never clicks, the group eventually consolidates on its own so no one gets stuck.
 
+### Mutations (owner, 2026-12-02)
+The player wants healthy mutations and avoids toxic ones. All effects are passive (no new controls) and act mostly on the duplicates, not the main cell. Nothing carries over into HUNT.
+
+**Confirmed decisions**
+- **Carriers:** a new enemy, larger than a normal enemy cell. It does not divide and does not hunt the player. Each carrier holds one **healthy** mutation; carriers only ever give healthy mutations.
+- **Fighting a carrier:** duplicates touching it slowly damage it, and it slowly kills those duplicates. The more duplicates attack at once, the faster it dies. Killing it gives the player its mutation.
+- **Spreading:** once the player has a mutation, new duplicates can be born carrying it.
+- **Healthy** mutations give buffs. **Toxic** mutations give debuffs and kill the duplicates that carry them over time.
+- **Toxic infection comes only from traps and specific toxic enemies**, never from hunters or giants (they keep absorbing cells as now).
+- Toxic duplicates look visibly sick (no HUD).
+- **Genes:** reorganizing with mutated duplicates keeps their genes. A healthy gene is a permanent buff, a toxic gene a permanent debuff.
+- Toxic genes make the stage harder but **never end it**.
+- Healthy and toxic genes balance each other: the debuffs are different from the buffs, and healthy genes are stronger.
+
+**Proposals (not confirmed)**
+- Carriers look armoured and slow, clearly unlike hunters and giants; their colour or shape hints at their mutation. They appear only once the group is big enough to fight one.
+- Toxic enemies and traps share one readable "sick" look: murky colour, stuttering pulse, irregular membrane.
+- Mutated duplicates show their gene (a colour band, spikes, a tail and so on); a reorganized cell shows its permanent genes.
+- Healthy starter set: faster swimming, slower hunger, spikes that hurt enemies on contact, "sticky" (wanders less).
+- Toxic starter set: faster hunger, slower movement, wanders more, shorter life.
+- A spawn chance for mutated duplicates, and a rule for how genes stack.
+
+**Open questions (asked one at a time)**
+- The final list of mutations and their strengths.
+- What toxic traps are (zones, contaminated nutrients, something else) and how toxic enemies behave.
+- How carriers are introduced across cycles, and how many per stage.
+
 ### Ending and transition into HUNT
 - After the final cycle, the player clicks for one last reorganization.
 - The cell-to-fish transformation happens only in the final animation, while the camera zooms outward from the microscopic world into the ocean.

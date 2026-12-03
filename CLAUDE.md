@@ -105,7 +105,7 @@ src/stages/sandbox/             Phase 1 handling test bed: HandlingSandbox.ts + 
 src/stages/BootStage.ts         UNUSED Phase 0 placeholder; safe to delete
 src/ui/TuningPanel.ts           developer slider panel (saved in localStorage), "Weight now" bar, Copy values, loadSavedParams()
 tests/handling.test.mjs         15 tests
-tests/origin.test.mjs           ORIGIN rules
+tests/origin.test.mjs           ORIGIN rules (incl. balance and mutations)
 tests/fish.test.mjs             ORIGIN ending (cell-to-fish) timing and shape
 tests/hunt.test.mjs             HUNT rules
 tests/hunt-motion.test.mjs      HUNT side view: water band, leaps, idle, fish body, ending timing, seabed, crabs, waves
@@ -149,8 +149,18 @@ Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts`. The dev
 - Hunters chase within 420 units; reaching the main cell halves the meter (`hurtLoss` 0.5, 3 s grace); they eat duplicates and divide after 2 meals.
 - Ending (2F): the final cell bursts into small cells that flow into HUNT's painted fish while the camera pulls far out; click continues into HUNT.
 - Camera effects (proposals): kick on divide/reorganize, shake on hurt/cell eaten/reorganize, slight pull-out at speed.
+- **Balance (entry 35, proposals):** `levelGrowth` 0.55; enemy targets scale with the area the camera shows (hunters ^0.85, prey ^0.55); slightly less food.
+- **Cursor lock (entry 35):** a click captures the mouse (pointer lock) while playing; Esc releases it.
+- **Mutations (entry 35, branch `origin-mutations`):** the rules are owner-confirmed (GAME_DESIGN.md, ORIGIN → Mutations); the numbers and looks are proposals.
+  - Carriers (from level 1, with a group of 4 or more) hold one healthy gene. Attacking duplicates wear them down together, and the carrier wears them down. A kill gives the gene and unlocks it for new duplicates (35%).
+  - Toxic cells and traps are the only sources of infection: a random toxic gene, death after 45 s.
+  - Reorganizing fixes the group's genes into the cell (+1 stack per gene, cap 3).
+  - Healthy genes: swift, hardy, spiked, sticky. Toxic genes, which are weaker: sluggish, ravenous, restless, frail.
+  - Genes act on duplicates only.
 
 ### Open ORIGIN questions
+- **Mutations (ask one at a time):** the final list and strengths; what traps are and how toxic enemies behave; how carriers are introduced across cycles and how many.
+- Does the balance change (entry 35) fix "too easy after reorganizing"? Owner playtest.
 - **Owner playtest of the whole loop** (exit criteria): understandable without text, enjoyable, legible, stable over several cycles.
 - **Difficulty at level 0 (bot finding, 2026-12-02):** a simple food-chasing, hunter-dodging bot lost about 15 duplicates a minute to hunters and in 2 of 3 seeds never filled the first meter in 30 minutes (one seed finished in about 12–13 minutes). A human protects the group far better than this bot, so this is a warning, not a verdict.
 - Whether the squared score makes "when to reorganize" a real decision (waiting = bigger square but more cells lost).

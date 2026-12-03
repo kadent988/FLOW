@@ -187,6 +187,60 @@ export interface OriginConfig {
   hurtLoss: number;
   /** ...and the main cell cannot be hurt again for this long (seconds); the hunter backs off for the same time. */
   hurtGrace: number;
+
+  // --- Mutations (owner, 2026-12-02: the rules are confirmed; every number here is a PROPOSAL) ---
+  /** Carriers, toxic cells and traps appear from this level (and only once enemies are on, enemyStartLevel). */
+  mutationStartLevel: number;
+  /** Carriers appear only while the group has at least this many duplicates (big enough to fight one). */
+  carrierMinGroup: number;
+  /** Carriers wanted around the player: carrierBase + carrierPerLevel per level after the start, at most carrierMax. */
+  carrierBase: number;
+  carrierPerLevel: number;
+  carrierMax: number;
+  /** Seconds between carrier spawns while below the target. */
+  carrierSpawnInterval: number;
+  /** Carrier radius, times the largest enemy size stage's base radius (clearly larger than a normal enemy). */
+  carrierSize: number;
+  /** Carrier wander speed (units/s): slow. */
+  carrierSpeed: number;
+  /** Carrier health in "attacker-seconds": each duplicate touching it takes carrierDamage a second off. */
+  carrierHp: number;
+  carrierDamage: number;
+  /** How fast a carrier wears down a duplicate touching it (fraction of the cell a second; 1 = dead). Wear heals at carrierHarmHeal a second. */
+  carrierHarm: number;
+  carrierHarmHeal: number;
+  /** Once the player has a healthy gene, a newly divided duplicate carries one of them with this chance. */
+  mutantChance: number;
+  /** Toxic cells wanted around the player (scaled by the area shown like prey), and their size range (times the stage base radius). */
+  toxicBase: number;
+  toxicPerLevel: number;
+  toxicMax: number;
+  toxicSize: [number, number];
+  /** Toxic cells drift toward a duplicate within toxicSight units, slowly (toxicSpeed). */
+  toxicSight: number;
+  toxicSpeed: number;
+  /** Traps (still toxic patches) wanted around the player, and their radius range (units, times the largest size stage). */
+  trapBase: number;
+  trapPerLevel: number;
+  trapMax: number;
+  trapRadius: [number, number];
+  /** Seconds an infected duplicate lives before the toxin kills it. */
+  toxicLifetime: number;
+  /** A gene can be fixed into the cell at most this many times (each reorganization with it adds one). */
+  geneMaxStacks: number;
+  /** Healthy gene strengths, per stack (stronger than the toxic ones, owner rule). */
+  swiftSpeed: number;
+  hardyHunger: number;
+  /** A spiked duplicate eats enemies this much closer to its own size (eat ratio lowered), and a hunter that eats one shrinks to spikedShrink of its size. */
+  spikedEat: number;
+  spikedShrink: number;
+  stickyDrift: number;
+  stickyReach: number;
+  /** Toxic gene strengths, per stack. */
+  sluggishSpeed: number;
+  ravenousHunger: number;
+  restlessDrift: number;
+  frailHunger: number;
 }
 
 export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
@@ -286,4 +340,41 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   hunterValue: 6,
   hurtLoss: 0.5,
   hurtGrace: 3,
+
+  // Mutations (proposals; see the interface above).
+  mutationStartLevel: 1,
+  carrierMinGroup: 4,
+  carrierBase: 1,
+  carrierPerLevel: 0.5,
+  carrierMax: 3,
+  carrierSpawnInterval: 12,
+  carrierSize: 2.6,
+  carrierSpeed: 22,
+  carrierHp: 14,
+  carrierDamage: 1,
+  carrierHarm: 0.18,
+  carrierHarmHeal: 0.05,
+  mutantChance: 0.35,
+  toxicBase: 3,
+  toxicPerLevel: 1,
+  toxicMax: 16,
+  toxicSize: [0.5, 0.9],
+  toxicSight: 320,
+  toxicSpeed: 55,
+  trapBase: 2,
+  trapPerLevel: 1,
+  trapMax: 9,
+  trapRadius: [55, 110],
+  toxicLifetime: 45,
+  geneMaxStacks: 3,
+  swiftSpeed: 0.25,
+  hardyHunger: 0.3,
+  spikedEat: 0.12,
+  spikedShrink: 0.65,
+  stickyDrift: 0.2,
+  stickyReach: 0.4,
+  sluggishSpeed: 0.12,
+  ravenousHunger: 0.18,
+  restlessDrift: 0.1,
+  frailHunger: 0.08,
 };

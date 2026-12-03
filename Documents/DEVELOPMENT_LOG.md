@@ -739,3 +739,63 @@ Owner: cap on duplicates changed to 21. `maxCells` is 22 (it includes the main c
 The saved camera and handling settings already matched the code defaults. The exe was rebuilt.
 **Tested:** `npm test` 200 pass. The built files contain the new seeds, and a headless screenshot of the exe shows the new player cell and food.
 **Note:** after locking a design in a designer, its seeds should be pasted into the code (the designer copies them to the clipboard), or builds for other computers will not have them.
+
+### 2026-12-02 (35) — ORIGIN: cursor lock, balance after reorganizing, mutations (branch `origin-mutations`)
+
+**Owner requests:** stay on ORIGIN. Keep the cursor inside the window while playing. Fix the balance: good at the start, but after a reorganization duplicates come far too easily; grow less on reorganizing, add more enemies after reorganizing, slightly less food. And a new mechanic, mutations (owner brief; the confirmed rules are now in GAME_DESIGN.md, ORIGIN → Mutations).
+
+**Implemented**
+- **Cursor lock** (`MouseInput.lockPointer`, on for the game and the ORIGIN edition, off in the designers and sandbox). A click captures the mouse with the browser's pointer lock; the game keeps its own pointer inside the window; Esc releases it.
+- **Balance** (all numbers are proposals):
+  - **Cause found:** enemy targets were fixed counts while the camera zooms out after each reorganization (about 2.6x more area at level 1). Enemies only grow every second level, and the cell grew 1.8x at level 1.
+  - `levelGrowth` 0.8 → 0.55.
+  - Enemy targets are now scaled by the area shown: hunters ^0.85 and prey ^0.55 (`hunterAreaExponent`, `preyAreaExponent`). `hunterPerLevel` 1 → 4, and the caps were raised.
+  - Food: `nutrientDensity` 5 → 4.3, `nutrientsPerLevel` 2 → 1.5, `preyBase` 100 → 88.
+- **Mutations** (rules in `OriginSim`, numbers in `OriginConfig`, drawing in `PaintedOrigin`):
+  - **Carriers** (enemy kind `carrier`, from level 1, only while the group has 4 or more duplicates, 1 at first and up to 3 later). Large (2.6x the largest enemy size), slow, never divide, never hunt. Each holds one random **healthy** gene.
+    - Duplicates touching it take 1 hp a second each off its 14 hp, so more attackers kill it faster.
+    - It wears down each attacker at 0.18 a second, healing 0.05 a second. One duplicate alone dies before the carrier does; six kill it in about 2.3 s.
+    - The main cell only pushes it.
+    - Killing it gives its gene to the duplicates still on it and unlocks the gene: a newly divided duplicate is born with an unlocked gene 35% of the time. Healthy genes also pass from parent to daughter; toxin does not.
+  - **Toxic cells** (enemy kind `toxic`, from level 1, 3 + 1 a level, scaled by area like prey). They drift toward a healthy duplicate within 320 units, infect the first one they touch and are used up. The main cell just pops them.
+  - **Traps:** still toxic puddles, from level 1, 2 + 1 a level. A duplicate that touches one is infected; the main cell is not affected.
+  - **Infection** gives a random toxic gene and kills the duplicate after 45 s. It comes **only** from traps and toxic cells; hunters, giants and prey never infect.
+  - **Genes:**
+    - Healthy, per stack: swift +25% speed; hardy −30% hunger; spiked eats enemies closer to its own size (eat ratio −0.12) and a hunter that eats it shrinks to 65% and backs off; sticky starts wandering at +0.2 hunger and reattaches from 40% further.
+    - Toxic, per stack (weaker): sluggish −12% speed; ravenous +18% hunger; restless wanders 0.1 hunger sooner; frail starves at 0.92 hunger.
+    - Genes act on duplicates only, never the main cell.
+    - **Reorganizing fixes every gene the group carried into the cell for good**: +1 stack per gene (not per cell), up to 3. Fixed genes act on every later duplicate.
+    - Toxic genes cannot end the stage. Even fully stacked (3 fixed plus the one a duplicate carries), hunger is at most about 1.7x, speed at least about 0.5x, and a duplicate starves no earlier than 0.68 hunger. There are hard floors too. The main cell is never affected.
+  - **Look** (proposals):
+    - Carriers have a ring of slate armour plates that break off as their health drops, and a body in their gene's colour with the gene's mark in the middle.
+    - Toxic cells, traps and infected duplicates share one sick look: murky moss-green, dark blotches, a ragged skin and a pulse that stutters. An infected duplicate gets murkier as the toxin runs out.
+    - Gene marks are shape first, colour second: swift a whipping tail (sky), hardy a band (yellow), spiked short cream spines, sticky pink suckers. Duplicates show their own gene; the main cell shows its fixed genes.
+  - **Sounds** (placeholders): infection, toxin death, popping a toxic cell, carrier killed.
+
+**Tested**
+- `npm test`: 213 pass, including 12 new mutation tests:
+  - carrier damage scales with attackers;
+  - a carrier wears down a lone attacker;
+  - a carrier kill gives its gene and later duplicates can be born with it;
+  - carriers only hold healthy genes;
+  - carriers neither divide nor hunt;
+  - infection only from traps and toxic cells, never from hunters, giants or prey;
+  - the toxin kills over time;
+  - genes persist through reorganization and cap at 3;
+  - healthy genes are stronger than toxic ones;
+  - toxic genes fully stacked never end the stage;
+  - spiked;
+  - carriers, toxic cells and traps appear only from the mutation level, and carriers only for a big enough group.
+- Also a balance test: more hunters after reorganizing.
+- **Headless Chrome:** a level-2 scene with every gene, two carriers, a toxic cell and a trap, then 4.5 s of play. No page errors, and things spawned by themselves (2 carriers, 7 toxic cells, 5 traps). Screenshots checked: the marks, sick look, trap and plates read at 2x pixel density. A carrier's mark was invisible on its own colour, so it is now drawn darker.
+
+**Not tested / cannot be judged headless**
+- Feel, pacing and balance: whether carriers are worth the fight, whether toxins are too punishing, and whether the balance change fixed "too easy after reorganizing".
+- Readability at normal play size: the marks are small on small cells. Spiked cells' cream spines might be confused with hunters' black spikes.
+- The cursor lock on a real desktop.
+- Sounds.
+- The ORIGIN .exe has not been rebuilt with these changes.
+
+**Proposals flagged:** every number above; how toxic cells behave (drift toward duplicates, used up on infecting); traps as still puddles; the main cell popping toxic cells; carriers' look and spawn rules; gene marks; stacking (+1 per gene per reorganization, cap 3); mutant birth chance 35%; healthy genes passing to daughters.
+
+**Open questions for the owner (one at a time):** the final mutation list and strengths; what traps should be and how toxic enemies behave; how carriers are introduced across cycles and how many.
