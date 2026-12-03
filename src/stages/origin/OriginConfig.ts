@@ -162,6 +162,18 @@ export interface OriginConfig {
   hunterSight: number;
   /** A hunter that has eaten this many cells divides in two (up to hunterCap hunters in total). */
   hunterDivideAfter: number;
+  /**
+   * Two kinds of hunter (owner, 2026-12-02), same look: chasers are small, chase, and divide very
+   * rarely; breeders are large and very slow but divide much more often. breederChance of hunters are
+   * breeders. Size, speed and divide-interval multipliers; chasers divide after chaserDivideAfter meals.
+   */
+  breederChance: number;
+  breederSizeMul: number;
+  breederSpeedMul: number;
+  breederDivideMul: number;
+  chaserSizeMul: number;
+  chaserDivideMul: number;
+  chaserDivideAfter: number;
   hunterCap: number;
   /**
    * After a reorganization the camera zooms out, so the same number of enemies is spread over a
@@ -205,12 +217,10 @@ export interface OriginConfig {
   mutationStartLevel: number;
   /** Carriers appear only while the group has at least this many duplicates (big enough to fight one). */
   carrierMinGroup: number;
-  /** Carriers wanted around the player: carrierBase + carrierPerLevel per level after the start, at most carrierMax. */
+  /** Carriers kept around the player (a density, no timer; they refill as you travel): carrierBase + carrierPerLevel per level after the start, at most carrierMax. */
   carrierBase: number;
   carrierPerLevel: number;
   carrierMax: number;
-  /** Seconds between carrier spawns while below the target. */
-  carrierSpawnInterval: number;
   /** Carrier radius range, times the largest enemy size stage's base radius (clearly larger than a normal enemy). */
   carrierSize: [number, number];
   /** Carrier wander speed (units/s): slow. */
@@ -369,7 +379,14 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   hunterWanderSpeed: 70,
   hunterChaseSpeed: 310, // was 360
   hunterSight: 420,
-  hunterDivideAfter: 2,
+  hunterDivideAfter: 2, // breeders
+  breederChance: 0.35,
+  breederSizeMul: 1.6,
+  breederSpeedMul: 0.4,
+  breederDivideMul: 0.4,
+  chaserSizeMul: 0.75,
+  chaserDivideMul: 4,
+  chaserDivideAfter: 5,
   hunterCap: 140,
   hunterAreaExponent: 0.85,
   preyAreaExponent: 0.55,
@@ -389,10 +406,9 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   // Mutations (proposals; see the interface above).
   mutationStartLevel: 0, // owner 2026-12-02: everything appears immediately (was 1)
   carrierMinGroup: 0, // owner: immediately (was 4)
-  carrierBase: 1,
+  carrierBase: 3, // was 1; owner: no spawn timer, just common around the map
   carrierPerLevel: 0.75, // was 0.5
-  carrierMax: 3,
-  carrierSpawnInterval: 9, // was 12; owner: slightly more carriers
+  carrierMax: 6, // was 3
   carrierSize: [1.8, 3.4],
   carrierSpeed: 22,
   carrierHpPerSize: 2.1,

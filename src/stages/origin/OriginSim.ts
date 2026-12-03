@@ -155,6 +155,8 @@ export class Enemy {
   stage = 0;
   /** This enemy's own speed relative to others of its kind (hunters vary a lot). */
   speedMul = 1;
+  /** Hunters: a breeder (large, very slow, divides often) rather than a chaser (small, chases, rarely divides). */
+  breeder = false;
   /** The size this enemy settles at; it is smaller for a while after dividing. */
   home: number;
   /** Seconds until it divides by itself. */
@@ -312,7 +314,6 @@ export class OriginSim {
   private readyTime = 0;
   private enemyTimer = 0;
   private startClusterDone = false;
-  private carrierTimer = 0;
 
   private followerCount = 0;
   private slowers: { x: number; y: number; v: number }[] = [];
@@ -375,7 +376,6 @@ export class OriginSim {
     this.genes = [];
     this.unlocked = [];
     this.engaged = null;
-    this.carrierTimer = 0;
     this.mainGrace = 0;
     this.enemyTimer = 0;
     this.startClusterDone = false;
@@ -981,13 +981,19 @@ export class OriginSim {
   }
 
   /** Add an enemy. Used when spawning, dividing, and by tests. */
-  spawnEnemy(kind: EnemyKind, x: number, y: number, units: number): Enemy {
+  spawnEnemy(kind: EnemyKind, x: number, y: number, units: number, breeder?: boolean): Enemy {
+    const c = this.config;
+    // A new hunter rolls its kind and is sized for it; a divided half keeps its parent's kind and size.
+    const rolled = kind === 'hunter' && breeder === undefined;
+    const isBreeder = kind === 'hunter' && (breeder ?? this.rng() < c.breederChance);
+    if (rolled) units *= isBreeder ? c.breederSizeMul : c.chaserSizeMul;
     const e = new Enemy(this.nextId++, kind, x, y, units, this.scale);
+    e.breeder = isBreeder;
     e.wanderAngle = this.rng() * Math.PI * 2;
-    e.divideTimer = this.nextDivideTime();
+    e.divideTimer = this.divideTime(e);
     if (kind === 'hunter') {
-      const [lo, hi] = this.config.hunterSpeedRange;
-      e.speedMul = lo + (hi - lo) * this.rng();
+      const [lo, hi] = c.hunterSpeedRange;
+      e.speedMul = (lo + (hi - lo) * this.rng()) * (isBreeder ? c.breederSpeedMul : 1);
     }
     this.enemies.push(e);
     return e;
@@ -996,6 +1002,12 @@ export class OriginSim {
   /** Carriers and toxic cells never divide; their timer is just kept away from zero (no randomness used). */
   private nextDivideTimeFixed(): number {
     return 1e9;
+  }
+
+  /** An enemy's next divide time: breeders much sooner, chasers much later. */
+  private divideTime(e: Enemy): number {
+    const c = this.config;
+    return this.nextDivideTime() * (e.kind !== 'hunter' ? 1 : e.breeder ? c.breederDivideMul : c.chaserDivideMul);
   }
 
   private nextDivideTime(): number {
@@ -1063,7 +1075,7 @@ export class OriginSim {
         e.divideTimer -= dt;
         if (e.kind === 'carrier' || e.kind === 'toxic') e.divideTimer = this.nextDivideTimeFixed();
         else if (!e.dying && e.divideTimer <= 0 && Math.hypot(e.x - m.x, e.y - m.y) < activeRange) this.divideEnemy(e);
-        else if (e.divideTimer <= 0) e.divideTimer = this.nextDivideTime();
+        else if (e.divideTimer <= 0) e.divideTimer = this.divideTime(e);
       }
     }
   }
@@ -1100,7 +1112,7 @@ export class OriginSim {
       const [lo, hi] = c.giantSize;
       // Giants always use the largest size stage, so they stay giant on screen however far the camera has zoomed out.
       const giantStage = this.maxStage;
-      const giant = this.spawnEnemy('hunter', cx, cy, this.enemyBaseUnits(giantStage) * (lo + (hi - lo) * this.rng()));
+      const giant = this.spawnEnemy('hunter', cx, cy, this.enemyBaseUnits(giantStage) * (lo + (hi - lo) * this.rng()), true); // giants are breeders
       giant.stage = giantStage;
       return 1;
     }
@@ -1268,7 +1280,7 @@ export class OriginSim {
             e.backoff = c.hurtGrace;
             continue;
           }
-          if (e.kind === 'hunter' && e.eaten >= c.hunterDivideAfter) this.divideEnemy(e);
+          if (e.kind === 'hunter' && e.eaten >= (e.breeder ? c.hunterDivideAfter : c.chaserDivideAfter)) this.divideEnemy(e);
         }
       }
     }
@@ -1615,15 +1627,14 @@ export class OriginSim {
     const since = this.tier - c.mutationStartLevel;
     const area = Math.pow(this.areaShown, c.preyAreaExponent);
 
-    this.carrierTimer = Math.max(0, this.carrierTimer - dt);
     const duplicates = this.aliveCount - 1;
     const carrierTarget = duplicates >= c.carrierMinGroup ? Math.min(c.carrierMax, Math.floor(c.carrierBase + c.carrierPerLevel * since)) : 0;
     const carriers = near.filter((e) => e.kind === 'carrier').length;
-    if (carriers < carrierTarget && this.carrierTimer <= 0) {
+    // No timer (owner): the area around you is kept at the target, so travelling finds new ones.
+    for (let i = carriers; i < carrierTarget; i++) {
       const p = this.ringPoint();
       const [lo, hi] = c.carrierSize;
       this.spawnCarrier(p.x, p.y, this.enemyBaseUnits(this.maxStage) * (lo + (hi - lo) * this.rng()), this.maxStage);
-      this.carrierTimer = c.carrierSpawnInterval;
     }
 
     const toxicTarget = Math.floor(Math.min(c.toxicMax, (c.toxicBase + c.toxicPerLevel * since) * area));
@@ -1649,7 +1660,7 @@ export class OriginSim {
   /** An enemy splits in two. Both are a bit smaller for a while, then grow back to their home size. */
   private divideEnemy(e: Enemy): void {
     e.eaten = 0;
-    e.divideTimer = this.nextDivideTime();
+    e.divideTimer = this.divideTime(e);
     const same = this.enemies.filter((o) => !o.dying && o.kind === e.kind).length;
     if (same >= (e.kind === 'hunter' ? this.config.hunterCap : this.config.preyCap)) return;
     // If a player cell is nearby, the new half of a HUNTER is shot out toward it; otherwise it just pops out at random.
@@ -1671,7 +1682,7 @@ export class OriginSim {
     }
     const small = e.home * 0.75;
     e.units = Math.min(e.units, small);
-    const d = this.spawnEnemy(e.kind, e.x + Math.cos(a) * e.radius, e.y + Math.sin(a) * e.radius, small);
+    const d = this.spawnEnemy(e.kind, e.x + Math.cos(a) * e.radius, e.y + Math.sin(a) * e.radius, small, e.breeder);
     if (shoot) {
       const speed = this.config.divideShootSpeed * this.scale * (1 + this.config.enemySpeedPerLevel * this.tier);
       d.kickX = Math.cos(a) * speed;
@@ -1679,7 +1690,7 @@ export class OriginSim {
     }
     d.home = e.home;
     d.stage = e.stage;
-    d.speedMul = Math.min(1.8, Math.max(0.55, e.speedMul * (0.9 + 0.2 * this.rng())));
+    d.speedMul = Math.min(1.8, Math.max(e.breeder ? 0.15 : 0.55, e.speedMul * (0.9 + 0.2 * this.rng())));
     d.radius = e.radius;
     d.pulse = 1;
     e.pulse = 1;

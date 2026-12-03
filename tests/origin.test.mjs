@@ -551,7 +551,7 @@ test('a hunter reaching the main cell costs unbanked progress once, then backs o
 
 test('a hunter eats duplicates and divides after eating enough', () => {
   const s = makeSim({ ...QUIET, enemyStartLevel: 99, hunterDivideAfter: 2 });
-  const hunter = s.spawnEnemy('hunter', 1500, 1500, 40);
+  const hunter = s.spawnEnemy('hunter', 1500, 1500, 40, true); // a breeder (chasers need more meals)
   const a = s.spawnExtra(1500, 1500);
   const b = s.spawnExtra(1505, 1500);
   s.step(1 / 60, MAIN);
@@ -1546,4 +1546,22 @@ test('mutations: every effect is capped, however many mutations add up', () => {
   const e = s.effects(d);
   for (const [k, [lo, hi]] of Object.entries(EFFECT_LIMITS)) assert.ok(e[k] >= lo && e[k] <= hi, `${k} ${e[k]}`);
   assert.equal(e.speed, EFFECT_LIMITS.speed[1]);
+});
+
+test('hunters split into small chasers and large slow breeders that divide more often', () => {
+  const s = makeSim({ ...QUIET, enemyStartLevel: 99 });
+  const hs = [];
+  for (let i = 0; i < 80; i++) hs.push(s.spawnEnemy('hunter', 5000 + i * 10, 5000, 30));
+  const br = hs.filter((h) => h.breeder), ch = hs.filter((h) => !h.breeder);
+  assert.ok(br.length > 10 && ch.length > 30, 'both kinds appear');
+  const avg = (a, f) => a.reduce((t, h) => t + f(h), 0) / a.length;
+  assert.ok(avg(br, (h) => h.home) > avg(ch, (h) => h.home) * 1.8, 'breeders are larger');
+  assert.ok(avg(br, (h) => h.speedMul) < avg(ch, (h) => h.speedMul) * 0.5, 'breeders are slower');
+  assert.ok(avg(br, (h) => h.divideTimer) * 5 < avg(ch, (h) => h.divideTimer), 'breeders divide far sooner');
+});
+
+test('carriers have no spawn timer: the area is filled at once and refills as you travel', () => {
+  const s = makeSim({ enemyStartLevel: 0, hunterStartLevel: 0, carrierMinGroup: 0 }, 3);
+  s.step(1 / 60, MAIN);
+  assert.equal(s.enemies.filter((e) => e.kind === 'carrier').length, s.config.carrierBase);
 });

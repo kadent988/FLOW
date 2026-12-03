@@ -979,3 +979,18 @@ The saved camera and handling settings already matched the code defaults. The ex
 - **Confirmed:** cleanse **cures** toxic duplicates (as built).
 - **Carriers spawn slightly more:** `carrierSpawnInterval` 12 → 9 s, and `carrierPerLevel` 0.5 → 0.75, so up to 3 at once comes sooner. Proposals.
 - `npm test` passes.
+
+## 40. ORIGIN: carriers by density, two kinds of hunter (2026-12-02)
+
+**Owner requests:** carriers shouldn't wait on a timer, just be common around the map so you find them by moving; split predators into small chasers that rarely duplicate and large very slow ones that duplicate much more, same look.
+
+**Implemented**
+- **Carriers:** spawn timer removed (`carrierSpawnInterval` gone). The area around the player is kept at the target count straight away and refills as you travel. `carrierBase` 1 → 3, `carrierMax` 3 → 6 (+0.75 per level). Numbers are proposals.
+- **Hunters** get a `breeder` flag (35% of new hunters; `breederChance`). They look the same.
+  - **Chasers:** size ×0.75. They chase as before, but their timer divides ×4 less often, and they divide after 5 meals instead of 2.
+  - **Breeders:** size ×1.6, speed ×0.4, and their timer divides ×0.4 as long (much more often). They still divide after 2 meals.
+  - A divided half keeps its parent's kind.
+  - Giants are always breeders (proposal).
+  - All multipliers are in `OriginConfig` and are proposals.
+
+**Tested:** `npm test`, 235 pass. That includes 2 new tests (two hunter kinds; carriers fill without a timer), plus the eat-and-divide test now using a breeder. **Not tested:** feel, density and balance in play. Owner playtest needed.
