@@ -35,7 +35,10 @@ const ICONS: Record<MutationStat, string> = {
   erosion: '⌫',
 };
 import { CellLibrary, loadCellSeeds } from './CellSeeds.js';
-import { paintedCarrier, paintedFixedGenes, paintedTrap, stutter } from './PaintedOrigin.js';
+import { carrierHealth, carrierRadius, carrierShell, paintedCarrier, paintedFixedGenes, paintedTrap, stutter } from './PaintedOrigin.js';
+import { DEFAULT_LIQUID, type LiquidSettings } from './liquid/LiquidConfig.js';
+import type { LiquidFrame } from './liquid/LiquidLayer.js';
+import { GROUP, LiquidMotion, type LiquidBody } from './liquid/LiquidMotion.js';
 import type { CellDesign } from '../../core/painting/CellDesign.js';
 import { paintedCell, paintedDrop, paintedElectron, paintedEndingCell, paintedEnemy, paintedNutrient, paintedOriginBackground, paintedRing, paintedTether, paintedWake } from './PaintedOrigin.js';
 import { drawBent, simpleSpine } from '../../core/painting/Painter.js';
@@ -164,7 +167,7 @@ export class OriginStage implements PlayableStage {
   private steerY = 0;
   readonly handling: HandlingModel;
   readonly sim: OriginSim;
-  static readonly help: string[] = ['Click to reorganize once the group is ready (little electrons orbit your cell as the duplicates eat; all eight, spinning fast, means ready)', '<b>R</b> restart · <b>G</b> debug text · <b>M</b> pointer marker · <b>P</b> painted / old look', '<b>H</b> hide this panel · add <b>?stage=sandbox</b> to the address for the handling test bed'];
+  static readonly help: string[] = ['Click to reorganize once the group is ready (little electrons orbit your cell as the duplicates eat; all eight, spinning fast, means ready)', '<b>R</b> restart · <b>G</b> debug text · <b>M</b> pointer marker · <b>P</b> liquid / painted / old look', '<b>H</b> hide this panel · add <b>?stage=sandbox</b> to the address for the handling test bed'];
 
   private rings: Ring[] = [];
   private specks: Speck[] = [];
@@ -190,8 +193,16 @@ export class OriginStage implements PlayableStage {
   private mutationView = 0;
   private iconsEl: HTMLDivElement | null = null;
   private iconsTimer = 0;
-  /** Painted look like HUNT (proposal, owner asked for it matte); P switches back to the older look. */
+  /**
+   * P cycles the looks: liquid (GPU cells, when the host has a GPU view) -> painted (Canvas 2D) -> old.
+   * `painted` is also true in the liquid look: everything that is not a cell is still painted.
+   */
   private painted = true;
+  private liquid = true;
+  /** Set by the host when it can show `renderLiquid` (OriginView). */
+  gpuReady = false;
+  readonly liquidSettings: LiquidSettings = { ...DEFAULT_LIQUID };
+  private motion = new LiquidMotion(this.liquidSettings);
   /** The painted species, from the seeds locked in CellSeeds.ts or saved by the cell designer. */
   private cells = new CellLibrary(loadCellSeeds());
   /** Nutrients have no ids; each gets one the first time it is drawn, so it keeps its own shape. */
@@ -401,17 +412,22 @@ export class OriginStage implements PlayableStage {
     // The boss and its minions share one dark, complex species; antidote shards are the antidote's.
     const boss = enemy.kind === 'boss';
     const r = enemy.radius * (1 + 0.08 * enemy.pulse);
-    // The boss turns its body slowly toward where it moves (its raw heading flickers when it is slow).
-    let heading = Math.atan2(enemy.vy, enemy.vx);
-    if (boss) {
-      const sp = Math.hypot(enemy.vx, enemy.vy);
-      const diff = Math.atan2(Math.sin(heading - this.bossHeading), Math.cos(heading - this.bossHeading));
-      this.bossHeading += diff * Math.min(1, 0.6 * this.frameDt * Math.min(1, sp / (80 * scale)));
-      heading = this.bossHeading;
-    }
+    const heading = boss ? this.turnBoss(enemy, scale) : Math.atan2(enemy.vy, enemy.vx);
     const look = { level: boss ? 4 : 2, time: this.time * (boss ? 0.5 : 1), scale, heading, stretch: 0, readyPulse: 0 };
-    const d = enemy.shardGroup > 0 ? this.cells.mutantIndividual(ANTIDOTE_SEED, enemy.id) : this.cells.mutant(BOSS_SEED);
+    const d = this.specialDesign(enemy);
     paintedCell(ctx, { id: enemy.id, x: enemy.x, y: enemy.y, vx: enemy.vx, vy: enemy.vy, radius: r, alpha: enemy.alpha, hunger: 0, isMain: true }, look, d);
+  }
+
+  private specialDesign(enemy: Enemy): CellDesign {
+    return enemy.shardGroup > 0 ? this.cells.mutantIndividual(ANTIDOTE_SEED, enemy.id) : this.cells.mutant(BOSS_SEED);
+  }
+
+  /** The boss turns its body slowly toward where it moves (its raw heading flickers when it is slow). */
+  private turnBoss(enemy: Enemy, scale: number): number {
+    const want = Math.atan2(enemy.vy, enemy.vx);
+    const diff = Math.atan2(Math.sin(want - this.bossHeading), Math.cos(want - this.bossHeading));
+    this.bossHeading += diff * Math.min(1, 0.6 * this.frameDt * Math.min(1, Math.hypot(enemy.vx, enemy.vy) / (80 * scale)));
+    return this.bossHeading;
   }
 
   private dangerGlow: HTMLCanvasElement | null = null;
@@ -519,15 +535,148 @@ export class OriginStage implements PlayableStage {
     return c;
   }
 
+  /** The whole stage on one 2D canvas (the painted and old looks, and wherever there is no GPU view). */
   render(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+    this.drawUnder(ctx, width, height);
+    ctx.save();
+    this.toWorld(ctx, width, height);
+    this.drawBodies(ctx);
+    this.drawWorldEffects(ctx);
+    // The boss is in front of everything.
+    for (const e of this.sim.enemies) if (e.kind === 'boss' && this.visible(e.x, e.y, e.radius * 3)) this.drawSpecial(ctx, e, this.uiScale);
+    ctx.restore();
+    this.drawScreen(ctx, width, height);
+  }
+
+  /** Is the liquid look on? Then the host calls `renderLiquid` instead of `render`. */
+  get usesGpu(): boolean {
+    return this.gpuReady && this.liquid;
+  }
+
+  /** The liquid look: what goes under the cells, what goes over them, and the cells for the GPU to draw. */
+  renderLiquid(under: CanvasRenderingContext2D, over: CanvasRenderingContext2D, width: number, height: number, pixelRatio: number): LiquidFrame {
+    this.drawUnder(under, width, height);
+    under.save();
+    this.toWorld(under, width, height);
+    for (const e of this.sim.enemies) if (e.kind === 'carrier' && this.visible(e.x, e.y, e.radius * 3)) carrierShell(under, e, this.time, this.carrierDesign(e));
+    this.drawWakes(under);
+    under.restore();
+    over.save();
+    this.toWorld(over, width, height);
+    if (this.sim.genes.length > 0 && !this.ending) paintedFixedGenes(over, this.sim.main, this.fixedGeneLooks(), this.time);
+    this.drawWorldEffects(over);
+    over.restore();
+    this.drawScreen(over, width, height);
+
+    const bodies = this.liquidBodies();
+    const bridges = this.motion.step(this.frameDt, bodies, this.sim.phase === 'fusing', this.sim.config.fuseDuration);
+    const [sx, sy] = this.sway();
+    return {
+      bodies,
+      bridges,
+      view: { camX: this.camX, camY: this.camY, zoom: this.view * pixelRatio, cx: (width / 2 + sx) * pixelRatio, cy: (height / 2 + sy) * pixelRatio, width: width * pixelRatio, height: height * pixelRatio },
+      pixelRatio,
+      melt: this.motion.melt,
+      shade: mix(this.cells.pour.base, [0, 0, 0], 0.45),
+    };
+  }
+
+  /** Every cell and enemy in view, as the liquid look draws it (the same designs as the painted look). */
+  private liquidBodies(): LiquidBody[] {
+    const out: LiquidBody[] = [];
+    const scale = this.uiScale;
+    // Dying cells drain away instead of fading: paint gets smaller, it does not go see-through.
+    const drain = (alpha: number): number => Math.sqrt(Math.max(0, alpha));
+    for (const e of this.sim.enemies) {
+      if (!this.visible(e.x, e.y, e.radius * 3)) continue;
+      const hunter = e.kind === 'hunter';
+      const special = e.kind === 'boss' || e.minion || e.shardGroup > 0;
+      let r = e.radius * (1 + 0.1 * e.pulse);
+      let t = this.time;
+      let heading = Math.atan2(e.vy, e.vx);
+      let stretch = 0;
+      let level = 1;
+      let grey = 0;
+      let design: CellDesign;
+      if (e.kind === 'carrier') {
+        design = this.carrierDesign(e);
+        r = carrierRadius(e);
+        t *= 0.6;
+        level = 3;
+        grey = 0.9 * (1 - carrierHealth(e));
+      } else if (special) {
+        design = this.specialDesign(e);
+        r = e.radius * (1 + 0.08 * e.pulse);
+        level = e.kind === 'boss' ? 4 : 2;
+        if (e.kind === 'boss') {
+          t *= 0.5;
+          heading = this.turnBoss(e, scale);
+        }
+      } else if (e.kind === 'toxic') {
+        design = this.cells.toxic(null, e.id);
+        r = e.radius * (1 + 0.12 * stutter(e.id, this.time) + 0.1 * e.pulse);
+      } else {
+        design = this.cells.individual(hunter ? 'hunter' : 'prey', e.id);
+        stretch = Math.min(0.6, Math.hypot(e.vx, e.vy) / (300 * scale));
+        t = t * (hunter ? 0.9 : 1.2) + e.id * 5.1;
+        level = 0;
+      }
+      if (e.kind === 'carrier' || e.kind === 'toxic' || special) t += e.id * 7.3;
+      const group = hunter && !special ? GROUP.hunter : special ? GROUP.boss : GROUP.prey;
+      out.push({ key: `e${e.id}`, id: e.id, group, x: e.x, y: e.y, r: r * drain(e.alpha), heading, stretch, t, design, grey, shiver: 0, level, hunter: hunter && !special, main: e.kind === 'boss', pulse: e.pulse });
+    }
+    if (this.ending && this.ending.t > 0.45) return out;
+    const readyPulse = this.sim.groupReady ? 0.5 + 0.5 * Math.sin(this.time * 4) : 0;
+    const maxSpeed = this.handling.params.maxSpeed * this.handling.scale;
+    const hs = this.handling.state;
+    for (const c of this.sim.cells) {
+      const hunger = c.isMain ? 0 : c.hunger;
+      const sick = isToxic(c.mutation) ? 1 + 0.1 * stutter(c.id, this.time) : 1;
+      out.push({
+        key: `c${c.id}`,
+        id: c.id,
+        group: GROUP.player,
+        x: c.x,
+        y: c.y,
+        r: c.radius * sick * (1 - 0.12 * hunger) * (1 + 0.06 * readyPulse) * drain(c.alpha),
+        heading: c.isMain ? hs.heading : Math.atan2(c.vy, c.vx),
+        stretch: c.isMain ? Math.min(1, hs.speedNorm) * 0.6 : Math.min(1, Math.hypot(c.vx, c.vy) / (maxSpeed * 0.8)),
+        t: this.time * (1 + 1.5 * hunger * hunger) + c.id * 7.3,
+        design: this.cellDesign(c),
+        grey: hunger,
+        shiver: 0.03 * hunger,
+        level: this.sim.visualLevel,
+        hunter: false,
+        main: c.isMain,
+        pulse: c.pulse,
+      });
+    }
+    return out;
+  }
+
+  private carrierDesign(e: Enemy): CellDesign {
+    return this.cells.mutant(e.antidote ? ANTIDOTE_SEED : e.mutation?.seed ?? e.id);
+  }
+
+  /** Shake: a slow, small sway strongest right after a hit (a fast jitter read as the game stuttering). */
+  private sway(): [number, number] {
+    const amp = this.shake * this.shake * 6 * this.uiScale;
+    return [noise1(11, this.time * 7) * amp, noise1(12, this.time * 7) * amp];
+  }
+
+  private toWorld(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+    const [sx, sy] = this.sway();
+    ctx.translate(width / 2 + sx, height / 2 + sy);
+    ctx.scale(this.view, this.view);
+    ctx.translate(-this.camX, -this.camY);
+  }
+
+  /** Background, specks, food, threads and traps: everything behind the cells. */
+  private drawUnder(ctx: CanvasRenderingContext2D, width: number, height: number): void {
     const scale = this.uiScale;
     this.drawBackground(ctx, width, height);
     ctx.save();
-    // Shake: a slow, small sway strongest right after a hit (a fast jitter read as the game stuttering).
-    const amp = this.shake * this.shake * 6 * scale;
-    ctx.translate(width / 2 + noise1(11, this.time * 7) * amp, height / 2 + noise1(12, this.time * 7) * amp);
-    ctx.scale(this.view, this.view);
-    ctx.translate(-this.camX, -this.camY);
+    this.toWorld(ctx, width, height);
     this.air.draw(ctx, scale);
     this.drawNutrients(ctx, scale);
     this.drawTethers(ctx);
@@ -535,12 +684,23 @@ export class OriginStage implements PlayableStage {
     for (const trap of this.sim.traps) {
       if (this.visible(trap.x, trap.y, trap.radius * 1.5)) paintedTrap(ctx, trap, this.time);
     }
-    let boss: Enemy | null = null;
+    ctx.restore();
+  }
+
+  private drawWakes(ctx: CanvasRenderingContext2D): void {
+    const living = this.sim.cells.filter((cell) => cell.state !== 'dying');
+    if (this.painted) for (const cell of living) paintedWake(ctx, this.wake.points(cell.id), cell.radius, cell.isMain, cell.id, this.cells.individual('player', cell.id), this.cells.pour.base);
+    else this.wake.draw(ctx, living, this.uiScale);
+  }
+
+  /** Enemies and cells on the 2D canvas (the boss is drawn later, in front). */
+  private drawBodies(ctx: CanvasRenderingContext2D): void {
+    const scale = this.uiScale;
     for (const enemy of this.sim.enemies) {
       if (!this.visible(enemy.x, enemy.y, enemy.radius * 3)) continue;
       // Carriers and toxic cells have only the painted look (also with P's old look on).
-      if (enemy.kind === 'carrier') paintedCarrier(ctx, enemy, this.time, scale, this.cells.mutant(enemy.antidote ? ANTIDOTE_SEED : enemy.mutation?.seed ?? enemy.id));
-      else if (enemy.kind === 'boss') boss = enemy; // drawn last, in front of everything
+      if (enemy.kind === 'carrier') paintedCarrier(ctx, enemy, this.time, scale, this.carrierDesign(enemy));
+      else if (enemy.kind === 'boss') continue;
       else if (enemy.minion || enemy.shardGroup > 0) this.drawSpecial(ctx, enemy, scale);
       else if (enemy.kind === 'toxic') {
         // A toxic cell is a toxic version of the player's own cell, its pulse stuttering.
@@ -555,9 +715,7 @@ export class OriginStage implements PlayableStage {
     }
 
     const readyPulse = this.sim.groupReady ? 0.5 + 0.5 * Math.sin(this.time * 4) : 0;
-    const living = this.sim.cells.filter((cell) => cell.state !== 'dying');
-    if (this.painted) for (const cell of living) paintedWake(ctx, this.wake.points(cell.id), cell.radius, cell.isMain, cell.id, this.cells.individual('player', cell.id), this.cells.pour.base);
-    else this.wake.draw(ctx, living, scale);
+    this.drawWakes(ctx);
     const maxSpeed = this.handling.params.maxSpeed * this.handling.scale;
     const order = [...this.sim.cells].sort((a, b) => Number(a.isMain) - Number(b.isMain));
     for (const cell of this.ending && this.ending.t > 0.45 ? [] : order) {
@@ -573,13 +731,17 @@ export class OriginStage implements PlayableStage {
       } else drawCell(ctx, cell, look);
       if (cell.isMain && this.sim.genes.length > 0) paintedFixedGenes(ctx, cell, this.fixedGeneLooks(), this.time);
     }
+  }
 
+  private drawWorldEffects(ctx: CanvasRenderingContext2D): void {
     this.drawEffects(ctx);
-    this.drawElectrons(ctx, scale);
-    this.drawGraceRing(ctx, scale);
-    if (boss) this.drawSpecial(ctx, boss, scale);
-    ctx.restore();
+    this.drawElectrons(ctx, this.uiScale);
+    this.drawGraceRing(ctx, this.uiScale);
+  }
 
+  /** Everything in screen space, on top: the ending, markers, flashes, text and panels. */
+  private drawScreen(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+    const scale = this.uiScale;
     if (this.ending) {
       const m = this.sim.main;
       const sx = width / 2 + (m.x - this.camX) * this.view;
@@ -1022,6 +1184,7 @@ export class OriginStage implements PlayableStage {
         this.kick = 0;
         this.speedZoom = 1;
         this.fishLib = null;
+        this.motion.reset();
         break;
       }
       case 'g':
@@ -1031,8 +1194,19 @@ export class OriginStage implements PlayableStage {
         this.showMarker = !this.showMarker;
         break;
       case 'p':
-        this.painted = !this.painted;
+        this.nextLook();
         break;
+    }
+  }
+
+  /** Liquid (GPU) -> painted -> old -> liquid. */
+  private nextLook(): void {
+    if (this.usesGpu) this.liquid = false;
+    else if (this.painted) this.painted = false;
+    else {
+      this.painted = true;
+      this.liquid = true;
+      this.motion.reset();
     }
   }
 

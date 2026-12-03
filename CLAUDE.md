@@ -52,7 +52,7 @@ BREATHE + CIVILIZATION form one "Earth chapter" (BREATHE is the prologue; its ve
 
 ## 3. Tech stack
 
-- **TypeScript + HTML5 Canvas 2D**, browser-based. No bundler, framework, or runtime dependencies. The only dev dependency is `typescript` (^6). Node >= 20.
+- **TypeScript + HTML5 Canvas 2D**, browser-based. No bundler or framework. One runtime dependency: `pixi.js` (^8, owner-approved, ORIGIN's GPU drawing), loaded as an ES module through the import map in `index.html`. The only dev dependency is `typescript` (^6). Node >= 20.
 - `tsc` compiles `src/` to plain ES modules in `dist/` (module NodeNext), so **TypeScript imports must use `.js` extensions** (e.g. `import { x } from './x.js'`).
 - Tests use Node's built-in runner (`node:test`) against compiled `dist/` code.
 - Windows machine; the repo is at `E:\My Games\FLOW`, branch `master`.
@@ -68,7 +68,7 @@ BREATHE + CIVILIZATION form one "Earth chapter" (BREATHE is the prologue; its ve
 | `npm start` | Serve the existing build |
 | `npm run build:origin` | Shareable ORIGIN-only, endless test build: `build/FLOW-ORIGIN.exe` (Node 25.5+ `--build-sea`, no dependencies; see log entry 33) |
 
-The page opens ORIGIN. `?stage=hunt` opens HUNT directly; `?stage=sandbox` opens the handling test bed; `?stage=painter` opens the fish designer and `?stage=cells` the cell designer (procedural painter test modes). ORIGIN's ending moves into HUNT on a click. Dev keys: `1` ORIGIN, `2` ORIGIN's ending, `3` HUNT, `4` HUNT's ending (stages cross-fade). `H` toggles the tuning panel (hidden by default in ORIGIN). `M` music on/off (remembered), `K` pointer marker. Visual spike (branch `pixi-origin`): `V` new/old look, `L` look panel (ORIGIN only). ORIGIN (also in the exe): `Y` cycles mutation icons → icons + panel, hold `Tab` to label icons, `B` spawns the boss.
+The page opens ORIGIN. `?stage=hunt` opens HUNT directly; `?stage=sandbox` opens the handling test bed; `?stage=painter` opens the fish designer and `?stage=cells` the cell designer (procedural painter test modes). ORIGIN's ending moves into HUNT on a click. Dev keys: `1` ORIGIN, `2` ORIGIN's ending, `3` HUNT, `4` HUNT's ending (stages cross-fade). `H` toggles the tuning panel (hidden by default in ORIGIN). `M` music on/off (remembered), `K` pointer marker. Visual spike (branch `pixi-origin`): `V` post-processing on/off, `L` look panel, `P` liquid (GPU) / painted / old cells (ORIGIN only). ORIGIN (also in the exe): `Y` cycles mutation icons → icons + panel, hold `Tab` to label icons, `B` spawns the boss.
 
 ## 4. File structure (actual)
 
@@ -89,12 +89,14 @@ src/core/expression/Form.ts     expression interface (how a form reacts to handl
 src/core/audio/AudioManager.ts  Web Audio: unlock, loadSfx/playSfx, playTone (synth placeholder SFX), per-stage music slots with crossfade; SoftMusic.ts placeholder generative music (M toggles)
 src/core/rendering/Renderer.ts  canvas setup, DPR (capped at 2), resize, resolution scale
 src/core/rendering/ResolutionGovernor.ts  lowers the resolution when frames drop (all stages)
-src/core/rendering/PostFX.ts, LookConfig.ts  GPU post-processing over ORIGIN (visual spike, entry 51): wobble, fringe, bloom, ink edges, grade, paper, vignette, grain; presets
+src/core/rendering/LookFilters.ts, LookConfig.ts  GPU post-processing over ORIGIN as Pixi filters (entries 51, 52): wobble, fringe, bloom, ink edges, grade, paper, vignette, grain; presets
 src/ui/LookPanel.ts             L panel for the look (presets, per-effect switches and sliders)
 src/core/painting/              procedural painter: Random.ts (seeds, noise), Palette.ts (paint box), FishDesign.ts (pure species/individual designs + hand-drawn outlines, `striking` predator pose), Painter.ts (baked grainy painted textures, kelp, coral, backdrop, drawBent along a spine), PaintTrail.ts (ribbons of paint and the short trail behind a fish), CellDesign.ts (pure cell species/individuals, liquid morphing outlines, background pour designs)
 src/core/painting/Creatures.ts  painted seahorse and seabed creatures (crab, shrimp, flatfish, snail, starfish, urchin, stargazer)
 src/stages/hunt/PaintedOcean.ts  the painted ocean (sky, water, reflections, mound seabed in baked chunks, ribbon kelp, coral, dens); P shows the old one
 src/stages/hunt/HuntSeabed.ts   rules for eels in dens and seabed creatures (no DOM)
+src/stages/origin/OriginView.ts  puts ORIGIN on screen with Pixi: 2D canvas, liquid cells, 2D canvas on top, look filters
+src/stages/origin/liquid/        GPU liquid cells (entry 52): LiquidConfig.ts (all numbers), LiquidMotion.ts and LiquidPack.ts (pure), LiquidShaders.ts, LiquidLayer.ts
 src/stages/painter/FishDesigner.ts  ?stage=painter: reroll/lock species seeds, view individuals, worn paint
 src/stages/painter/CellDesigner.ts  ?stage=cells: reroll/lock ORIGIN's cell, prey, hunter, food and background seeds
 src/stages/origin/CellSeeds.ts  ORIGIN's locked cell seeds (DEFAULT_CELL_SEEDS), browser overrides, CellLibrary; mutant(seed), mutantIndividual, toxic() designs for mutations
@@ -119,6 +121,7 @@ tests/upgrades.test.mjs         HUNT upgrades, abilities, kill abilities, nipper
 tests/painting.test.mjs         painter seeds, designs, variation, outlines, predator silhouette, paint trails
 tests/cells.test.mjs            cell designs, liquid outlines that keep morphing
 tests/look.test.mjs             post-processing presets and switches
+tests/liquid.test.mjs           liquid cells: field maths, bridges, births, melting, shader table
 ```
 Planned folders (create only when a phase needs them): `src/stages/{breathe,civilization,expansion,alone}/`, `src/core/transitions/`.
 
@@ -190,7 +193,7 @@ Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts`. The dev
 | 2F cell → fish transition | First pass built (2026-12-02): cells burst from the final cell, flow into a fish while the camera pulls far out, placeholder "HUNT" text; look and timing not owner-tested |
 | 3 HUNT milestone 1 | Built 2026-12-02: fish on shared handling, schooling prey, stalk/wind-up/lunge predators, evolution steps, vibrancy health, one-step regression + recovery window, ORIGIN ending → HUNT. Side view since 2026-12-02 (surface leaps, seabed, coral, kelp, bubbles, idle swimming, fish cannot fold). Burst ability (left click, learned with the first speed upgrade since entry 29). Ending proposal: at the top step, leap and click mid-air → pull out to the planet → placeholder BREATHE. Not owner-tested |
 | HUNT painted art | Started 2026-12-02 on branch `painter`: painter module, fish designer, painted fish in HUNT (P toggles old fish). Revised from owner feedback the same day (tiny dot eyes, loose shapes, saturated grainy finish, slightly glossy paint trails). Same day: ocean painted to match the reference; sharks (hunt), eels (jab from dens), groupers, seahorses and seabed creatures (food, scenery, attackers) built, behaviour details are proposals. Fish now dives after a leap. Then (entry 19): speed work and automatic resolution, darker and simpler ocean, spacing on the seabed, smoother splash, evolution slowed (bot 3–4 min). Entry 20: HUNT darker, greyer, grittier; ORIGIN painted test look (enamel-pour blues); entry 21: made matte and grainy like HUNT (owner); entry 22: cell designer (?stage=cells), cells procedurally designed as morphing liquid blobs. Entry 23: far more blobby (pseudopods), camera 1.12x closer. Entry 24: third background layer, painted effects (splashes, rings, tethers, electrons), camera kick/shake/speed pull-out, painted ending into HUNT's painted fish. Entry 25: fat-blob middle layer, background tiles kept per size (fixed lag spikes), HUNT sun behind clouds, no dark band in leap splashes. Entry 26: sun visible again (sky split into bands and clouds), detailed middle layer; `painter` merged into `main`. Not owner-tested |
-| Visual upgrade | Step 1 on branch `pixi-origin` (entry 51): GPU post-processing over ORIGIN (own WebGL; Pixi planned for step 2, owner-approved). Not owner-tested |
+| Visual upgrade | Branch `pixi-origin`. Step 1 (entry 51): post-processing. Step 2 (entry 52), ORIGIN drawn on the GPU: build step 1 of 5, liquid cells with short sticky bridges (owner's choice), done; then cell surface, living background, brush stamping, designer settings, showing the owner screenshots after each. Not owner-tested |
 | Globe technical spike, 4–8 | Not started |
 
 ### Known issues / housekeeping

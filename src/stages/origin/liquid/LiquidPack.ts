@@ -1,0 +1,164 @@
+/**
+ * Packs the cells and bridges on screen into one table of numbers the shaders read (one row each):
+ * where it is, its colours, what floats inside it, and how far its rim reaches in every direction.
+ * Pure (no DOM), so it can be tested. Positions and lengths are in screen (device) pixels.
+ */
+import { drift, rimProfile } from '../../../core/painting/CellDesign.js';
+import type { Rgb } from '../../../core/painting/Palette.js';
+import { mixSeed, noise1 } from '../../../core/painting/Random.js';
+import type { LiquidSettings } from './LiquidConfig.js';
+import { GROUP, type Bridge, type LiquidBody } from './LiquidMotion.js';
+
+/** Texels (4 numbers) per row, and the most rows. */
+export const ROW = 40;
+export const MAX_ROWS = 256;
+/** Rim samples, from texel RIM_AT on (4 per texel). */
+export const RIM = 48;
+export const RIM_AT = 28;
+/** Marks inside a cell: spots, parts and granules, two texels each, from texel MARK_AT on. */
+export const MAX_MARKS = 7;
+export const MARK_AT = 12;
+
+/** World to screen: screen = (world - cam) * zoom + centre. */
+export interface View {
+  camX: number;
+  camY: number;
+  zoom: number;
+  cx: number;
+  cy: number;
+  width: number;
+  height: number;
+}
+
+export class LiquidPack {
+  readonly data = new Float32Array(ROW * MAX_ROWS * 4);
+  /** First row and number of rows of each group. */
+  readonly first = [0, 0, 0, 0];
+  readonly count = [0, 0, 0, 0];
+  rows = 0;
+  private rim = new Float32Array(RIM);
+
+  pack(bodies: readonly LiquidBody[], bridges: readonly Bridge[], view: View, s: LiquidSettings, melt: number): void {
+    const byKey = new Map(bodies.map((b) => [b.key, b]));
+    this.rows = 0;
+    // The player first, then the boss: if the table ever fills up, it is far-off prey that is left out.
+    for (const group of [GROUP.player, GROUP.boss, GROUP.hunter, GROUP.prey]) {
+      this.first[group] = this.rows;
+      const soft = group === GROUP.player ? s.soft + (s.meltSoft - s.soft) * melt : s.soft;
+      for (const b of bodies) if (b.group === group && b.main) this.body(b, view, s, soft);
+      for (const b of bodies) if (b.group === group && !b.main) this.body(b, view, s, soft);
+      for (const l of bridges) {
+        const a = byKey.get(l.a);
+        const b = byKey.get(l.b);
+        if (a && b && a.group === group) this.bridge(a, b, l, view, s);
+      }
+      this.count[group] = this.rows - (this.first[group] as number);
+    }
+  }
+
+  private set(texel: number, x: number, y: number, z: number, w: number): void {
+    const i = (this.rows * ROW + texel) * 4;
+    this.data[i] = x;
+    this.data[i + 1] = y;
+    this.data[i + 2] = z;
+    this.data[i + 3] = w;
+  }
+
+  private colour(texel: number, c: Rgb, w: number): void {
+    this.set(texel, c[0] / 255, c[1] / 255, c[2] / 255, w);
+  }
+
+  private body(b: LiquidBody, v: View, s: LiquidSettings, soft: number): void {
+    const x = (b.x - v.camX) * v.zoom + v.cx;
+    const y = (b.y - v.camY) * v.zoom + v.cy;
+    const r = b.r * v.zoom;
+    if (r < 0.3 || this.rows >= MAX_ROWS) return;
+    const d = b.design;
+    const k = Math.max(0.8, r * soft);
+    const stretch = 1 + 0.5 * b.stretch;
+    const spike = b.hunter ? d.spikeLength * 1.35 * (1 + 0.3 * b.pulse) : 0;
+
+    // The rim, rounder than the painted cells by `shape`, with the drop shape of moving liquid.
+    rimProfile(d, b.t, this.rim);
+    let most = 1;
+    for (let i = 0; i < RIM; i++) {
+      const a = (i / RIM) * Math.PI * 2;
+      let w = 1 + ((this.rim[i] as number) - 1) * s.shape;
+      if (b.shiver > 0) w += b.shiver * Math.sin(b.t * 13 + a * 5);
+      w *= 1 - 0.12 * b.stretch * Math.cos(a);
+      this.rim[i] = w;
+      most = Math.max(most, w);
+    }
+    const extent = r * (most + spike) * stretch + k * 4.5 + 2;
+    if (x + extent < 0 || y + extent < 0 || x - extent > v.width || y - extent > v.height) return;
+    this.data.set(this.rim, (this.rows * ROW + RIM_AT) * 4);
+
+    this.set(0, x, y, r, 0);
+    this.set(1, Math.cos(b.heading), Math.sin(b.heading), stretch, b.t);
+    this.set(2, k, extent, b.grey, b.main ? 1 : 0);
+    this.colour(3, d.skin, d.skinWidth);
+    this.colour(4, d.body, (d.seed % 997) + (b.id % 89));
+    this.colour(5, d.nucleus, b.hunter ? 0 : d.role === 'prey' ? 0 : d.nucleusSize + 0.025 * b.level);
+    this.colour(6, d.heart, d.role === 'prey' ? d.nucleusSize * 1.05 : 0);
+    this.colour(7, d.fold, b.level >= 3 ? 1 : 0);
+    this.set(8, b.hunter ? d.spikes : 0, spike, b.hunter ? 1 : 0, b.pulse);
+    const seed = mixSeed(d.seed, b.id);
+    this.set(9, noise1(seed, b.t * 0.2) * 0.08 - 0.05 * b.stretch, noise1(seed + 1, b.t * 0.2) * 0.08, 0, 0);
+
+    // What floats inside: only worth it when it is big enough to see.
+    let marks = 0;
+    const put = (a: number, dist: number, size: number, c: Rgb, long = 1): void => {
+      if (marks >= MAX_MARKS) return;
+      const rim = this.rim[Math.floor((((a / (Math.PI * 2)) % 1) + 1) % 1 * RIM) % RIM] as number;
+      const q = dist * (1 - d.skinWidth) * Math.min(1.15, rim);
+      this.set(MARK_AT + marks * 2, Math.cos(a) * q, Math.sin(a) * q, size, long);
+      this.colour(MARK_AT + marks * 2 + 1, c, a + 1);
+      marks++;
+    };
+    if (r > 9) {
+      for (const [i, p] of d.spots.slice(0, 4).entries()) put(p.a + noise1(mixSeed(d.seed, i, 13), b.t * 0.15) * 0.7, p.d, p.s, d.spotColour);
+      if (b.level >= 1) {
+        const n = Math.min(4, Math.max(2, Math.round((d.parts * b.level) / 5)));
+        for (let i = 0; i < n; i++) {
+          const q = drift(seed, 60 + i, b.t, 0.4, 0.78);
+          put(q.a, q.d, 0.11, i % 2 && b.level >= 2 ? d.partB : d.partA, 1.8);
+        }
+      }
+    }
+    if (b.hunter) {
+      // The hot streak inside a hunter.
+      const glow = 0.55 + 0.45 * Math.sin(b.t * 1.8);
+      put(2.2, 0.25, 0.26, d.heart.map((c, i) => (d.body[i] as number) + (c - (d.body[i] as number)) * glow) as Rgb, 2);
+    }
+    this.set(10, marks, 0, 0, 0);
+    this.rows++;
+  }
+
+  private bridge(a: LiquidBody, b: LiquidBody, l: Bridge, v: View, s: LiquidSettings): void {
+    if (this.rows >= MAX_ROWS) return;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const px = (wx: number): number => (wx - v.camX) * v.zoom + v.cx;
+    const py = (wy: number): number => (wy - v.camY) * v.zoom + v.cy;
+    // From inside one body to inside the other.
+    const ax = px(a.x + (dx / len) * a.r * 0.7);
+    const ay = py(a.y + (dy / len) * a.r * 0.7);
+    const bx = px(b.x - (dx / len) * b.r * 0.7);
+    const by = py(b.y - (dy / len) * b.r * 0.7);
+    const w = l.width * v.zoom;
+    if (w < 0.25) return;
+    const k = Math.max(0.6, w * 0.3);
+    const extent = Math.hypot(bx - ax, by - ay) / 2 + w + k * 4.5 + 2;
+    const mx = (ax + bx) / 2;
+    const my = (ay + by) / 2;
+    if (mx + extent < 0 || my + extent < 0 || mx - extent > v.width || my - extent > v.height) return;
+    this.set(0, mx, my, w, 1);
+    this.set(1, ax, ay, bx, by);
+    this.set(2, k, extent, (a.grey + b.grey) / 2, 1 - (1 - s.waist) * l.pull);
+    this.colour(3, a.design.skin, l.hold);
+    this.colour(4, b.design.skin, 0);
+    this.set(10, 0, 0, 0, 0);
+    this.rows++;
+  }
+}

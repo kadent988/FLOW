@@ -18,6 +18,8 @@
     <canvas id="game"></canvas>
     <div id="fatal" role="alert"></div>
     <noscript>FLOW needs JavaScript enabled.</noscript>
+    <!-- PixiJS as one ready-made ES module; no bundler. scripts/serve.mjs serves exactly this file. -->
+    <script type="importmap">{ "imports": { "pixi.js": "/node_modules/pixi.js/dist/pixi.min.mjs" } }</script>
     <script type="module" src="/dist/main.js"></script>
   </body>
 </html>

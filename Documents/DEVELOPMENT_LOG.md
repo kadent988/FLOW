@@ -1250,3 +1250,32 @@ The saved camera and handling settings already matched the code defaults. The ex
 **Tested:** `npm test`, 244 pass (3 new in `look.test.mjs`: presets stay inside slider ranges; a switched-off effect gets strength 0; tuning never changes a preset). Headless Chromium (1280×800, software WebGL): screenshots of the old look, each preset and each effect alone; L panel, preset click (saved), V on/off, switching to HUNT (look off there) and back; no console errors. First pass made everything darker (ink effect caught the art's grain; contrast darkened the dark scene; Lit specimen's vignette was a tunnel): fixed with an edge threshold, a low contrast pivot and gentler vignettes.
 **Not tested / known:** how it looks on your screen and whether it is the right direction; **performance on a real GPU**: in my software-GPU browser the frame rate fell from 60 to about 25 and the automatic resolution dropped to 72–85 %, and the processing measured about 4 ms a frame. A real graphics card should be far faster, but uploading the full canvas every frame is the main cost on sharp (DPR 2) screens; please check the fps counter. Chromatic fringe on bubbles near the rim may be distracting. The paper is generated, not a real scan.
 **Next:** owner picks a preset (or tunes one) and reports fps; then step 2: install `pixi.js`, move ORIGIN's drawing into Pixi one element at a time (background layers first), with real brush/paper textures.
+
+---
+
+## 52. ORIGIN drawn on the GPU, build step 1: liquid cells (2026-12-03, branch `pixi-origin`)
+
+**Owner request:** visual upgrade step 2: move ORIGIN's drawing onto the GPU so cells look like liquid, painted droplets; the rules, numbers, handling, audio and existing tests stay as they are. Five build steps, with screenshots to the owner after each: (1) metaball cells, (2) cell surface, (3) living background, (4) brush stamping, (5) settings in the cell designer. This entry is step 1 only.
+**Owner decision:** duplicates that touch join by **short sticky bridges**: a small wet neck that stretches and snaps. Each cell keeps its own body, rim and nucleus, so the group stays countable. Only a reorganization melts them into one.
+
+**Implemented (every look and number is a proposal)**
+- `pixi.js` ^8.23 is the project's first runtime dependency (owner-approved). No bundler: `index.html` has an import map to its ready-made module, which `scripts/serve.mjs` serves and the `.exe` packs.
+- `src/stages/origin/liquid/`: `LiquidConfig.ts` (all numbers), `LiquidMotion.ts` (bridges, births, melting; pure), `LiquidPack.ts` (bodies to a table for the shaders; pure), `LiquidShaders.ts`, `LiquidLayer.ts`. Every cell adds a soft field into a float buffer, one channel per group (player, prey with carriers and toxic cells, hunters, boss with minions and shards); the surface is where the sum is 1. Different groups never flow together.
+- Dividing is a pinch. Enemies slide out of their parent and hang on by a neck. In a reorganization the group melts together, the main cell drinks it in, swells and settles. The rules' positions are only read, never changed.
+- Hunters' thorns grow out of the skin instead of being stuck on; dark paint pools round each cell.
+- `OriginView.ts` draws the frame (2D canvas below, liquid cells, 2D canvas on top, filters). Step 1's post-processing moved into Pixi filters (`LookFilters.ts` replaces `PostFX.ts`); the L panel, V and presets are unchanged.
+- **P** cycles liquid (default) -> painted Canvas -> old. Without WebGL 2 or float buffers the painted look is used. The ORIGIN `.exe` now has the liquid cells and the post-processing too.
+
+**Tested**
+- `npm test`: 253 pass (9 new in `liquid.test.mjs`: field and threshold, neck width, join / stretch / snap, bridge limit, births, melting, the table, overfull screens).
+- Headless Chrome on the owner's graphics card (RTX 5060 Ti): no page or GL errors; P, V, L, R, Y, keys 1–3, ORIGIN <-> HUNT fades, the start of the ending, window resize.
+- Speed, 51 cells + boss + about 150 enemies at 1920×1080, rules paused to keep the crowd, frame limit off: liquid about 730 fps, with post-processing 690, against about 200 for the painted Canvas cells with post-processing. At DPR 2 (3840×2160): 367 / 324 / 191. With the rules running and the limit on: steady 100 fps (the screen's rate).
+- Automatic resolution: 25 ms of extra work per frame lowered it to 60 %; it climbed back once that stopped, and the GPU picture followed the canvas size.
+- `npm run build:origin` works; the packaged game loads Pixi and draws with it.
+
+**Not tested:** feel, motion and the final look (owner playtest); any other graphics card; sound; the packaged window itself (its page was checked in headless Chrome).
+
+**Honest comparison:** the gain is in contact and motion (necks, pinching, melting). Cells standing apart look much like the painted Canvas ones, only softer and less sticker-like; the boss is still flat and a little blurry inside. That is step 2's job. `Documents/references/` **does not exist** in the repository, so the comparison with the references could not be made.
+
+**Known:** food, traps, carrier plates, wakes, tethers, rings and the ending are still Canvas 2D. The lens colour fringe (step 1's setting) splits small food near the screen rim into red and green; the L panel can turn it down.
+**Next:** owner looks at step 1; then step 2, the cell surface.

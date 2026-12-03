@@ -11,6 +11,8 @@ import { Renderer } from '../core/rendering/Renderer.js';
 import { ResolutionGovernor } from '../core/rendering/ResolutionGovernor.js';
 import { DEFAULT_HANDLING } from '../core/handling/HandlingModel.js';
 import { OriginStage } from '../stages/origin/OriginStage.js';
+import { OriginView } from '../stages/origin/OriginView.js';
+import { DEFAULT_PRESET, presetCopy } from '../core/rendering/LookConfig.js';
 
 const MAX_FRAME_SECONDS = 0.1;
 
@@ -44,6 +46,15 @@ function start(): void {
     if (e.key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey) fps.style.display = fps.style.display === 'none' ? 'block' : 'none';
   });
 
+  // The liquid cells and the default look on the GPU; without WebGL 2, the painted 2D look.
+  let view: OriginView | null = null;
+  const look = presetCopy(DEFAULT_PRESET);
+  void OriginView.create(canvas).then((v) => {
+    view = v;
+    stage.gpuReady = v !== null;
+    governor.reset();
+  });
+
   const governor = new ResolutionGovernor();
   window.addEventListener('resize', () => governor.reset());
   document.addEventListener('visibilitychange', () => governor.reset());
@@ -65,7 +76,12 @@ function start(): void {
     }
     try {
       stage.update(dt);
-      stage.render(renderer.ctx, renderer.width, renderer.height);
+      if (view) {
+        const px = renderer.pixelRatio;
+        const frame = stage.renderLiquid(renderer.ctx, view.beginOver(px), renderer.width, renderer.height, px);
+        view.setActive(true);
+        view.show(frame, stage.liquidSettings, look, now / 1000, look.boilFps, px);
+      } else stage.render(renderer.ctx, renderer.width, renderer.height);
     } catch (err) {
       running = false;
       reportError(err, 'Game loop');

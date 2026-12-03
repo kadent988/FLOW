@@ -1,12 +1,12 @@
 import { AudioManager } from './core/audio/AudioManager.js';
 import { installErrorHandling, reportError } from './core/errors/ErrorHandler.js';
 import { MouseInput } from './core/input/MouseInput.js';
-import { PostFX } from './core/rendering/PostFX.js';
 import { Renderer } from './core/rendering/Renderer.js';
 import { LookPanel, LookState } from './ui/LookPanel.js';
 import { ResolutionGovernor } from './core/rendering/ResolutionGovernor.js';
 import { HuntStage } from './stages/hunt/HuntStage.js';
 import { OriginStage, loadCameraSettings } from './stages/origin/OriginStage.js';
+import { OriginView } from './stages/origin/OriginView.js';
 import { CellDesigner } from './stages/painter/CellDesigner.js';
 import { FishDesigner } from './stages/painter/FishDesigner.js';
 import { HandlingSandbox } from './stages/sandbox/HandlingSandbox.js';
@@ -105,10 +105,14 @@ function start(): void {
   const FADE_SECONDS = 1.5;
   let fade: { image: HTMLCanvasElement; t: number } | null = null;
   const switchTo = (id: string, afterCreate?: (s: PlayableStage) => void): void => {
-    const snap = document.createElement('canvas');
-    snap.width = canvas.width;
-    snap.height = canvas.height;
-    snap.getContext('2d')?.drawImage(canvas, 0, 0);
+    let snap: HTMLCanvasElement;
+    if (view?.isActive) snap = view.snapshot();
+    else {
+      snap = document.createElement('canvas');
+      snap.width = canvas.width;
+      snap.height = canvas.height;
+      snap.getContext('2d')?.drawImage(canvas, 0, 0);
+    }
     fade = { image: snap, t: 0 };
     governor.reset();
     stage.dispose?.();
@@ -126,8 +130,15 @@ function start(): void {
     else if (e.key === '4') switchTo('hunt', (s) => (s as HuntStage).skipToEnding());
   });
 
-  // Visual spike (log entry 51): GPU post-processing over ORIGIN. V = new/old look, L = look panel.
-  const post = PostFX.create(canvas);
+  // ORIGIN on the GPU (log entries 51 and 52): liquid cells and post-processing. V = post-processing
+  // on/off, L = look panel, P (in OriginStage) = liquid / painted / old. Until the GPU view has started
+  // (a moment), or without WebGL 2, ORIGIN shows its painted 2D look.
+  let view: OriginView | null = null;
+  void OriginView.create(canvas).then((v) => {
+    view = v;
+    debugHandle.view = v;
+    governor.reset();
+  });
   const look = new LookState();
   const lookPanel = new LookPanel(look, () => undefined);
   window.addEventListener('keydown', (e) => {
@@ -160,27 +171,31 @@ function start(): void {
     }
     try {
       stage.update(dt);
-      stage.render(renderer.ctx, renderer.width, renderer.height);
+      const origin = stage instanceof OriginStage ? stage : null;
+      if (origin) origin.gpuReady = view !== null;
+      const over = view && origin?.usesGpu ? view.beginOver(renderer.pixelRatio) : null;
+      const liquid = over && origin ? origin.renderLiquid(renderer.ctx, over, renderer.width, renderer.height, renderer.pixelRatio) : null;
+      if (!liquid) stage.render(renderer.ctx, renderer.width, renderer.height);
       panel.setWeight(stage.handling.state.weight);
-      // A stage asks to move on (for example ORIGIN's ending into HUNT).
+      // A stage asks to move on (for example ORIGIN's ending into HUNT): the new one draws from the next frame.
       if (stage.nextStage) switchTo(stage.nextStage);
       // Cross-fade from the previous stage's last frame.
       if (fade) {
         fade.t += dt / FADE_SECONDS;
         if (fade.t >= 1) fade = null;
         else {
-          const c = renderer.ctx;
+          const c = over ?? renderer.ctx;
           c.save();
           c.setTransform(1, 0, 0, 1, 0, 0);
           c.globalAlpha = 1 - fade.t * fade.t * (3 - 2 * fade.t);
-          c.drawImage(fade.image, 0, 0);
+          c.drawImage(fade.image, 0, 0, canvas.width, canvas.height);
           c.restore();
         }
       }
-      if (post) {
-        const on = look.enabled && stage instanceof OriginStage;
-        post.setActive(on);
-        if (on) post.render(now / 1000, look.effective, look.params.boilFps, renderer.pixelRatio);
+      if (view) {
+        const on = origin !== null && (liquid !== null || look.enabled);
+        view.setActive(on);
+        if (on && origin) view.show(liquid, origin.liquidSettings, look.enabled ? look.effective : null, now / 1000, look.params.boilFps, renderer.pixelRatio);
       }
     } catch (err) {
       running = false; // Stop the loop so one bug does not flood the console.
@@ -192,7 +207,7 @@ function start(): void {
   requestAnimationFrame(frame);
 
   // Exposed for console debugging during development.
-  const debugHandle = { audio, renderer, input, stage, post, look };
+  const debugHandle = { audio, renderer, input, stage, look, view: view as OriginView | null };
   (window as unknown as { flow: unknown }).flow = debugHandle;
 }
 

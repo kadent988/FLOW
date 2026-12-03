@@ -284,6 +284,13 @@ function rimFrom(state: Float64Array, lobesIn: readonly Lobe[], a: number, pods?
   return Math.max(0.42, v);
 }
 
+/** How far the rim reaches all the way round at time `t` (fractions of the radius), into `out` (evenly spaced angles). */
+export function rimProfile(d: CellDesign, t: number, out: Float32Array): void {
+  const state = lobeState(d.lobes, d.seed, t);
+  const podsNow = d.pods.length > 0 ? podState(d.pods, d.seed, t) : undefined;
+  for (let i = 0; i < out.length; i++) out[i] = rimFrom(state, d.lobes, (i / out.length) * Math.PI * 2, podsNow);
+}
+
 export interface OutlineOptions {
   x: number;
   y: number;
