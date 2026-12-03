@@ -974,3 +974,8 @@ The saved camera and handling settings already matched the code defaults. The ex
 - **Headless Chrome** with 40 duplicates (cleansers, slowers, toxic ones with freeze, contagion and attraction): about 88 fps, no page errors; spreading and curing happened in play.
 
 **Not tested:** feel and balance (spread rate against cure rate, freeze annoyance), performance with 50 duplicates on the owner's machine, readability.
+
+**Follow-up (owner, same day):**
+- **Confirmed:** cleanse **cures** toxic duplicates (as built).
+- **Carriers spawn slightly more:** `carrierSpawnInterval` 12 → 9 s, and `carrierPerLevel` 0.5 → 0.75, so up to 3 at once comes sooner. Proposals.
+- `npm test` passes.

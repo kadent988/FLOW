@@ -390,9 +390,9 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   mutationStartLevel: 0, // owner 2026-12-02: everything appears immediately (was 1)
   carrierMinGroup: 0, // owner: immediately (was 4)
   carrierBase: 1,
-  carrierPerLevel: 0.5,
+  carrierPerLevel: 0.75, // was 0.5
   carrierMax: 3,
-  carrierSpawnInterval: 12,
+  carrierSpawnInterval: 9, // was 12; owner: slightly more carriers
   carrierSize: [1.8, 3.4],
   carrierSpeed: 22,
   carrierHpPerSize: 2.1,
