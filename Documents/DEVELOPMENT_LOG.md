@@ -1129,3 +1129,44 @@ The saved camera and handling settings already matched the code defaults. The ex
 
 **Not tested:**
 - Tab together with pointer lock in the exe.
+
+## 46. ORIGIN: boss circles at the screen edge and keeps up; danger-ahead cue (2026-12-02)
+
+**Owner requests (confirmed):**
+- The boss is even bigger.
+- It finds you as soon as it is on your screen.
+- It orbits at the edge of the screen, fully circling you slowly.
+- If you move slowly it drifts after you; if you go fast it speeds up. It is never fixed on screen and always trying to keep up, faster the faster you go. It should look natural.
+- An effect when moving at full speed, in case danger is coming that you can't see well.
+
+**Implemented (numbers and look are proposals):**
+- **Size:** `bossSize` 11 → 16.
+- **Finding you:** it switches to orbiting as soon as any of it is on screen. The sim now knows the screen's half width and height (`viewHalfW/H`). It loses you beyond 3.2× the orbit, then hunts again.
+- **Orbit:**
+  - The radius is the screen's shorter half side (its centre on the edge), breathing ±11%.
+  - Its target point runs round you at about 70 units/s, from wherever it is now, with a varying lead.
+  - It's steered toward that point (gain 1.4/s) plus 85% of your velocity fed forward (`bossFollowCarry`), so it trails you.
+  - Its speed is capped at 90 + 1.15× your speed, with a soft turning blend (2.2/s).
+- **Node check** (1600×900 screen):
+
+  | You | Result |
+  |---|---|
+  | Standing | Circles slowly, about 90° in 20 s |
+  | 150/s | Stays 412–466 away |
+  | 900/s for 8 s | Still orbiting, trailing 477–699 away, at 890/s |
+  | Stop again | Settles back to 318–480 and circles |
+
+  Before the velocity feed-forward it lost you at 900/s.
+- **Danger ahead:**
+  - When your speed is above about 45% of the top, a dark red throbbing glow appears on the screen edge toward threats just off screen and ahead of you: within 2.2 screen half-diagonals and roughly in your heading.
+  - Threats are the boss, minions, shards, toxic cells, and hunters big enough to eat a duplicate.
+  - It's stronger the faster you go, the nearer the threat is, and for the boss and anything that can eat you. Strength shows in size, opacity and pulse, not colour alone.
+  - At most 5 glows.
+
+**Tested:**
+- `npm test`: 240 pass.
+- The Node orbit runs above.
+- Browser pane: the glow showed on the right edge with full speed faked toward an off-screen boss. Faking it by swapping the handling object crashed the page once; that was the test hack, not the game.
+
+**Not tested:**
+- Whether the orbit looks natural in play, and whether the glow reads well or feels too much.

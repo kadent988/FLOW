@@ -187,8 +187,22 @@ export interface OriginConfig {
   bossHpPerKill: number;
   bossGrowPerKill: number;
   bossMaxGrowth: number;
-  bossOrbitGap: number;
+  /**
+   * Orbit (owner, round 7): once it is on screen it has found you, and it circles at the screen's edge
+   * (bossOrbitEdge x the shorter half side; 1 = its centre on the edge) at bossOrbitSpeed. It is
+   * steered toward its place on that circle (gain bossFollowGain a second, turning at bossFollowAccel
+   * a second), never faster than bossFollowBase + bossFollowMatch x your speed: slow when you are slow,
+   * faster when you are fast, always a little behind. It loses you beyond bossLoseAt x the orbit.
+   */
+  bossOrbitEdge: number;
   bossOrbitSpeed: number;
+  bossFollowGain: number;
+  bossFollowAccel: number;
+  bossFollowBase: number;
+  /** Share of your velocity it copies directly (under 1: it lags, the gap grows with your speed). */
+  bossFollowCarry: number;
+  bossFollowMatch: number;
+  bossLoseAt: number;
   /** Shortest time between two buds (s); each bud shrinks the boss to bossShrinkPerBud of its size. */
   bossBudCooldown: number;
   bossShrinkPerBud: number;
@@ -422,14 +436,20 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   antidoteShardSize: 0.8,
   antidoteShardSpeed: 300,
   bossPoints: 5000,
-  bossSize: 11, // was 9; owner: a little bigger
+  bossSize: 16, // was 11; owner: even bigger
   bossSpeed: 170, // was 230; owner: somewhat slow
   bossHp: 100,
   bossHpPerKill: 1,
   bossGrowPerKill: 0.01,
   bossMaxGrowth: 1.5,
-  bossOrbitGap: 260,
-  bossOrbitSpeed: 160,
+  bossOrbitEdge: 1,
+  bossOrbitSpeed: 70,
+  bossFollowGain: 1.4,
+  bossFollowAccel: 2.2,
+  bossFollowBase: 90,
+  bossFollowCarry: 0.85,
+  bossFollowMatch: 1.15,
+  bossLoseAt: 3.2,
   bossBudCooldown: 1.2,
   bossShrinkPerBud: 0.92,
   bossStompRate: 0.8,

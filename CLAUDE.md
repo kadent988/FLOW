@@ -152,6 +152,7 @@ Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts`. The dev
 - Camera effects (proposals): kick on divide/reorganize, shake on hurt/cell eaten/reorganize, slight pull-out at speed.
 - **Balance (entry 35, proposals):** `levelGrowth` 0.55; enemy targets scale with the area the camera shows (hunters ^0.85, prey ^0.55); slightly less food.
 - **Cursor lock (entry 35):** a click captures the mouse (pointer lock) while playing; Esc releases it.
+- **Entry 46 (owner):** boss size 16; finds you once on screen; circles at the screen edge, steered with part of your velocity fed forward so it trails but keeps up at any speed; dark throbbing edge glow toward off-screen threats ahead when moving fast.
 - **Entry 44 (owner):** boss shrinks 8% per bud and can be absorbed once small enough; buds when it eats and when its minions are all killed (no timer); size 11, slow stomping hunt, orbit follows your movement; minions 0.85x (edible); carrier health band removed (withering only).
 - **Entry 43 (owner):** antidote carriers (20%) burst into shards, eat them all to cure toxins; duplicates 0.75x size; carrier health shown (shrink, grey, band); boss at 5000 points (hunts, kills, orbits, buds minions; B spawns it; cannot be damaged yet, open); Y cycles nothing → icons → icons + panel.
 - **Entry 42 (owner):** Y panel is an HTML overlay listing living mutants; healthy `purify` removes fused toxic genes; mutation effects cached per step (big sim speed-up).

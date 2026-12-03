@@ -395,6 +395,72 @@ export class OriginStage implements PlayableStage {
   }
 
   /** A red edge for the hurt flash, painted once per screen shape at a quarter size. */
+  private dangerGlow: HTMLCanvasElement | null = null;
+
+  /**
+   * Danger ahead (owner, round 7; look is a proposal): moving fast, you cannot see far enough. Threats
+   * just off screen in the direction you are heading (the boss, its minions, antidote shards, toxic
+   * cells, hunters big enough to eat a duplicate) make a dark, throbbing glow on that screen edge,
+   * stronger the faster you go and the nearer they are. Brightness, size and pulse carry it, not colour alone.
+   */
+  private drawDangerAhead(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+    const st = this.handling.state;
+    const fast = Math.min(1, Math.max(0, (st.speedNorm - 0.45) / 0.45));
+    if (fast <= 0 || this.sim.phase !== 'playing') return;
+    const m = this.sim.main;
+    const hx = st.vx / Math.max(1e-6, Math.hypot(st.vx, st.vy));
+    const hy = st.vy / Math.max(1e-6, Math.hypot(st.vx, st.vy));
+    const halfW = w / 2 / this.view;
+    const halfH = h / 2 / this.view;
+    const range = Math.hypot(halfW, halfH) * 2.2;
+    const small = m.radius * this.sim.config.duplicateScale * this.sim.config.eatRatio * 0.85;
+    const hits: { ax: number; ay: number; v: number }[] = [];
+    for (const e of this.sim.enemies) {
+      if (e.dying) continue;
+      const danger = e.kind === 'boss' || e.minion || e.shardGroup > 0 || e.kind === 'toxic' || (e.kind === 'hunter' && e.radius >= small);
+      if (!danger) continue;
+      const dx = e.x - m.x;
+      const dy = e.y - m.y;
+      // Only what is off screen (or barely on it).
+      if (Math.abs(dx) - e.radius < halfW * 0.9 && Math.abs(dy) - e.radius < halfH * 0.9) continue;
+      const d = Math.hypot(dx, dy);
+      if (d > range + e.radius) continue;
+      const ahead = (dx * hx + dy * hy) / Math.max(1e-6, d);
+      if (ahead < 0.25) continue;
+      const weight = e.kind === 'boss' ? 1.6 : e.radius >= m.radius * this.sim.config.eatRatio ? 1 : 0.6;
+      const v = fast * Math.min(1, (ahead - 0.25) / 0.5) * (1 - Math.max(0, d - e.radius) / range) * weight;
+      if (v > 0.03) hits.push({ ax: dx / d, ay: dy / d, v });
+    }
+    if (hits.length === 0) return;
+    hits.sort((a, b) => b.v - a.v);
+    if (!this.dangerGlow) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      const g = c.getContext('2d') as CanvasRenderingContext2D;
+      const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      grad.addColorStop(0, 'rgba(40,0,10,0.95)');
+      grad.addColorStop(0.45, 'rgba(120,20,30,0.55)');
+      grad.addColorStop(1, 'rgba(120,20,30,0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 128, 128);
+      this.dangerGlow = c;
+    }
+    const glow = this.dangerGlow;
+    const throb = 0.75 + 0.25 * Math.sin(this.time * 7);
+    const size = Math.min(w, h) * 0.55;
+    ctx.save();
+    for (const hit of hits.slice(0, 5)) {
+      // Where the line from the screen centre toward the threat leaves the screen.
+      const t = Math.min(w / 2 / Math.max(1e-6, Math.abs(hit.ax)), h / 2 / Math.max(1e-6, Math.abs(hit.ay)));
+      const x = w / 2 + hit.ax * t;
+      const y = h / 2 + hit.ay * t;
+      const s2 = size * (0.6 + 0.6 * Math.min(1, hit.v)) * (0.9 + 0.1 * throb);
+      ctx.globalAlpha = Math.min(0.85, hit.v) * throb;
+      ctx.drawImage(glow, x - s2 / 2, y - s2 / 2, s2, s2);
+    }
+    ctx.restore();
+  }
+
   private vignette(width: number, height: number): HTMLCanvasElement {
     const w = Math.max(16, Math.round(width / 4));
     const h = Math.max(16, Math.round(height / 4));
@@ -496,6 +562,8 @@ export class OriginStage implements PlayableStage {
       ctx.arc(this.input.x, this.input.y, 7 * scale, 0, Math.PI * 2);
       ctx.stroke();
     }
+
+    this.drawDangerAhead(ctx, width, height);
 
     if (this.hurtFlash > 0) {
       // The red edge is painted once, small (it is a soft gradient), and stretched over the screen.

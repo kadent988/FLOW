@@ -306,6 +306,9 @@ export class OriginSim {
   viewZoom = 1;
   /** Half the screen diagonal in screen units (set by resize); spawning and loading are sized from it so nothing pops in on screen. */
   viewHalfDiag = 1000;
+  /** Half the screen's width and height in screen units (the boss circles at the screen's edge). */
+  viewHalfW = 700;
+  viewHalfH = 700;
   /** Reorganizations completed so far. Drives complexity and the difficulty ramp. */
   level = 0;
   /** Total points banked across all reorganizations (duplicates squared each time). */
@@ -438,6 +441,8 @@ export class OriginSim {
   resize(_width: number, _height: number, scale: number): void {
     this.scale = scale;
     this.viewHalfDiag = Math.hypot(_width, _height) / 2 / Math.max(1e-6, scale);
+    this.viewHalfW = _width / 2 / Math.max(1e-6, scale);
+    this.viewHalfH = _height / 2 / Math.max(1e-6, scale);
     if (this.chunks.size === 0) this.chunkPx = this.config.chunkSize * scale;
     if (this.time === 0) this.main.radius = this.targetRadius(this.main.growth);
   }
@@ -1550,17 +1555,38 @@ export class OriginSim {
     const dx = m.x - b.x;
     const dy = m.y - b.y;
     const d = Math.max(1e-6, Math.hypot(dx, dy));
-    const orbitR = b.radius + m.radius + c.bossOrbitGap * this.scale;
-    if (!b.orbiting && d < orbitR * 1.05) b.orbiting = true;
-    else if (b.orbiting && d > orbitR * 3) b.orbiting = false; // only if you somehow got far away
+    // The screen in world pixels (the camera's zoom), and the circle at its edge.
+    const z = Math.max(0.2, this.viewZoom);
+    const halfW = (this.viewHalfW * this.scale) / z;
+    const halfH = (this.viewHalfH * this.scale) / z;
+    const orbitR = Math.min(halfW, halfH) * c.bossOrbitEdge;
+    // It finds you as soon as any of it is on your screen (owner).
+    const onScreen = Math.abs(dx) - b.radius < halfW && Math.abs(dy) - b.radius < halfH;
+    if (!b.orbiting && onScreen) b.orbiting = true;
+    else if (b.orbiting && d > orbitR * c.bossLoseAt) b.orbiting = false;
     let wantX: number;
     let wantY: number;
     if (b.orbiting) {
-      const t = c.bossOrbitSpeed * this.scale;
-      const pull = (d - orbitR) * 2.5;
-      // It follows your movement while circling, so you cannot simply run away (owner).
-      wantX = (-dy / d) * t + (dx / d) * pull + m.vx;
-      wantY = (dx / d) * t + (dy / d) * pull + m.vy;
+      // Its place on the circle runs slowly round you, starting from where it is now, and breathes a
+      // little in and out, so it never sits still on the screen.
+      const t = this.time;
+      const radius = orbitR * (1 + 0.07 * Math.sin(t * 0.37 + b.id) + 0.04 * Math.sin(t * 0.91));
+      const lead = (c.bossOrbitSpeed * this.scale) / Math.max(1, radius);
+      const ang = Math.atan2(b.y - m.y, b.x - m.x) + lead * (0.8 + 0.4 * Math.sin(t * 0.23));
+      const tx = m.x + Math.cos(ang) * radius;
+      const ty = m.y + Math.sin(ang) * radius;
+      // Steered toward it, but never faster than a little over your own speed: slow when you dawdle,
+      // hurrying when you race, and always a little behind.
+      const yourSpeed = Math.hypot(m.vx, m.vy);
+      const top = c.bossFollowBase * this.scale + c.bossFollowMatch * yourSpeed;
+      // Part of your own velocity is fed forward (less than all of it, so it trails behind you).
+      wantX = (tx - b.x) * c.bossFollowGain + m.vx * c.bossFollowCarry;
+      wantY = (ty - b.y) * c.bossFollowGain + m.vy * c.bossFollowCarry;
+      const w = Math.hypot(wantX, wantY);
+      if (w > top) {
+        wantX *= top / w;
+        wantY *= top / w;
+      }
     } else {
       // Stomping (owner): slow lurches, each one a thud that grows as it nears you.
       const before = this.stompPhase;
@@ -1574,7 +1600,7 @@ export class OriginSim {
       wantX = (dx / d) * c.bossSpeed * this.scale * lurch;
       wantY = (dy / d) * c.bossSpeed * this.scale * lurch;
     }
-    const blend = 1 - Math.exp(-(b.orbiting ? 6 : 3) * dt);
+    const blend = 1 - Math.exp(-(b.orbiting ? c.bossFollowAccel : 3) * dt);
     b.vx += (wantX - b.vx) * blend;
     b.vy += (wantY - b.vy) * blend;
     b.x += b.vx * dt;
