@@ -1112,3 +1112,20 @@ The saved camera and handling settings already matched the code defaults. The ex
 
 **Not tested:**
 - Stomp feel, sound and difficulty, and how long the fight takes.
+
+## 45. ORIGIN: Tab labels the mutation icons (2026-12-02)
+
+**Owner request:** holding Tab shows each effect beside its icon, but only while the icons are open.
+
+**Implemented:**
+- While Tab is held (and the Y icons are shown), each icon gets a line of text beside it. It describes the strongest source of that effect (fused genes at their weaker strength), plus "(n sources)".
+- Tab's default focus-switching is suppressed.
+- Leaving the window releases the hold.
+- The full panel moves right while the labels show.
+
+**Tested:**
+- `npm test`: 240 pass.
+- Browser pane: Tab held with the icons open shows the labels.
+
+**Not tested:**
+- Tab together with pointer lock in the exe.

@@ -7,7 +7,7 @@ import { drawCell } from './CellRenderer.js';
 import { drawEnemy } from './EnemyRenderer.js';
 import { FISH_DONE, FishTransition } from './FishTransition.js';
 import { OriginSim, isToxic, type Cell, type Enemy, type SimEvent } from './OriginSim.js';
-import { describeMutation, mutationName, type Mutation, type MutationStat } from './Mutations.js';
+import { describeEffect, describeMutation, mutationName, type Mutation, type MutationStat } from './Mutations.js';
 
 /** The antidote carrier's and the boss's species seeds (fixed, so they always look the same). */
 const ANTIDOTE_SEED = 0x0a11d07e;
@@ -142,6 +142,21 @@ export class OriginStage implements PlayableStage {
   /** Set to 'hunt' when the player clicks after the ending. */
   nextStage: StageId | null = null;
   private keyHandler = (e: KeyboardEvent): void => this.onKey(e);
+  /** Holding Tab labels the mutation icons (only while they are shown). */
+  private tabHeld = false;
+  private tabHandler = (e: KeyboardEvent): void => {
+    if (e.key !== 'Tab') return;
+    e.preventDefault(); // keep focus on the game
+    const held = e.type === 'keydown';
+    if (held !== this.tabHeld) {
+      this.tabHeld = held;
+      this.iconsTimer = 0;
+    }
+  };
+  private blurHandler = (): void => {
+    this.tabHeld = false;
+    this.iconsTimer = 0;
+  };
   private removeClick: () => void;
   private lastPointerX = NaN;
   private lastPointerY = NaN;
@@ -222,6 +237,9 @@ export class OriginStage implements PlayableStage {
       else this.sim.requestFuse();
     });
     window.addEventListener('keydown', this.keyHandler);
+    window.addEventListener('keydown', this.tabHandler);
+    window.addEventListener('keyup', this.tabHandler);
+    window.addEventListener('blur', this.blurHandler);
     this.audio.playMusic('origin');
   }
 
@@ -247,6 +265,9 @@ export class OriginStage implements PlayableStage {
     this.iconsEl?.remove();
     this.iconsEl = null;
     window.removeEventListener('keydown', this.keyHandler);
+    window.removeEventListener('keydown', this.tabHandler);
+    window.removeEventListener('keyup', this.tabHandler);
+    window.removeEventListener('blur', this.blurHandler);
     this.removeClick();
   }
 
@@ -582,6 +603,7 @@ export class OriginStage implements PlayableStage {
       })
       .join('');
     el.style.display = 'block';
+    el.style.left = this.tabHeld ? '360px' : '58px';
   }
 
   private panelEl: HTMLDivElement | null = null;
@@ -610,22 +632,27 @@ export class OriginStage implements PlayableStage {
       document.body.appendChild(el);
       this.iconsEl = el;
     }
-    const counts = new Map<string, { stat: MutationStat; toxic: boolean; n: number }>();
-    const add = (m: Mutation, n: number): void => {
-      for (const stat of Object.keys(m.effects) as MutationStat[]) {
+    const counts = new Map<string, { stat: MutationStat; toxic: boolean; n: number; best: number }>();
+    const add = (m: Mutation, strength: number): void => {
+      for (const [stat, v] of Object.entries(m.effects) as [MutationStat, number][]) {
         const key = stat + (m.toxic ? '!' : '');
         const have = counts.get(key);
-        if (have) have.n += n;
-        else counts.set(key, { stat, toxic: m.toxic, n });
+        const value = v * strength;
+        if (have) {
+          have.n++;
+          if (Math.abs(value) > Math.abs(have.best)) have.best = value;
+        } else counts.set(key, { stat, toxic: m.toxic, n: 1, best: value });
       }
     };
-    for (const g of this.sim.genes) add(g.mutation, 1);
+    for (const g of this.sim.genes) add(g.mutation, this.sim.fixedFactor(g));
     for (const c of this.sim.cells) if (!c.isMain && c.state !== 'dying' && c.mutation) add(c.mutation, 1);
     const items = [...counts.values()].sort((a, b) => Number(a.toxic) - Number(b.toxic) || a.stat.localeCompare(b.stat));
     this.iconsEl.innerHTML = items
       .map((i) => {
         const rim = i.toxic ? 'border:2px dashed rgb(150,170,80);background:rgba(60,70,30,0.85);color:rgb(200,220,120)' : 'border:2px solid rgb(220,240,255);background:rgba(20,40,80,0.8);color:#f4fbff';
-        return `<div title="${i.stat}" style="position:relative;width:34px;height:34px;border-radius:50%;${rim};display:flex;align-items:center;justify-content:center;font:18px/1 system-ui,sans-serif">${ICONS[i.stat] ?? '?'}<span style="position:absolute;right:-6px;bottom:-4px;font:bold 10px system-ui,sans-serif;color:#fff">${i.n}</span></div>`;
+        // Holding Tab shows what it does beside it (the strongest source's wording).
+        const label = this.tabHeld ? `<span style="position:absolute;left:44px;top:50%;transform:translateY(-50%);white-space:nowrap;font:13px system-ui,sans-serif;color:${i.toxic ? 'rgb(210,225,140)' : '#f4fbff'};text-shadow:0 1px 3px #000">${describeEffect(i.stat, i.best)}${i.n > 1 ? ` (${i.n} sources)` : ''}</span>` : '';
+        return `<div title="${i.stat}" style="position:relative;width:34px;height:34px;border-radius:50%;${rim};display:flex;align-items:center;justify-content:center;font:18px/1 system-ui,sans-serif">${ICONS[i.stat] ?? '?'}<span style="position:absolute;right:-6px;bottom:-4px;font:bold 10px system-ui,sans-serif;color:#fff">${i.n}</span>${label}</div>`;
       })
       .join('');
     this.iconsEl.style.display = 'flex';
