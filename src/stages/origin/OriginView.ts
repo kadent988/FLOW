@@ -74,7 +74,9 @@ export class OriginView {
     this.over = ctx;
     this.underLayer = new CanvasLayer(source);
     this.overLayer = new CanvasLayer(overCanvas);
-    this.picture = RenderTexture.create({ width, height, resolution: 1, scaleMode: 'linear', antialias: false });
+    // dynamic: the sprites showing it must follow when the automatic resolution or the window resizes it,
+    // or the picture is shown enlarged from its top left corner.
+    this.picture = RenderTexture.create({ width, height, resolution: 1, dynamic: true, scaleMode: 'linear', antialias: false });
     this.liquid = new LiquidLayer(width, height);
     this.look = new LookFilters(this.picture);
     this.scene.addChild(this.underLayer.sprite, this.liquid.view, this.overLayer.sprite);

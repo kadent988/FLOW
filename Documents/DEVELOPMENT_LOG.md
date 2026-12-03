@@ -1279,3 +1279,10 @@ The saved camera and handling settings already matched the code defaults. The ex
 
 **Known:** food, traps, carrier plates, wakes, tethers, rings and the ending are still Canvas 2D. The lens colour fringe (step 1's setting) splits small food near the screen rim into red and green; the L panel can turn it down.
 **Next:** owner looks at step 1; then step 2, the cell surface.
+
+### 52a. Fix: the picture zoomed in by itself (2026-12-03, owner report)
+
+**Cause:** not the camera. When the automatic resolution changed (or the window was resized), Pixi kept drawing the finished picture at its old size, so it appeared enlarged from the top left corner until the resolution returned to full. It happened with post-processing on or off. Entry 52's resolution check compared canvas sizes only and missed it.
+**Fixed:** the picture's texture in `OriginView.ts` is marked `dynamic`, so the sprites showing it follow its size.
+**Tested:** headless screenshots at 100, 85, 72, 60 and 50 % and back to 100 %, plus 60 % without post-processing: wrong before, same framing after. `npm test` passes.
+**Not tested:** on the owner's screen; why the frame rate there dips enough to lower the resolution.
