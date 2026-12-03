@@ -281,6 +281,7 @@ export class OriginStage implements PlayableStage {
   }
 
   update(dt: number): void {
+    this.frameDt = dt;
     this.time += dt;
     const scale = this.uiScale;
     // Zoom out as the main cell grows (the cell gets much bigger in the world, a little bigger on screen).
@@ -396,6 +397,8 @@ export class OriginStage implements PlayableStage {
 
   /** A red edge for the hurt flash, painted once per screen shape at a quarter size. */
   private dangerGlow: HTMLCanvasElement | null = null;
+  private bossHeading = 0;
+  private frameDt = 1 / 60;
 
   /**
    * Danger ahead (owner, round 7; look is a proposal): moving fast, you cannot see far enough. Threats
@@ -405,14 +408,16 @@ export class OriginStage implements PlayableStage {
    */
   private drawDangerAhead(ctx: CanvasRenderingContext2D, w: number, h: number): void {
     const st = this.handling.state;
-    const fast = Math.min(1, Math.max(0, (st.speedNorm - 0.45) / 0.45));
+    // Only at (nearly) full speed (owner: much more subtle).
+    const fast = Math.min(1, Math.max(0, (st.speedNorm - 0.9) / 0.08));
     if (fast <= 0 || this.sim.phase !== 'playing') return;
     const m = this.sim.main;
     const hx = st.vx / Math.max(1e-6, Math.hypot(st.vx, st.vy));
     const hy = st.vy / Math.max(1e-6, Math.hypot(st.vx, st.vy));
     const halfW = w / 2 / this.view;
     const halfH = h / 2 / this.view;
-    const range = Math.hypot(halfW, halfH) * 2.2;
+    // Only threats close beyond the screen's edge.
+    const range = Math.min(halfW, halfH) * 0.6;
     const small = m.radius * this.sim.config.duplicateScale * this.sim.config.eatRatio * 0.85;
     const hits: { ax: number; ay: number; v: number }[] = [];
     for (const e of this.sim.enemies) {
@@ -424,11 +429,12 @@ export class OriginStage implements PlayableStage {
       // Only what is off screen (or barely on it).
       if (Math.abs(dx) - e.radius < halfW * 0.9 && Math.abs(dy) - e.radius < halfH * 0.9) continue;
       const d = Math.hypot(dx, dy);
-      if (d > range + e.radius) continue;
+      const beyond = Math.max(Math.abs(dx) - halfW, Math.abs(dy) - halfH) - e.radius;
+      if (beyond > range) continue;
       const ahead = (dx * hx + dy * hy) / Math.max(1e-6, d);
       if (ahead < 0.25) continue;
       const weight = e.kind === 'boss' ? 1.6 : e.radius >= m.radius * this.sim.config.eatRatio ? 1 : 0.6;
-      const v = fast * Math.min(1, (ahead - 0.25) / 0.5) * (1 - Math.max(0, d - e.radius) / range) * weight;
+      const v = fast * Math.min(1, (ahead - 0.25) / 0.5) * (1 - Math.max(0, beyond) / range) * weight;
       if (v > 0.03) hits.push({ ax: dx / d, ay: dy / d, v });
     }
     if (hits.length === 0) return;
@@ -446,8 +452,8 @@ export class OriginStage implements PlayableStage {
       this.dangerGlow = c;
     }
     const glow = this.dangerGlow;
-    const throb = 0.75 + 0.25 * Math.sin(this.time * 7);
-    const size = Math.min(w, h) * 0.55;
+    const throb = 0.8 + 0.2 * Math.sin(this.time * 4);
+    const size = Math.min(w, h) * 0.32;
     ctx.save();
     for (const hit of hits.slice(0, 5)) {
       // Where the line from the screen centre toward the threat leaves the screen.
@@ -455,7 +461,7 @@ export class OriginStage implements PlayableStage {
       const x = w / 2 + hit.ax * t;
       const y = h / 2 + hit.ay * t;
       const s2 = size * (0.6 + 0.6 * Math.min(1, hit.v)) * (0.9 + 0.1 * throb);
-      ctx.globalAlpha = Math.min(0.85, hit.v) * throb;
+      ctx.globalAlpha = 0.28 * Math.min(1, hit.v) * throb;
       ctx.drawImage(glow, x - s2 / 2, y - s2 / 2, s2, s2);
     }
     ctx.restore();
@@ -506,7 +512,15 @@ export class OriginStage implements PlayableStage {
         // The boss and its minions share one dark, complex species; antidote shards are the antidote's.
         const boss = enemy.kind === 'boss';
         const r = enemy.radius * (1 + 0.08 * enemy.pulse);
-        const look = { level: boss ? 4 : 2, time: this.time * (boss ? 0.5 : 1), scale, heading: Math.atan2(enemy.vy, enemy.vx), stretch: 0, readyPulse: 0 };
+        // The boss turns its body slowly toward where it moves (its raw heading flickers when it is slow).
+        let heading = Math.atan2(enemy.vy, enemy.vx);
+        if (boss) {
+          const sp = Math.hypot(enemy.vx, enemy.vy);
+          const diff = Math.atan2(Math.sin(heading - this.bossHeading), Math.cos(heading - this.bossHeading));
+          this.bossHeading += diff * Math.min(1, 0.6 * this.frameDt * Math.min(1, sp / (80 * scale)));
+          heading = this.bossHeading;
+        }
+        const look = { level: boss ? 4 : 2, time: this.time * (boss ? 0.5 : 1), scale, heading, stretch: 0, readyPulse: 0 };
         const d = enemy.shardGroup > 0 ? this.cells.mutantIndividual(ANTIDOTE_SEED, enemy.id) : this.cells.mutant(BOSS_SEED);
         paintedCell(ctx, { id: enemy.id, x: enemy.x, y: enemy.y, vx: enemy.vx, vy: enemy.vy, radius: r, alpha: enemy.alpha, hunger: 0, isMain: true }, look, d);
       }

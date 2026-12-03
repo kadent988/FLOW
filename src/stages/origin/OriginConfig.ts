@@ -443,7 +443,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   bossGrowPerKill: 0.01,
   bossMaxGrowth: 1.5,
   bossOrbitEdge: 1,
-  bossOrbitSpeed: 70,
+  bossOrbitSpeed: 120, // was 70 (did not complete circles); a full circle in about 25 s on a 1600x900 screen
   bossFollowGain: 1.4,
   bossFollowAccel: 2.2,
   bossFollowBase: 90,

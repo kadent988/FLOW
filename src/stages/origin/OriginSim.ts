@@ -1571,17 +1571,16 @@ export class OriginSim {
       // little in and out, so it never sits still on the screen.
       const t = this.time;
       const radius = orbitR * (1 + 0.07 * Math.sin(t * 0.37 + b.id) + 0.04 * Math.sin(t * 0.91));
-      const lead = (c.bossOrbitSpeed * this.scale) / Math.max(1, radius);
-      const ang = Math.atan2(b.y - m.y, b.x - m.x) + lead * (0.8 + 0.4 * Math.sin(t * 0.23));
-      const tx = m.x + Math.cos(ang) * radius;
-      const ty = m.y + Math.sin(ang) * radius;
-      // Steered toward it, but never faster than a little over your own speed: slow when you dawdle,
-      // hurrying when you race, and always a little behind.
+      // Always moving round you (one way, steadily, so it makes full circles), pulled in or out to the
+      // circle, plus part of your own velocity (less than all of it, so it trails behind you).
+      const ux = (b.x - m.x) / d;
+      const uy = (b.y - m.y) / d;
+      const around = c.bossOrbitSpeed * this.scale * (0.85 + 0.15 * Math.sin(t * 0.23));
+      const radial = (radius - d) * c.bossFollowGain;
       const yourSpeed = Math.hypot(m.vx, m.vy);
       const top = c.bossFollowBase * this.scale + c.bossFollowMatch * yourSpeed;
-      // Part of your own velocity is fed forward (less than all of it, so it trails behind you).
-      wantX = (tx - b.x) * c.bossFollowGain + m.vx * c.bossFollowCarry;
-      wantY = (ty - b.y) * c.bossFollowGain + m.vy * c.bossFollowCarry;
+      wantX = -uy * around + ux * radial + m.vx * c.bossFollowCarry;
+      wantY = ux * around + uy * radial + m.vy * c.bossFollowCarry;
       const w = Math.hypot(wantX, wantY);
       if (w > top) {
         wantX *= top / w;

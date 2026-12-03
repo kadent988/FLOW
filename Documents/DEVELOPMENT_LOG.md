@@ -1170,3 +1170,21 @@ The saved camera and handling settings already matched the code defaults. The ex
 
 **Not tested:**
 - Whether the orbit looks natural in play, and whether the glow reads well or feels too much.
+
+## 47. ORIGIN: boss circles fully, no spinning; subtler danger cue (2026-12-02)
+
+**Owner feedback:**
+- The danger cue should be much more subtle, and appear only at full speed near the screen's edge.
+- The boss doesn't fully circle you and randomly spins in circles on the spot.
+
+**Fixes:**
+- **Orbit:** the boss's movement is now an explicit steady sideways speed round you (120, varying ±15%), plus a pull toward the circle and 85% of your velocity.
+  - Before, it chased a point just ahead of its own angle, which stalled and never completed circles.
+  - Node check: standing still it turns 238° in 20 s (a full circle in about 30 s). At 900/s it still keeps up (338–545 away).
+- **Spinning:** the boss was drawn facing its raw velocity, which flickers when it is slow. It now turns its body slowly toward its motion, and barely at all when slow.
+- **Danger cue:**
+  - Only at 90%+ of top speed.
+  - Only for threats within 0.6 of a half-screen beyond the edge.
+  - Peak opacity 0.28 (was 0.85), 0.32 of the screen size (was 0.55), slower and softer throb.
+
+**Tested:** `npm test`, 240 pass, and the Node orbit runs. **Not tested:** the look in play (owner).
