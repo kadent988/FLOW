@@ -902,3 +902,37 @@ The saved camera and handling settings already matched the code defaults. The ex
 **Not tested / cannot be judged headless:** feel and balance of feeding (engage distance, flee speed), how readable mutant duplicates are at normal play size (small cells show mostly their body colour), whether the armour plates read (big lobed carriers hide much of the shell), and the sounds.
 
 **Proposals flagged:** the stat list and ranges, 1–2 bonuses versus 1 debuff, the engage, flee and leash numbers, feeding hunger relief and the meter reward, the health formula, toxic enemies drawn as sick player cells, and the fixed-gene dabs on the main cell.
+
+### 2026-12-02 (38) — ORIGIN: mutation bonuses per duplicate, permanent weaker buffs, owner's bonus list, size variety
+
+**Owner request:**
+- Killing a carrier changes none of your duplicates; it only gives a chance for future duplicates to be born as that mutation.
+- A mutation's bonuses apply only to the duplicates carrying it.
+- The bonus list: speed, less hunger, wanders later, longer reattach reach, more growth from food, spikes, takes less damage, avoids toxicity, an extra life on a cooldown.
+- Duplicates vary a little more in size.
+- Reorganizing with mutants gives every future duplicate a lesser version of their bonuses. More of the same mutation adds a little more, by less with each one.
+
+**Implemented** (numbers are proposals)
+- **Carrier kill:** it unlocks its mutation only. 35% of new duplicates (`mutantChance`) are born as one of the unlocked mutations. Attackers are unchanged.
+- **Own bonuses act only on that duplicate.** This was already the case; a test now pins it.
+- **New bonuses:**
+  - **Avoids toxicity** (`immunity` 35–75%): a chance to resist each infection, then 3 s safe, and traps pull it less.
+  - **Extra life** (recharging every 25–50 s): the next death is survived. Being eaten makes it slip out while the hunter backs off; carrier wear resets; starving resets hunger; the toxin cures it back to its old mutation.
+  - **Takes less damage** now also slows the toxin, not just carrier wear.
+- **Permanent buffs:** every mutant fused counts. A mutation's permanent strength is 0.35 × (1 + 0.5 + 0.25 + ...) over the copies fused: 35%, 53%, 61% and so on, never above 70% (`fixedStrength`, `fixedDecay`). It applies to every later duplicate, whatever it looks like. Toxic mutations fixed the same way are weaker debuffs. The old stack cap is gone.
+- **Size variety:** duplicates are 0.8–1.2x the normal size (`duplicateSizeVariety` 0.2, from the cell's id).
+- **Y panel:** shows each permanent buff with how many were fused and its strength, the mutant birth chance, and the new bonus descriptions.
+- New soft effects for a saved life and a resisted infection.
+
+**Tested**
+- `npm test`: 225 pass. New or changed tests:
+  - a kill changes no duplicate;
+  - a bonus acts only on its carrier and is lost when it dies;
+  - permanent buffs are weaker than the mutant's and diminish with copies, never reaching full strength;
+  - healthy ranges are stronger than toxic ones, stat by stat;
+  - immunity resists infections (about 60% over 200 seeded runs) and weakens the trap pull;
+  - an extra life saves once and then must recharge;
+  - duplicates vary in size.
+- **Headless Chrome:** the Y panel with permanent and unlocked mutations, size variety visible, feeding on a carrier. No page errors.
+
+**Not tested:** feel and balance (birth chance, permanent strength, extra-life timing) and readability at play size.

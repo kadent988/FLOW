@@ -485,7 +485,7 @@ export class OriginStage implements PlayableStage {
   }
 
   private fixedGeneLooks(): { colour: [number, number, number]; toxic: boolean; stacks: number }[] {
-    return this.sim.genes.map((g) => ({ colour: this.mutationColour(g.mutation), toxic: g.mutation.toxic, stacks: g.stacks }));
+    return this.sim.genes.map((g) => ({ colour: this.mutationColour(g.mutation), toxic: g.mutation.toxic, stacks: Math.min(3, g.count) }));
   }
 
   /**
@@ -498,10 +498,13 @@ export class OriginStage implements PlayableStage {
     lines.push({ text: 'MUTATIONS (Y)', head: true });
     const healthyFixed = sim.genes.filter((g) => !g.mutation.toxic);
     const toxicFixed = sim.genes.filter((g) => g.mutation.toxic);
-    lines.push({ text: 'Fixed into the cell (every duplicate gets these):', dim: true });
+    lines.push({ text: 'Permanent buffs from reorganizing (every duplicate gets these):', dim: true });
     if (healthyFixed.length === 0) lines.push({ text: '  none' });
-    for (const g of healthyFixed) lines.push({ text: `  ${mutationName(g.mutation)} x${g.stacks}: ${describeMutation(g.mutation, g.stacks).join(', ')}`, colour: this.mutationColour(g.mutation) });
-    lines.push({ text: 'Won from carriers (new duplicates may be born with them):', dim: true });
+    for (const g of healthyFixed) {
+      const f = sim.fixedFactor(g);
+      lines.push({ text: `  ${mutationName(g.mutation)} (${g.count} fused, ${Math.round(f * 100)}% strength): ${describeMutation(g.mutation, f).join(', ')}`, colour: this.mutationColour(g.mutation) });
+    }
+    lines.push({ text: `Won from carriers (${Math.round(sim.config.mutantChance * 100)}% of new duplicates are born as one; full bonus on that duplicate only):`, dim: true });
     if (sim.unlocked.length === 0) lines.push({ text: '  none' });
     for (const m of sim.unlocked) {
       const n = sim.cells.filter((c) => !c.isMain && c.state !== 'dying' && c.mutation?.seed === m.seed && !c.mutation.toxic).length;
@@ -510,7 +513,10 @@ export class OriginStage implements PlayableStage {
     lines.push({ text: 'TOXIC', head: true });
     lines.push({ text: 'Fixed into the cell:', dim: true });
     if (toxicFixed.length === 0) lines.push({ text: '  none' });
-    for (const g of toxicFixed) lines.push({ text: `  ${mutationName(g.mutation)} x${g.stacks}: ${describeMutation(g.mutation, g.stacks).join(', ')}`, colour: this.mutationColour(g.mutation) });
+    for (const g of toxicFixed) {
+      const f = sim.fixedFactor(g);
+      lines.push({ text: `  ${mutationName(g.mutation)} (${g.count} fused, ${Math.round(f * 100)}% strength): ${describeMutation(g.mutation, f).join(', ')}`, colour: this.mutationColour(g.mutation) });
+    }
     const infected = sim.cells.filter((c) => !c.isMain && c.state !== 'dying' && isToxic(c.mutation));
     lines.push({ text: `Infected duplicates now: ${infected.length}`, dim: true });
     for (const c of infected.slice(0, 8)) lines.push({ text: `  ${mutationName(c.mutation as Mutation)}: ${describeMutation(c.mutation as Mutation).join(', ')}  (${Math.ceil(c.toxicLife)} s left)`, colour: this.mutationColour(c.mutation as Mutation) });
@@ -626,6 +632,18 @@ export class OriginStage implements PlayableStage {
         this.splash(event.x, event.y, 18, 260, 3, this.cells.mutant(event.seed).body);
         this.addRing(event.x, event.y, 0.9, 20 * scale, 220 * scale, 0.9, 3.5 * scale, '255,240,200');
         for (const [i, f] of [440, 554, 659].entries()) a.playTone({ freq: f, duration: 0.5, gain: 0.1, delay: i * 0.07 });
+        break;
+      }
+      case 'saved': {
+        if (!this.visible(event.x, event.y, 200)) break;
+        this.addRing(event.x, event.y, 0.7, 8 * scale, 70 * scale, 0.9, 2.5 * scale, '255,250,210');
+        a.playTone({ freq: 520, endFreq: 880, duration: 0.3, gain: 0.08 });
+        break;
+      }
+      case 'resist': {
+        if (!this.visible(event.x, event.y, 200)) break;
+        this.addRing(event.x, event.y, 0.4, 6 * scale, 40 * scale, 0.7, 2 * scale, '200,255,220');
+        a.playTone({ freq: 700, endFreq: 760, duration: 0.12, gain: 0.05 });
         break;
       }
       case 'engage': {

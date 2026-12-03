@@ -10,8 +10,13 @@
  * Pure: no DOM, testable in Node.
  */
 
-/** What a mutation can change. Values are fractions (0.2 = 20%) except drift (hunger units). */
-export type MutationStat = 'speed' | 'hunger' | 'drift' | 'reach' | 'appetite' | 'spikes' | 'armour' | 'frailty';
+/**
+ * What a mutation can change. Values are fractions (0.2 = 20%) except drift (hunger units) and
+ * extraLife (how fast a spare life recharges: 1/seconds). The healthy list is the owner's
+ * (2026-12-02): speed, less hunger, wanders later, longer reattach reach, more growth from food,
+ * spikes, takes less damage, avoids toxicity, an extra life on a cooldown.
+ */
+export type MutationStat = 'speed' | 'hunger' | 'drift' | 'reach' | 'appetite' | 'spikes' | 'armour' | 'immunity' | 'extraLife' | 'frailty';
 export type Effects = Record<MutationStat, number>;
 
 export interface Mutation {
@@ -38,6 +43,8 @@ export const DEFAULT_RANGES: MutationRanges = {
     appetite: [0.15, 0.4],
     spikes: [0.05, 0.15],
     armour: [0.25, 0.55],
+    immunity: [0.35, 0.75],
+    extraLife: [1 / 50, 1 / 25],
   },
   toxic: {
     speed: [-0.15, -0.05],
@@ -51,7 +58,7 @@ export const DEFAULT_RANGES: MutationRanges = {
 };
 
 export function noEffects(): Effects {
-  return { speed: 0, hunger: 0, drift: 0, reach: 0, appetite: 0, spikes: 0, armour: 0, frailty: 0 };
+  return { speed: 0, hunger: 0, drift: 0, reach: 0, appetite: 0, spikes: 0, armour: 0, immunity: 0, extraLife: 0, frailty: 0 };
 }
 
 function rng(seed: number): () => number {
@@ -77,9 +84,19 @@ export function makeMutation(seed: number, toxic: boolean, ranges: MutationRange
     const k = Math.floor(r() * pool.length);
     const stat = pool.splice(k, 1)[0] as MutationStat;
     const [a, b] = table[stat] as [number, number];
-    effects[stat] = Math.round((a + (b - a) * r()) * 1000) / 1000;
+    effects[stat] = Math.round((a + (b - a) * r()) * 10000) / 10000;
   }
   return { seed, toxic, effects };
+}
+
+/**
+ * Strength of a mutation fixed by reorganizing, after `count` duplicates carrying it were fused
+ * (owner: permanent but lesser; more copies add a little more each time, less with every one):
+ * strength x (1 + decay + decay^2 + ... ), count terms. With 0.35 and 0.5: 0.35, 0.53, 0.61 ... up to 0.7.
+ */
+export function fixedFactor(count: number, strength: number, decay: number): number {
+  if (count <= 0) return 0;
+  return (strength * (1 - Math.pow(decay, count))) / (1 - decay);
 }
 
 /** Add `m`'s effects times `times` into `into`. */
@@ -110,7 +127,11 @@ export function describeEffect(stat: MutationStat, v: number): string {
     case 'spikes':
       return `spikes: eats enemies up to ${Math.round(v * 100)}% nearer its size, hurts what eats it`;
     case 'armour':
-      return `${Math.round(v * 100)}% less wear from carriers`;
+      return `takes ${Math.round(v * 100)}% less damage (carrier wear, toxin)`;
+    case 'immunity':
+      return `resists ${Math.round(v * 100)}% of infections, less drawn to traps`;
+    case 'extraLife':
+      return `an extra life, recharging every ${Math.round(1 / v)} s`;
     case 'frailty':
       return `starves ${Math.round(v * 100)}% sooner`;
   }

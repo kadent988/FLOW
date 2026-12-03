@@ -252,8 +252,18 @@ export interface OriginConfig {
   trapRadius: [number, number];
   /** Seconds an infected duplicate lives before the toxin kills it. */
   toxicLifetime: number;
-  /** A mutation can be fixed into the cell at most this many times (each reorganization with it adds one). */
-  geneMaxStacks: number;
+
+  /**
+   * Reorganizing fixes the group's mutations as permanent buffs for every later duplicate, weaker
+   * than on the mutant itself: fixedStrength of it for one copy, each further copy adding
+   * fixedDecay times what the last one added (Mutations.fixedFactor).
+   */
+  fixedStrength: number;
+  fixedDecay: number;
+  /** Duplicates' sizes vary by up to this fraction either way (owner: a little more variety). */
+  duplicateSizeVariety: number;
+  /** Seconds a duplicate that resisted an infection cannot be infected again. */
+  resistTime: number;
   /** Ranges the random mutations' bonuses and debuffs are drawn from (see Mutations.ts). */
   mutationRanges: MutationRanges;
   /** A hunter that eats a spiked duplicate shrinks to this fraction of its size and backs off. */
@@ -397,7 +407,10 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   trapMax: 9,
   trapRadius: [55, 110],
   toxicLifetime: 45,
-  geneMaxStacks: 3,
+  fixedStrength: 0.35,
+  fixedDecay: 0.5,
+  duplicateSizeVariety: 0.2,
+  resistTime: 3,
   mutationRanges: DEFAULT_RANGES,
   spikedShrink: 0.65,
   maxHungerMul: 2.5,

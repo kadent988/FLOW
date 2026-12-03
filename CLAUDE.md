@@ -157,7 +157,7 @@ Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts`. The dev
   - **Procedural since entry 37** (`Mutations.ts`): a mutation is a seed, giving random bonuses (healthy) or a debuff (toxic), and a matching cell species (`CellDesign` role `mutant`). Carriers are large cells of their species; mutant duplicates are individuals of it; infected cells are `toxicCell()` versions of their look. Near a carrier (140 units) the duplicates surround and feed on it; fleeing fast (380 u/s) or far (650) calls them back. Carrier health 2.1 x size squared. Y shows a dev panel of mutations and toxic genes.
   - Carriers, toxic cells and traps appear from the very start (owner; `mutationStartLevel` 0, `carrierMinGroup` 0). Attacking duplicates wear them down together, and the carrier wears them down. A kill gives the gene and unlocks it for new duplicates (35%).
   - Toxic cells and traps are the only sources of infection: a random toxic gene, death after 45 s.
-  - Reorganizing fixes the group's genes into the cell (+1 stack per gene, cap 3).
+  - Since entry 38: own bonuses act only on the mutant duplicate; a carrier kill only unlocks a 35% birth chance; reorganizing gives every later duplicate a weaker permanent version (0.35 x (1 + 0.5 + 0.25 ...) per copy fused). Bonuses: speed, hunger, drift, reach, appetite, spikes, armour (less damage), immunity (avoids toxicity), extraLife (recharging). Duplicates vary 0.8-1.2x in size.
   - Healthy mutations are stronger than toxic ones (larger ranges).
   - Genes act on duplicates only.
 

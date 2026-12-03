@@ -1,5 +1,5 @@
 import { DEFAULT_ORIGIN, type OriginConfig } from './OriginConfig.js';
-import { addEffects, makeMutation, noEffects, type Effects, type Mutation } from './Mutations.js';
+import { addEffects, fixedFactor, makeMutation, noEffects, type Effects, type Mutation } from './Mutations.js';
 
 /**
  * ORIGIN's rules, with no drawing code so they can be tested. The main cell is steered by the
@@ -20,16 +20,16 @@ export type CellState = 'follow' | 'forage' | 'dying';
 /**
  * Mutations (owner, 2026-12-02): procedural (Mutations.ts). Healthy ones come only from carriers,
  * toxic ones only from traps and toxic cells. A duplicate carries at most one; reorganizing fixes
- * the ones the group carried into the cell for good (stacking up to geneMaxStacks).
+ * the ones the group carried into the cell for good, as weaker buffs for every later duplicate.
  */
 export function isToxic(m: Mutation | null | undefined): boolean {
   return !!m && m.toxic;
 }
 
-/** A mutation fixed into the cell by reorganizing, and how many times. */
+/** A mutation fixed into the cell by reorganizing, and how many duplicates carrying it have been fused in all. */
 export interface FixedGene {
   mutation: Mutation;
-  stacks: number;
+  count: number;
 }
 
 /** A still patch of toxin. Duplicates that touch it are infected; the main cell is not affected. */
@@ -104,6 +104,14 @@ export class Cell {
   toxicLife = 0;
   /** Wear from attacking a carrier, 0 to 1 (1 = killed). */
   harm = 0;
+  /** Size of this duplicate relative to the others (owner: some variety). */
+  sizeMul = 1;
+  /** Extra life: charges up to 1 while the cell has the bonus; at 1 the next death is survived. */
+  lifeCharge = 0;
+  /** Seconds it cannot be infected again after resisting an infection. */
+  resistTime = 0;
+  /** The healthy mutation it had before being infected (a saved life cures it back to this). */
+  before: Mutation | null = null;
   /** Wandering because a trap lured it (being fed does not bring it back; the main cell coming close can). */
   lured = false;
 
@@ -202,6 +210,8 @@ export type SimEvent =
   | { type: 'reattach'; x: number; y: number; fed: boolean }
   | { type: 'infect'; x: number; y: number; seed: number; lookSeed: number | null }
   | { type: 'engage'; x: number; y: number }
+  | { type: 'saved'; x: number; y: number }
+  | { type: 'resist'; x: number; y: number }
   | { type: 'disengage'; x: number; y: number }
   | { type: 'wither'; x: number; y: number }
   | { type: 'carrierKilled'; x: number; y: number; seed: number }
@@ -408,6 +418,8 @@ export class OriginSim {
     const cell = new Cell(this.nextId++, false, x, y, this.targetRadius(0));
     cell.vx = vx;
     cell.vy = vy;
+    // Sizes vary a little from duplicate to duplicate (from the id, so the random sequence is untouched).
+    cell.sizeMul = 1 + (hash2(cell.id, 991) * 2 - 1) * this.config.duplicateSizeVariety;
     this.givePersonality(cell);
     this.cells.push(cell);
     return cell;
@@ -497,12 +509,22 @@ export class OriginSim {
 
       if (!cell.isMain) {
         cell.harm = Math.max(0, cell.harm - c.carrierHarmHeal * dt);
+        cell.resistTime = Math.max(0, cell.resistTime - dt);
+        const fx = this.effects(cell);
+        if (fx.extraLife > 0) cell.lifeCharge = Math.min(1, cell.lifeCharge + fx.extraLife * dt);
         if (isToxic(cell.mutation)) {
-          // The toxin kills an infected duplicate over time.
-          cell.toxicLife -= dt;
+          // The toxin kills an infected duplicate over time (slower for one that takes less damage).
+          cell.toxicLife -= dt * (1 - Math.min(0.8, Math.max(0, fx.armour)));
           if (cell.toxicLife <= 0) {
-            this.kill(cell, 'wither');
-            continue;
+            if (this.useExtraLife(cell)) {
+              // A spare life cures it: it is its old self again.
+              cell.mutation = cell.before;
+              cell.toxicLife = 0;
+              cell.before = null;
+            } else {
+              this.kill(cell, 'wither');
+              continue;
+            }
           }
         }
         this.updateHunger(cell, hungerRate, dt);
@@ -741,6 +763,7 @@ export class OriginSim {
     const c = this.config;
     cell.hunger = Math.min(1, cell.hunger + rate * this.hungerMul(cell) * (cell.state === 'forage' ? c.wanderHungerMul : 1) * dt);
     cell.graceTime = Math.max(0, cell.graceTime - dt);
+    if (cell.hunger >= this.starveAt(cell) && this.useExtraLife(cell)) cell.hunger = c.driftStart;
     if (cell.hunger >= this.starveAt(cell)) {
       cell.state = 'dying';
       cell.deathTime = 0;
@@ -1185,6 +1208,14 @@ export class OriginSim {
           e.backoff = c.hurtGrace;
           e.pulse = 1;
           this.events.push({ type: 'hurt', x: p.x, y: p.y });
+        } else if (this.useExtraLife(p)) {
+          // A spare life: it slips out and the hunter backs off.
+          const a = Math.atan2(p.y - e.y, p.x - e.x);
+          p.x = e.x + Math.cos(a) * (e.radius + p.radius * 1.1);
+          p.y = e.y + Math.sin(a) * (e.radius + p.radius * 1.1);
+          p.vx += Math.cos(a) * 400 * this.scale;
+          p.vy += Math.sin(a) * 400 * this.scale;
+          e.backoff = c.hurtGrace;
         } else {
           p.state = 'dying';
           p.deathTime = 0;
@@ -1212,11 +1243,28 @@ export class OriginSim {
     return makeMutation(seed, toxic, this.config.mutationRanges);
   }
 
-  /** Total effect of every mutation acting on a cell: the fixed ones (times their stacks) plus its own. The main cell is never affected. */
+  /** Strength of a fixed mutation (see Mutations.fixedFactor). */
+  fixedFactor(g: FixedGene): number {
+    return fixedFactor(g.count, this.config.fixedStrength, this.config.fixedDecay);
+  }
+
+  /** Spend a duplicate's spare life, if it has one ready. */
+  private useExtraLife(cell: Cell): boolean {
+    if (cell.isMain || cell.lifeCharge < 1) return false;
+    cell.lifeCharge = 0;
+    cell.pulse = 1.4;
+    this.events.push({ type: 'saved', x: cell.x, y: cell.y });
+    return true;
+  }
+
+  /**
+   * Total effect of every mutation acting on a cell: the fixed ones (weaker, for every duplicate)
+   * plus its own (full strength, only on that duplicate). The main cell is never affected.
+   */
   effects(cell: Cell): Effects {
     const e = noEffects();
     if (cell.isMain) return e;
-    for (const g of this.genes) addEffects(e, g.mutation, g.stacks);
+    for (const g of this.genes) addEffects(e, g.mutation, this.fixedFactor(g));
     if (cell.mutation) addEffects(e, cell.mutation);
     return e;
   }
@@ -1254,8 +1302,16 @@ export class OriginSim {
 
   /** Infect a duplicate with a new random toxic mutation (only traps and toxic cells call this). */
   private infect(cell: Cell): void {
-    if (cell.isMain || cell.state === 'dying' || isToxic(cell.mutation)) return;
+    if (cell.isMain || cell.state === 'dying' || isToxic(cell.mutation) || cell.resistTime > 0) return;
+    const immunity = Math.min(0.9, Math.max(0, this.effects(cell).immunity));
+    if (immunity > 0 && this.rng() < immunity) {
+      cell.resistTime = this.config.resistTime;
+      cell.pulse = 1;
+      this.events.push({ type: 'resist', x: cell.x, y: cell.y });
+      return;
+    }
     const m = this.mutationFor(Math.floor(this.rng() * 2 ** 31), true);
+    cell.before = cell.mutation;
     cell.mutation = m;
     cell.lured = false;
     cell.toxicLife = this.config.toxicLifetime;
@@ -1339,6 +1395,7 @@ export class OriginSim {
       }
       p.harm += c.carrierHarm * Math.max(0.2, 1 - Math.max(0, this.effects(p).armour)) * dt;
       p.hunger = Math.max(0, p.hunger - c.carrierFeed * dt); // feeding on it
+      if (p.harm >= 1 && this.useExtraLife(p)) p.harm = 0;
       if (p.harm >= 1) this.kill(p, 'cellEaten');
     }
     e.attackers = n;
@@ -1349,12 +1406,9 @@ export class OriginSim {
     e.dying = true;
     e.deathTime = 0;
     const mutation = e.mutation ?? this.mutationFor(e.id * 7919 + 1, false);
+    // Owner: killing it changes none of the duplicates; it only lets future duplicates be born with its mutation.
     if (!mutation.toxic && !this.unlocked.some((u) => u.seed === mutation.seed)) this.unlocked.push(mutation);
-    for (const p of touching) {
-      if (p.state === 'dying' || isToxic(p.mutation)) continue;
-      this.mutate(p, mutation);
-      p.pulse = 1;
-    }
+    for (const p of touching) p.pulse = 1;
     this.extraEaten += Math.round(e.maxHp * c.carrierMeterPerHp);
     this.events.push({ type: 'carrierKilled', x: e.x, y: e.y, seed: mutation.seed });
   }
@@ -1403,7 +1457,7 @@ export class OriginSim {
     for (const t of this.traps) {
       const gap = Math.hypot(cell.x - t.x, cell.y - t.y) - t.radius;
       if (gap >= range) continue;
-      const w = Math.min(1, 1 - Math.max(0, gap) / range);
+      const w = Math.min(1, 1 - Math.max(0, gap) / range) * (1 - Math.min(0.9, Math.max(0, this.effects(cell).immunity)));
       if (!best || w > best.w) best = { x: t.x, y: t.y, w };
     }
     return best;
@@ -1575,7 +1629,7 @@ export class OriginSim {
         cell.radius *= 1 - 0.8 * dt;
         continue;
       }
-      const target = this.targetRadius(cell.growth) * (1 + 0.12 * cell.pulse);
+      const target = this.targetRadius(cell.growth) * (1 + 0.12 * cell.pulse) * (cell.isMain ? 1 : cell.sizeMul);
       cell.radius += (target - cell.radius) * ease;
     }
   }
@@ -1637,12 +1691,19 @@ export class OriginSim {
     this.extraEaten = 0;
     const mainCell = this.main;
     // Every gene the reorganized group carried is fixed into the cell for good (healthy = buff, toxic = debuff).
-    const fixed = new Map<number, Mutation>();
-    for (const cell of this.cells) if (!cell.isMain && cell.state !== 'dying' && cell.mutation) fixed.set(cell.mutation.seed * 2 + (cell.mutation.toxic ? 1 : 0), cell.mutation);
-    for (const m of fixed.values()) {
+    // Each copy fused counts: more copies of the same mutation make its permanent buff a little stronger.
+    const fixed = new Map<number, { m: Mutation; n: number }>();
+    for (const cell of this.cells) {
+      if (cell.isMain || cell.state === 'dying' || !cell.mutation) continue;
+      const key = cell.mutation.seed * 2 + (cell.mutation.toxic ? 1 : 0);
+      const f = fixed.get(key);
+      if (f) f.n++;
+      else fixed.set(key, { m: cell.mutation, n: 1 });
+    }
+    for (const { m, n } of fixed.values()) {
       const have = this.genes.find((g) => g.mutation.seed === m.seed && g.mutation.toxic === m.toxic);
-      if (have) have.stacks = Math.min(this.config.geneMaxStacks, have.stacks + 1);
-      else this.genes.push({ mutation: m, stacks: 1 });
+      if (have) have.count += n;
+      else this.genes.push({ mutation: m, count: n });
     }
     this.engaged = null;
     this.cells = [mainCell];
@@ -1653,6 +1714,6 @@ export class OriginSim {
     this.readyTime = 0;
     const final = this.banked >= this.config.goal;
     this.phase = final ? 'complete' : 'playing';
-    this.events.push({ type: 'fuse', x: mainCell.x, y: mainCell.y, count, value, level: this.level, banked: this.banked, final, genes: [...fixed.values()] });
+    this.events.push({ type: 'fuse', x: mainCell.x, y: mainCell.y, count, value, level: this.level, banked: this.banked, final, genes: [...fixed.values()].map((f) => f.m) });
   }
 }
