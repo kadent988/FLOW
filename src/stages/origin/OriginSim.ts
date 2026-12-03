@@ -1539,7 +1539,8 @@ export class OriginSim {
     b.units = Math.min(b.units, b.home);
     const m = this.main;
     const a = Math.atan2(m.y - b.y, m.x - b.x);
-    const units = (m.radius / this.scale) * c.bossMinionSize;
+    const [lo, hi] = c.bossMinionSize;
+    const units = (m.radius / this.scale) * (lo + (hi - lo) * Math.pow(this.rng(), 0.8));
     const x = this.spawnEnemy('hunter', b.x + Math.cos(a) * b.radius, b.y + Math.sin(a) * b.radius, units, false);
     x.minion = true;
     x.kickX = Math.cos(a) * 300 * this.scale;

@@ -1209,3 +1209,14 @@ The saved camera and handling settings already matched the code defaults. The ex
 
 **Not tested:**
 - Whether the warning reads in time in real play.
+
+## 49. ORIGIN: varied, larger boss minions; earlier, wider warnings (2026-12-02)
+
+**Owner request:** minions of different sizes and larger in general; warnings earlier and slightly wider.
+
+**Implemented (proposals):**
+- `bossMinionSize` is now a range, 0.7–1.6× your size per minion (was 0.85), slightly biased large.
+  - **Catch:** you can only eat minions below about 0.87× your size. Bigger ones can't be killed yet, and "kill all its minions" is one of the boss's bud triggers, so they can stall that route (eating still makes it bud).
+- Warnings look 1.6 s ahead (was 0.9) and count anything passing within its radius + 4× yours (was 2.5×).
+
+**Tested:** `npm test`, 240 pass. **Not tested:** play.

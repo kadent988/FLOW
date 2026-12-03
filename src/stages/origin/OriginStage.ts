@@ -437,7 +437,7 @@ export class OriginStage implements PlayableStage {
     const m = this.sim.main;
     if (this.sim.phase === 'playing' && st.speedNorm > 0.85) {
       const small = m.radius * this.sim.config.duplicateScale * this.sim.config.eatRatio * 0.85;
-      const horizon = 0.9; // seconds ahead
+      const horizon = 1.6; // seconds ahead (was 0.9; owner: earlier)
       for (const e of this.sim.enemies) {
         if (e.dying) continue;
         const danger = e.kind === 'boss' || e.minion || e.shardGroup > 0 || e.kind === 'toxic' || (e.kind === 'hunter' && e.radius >= small);
@@ -453,7 +453,7 @@ export class OriginStage implements PlayableStage {
         if (t <= 0 || t > horizon) continue;
         const cx = rx + vx * t;
         const cy = ry + vy * t;
-        const reach = e.radius + m.radius * 2.5;
+        const reach = e.radius + m.radius * 4; // was 2.5; owner: slightly wider
         if (cx * cx + cy * cy > reach * reach) continue;
         const v = 1 - t / horizon;
         const have = this.warnings.get(e.id);

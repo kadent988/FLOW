@@ -210,7 +210,8 @@ export interface OriginConfig {
   bossStompRate: number;
   bossStompLow: number;
   bossMinionMax: number;
-  bossMinionSize: number;
+  /** Minion size range, as a fraction of your size (random each). */
+  bossMinionSize: [number, number];
   bossMinionSpeed: number;
   /**
    * Two kinds of hunter (owner, 2026-12-02), same look: chasers are small, chase, and divide very
@@ -455,7 +456,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   bossStompRate: 0.8,
   bossStompLow: 0.15,
   bossMinionMax: 10,
-  bossMinionSize: 0.85, // was 1; you can eat them
+  bossMinionSize: [0.7, 1.6], // owner: different sizes, larger in general (below ~0.87 you can eat them)
   bossMinionSpeed: 330,
   breederChance: 0.35,
   breederSizeMul: 1.6,
