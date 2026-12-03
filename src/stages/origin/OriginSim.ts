@@ -137,7 +137,7 @@ export class Cell {
   }
 }
 
-export type EnemyKind = 'prey' | 'hunter' | 'carrier' | 'toxic';
+export type EnemyKind = 'prey' | 'hunter' | 'carrier' | 'toxic' | 'boss';
 
 /** A cell that is not part of the player's group. Prey are small and flee; hunters are large and eat smaller cells. */
 export class Enemy {
@@ -172,6 +172,14 @@ export class Enemy {
   maxHp = 0;
   /** Carriers: duplicates touching it right now. */
   attackers = 0;
+  /** An antidote carrier (bursts into hostile shards when killed). */
+  antidote = false;
+  /** Shards of an antidote carrier share a group number (0 = not a shard). */
+  shardGroup = 0;
+  /** A minion budded by the boss: chases and hurts the main cell. */
+  minion = false;
+  /** The boss: it has found the player and circles them. */
+  orbiting = false;
   constructor(
     readonly id: number,
     readonly kind: EnemyKind,
@@ -226,6 +234,11 @@ export type SimEvent =
   | { type: 'cured'; x: number; y: number }
   | { type: 'eroded'; x: number; y: number }
   | { type: 'purified'; x: number; y: number }
+  | { type: 'antidoteBurst'; x: number; y: number }
+  | { type: 'antidote'; x: number; y: number; cured: number }
+  | { type: 'bossSpawn'; x: number; y: number }
+  | { type: 'bossKill'; x: number; y: number }
+  | { type: 'minion'; x: number; y: number }
   | { type: 'freeze'; x: number; y: number }
   | { type: 'disengage'; x: number; y: number }
   | { type: 'wither'; x: number; y: number }
@@ -305,6 +318,13 @@ export class OriginSim {
   genes: FixedGene[] = [];
   /** Healthy mutations won from carriers; new duplicates may be born with one. */
   unlocked: Mutation[] = [];
+  /** The boss, once it has appeared (it appears only once a run). */
+  boss: Enemy | null = null;
+  bossSpawned = false;
+  private bossBase = 0;
+  private minionTimer = 0;
+  private nextShardGroup = 1;
+  private shardsLeft = new Map<number, number>();
   /** Bumped whenever mutation effects may have changed (and every step). */
   private fxVersion = 0;
   /** The carrier the duplicates are surrounding and feeding on, if any. */
@@ -384,6 +404,9 @@ export class OriginSim {
     this.traps = [];
     this.genes = [];
     this.unlocked = [];
+    this.boss = null;
+    this.bossSpawned = false;
+    this.shardsLeft.clear();
     this.engaged = null;
     this.mainGrace = 0;
     this.enemyTimer = 0;
@@ -1035,7 +1058,7 @@ export class OriginSim {
     // Spawn up to the target counts, just outside the screen, and drop those left far behind.
     // Enemies left far behind are dropped, a little beyond the area that is kept populated.
     const despawnR = Math.max(c.despawnDistance * this.scale, this.spawnRadius() * c.enemyActiveRange * 1.25);
-    this.enemies = this.enemies.filter((e) => (e.dying ? e.alpha > 0 : Math.hypot(e.x - m.x, e.y - m.y) < despawnR));
+    this.enemies = this.enemies.filter((e) => (e.dying ? e.alpha > 0 : e.kind === 'boss' || Math.hypot(e.x - m.x, e.y - m.y) < despawnR));
     if (interact) {
       // Only enemies near the player count, so wherever you travel the area around you fills up again.
       const target = this.enemyTargets();
@@ -1059,6 +1082,7 @@ export class OriginSim {
         this.enemyTimer = c.enemySpawnInterval * Math.min(1, Math.max(0.1, fullness * fullness));
       }
       this.spawnMutationThings(dt, near);
+      this.updateBoss(dt);
     }
 
     const players = this.cells.filter((p) => p.state !== 'dying');
@@ -1085,7 +1109,7 @@ export class OriginSim {
         this.enemyContacts(e, players, dt);
         // Enemies also divide on their own, fairly often, while they are near the player (carriers and toxic cells never do).
         e.divideTimer -= dt;
-        if (e.kind === 'carrier' || e.kind === 'toxic') e.divideTimer = this.nextDivideTimeFixed();
+        if (e.kind === 'carrier' || e.kind === 'toxic' || e.kind === 'boss' || e.minion || e.shardGroup > 0) e.divideTimer = this.nextDivideTimeFixed();
         else if (!e.dying && e.divideTimer <= 0 && Math.hypot(e.x - m.x, e.y - m.y) < activeRange) this.divideEnemy(e);
         else if (e.divideTimer <= 0) e.divideTimer = this.divideTime(e);
       }
@@ -1146,6 +1170,10 @@ export class OriginSim {
 
   private moveEnemy(e: Enemy, players: Cell[], dt: number): void {
     const c = this.config;
+    if (e.kind === 'boss') {
+      this.moveBoss(e, dt);
+      return;
+    }
     const sc = this.scale * this.enemySpeedFactor(e) * e.speedMul;
     const wanderSpeed = (e.kind === 'prey' ? c.preyWanderSpeed : c.hunterWanderSpeed) * sc;
     e.wanderAngle += (this.rng() - 0.5) * 2 * 1.5 * Math.sqrt(dt);
@@ -1196,6 +1224,23 @@ export class OriginSim {
       const a = Math.atan2(e.y - this.main.y, e.x - this.main.x);
       wantX = Math.cos(a) * c.hunterWanderSpeed * 1.5 * sc;
       wantY = Math.sin(a) * c.hunterWanderSpeed * 1.5 * sc;
+    } else if (e.minion || e.shardGroup > 0) {
+      // Boss minions go for the main cell; antidote shards for the nearest of your cells, whatever its size.
+      let target: Cell = this.main;
+      if (e.shardGroup > 0) {
+        let bestD = Infinity;
+        for (const p of players) {
+          const d = Math.hypot(p.x - e.x, p.y - e.y);
+          if (d < bestD) {
+            bestD = d;
+            target = p;
+          }
+        }
+      }
+      const a = Math.atan2(target.y - e.y, target.x - e.x);
+      const s = (e.minion ? c.bossMinionSpeed : c.antidoteShardSpeed) * this.scale;
+      wantX = Math.cos(a) * s;
+      wantY = Math.sin(a) * s;
     } else {
       // Chase the nearest cell it can eat, if one is in sight.
       let best: Cell | undefined;
@@ -1246,6 +1291,21 @@ export class OriginSim {
       this.toxicContacts(e, players);
       return;
     }
+    if (e.kind === 'boss') {
+      this.bossContacts(e, players);
+      return;
+    }
+    // Minions and shards hurt the main cell on touch, whatever their size (unless it can eat them).
+    if ((e.minion || e.shardGroup > 0) && this.mainGrace <= 0) {
+      const mm = this.main;
+      if (mm.radius < e.radius * this.eatRatioFor(mm) && Math.hypot(mm.x - e.x, mm.y - e.y) <= mm.radius + e.radius) {
+        this.mainGrace = c.hurtGrace;
+        this.extraEaten = Math.floor(this.extraEaten * (1 - c.hurtLoss));
+        e.backoff = c.hurtGrace;
+        e.pulse = 1;
+        this.events.push({ type: 'hurt', x: mm.x, y: mm.y });
+      }
+    }
     for (const p of players) {
       if (e.dying) return;
       if (p.state === 'dying') continue;
@@ -1263,6 +1323,7 @@ export class OriginSim {
           p.hunger = Math.max(0, p.hunger - Math.min(1, c.eatRelief * (1 + 0.1 * (value - 1))));
         }
         this.events.push({ type: 'eatEnemy', x: e.x, y: e.y, value });
+        if (e.shardGroup > 0) this.shardDown(e.shardGroup, e.x, e.y);
       } else if (e.radius >= p.radius * c.eatRatio && d <= e.radius) {
         if (p.isMain) {
           if (this.mainGrace > 0) continue;
@@ -1359,6 +1420,158 @@ export class OriginSim {
     if (parent && !parent.isMain && parent.mutation && !parent.mutation.toxic) g += parent.mutation.effects.growth ?? 0;
     const [lo, hi] = EFFECT_LIMITS.growth;
     return Math.min(hi, Math.max(lo, g));
+  }
+
+  // --- Antidote carriers (owner, round 5) ---------------------------------------------------------
+
+  /** A killed antidote carrier bursts into hostile shards; eating them all is the cure. */
+  private burstAntidote(e: Enemy): void {
+    const c = this.config;
+    const g = this.nextShardGroup++;
+    const units = (this.main.radius / this.scale) * c.antidoteShardSize;
+    for (let i = 0; i < c.antidoteShards; i++) {
+      const a = (i / c.antidoteShards) * Math.PI * 2 + this.rng() * 0.5;
+      const s = this.spawnEnemy('hunter', e.x + Math.cos(a) * e.radius * 0.5, e.y + Math.sin(a) * e.radius * 0.5, units, false);
+      s.shardGroup = g;
+      s.kickX = Math.cos(a) * 400 * this.scale;
+      s.kickY = Math.sin(a) * 400 * this.scale;
+    }
+    this.shardsLeft.set(g, c.antidoteShards);
+    this.events.push({ type: 'antidoteBurst', x: e.x, y: e.y });
+  }
+
+  private shardDown(g: number, x: number, y: number): void {
+    const left = (this.shardsLeft.get(g) ?? 1) - 1;
+    if (left > 0) {
+      this.shardsLeft.set(g, left);
+      return;
+    }
+    this.shardsLeft.delete(g);
+    this.applyAntidote(x, y);
+  }
+
+  /** The cure: every toxic duplicate back to what it was, and one fused copy of a toxic gene removed. */
+  applyAntidote(x: number, y: number): void {
+    let cured = 0;
+    for (const s of this.cells) {
+      if (s.isMain || s.state === 'dying' || !isToxic(s.mutation)) continue;
+      s.mutation = s.before;
+      s.before = null;
+      s.toxicLife = 0;
+      s.cure = 0;
+      s.pulse = 1.2;
+      s.resistTime = this.config.resistTime;
+      cured++;
+    }
+    const toxic = this.genes.filter((g) => g.mutation.toxic);
+    if (toxic.length > 0) {
+      const g = toxic[Math.floor(this.rng() * toxic.length)] as FixedGene;
+      g.count -= 1;
+      if (g.count <= 0) this.genes = this.genes.filter((x) => x !== g);
+    }
+    this.fxVersion++;
+    this.events.push({ type: 'antidote', x, y, cured });
+  }
+
+  // --- The boss (owner, round 5) -------------------------------------------------------------------
+
+  /** Spawn the boss now (also the test key), banking up to bossPoints if needed. */
+  skipToBoss(): void {
+    this.banked = Math.max(this.banked, this.config.bossPoints);
+    if (!this.bossSpawned) this.spawnBoss();
+  }
+
+  private spawnBoss(): void {
+    const p = this.ringPoint();
+    this.bossBase = this.enemyBaseUnits(this.maxStage) * this.config.bossSize;
+    const b = this.spawnEnemy('boss', p.x, p.y, this.bossBase);
+    b.stage = this.maxStage;
+    b.hp = b.maxHp = this.config.bossHp;
+    this.boss = b;
+    this.bossSpawned = true;
+    this.events.push({ type: 'bossSpawn', x: b.x, y: b.y });
+  }
+
+  private updateBoss(dt: number): void {
+    const c = this.config;
+    if (!this.bossSpawned && this.banked >= c.bossPoints) this.spawnBoss();
+    const b = this.boss;
+    if (!b || b.dying) return;
+    if (!b.orbiting) return;
+    this.minionTimer -= dt;
+    if (this.minionTimer > 0) return;
+    this.minionTimer = c.bossMinionInterval;
+    if (this.enemies.filter((e) => e.minion && !e.dying).length >= c.bossMinionMax) return;
+    const m = this.main;
+    const a = Math.atan2(m.y - b.y, m.x - b.x);
+    const units = (m.radius / this.scale) * c.bossMinionSize;
+    const x = this.spawnEnemy('hunter', b.x + Math.cos(a) * b.radius, b.y + Math.sin(a) * b.radius, units, false);
+    x.minion = true;
+    x.kickX = Math.cos(a) * 300 * this.scale;
+    x.kickY = Math.sin(a) * 300 * this.scale;
+    b.pulse = 1;
+    this.events.push({ type: 'minion', x: x.x, y: x.y });
+  }
+
+  /** Hunts the main cell; once there, circles it at a distance. */
+  private moveBoss(b: Enemy, dt: number): void {
+    const c = this.config;
+    const m = this.main;
+    const dx = m.x - b.x;
+    const dy = m.y - b.y;
+    const d = Math.max(1e-6, Math.hypot(dx, dy));
+    const orbitR = b.radius + m.radius + c.bossOrbitGap * this.scale;
+    if (!b.orbiting && d < orbitR * 1.05) b.orbiting = true;
+    else if (b.orbiting && d > orbitR * 2.2) b.orbiting = false; // you got away: it hunts again
+    let wantX: number;
+    let wantY: number;
+    if (b.orbiting) {
+      const t = c.bossOrbitSpeed * this.scale;
+      const pull = (d - orbitR) * 2.5;
+      wantX = (-dy / d) * t + (dx / d) * pull;
+      wantY = (dx / d) * t + (dy / d) * pull;
+    } else {
+      wantX = (dx / d) * c.bossSpeed * this.scale;
+      wantY = (dy / d) * c.bossSpeed * this.scale;
+    }
+    const blend = 1 - Math.exp(-3 * dt);
+    b.vx += (wantX - b.vx) * blend;
+    b.vy += (wantY - b.vy) * blend;
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+  }
+
+  /** The boss kills whatever it touches (not its minions), gaining a little health and size. */
+  private bossContacts(b: Enemy, players: Cell[]): void {
+    const c = this.config;
+    let kills = 0;
+    for (const o of this.enemies) {
+      if (o === b || o.dying || o.minion) continue;
+      if (Math.hypot(o.x - b.x, o.y - b.y) > b.radius + o.radius * 0.5) continue;
+      o.dying = true;
+      o.deathTime = 0;
+      if (o.shardGroup > 0) this.shardsLeft.delete(o.shardGroup);
+      kills++;
+    }
+    for (const p of players) {
+      if (p.state === 'dying' || Math.hypot(p.x - b.x, p.y - b.y) > b.radius + p.radius * 0.5) continue;
+      if (p.isMain) {
+        if (this.mainGrace > 0) continue;
+        this.mainGrace = c.hurtGrace;
+        this.extraEaten = Math.floor(this.extraEaten * (1 - c.hurtLoss));
+        this.events.push({ type: 'hurt', x: p.x, y: p.y });
+        continue;
+      }
+      if (this.useExtraLife(p)) continue;
+      this.kill(p, 'cellEaten');
+      kills++;
+    }
+    if (kills === 0) return;
+    b.hp += kills * c.bossHpPerKill;
+    b.maxHp = Math.max(b.maxHp, b.hp);
+    b.home = Math.min(this.bossBase * c.bossMaxGrowth, b.home * (1 + c.bossGrowPerKill * kills));
+    b.pulse = Math.max(b.pulse, 0.5);
+    this.events.push({ type: 'bossKill', x: b.x, y: b.y });
   }
 
   /** Healthy mutant duplicates with purify now and then remove one fused copy of a toxic permanent debuff. */
@@ -1596,6 +1809,10 @@ export class OriginSim {
     if (e.hp > 0) return;
     e.dying = true;
     e.deathTime = 0;
+    if (e.antidote) {
+      this.burstAntidote(e);
+      return;
+    }
     const mutation = e.mutation ?? this.mutationFor(e.id * 7919 + 1, false);
     // Owner (round 4): killing it gives one mutant duplicate. Only that duplicate (and its daughters)
     // pass the mutation on; the main cell can birth it only after a reorganize fuses a carrier of it.
@@ -1708,7 +1925,8 @@ export class OriginSim {
     for (let i = carriers; i < carrierTarget; i++) {
       const p = this.ringPoint();
       const [lo, hi] = c.carrierSize;
-      this.spawnCarrier(p.x, p.y, this.enemyBaseUnits(this.maxStage) * (lo + (hi - lo) * this.rng()), this.maxStage);
+      const car = this.spawnCarrier(p.x, p.y, this.enemyBaseUnits(this.maxStage) * (lo + (hi - lo) * this.rng()), this.maxStage);
+      car.antidote = this.rng() < c.antidoteChance;
     }
 
     const toxicTarget = Math.floor(Math.min(c.toxicMax, (c.toxicBase + c.toxicPerLevel * since) * area));
@@ -1826,7 +2044,7 @@ export class OriginSim {
         cell.radius *= 1 - 0.8 * dt;
         continue;
       }
-      const target = this.targetRadius(cell.growth) * (1 + 0.12 * cell.pulse) * (cell.isMain ? 1 : cell.sizeMul);
+      const target = this.targetRadius(cell.growth) * (1 + 0.12 * cell.pulse) * (cell.isMain ? 1 : cell.sizeMul * this.config.duplicateScale);
       cell.radius += (target - cell.radius) * ease;
     }
   }

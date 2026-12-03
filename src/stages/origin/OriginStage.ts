@@ -7,7 +7,33 @@ import { drawCell } from './CellRenderer.js';
 import { drawEnemy } from './EnemyRenderer.js';
 import { FISH_DONE, FishTransition } from './FishTransition.js';
 import { OriginSim, isToxic, type Cell, type Enemy, type SimEvent } from './OriginSim.js';
-import { describeMutation, mutationName, type Mutation } from './Mutations.js';
+import { describeMutation, mutationName, type Mutation, type MutationStat } from './Mutations.js';
+
+/** The antidote carrier's and the boss's species seeds (fixed, so they always look the same). */
+const ANTIDOTE_SEED = 0x0a11d07e;
+const BOSS_SEED = 0x0b055eed;
+
+/** Placeholder icons for every mutation effect (owner: one icon each). */
+const ICONS: Record<MutationStat, string> = {
+  speed: '»',
+  hunger: '◔',
+  drift: '∿',
+  reach: '⇔',
+  appetite: '✚',
+  spikes: '✶',
+  armour: '⬢',
+  immunity: '◎',
+  extraLife: '♥',
+  cleanse: '✧',
+  slow: '⧗',
+  growth: '⬆',
+  purify: '☼',
+  frailty: '✕',
+  contagion: '☣',
+  attraction: '⊙',
+  freeze: '❄',
+  erosion: '⌫',
+};
 import { CellLibrary, loadCellSeeds } from './CellSeeds.js';
 import { paintedCarrier, paintedFixedGenes, paintedTrap, stutter } from './PaintedOrigin.js';
 import type { CellDesign } from '../../core/painting/CellDesign.js';
@@ -145,7 +171,10 @@ export class OriginStage implements PlayableStage {
   private showMarker = false; // the cursor circle is off by default (M toggles it)
   private showDebug = false;
   /** Developer panel listing mutations and toxic genes (Y). */
-  private showMutations = false;
+  /** Y cycles: 0 nothing, 1 mutation icons on the left, 2 icons and the full panel. */
+  private mutationView = 0;
+  private iconsEl: HTMLDivElement | null = null;
+  private iconsTimer = 0;
   /** Painted look like HUNT (proposal, owner asked for it matte); P switches back to the older look. */
   private painted = true;
   /** The painted species, from the seeds locked in CellSeeds.ts or saved by the cell designer. */
@@ -215,6 +244,8 @@ export class OriginStage implements PlayableStage {
   dispose(): void {
     this.panelEl?.remove();
     this.panelEl = null;
+    this.iconsEl?.remove();
+    this.iconsEl = null;
     window.removeEventListener('keydown', this.keyHandler);
     this.removeClick();
   }
@@ -383,7 +414,15 @@ export class OriginStage implements PlayableStage {
     for (const enemy of this.sim.enemies) {
       if (!this.visible(enemy.x, enemy.y, enemy.radius * 3)) continue;
       // Carriers and toxic cells have only the painted look (also with P's old look on).
-      if (enemy.kind === 'carrier') paintedCarrier(ctx, enemy, this.time, scale, this.cells.mutant(enemy.mutation?.seed ?? enemy.id));
+      if (enemy.kind === 'carrier') paintedCarrier(ctx, enemy, this.time, scale, this.cells.mutant(enemy.antidote ? ANTIDOTE_SEED : enemy.mutation?.seed ?? enemy.id));
+      else if (enemy.kind === 'boss' || enemy.minion || enemy.shardGroup > 0) {
+        // The boss and its minions share one dark, complex species; antidote shards are the antidote's.
+        const boss = enemy.kind === 'boss';
+        const r = enemy.radius * (1 + 0.08 * enemy.pulse);
+        const look = { level: boss ? 4 : 2, time: this.time * (boss ? 0.5 : 1), scale, heading: Math.atan2(enemy.vy, enemy.vx), stretch: 0, readyPulse: 0 };
+        const d = enemy.shardGroup > 0 ? this.cells.mutantIndividual(ANTIDOTE_SEED, enemy.id) : this.cells.mutant(BOSS_SEED);
+        paintedCell(ctx, { id: enemy.id, x: enemy.x, y: enemy.y, vx: enemy.vx, vy: enemy.vy, radius: r, alpha: enemy.alpha, hunger: 0, isMain: true }, look, d);
+      }
       else if (enemy.kind === 'toxic') {
         // A toxic cell is a toxic version of the player's own cell, its pulse stuttering.
         const r = enemy.radius * (1 + 0.12 * stutter(enemy.id, this.time) + 0.1 * enemy.pulse);
@@ -454,7 +493,9 @@ export class OriginStage implements PlayableStage {
     if (this.sim.phase === 'complete') this.drawComplete(ctx, width, height, scale);
     this.drawPoints(ctx, width, height);
     if (this.showDebug) this.drawDebug(ctx, height);
-    if (this.showMutations) this.drawMutationPanel(ctx);
+    if (this.mutationView > 0) this.drawMutationIcons();
+    else if (this.iconsEl) this.iconsEl.style.display = 'none';
+    if (this.mutationView === 2) this.drawMutationPanel(ctx);
     else if (this.panelEl) this.panelEl.style.display = 'none';
   }
 
@@ -548,10 +589,46 @@ export class OriginStage implements PlayableStage {
 
   private makePanel(): HTMLDivElement {
     const el = document.createElement('div');
-    el.style.cssText = 'position:fixed;left:10px;top:10px;max-width:600px;padding:7px 10px;background:rgba(5,10,25,0.72);font:12px/17px system-ui,sans-serif;pointer-events:none;z-index:20';
+    el.style.cssText = 'position:fixed;left:58px;top:10px;max-width:600px;padding:7px 10px;background:rgba(5,10,25,0.72);font:12px/17px system-ui,sans-serif;pointer-events:none;z-index:20';
     document.body.appendChild(el);
     this.panelEl = el;
     return el;
+  }
+
+  /**
+   * Mutation icons (owner, placeholder look): one faint icon on the left of the screen for every buff
+   * and debuff acting now (fused genes, living mutants, infected duplicates), with how many sources.
+   * Debuffs are murky green with a dashed rim, so they do not rely on colour alone.
+   */
+  private drawMutationIcons(): void {
+    this.iconsTimer -= 1;
+    if (this.iconsTimer > 0 && this.iconsEl) return;
+    this.iconsTimer = 10;
+    if (!this.iconsEl) {
+      const el = document.createElement('div');
+      el.style.cssText = 'position:fixed;left:10px;top:10px;display:flex;flex-direction:column;gap:5px;opacity:0.55;pointer-events:none;z-index:20';
+      document.body.appendChild(el);
+      this.iconsEl = el;
+    }
+    const counts = new Map<string, { stat: MutationStat; toxic: boolean; n: number }>();
+    const add = (m: Mutation, n: number): void => {
+      for (const stat of Object.keys(m.effects) as MutationStat[]) {
+        const key = stat + (m.toxic ? '!' : '');
+        const have = counts.get(key);
+        if (have) have.n += n;
+        else counts.set(key, { stat, toxic: m.toxic, n });
+      }
+    };
+    for (const g of this.sim.genes) add(g.mutation, 1);
+    for (const c of this.sim.cells) if (!c.isMain && c.state !== 'dying' && c.mutation) add(c.mutation, 1);
+    const items = [...counts.values()].sort((a, b) => Number(a.toxic) - Number(b.toxic) || a.stat.localeCompare(b.stat));
+    this.iconsEl.innerHTML = items
+      .map((i) => {
+        const rim = i.toxic ? 'border:2px dashed rgb(150,170,80);background:rgba(60,70,30,0.85);color:rgb(200,220,120)' : 'border:2px solid rgb(220,240,255);background:rgba(20,40,80,0.8);color:#f4fbff';
+        return `<div title="${i.stat}" style="position:relative;width:34px;height:34px;border-radius:50%;${rim};display:flex;align-items:center;justify-content:center;font:18px/1 system-ui,sans-serif">${ICONS[i.stat] ?? '?'}<span style="position:absolute;right:-6px;bottom:-4px;font:bold 10px system-ui,sans-serif;color:#fff">${i.n}</span></div>`;
+      })
+      .join('');
+    this.iconsEl.style.display = 'flex';
   }
 
   /** Living mutant duplicates, grouped by mutation (shown before any reorganize too). */
@@ -604,6 +681,31 @@ export class OriginStage implements PlayableStage {
         this.splash(event.x, event.y, 9, 190, 2.6, this.cells.design('player').body);
         this.shake = Math.max(this.shake, 0.4);
         a.playTone({ freq: 260, endFreq: 110, duration: 0.3, gain: 0.16, type: 'sawtooth' });
+        break;
+      }
+      case 'antidoteBurst': {
+        this.splash(event.x, event.y, 20, 300, 3, [255, 240, 170]);
+        this.addRing(event.x, event.y, 0.8, 20 * scale, 200 * scale, 0.8, 3 * scale, '255,240,170');
+        a.playTone({ freq: 520, endFreq: 260, duration: 0.4, gain: 0.08 });
+        break;
+      }
+      case 'antidote': {
+        this.flash = Math.max(this.flash, 0.6);
+        this.addRing(event.x, event.y, 1.2, 20 * scale, 600 * scale, 0.9, 4 * scale, '255,245,200');
+        a.playTone({ freq: 520, endFreq: 1040, duration: 0.6, gain: 0.08 });
+        break;
+      }
+      case 'bossSpawn': {
+        this.shake = 1;
+        a.playTone({ freq: 70, endFreq: 40, duration: 1.4, gain: 0.25, type: 'sawtooth' });
+        break;
+      }
+      case 'bossKill': {
+        if (this.visible(event.x, event.y, 400)) a.playTone({ freq: 90, endFreq: 60, duration: 0.2, gain: 0.06 });
+        break;
+      }
+      case 'minion': {
+        if (this.visible(event.x, event.y, 200)) a.playTone({ freq: 140, endFreq: 220, duration: 0.2, gain: 0.06 });
         break;
       }
       case 'hurt': {
@@ -754,7 +856,11 @@ export class OriginStage implements PlayableStage {
   private onKey(e: KeyboardEvent): void {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key.toLowerCase() === 'y' && !e.repeat) {
-      this.showMutations = !this.showMutations; // works in the ORIGIN edition too
+      this.mutationView = (this.mutationView + 1) % 3; // works in the ORIGIN edition too
+      return;
+    }
+    if (e.key.toLowerCase() === 'b' && !e.repeat) {
+      this.sim.skipToBoss(); // testing: jump to the boss (works in the ORIGIN edition too)
       return;
     }
     if (!this.devKeys && e.key.toLowerCase() !== 'r') return;

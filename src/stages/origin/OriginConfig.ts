@@ -162,6 +162,37 @@ export interface OriginConfig {
   hunterSight: number;
   /** A hunter that has eaten this many cells divides in two (up to hunterCap hunters in total). */
   hunterDivideAfter: number;
+  /** Duplicates are drawn and sized at this fraction of a cell (owner: smaller than you, so you stand out). */
+  duplicateScale: number;
+  /**
+   * Antidote carriers (owner, round 5): this share of carriers. Killing one bursts it into
+   * antidoteShards hostile small cells (antidoteShardSize x the main cell) that chase your cells;
+   * eating them all cures every toxic duplicate and removes one copy of a permanent toxic gene.
+   */
+  antidoteChance: number;
+  antidoteShards: number;
+  antidoteShardSize: number;
+  antidoteShardSpeed: number;
+  /**
+   * The boss (owner, round 5): appears once bossPoints are banked. Very large (bossSize x the base
+   * enemy size), hunts the main cell at bossSpeed, kills everything it touches (+bossHpPerKill hp,
+   * grows bossGrowPerKill up to bossMaxGrowth). Once it reaches you it orbits at bossOrbitGap
+   * from your edge and buds minions (bossMinionSize x your size) every bossMinionInterval s,
+   * up to bossMinionMax, which chase and hurt you.
+   */
+  bossPoints: number;
+  bossSize: number;
+  bossSpeed: number;
+  bossHp: number;
+  bossHpPerKill: number;
+  bossGrowPerKill: number;
+  bossMaxGrowth: number;
+  bossOrbitGap: number;
+  bossOrbitSpeed: number;
+  bossMinionInterval: number;
+  bossMinionMax: number;
+  bossMinionSize: number;
+  bossMinionSpeed: number;
   /**
    * Two kinds of hunter (owner, 2026-12-02), same look: chasers are small, chase, and divide very
    * rarely; breeders are large and very slow but divide much more often. breederChance of hunters are
@@ -380,6 +411,24 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   hunterChaseSpeed: 310, // was 360
   hunterSight: 420,
   hunterDivideAfter: 2, // breeders
+  duplicateScale: 0.75,
+  antidoteChance: 0.2,
+  antidoteShards: 5,
+  antidoteShardSize: 0.8,
+  antidoteShardSpeed: 300,
+  bossPoints: 5000,
+  bossSize: 9,
+  bossSpeed: 230,
+  bossHp: 100,
+  bossHpPerKill: 1,
+  bossGrowPerKill: 0.01,
+  bossMaxGrowth: 1.5,
+  bossOrbitGap: 260,
+  bossOrbitSpeed: 160,
+  bossMinionInterval: 2.5,
+  bossMinionMax: 10,
+  bossMinionSize: 1,
+  bossMinionSpeed: 330,
   breederChance: 0.35,
   breederSizeMul: 1.6,
   breederSpeedMul: 0.4,

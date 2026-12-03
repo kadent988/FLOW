@@ -677,10 +677,12 @@ export function paintedTrap(ctx: CanvasRenderingContext2D, trap: { id: number; x
  * A carrier: a large cell of its mutation's species (its own procedural design, complex inside) in a
  * shell of slate armour plates. Plates break away as its health drops; it shudders while being fed on.
  */
-export function paintedCarrier(ctx: CanvasRenderingContext2D, e: EnemyLike & { hp: number; maxHp: number; attackers: number }, time: number, scale: number, d: CellDesign): void {
+export function paintedCarrier(ctx: CanvasRenderingContext2D, e: EnemyLike & { hp: number; maxHp: number; attackers: number; antidote?: boolean }, time: number, scale: number, d: CellDesign): void {
   if (e.alpha <= 0.01) return;
-  const r = e.radius * (1 + 0.05 * e.pulse);
   const health = e.maxHp > 0 ? Math.max(0, e.hp / e.maxHp) : 1;
+  // Its health shows (owner): it shrinks to 65% and greys out as it is worn down, and a bright band
+  // round it shortens with the health left.
+  const r = e.radius * (0.65 + 0.35 * health) * (1 + 0.05 * e.pulse);
   const t = time * 0.3 + e.id * 1.7;
   const shake = e.attackers > 0 ? 0.035 * Math.sin(time * 28) : 0;
   ctx.save();
@@ -700,14 +702,31 @@ export function paintedCarrier(ctx: CanvasRenderingContext2D, e: EnemyLike & { h
       const a = a0 + ((a1 - a0) * k) / 4;
       pts.push({ x: e.x + Math.cos(a) * r * 0.85, y: e.y + Math.sin(a) * r * 0.85 });
     }
-    fill(ctx, pts, mix(mix(P('slate'), P('ink'), 0.35), d.skin, 0.15));
+    fill(ctx, pts, e.antidote ? mix(P('lemon'), P('white'), 0.45) : mix(mix(P('slate'), P('ink'), 0.35), d.skin, 0.15));
     const mid = (a0 + a1) / 2;
     fill(ctx, blob(e.x + Math.cos(mid) * r * 1.1, e.y + Math.sin(mid) * r * 1.1, r * 0.06, r * 0.045, e.id + i, 0.2, 6, mid), mix(P('slate'), P('white'), 0.35), 0.8);
   }
   ctx.restore();
   // The body: its species' own cell, fully complex inside, slow.
   const look: CellLook = { level: 3, time: time * 0.6, scale, heading: Math.atan2(e.vy, e.vx), stretch: 0, readyPulse: 0 };
-  paintedCell(ctx, { id: e.id, x: e.x, y: e.y, vx: e.vx, vy: e.vy, radius: r, alpha: e.alpha, hunger: 0, isMain: true }, look, d);
+  // Worn down, it fades toward grey (hunger is how painted cells pale).
+  paintedCell(ctx, { id: e.id, x: e.x, y: e.y, vx: e.vx, vy: e.vy, radius: r, alpha: e.alpha, hunger: 0.9 * (1 - health), isMain: false }, look, d);
+  if (health < 1) {
+    ctx.save();
+    ctx.globalAlpha = e.alpha * 0.85;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(10,20,40,0.6)';
+    ctx.lineWidth = Math.max(3, r * 0.09);
+    ctx.beginPath();
+    ctx.arc(e.x, e.y, r * 1.32, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = e.antidote ? 'rgb(255,245,190)' : 'rgb(235,245,255)';
+    ctx.lineWidth = Math.max(2, r * 0.05);
+    ctx.beginPath();
+    ctx.arc(e.x, e.y, r * 1.32, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * health);
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 /**

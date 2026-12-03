@@ -74,7 +74,7 @@ export const DEFAULT_RANGES: MutationRanges = {
     cleanse: [1 / 25, 1 / 10],
     slow: [0.15, 0.35],
     growth: [0.05, 0.12],
-    purify: [1 / 90, 1 / 45],
+    purify: [1 / 40, 1 / 20], // was [1/90, 1/45]; owner: shorter cooldown
   },
   toxic: {
     speed: [-0.15, -0.05],
@@ -112,7 +112,7 @@ export const EFFECT_LIMITS: Record<MutationStat, [number, number]> = {
   cleanse: [0, 0.2],
   slow: [0, 0.5],
   growth: [0, 0.25],
-  purify: [0, 1 / 30],
+  purify: [0, 1 / 15],
   frailty: [0, 0.3],
   contagion: [0, 3],
   attraction: [0, 0.6],

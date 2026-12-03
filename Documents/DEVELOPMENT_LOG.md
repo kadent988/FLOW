@@ -1037,3 +1037,49 @@ The saved camera and handling settings already matched the code defaults. The ex
 **Not tested:**
 - Whether the lag the owner saw is fully gone on their machine.
 - Rendering cost is likely now the larger part.
+
+## 43. ORIGIN: antidote carriers, boss, smaller duplicates, carrier health look, mutation icons (2026-12-02)
+
+**Owner requests (confirmed):**
+- Shorter purify cooldown.
+- An antidote mutant that, when killed, splits into hostile smaller cells. Killing them all removes all toxic duplicates and one permanent toxic debuff.
+- Duplicates smaller than you.
+- Carrier health visibly going down.
+- A boss at 5000 points that hunts you, kills everything in its way (gaining small health), then orbits you and duplicates; the duplicates attack you.
+- A key to skip to the boss.
+- An icon for every buff and debuff on the left, transparent. Y cycles: nothing → icons → icons + panel.
+
+**Implemented (numbers and looks are proposals):**
+- **Purify:** 1/40–1/20 a second (was 1/90–1/45), cap 1/15.
+- **Antidote carriers:**
+  - 20% of carriers (`antidoteChance`), with pale gold plates and a fixed species look.
+  - Killed, one bursts into 5 shards at 0.8× your size. They chase your nearest cell, hurt the main cell on touch, eat small duplicates, and never divide.
+  - Eating all of them cures every toxic duplicate and removes one copy of a fused toxic gene.
+  - A shard the boss kills loses the cure.
+  - An antidote kill gives no mutant.
+- **Smaller duplicates:** `duplicateScale` 0.75. This is a real size change, not just drawing, so duplicates also eat and get eaten as smaller cells.
+- **Carrier health:**
+  - The body shrinks to 65% and fades grey as it's worn down, and plates break off.
+  - A bright band around it shortens with the health left.
+- **Boss (`bossPoints` 5000):**
+  - Size 9× the base enemy size, at the largest stage.
+  - Hunts the main cell at 230.
+  - Kills every enemy and duplicate it touches (not its minions) for +1 hp each, growing 1% each, up to 1.5×. Touching the main cell hurts like a hunter.
+  - Within reach it orbits 260 units from your edge. If you get far away (2.2× the orbit distance), it hunts again.
+  - While orbiting it buds a minion every 2.5 s, up to 10. Minions are your size, chase the main cell, hurt on touch, eat duplicates, and never divide.
+  - It appears once per run. It has hp (100+) but **nothing can damage it yet**.
+- **B** spawns the boss now and banks up to 5000 (works in the ORIGIN edition too).
+- **Icons:**
+  - An HTML column on the left at 55% opacity: one placeholder symbol per active effect (fused genes, living mutants, infected), with a count of sources.
+  - Debuffs are murky with a dashed rim, so they don't rely on colour alone. Hovering is not possible (pointer lock), so the stat name is only a tooltip.
+
+**Tested:**
+- `npm test`: 240 pass, with 3 new tests (antidote burst and cure, boss spawn/kill/orbit/minions, smaller duplicates).
+- The browser pane showed icons, the antidote carrier with its health band, and the boss. It found the player, orbited, and budded 5 minions in 8 s.
+
+**Not tested:**
+- Feel, difficulty or how the boss looks in play.
+
+**Open questions:**
+- Can the boss be beaten, and how?
+- What happens after it?

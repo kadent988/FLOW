@@ -9,7 +9,7 @@ const MAIN = { x: 500, y: 500, vx: 0, vy: 0, speedNorm: 0, heading: 0 };
  * No nutrients spawn on their own, so tests place them by hand. Reorganizing never happens by itself,
  * and wanderers walk dead straight (wanderTurn 0) unless a test says otherwise.
  */
-const QUIET = { nutrientDensity: 0, nutrientsPerLevel: 0, autoFirstFuse: false, autoFuseDelay: 1e9, wanderTurn: 0, enemyStartLevel: 99, hunterStartLevel: 99, duplicateSizeVariety: 0 };
+const QUIET = { nutrientDensity: 0, nutrientsPerLevel: 0, autoFirstFuse: false, autoFuseDelay: 1e9, wanderTurn: 0, duplicateScale: 1, antidoteChance: 0, enemyStartLevel: 99, hunterStartLevel: 99, duplicateSizeVariety: 0 };
 
 function makeSim(config = {}, seed = 1) {
   const s = new OriginSim(1000, 1000, seed, { ...QUIET, ...config });
@@ -1594,4 +1594,60 @@ test('mutations: growth makes newborn duplicates bigger; erosion wears away a pe
   for (let i = 0; i < 60 * 200 && s.genes.length > 0; i++) s.step(1 / 60, MAIN);
   assert.equal(s.genes.length, 0, 'both copies worn away');
   assert.equal(s.unlocked.length, 0);
+});
+
+test('antidote: killing one bursts into shards; eating them all cures toxic duplicates and removes a toxic gene copy', () => {
+  const s = mutationSim(3, { antidoteShards: 3 });
+  const sick = extras(s)[0];
+  s.infect(sick);
+  assert.ok(sick.mutation.toxic);
+  const bad = { seed: 9, toxic: true, effects: { hunger: 0.1 } };
+  s.genes = [{ mutation: bad, count: 1 }];
+  const car = s.spawnCarrier(3000, 3000, 40);
+  car.antidote = true;
+  car.hp = 0.0001;
+  for (const p of extras(s).slice(1)) { p.x = car.x + car.radius; p.y = car.y; }
+  s['carrierContacts'](car, s.cells, 1 / 60);
+  assert.ok(car.dying);
+  const shards = s.enemies.filter((e) => e.shardGroup > 0);
+  assert.equal(shards.length, 3, 'three hostile shards');
+  assert.ok(extras(s).every((c) => c.mutation === null || c.mutation.toxic), 'no mutant from an antidote');
+  for (const sh of shards) {
+    sh.x = s.main.x;
+    sh.y = s.main.y;
+    s['enemyContacts'](sh, [s.main], 1 / 60);
+  }
+  assert.ok(shards.every((e) => e.dying), 'the main cell ate them');
+  assert.ok(!sick.mutation?.toxic, 'cured');
+  assert.equal(s.genes.length, 0, 'toxic gene copy removed');
+  assert.ok(s.drainEvents().some((e) => e.type === 'antidote'));
+});
+
+test('boss: appears at bossPoints, kills what it touches, orbits the player and buds minions', () => {
+  const s = makeSim({ bossMinionInterval: 0.5 });
+  s.banked = 4999;
+  s.step(1 / 60, MAIN);
+  assert.equal(s.boss, null);
+  s.skipToBoss();
+  const b = s.boss;
+  assert.ok(b && b.kind === 'boss' && s.banked >= 5000);
+  assert.ok(b.radius > s.main.radius * 3, 'very large');
+  const prey = s.spawnEnemy('prey', b.x, b.y, 10);
+  const hp = b.hp;
+  s['bossContacts'](b, []);
+  assert.ok(prey.dying && b.hp > hp, 'kills and gains health');
+  for (let i = 0; i < 60 * 40 && !b.orbiting; i++) s.step(1 / 60, { ...MAIN, x: s.main.x, y: s.main.y });
+  assert.ok(b.orbiting, 'found the player');
+  run(s, 3, { ...MAIN, x: s.main.x, y: s.main.y });
+  assert.ok(s.enemies.some((e) => e.minion), 'minions budded');
+});
+
+test('duplicates are smaller than the main cell by default', () => {
+  const s = new OriginSim(1000, 1000, 1, { duplicateSizeVariety: 0, enemyStartLevel: 99, hunterStartLevel: 99 });
+  s.resize(1000, 1000, 1);
+  s.step(1 / 60, MAIN);
+  const d = s.spawnExtra(520, 500);
+  s.main.growth = d.growth;
+  run(s, 3);
+  assert.ok(d.radius < s.main.radius * 0.85, `${d.radius} vs ${s.main.radius}`);
 });
