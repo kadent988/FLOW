@@ -1372,3 +1372,10 @@ The saved camera and handling settings already matched the code defaults. The ex
 **Proposals (flagged):** every number above; the Voronoi layout; the tint colours; streaks as the only current visual; currents push the main cell (the roadmap's assumption); currents leave following duplicates alone.
 **Open:** zone size and how common each kind is (roadmap open question); whether light zones should feel calmer in sound too (music comes in 0.8).
 
+### 61. ORIGIN 0.4: stronger currents that sweep duplicates away (2026-12-03)
+
+**Owner (first look):** "pretty good"; currents should be more powerful (they barely moved the main cell) and should definitely push your duplicates away. Then carry on to the next milestone.
+**Changed:** `currentSpeed` 320 (was 150), streams a little wider (`currentWidth` 0.09), the main cell gets the full current (`currentPushMain` 1). Duplicates in formation are pushed 1.4x (`currentPushFollow`), and in a strong current each may be swept loose to wander (`currentSweepRate` 0.5 per second at full strength). A swept duplicate is like a lured one: food does not bring it back, the main cell coming close or a gather click does. While you hold a ready group (and while it fuses) the current only nudges it and sweeps nobody away.
+**Tested:** `npm test` 277 pass (new: a current sweeps duplicates away, but not during a hold). Headless Chrome: with the pointer still, the main cell drifted about 640 units in 3 s on a strong stream and 2 of 8 duplicates were swept off; no page errors.
+**Not tested:** feel. All numbers are proposals; the sweep itself is a proposal for "push your duplicates away".
+

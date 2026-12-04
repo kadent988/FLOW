@@ -147,6 +147,9 @@ export interface OriginConfig {
   /** How much of a current's speed reaches the main cell (0..1), and enemies, food and wandering duplicates. */
   currentPushMain: number;
   currentPushOthers: number;
+  /** Duplicates in formation are pushed harder (they are small), and a strong current may sweep one loose to wander (chance per second at full strength). */
+  currentPushFollow: number;
+  currentSweepRate: number;
   /** The main cell counts as still below this speed (screen units/s), after this many seconds. */
   idleSpeed: number;
   idleDelay: number;
@@ -471,12 +474,14 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   zoneToxic: { light: 0, dark: 0.15, toxic: 2 },
   zoneSpawnTries: 3,
   currentsOn: true,
-  currentSpeed: 150,
-  currentWidth: 0.07,
+  currentSpeed: 320, // was 150; owner 2026-12-03: currents should be more powerful
+  currentWidth: 0.09,
   currentScale: 1800,
   currentShare: 0.55,
-  currentPushMain: 0.8,
+  currentPushMain: 1,
   currentPushOthers: 1,
+  currentPushFollow: 1.4, // owner: currents should definitely push your duplicates away
+  currentSweepRate: 0.5,
   idleSpeed: 40,
   idleDelay: 0.6,
   idleForageRange: 320,

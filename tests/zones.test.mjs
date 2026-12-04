@@ -172,3 +172,32 @@ test('with zones and currents off, nothing changes from the old rules', () => {
   assert.equal(s.zoneMul(0, 0, W.zonePrey), 1);
   assert.equal(s.currentAt(0, 0).strength, 0);
 });
+
+test('a strong current pushes duplicates out of formation and sweeps some away, but not during a hold', () => {
+  let at = null;
+  for (let i = 0; i < 20000 && !at; i++) {
+    const p = { x: 5000 + i * 3, y: -2000 };
+    if (currentAt(p.x, p.y, 1, W).strength > 0.95 && currentAt(p.x + 60, p.y, 1, W).strength > 0.8) at = p;
+  }
+  assert.ok(at);
+  const quiet = { nutrientDensity: 0, nutrientsPerLevel: 0, enemyStartLevel: 99, hunterStartLevel: 99, idleForageRange: 0, hungerRates: [0], duplicateSizeVariety: 0 };
+  const main = { x: at.x, y: at.y, ...STILL };
+  const s = simAt(at, quiet);
+  const cells = Array.from({ length: 6 }, (_, i) => s.spawnExtra(at.x + 30 * Math.cos(i), at.y + 30 * Math.sin(i)));
+  cells.forEach((c) => (c.graceTime = 0));
+  for (let i = 0; i < 60 * 6; i++) s.step(1 / 60, main);
+  const swept = cells.filter((c) => c.state === 'forage').length;
+  assert.ok(swept >= 2, `swept away: ${swept} of 6`);
+
+  // Holding: the group is being pulled in, so the current does not tear it apart.
+  const h = simAt(at, quiet);
+  const group = Array.from({ length: 6 }, (_, i) => h.spawnExtra(at.x + 30 * Math.cos(i), at.y + 30 * Math.sin(i)));
+  group.forEach((c) => (c.graceTime = 0));
+  h.extraEaten = h.reorganizeNeed;
+  h.holding = true;
+  h.step(1 / 60, main);
+  assert.ok(h.groupReady);
+  const inFormation = group.filter((c) => c.state === 'follow');
+  for (let i = 0; i < 30; i++) h.step(1 / 60, main);
+  assert.ok(inFormation.length >= 4 && inFormation.every((c) => c.state === 'follow'));
+});

@@ -122,7 +122,7 @@ export class Cell {
   cure = 0;
   /** Seconds left frozen in place (toxic freeze debuff). */
   frozen = 0;
-  /** Wandering because a trap lured it (being fed does not bring it back; the main cell coming close can). */
+  /** Wandering because a trap lured it or a current swept it away (being fed does not bring it back; the main cell coming close or a gather click can). */
   lured = false;
 
   constructor(
@@ -2157,11 +2157,22 @@ export class OriginSim {
       e.x += cur.vx * k;
       e.y += cur.vy * k;
     }
+    // Duplicates (owner 2026-12-03): pushed out of formation, and a strong current may sweep one away
+    // to wander (a click gathers them back). Not while a hold is pulling the group in.
+    const pulling = this.charge > 0 || (this.holding && this.groupReady) || this.phase !== 'playing';
     for (const cell of this.cells) {
-      if (cell.isMain || cell.state !== 'forage') continue;
+      if (cell.isMain || cell.state === 'dying') continue;
       const cur = this.currentAt(cell.x, cell.y);
-      cell.x += cur.vx * k;
-      cell.y += cur.vy * k;
+      if (cur.strength <= 0) continue;
+      const push = cell.state === 'follow' ? (pulling ? 0.3 : c.currentPushFollow) : 1;
+      cell.x += cur.vx * k * push;
+      cell.y += cur.vy * k * push;
+      if (cell.state === 'follow' && !pulling && cell.graceTime <= 0 && this.rng() < cur.strength * c.currentSweepRate * dt) {
+        this.startWandering(cell);
+        cell.lured = true; // being fed does not bring it back; a click or coming close does
+        cell.wanderAngle = Math.atan2(cur.vy, cur.vx);
+        this.fetching.delete(cell);
+      }
     }
   }
 

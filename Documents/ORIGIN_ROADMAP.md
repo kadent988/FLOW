@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 1.8** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 1.9** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -69,7 +69,7 @@ This is the plan for the next round of ORIGIN work. Each milestone is a separate
 
 ## 3. Zones and currents (ORIGIN 0.4)
 
-**Status:** built on branch `origin-0.4-zones` (log entry 60); not yet playtested. As built (proposals): zones about 4000 units wide (odds light 0.3, dark 0.45, toxic 0.25), start in a light zone; currents push the main cell at 80% of their speed; zones tint the background until the GPU look in milestone 6.
+**Status:** built on branch `origin-0.4-zones` (log entry 60); not yet playtested. As built (proposals): zones about 4000 units wide (odds light 0.3, dark 0.45, toxic 0.25), start in a light zone; currents are strong (320 units/s), push the main cell fully, and push duplicates out of formation, sometimes sweeping them away to wander (owner: more powerful, push duplicates away; log entry 61); zones tint the background until the GPU look in milestone 6.
 
 **Decided:** the world has three kinds of zone, each with its own background.
 
@@ -190,6 +190,8 @@ Then: microscope glass, depth of field by layer, subtle ink plumes, and looks fo
 - Fossil echoes of lost cells drifting in the background; faint fish shadows late in the stage, foreshadowing HUNT.
 
 ## Changelog
+
+- **1.9** (2026-12-03): owner first look at 0.4: currents made stronger; they push duplicates away and can sweep them off. Owner moved on to milestone 4.
 
 - **1.8** (2026-12-03): milestone 3 (zones and currents) built; open questions answered with proposals to playtest.
 
