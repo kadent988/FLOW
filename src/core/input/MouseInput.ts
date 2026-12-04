@@ -6,6 +6,9 @@
  * playing"): with `lockPointer` on, a click inside the game captures the mouse (the browser's pointer
  * lock). The cursor can then no longer leave the window: the game keeps its own pointer, moved by
  * the mouse and held inside the window's edges. Esc releases it (the browser shows how).
+ *
+ * Leash (log entry 111): a stage may keep the captured pointer within reach of the player (`leash`). It can
+ * then never wander off to a far edge of the screen, so turning round answers at once.
  */
 export class MouseInput {
   x: number;
@@ -16,7 +19,7 @@ export class MouseInput {
   buttons = 0;
   /** Capture the mouse on a click inside the game, so the cursor cannot leave the window. */
   lockPointer = false;
-  /** Mouse speed setting (log entry 105): how far the game's pointer moves per mouse movement while captured. */
+  /** Mouse sensitivity setting (log entry 105): how far the game's pointer moves per mouse movement while captured. */
   sensitivity = 1;
   private clickHandlers: Array<(button: number) => void> = [];
 
@@ -27,8 +30,10 @@ export class MouseInput {
     window.addEventListener('pointermove', (e) => {
       if (this.locked) {
         // Locked: the mouse reports only how far it moved; keep the game's pointer inside the window.
-        this.x = Math.min(window.innerWidth - 1, Math.max(0, this.x + e.movementX * this.sensitivity));
-        this.y = Math.min(window.innerHeight - 1, Math.max(0, this.y + e.movementY * this.sensitivity));
+        this.x += e.movementX * this.sensitivity;
+        this.y += e.movementY * this.sensitivity;
+        if (this.leashed) this.pullIn();
+        else this.keepInside();
       } else {
         this.x = e.clientX;
         this.y = e.clientY;
@@ -42,14 +47,10 @@ export class MouseInput {
       }
       this.buttons = e.buttons;
     });
-    canvas.addEventListener('pointerdown', () => {
-      if (!this.lockPointer || this.locked || !canvas.requestPointerLock) return;
-      try {
-        const p = canvas.requestPointerLock() as unknown as Promise<void> | undefined;
-        p?.catch?.(() => {}); // refused (for example straight after Esc): just play unlocked
-      } catch {
-        // not supported here
-      }
+    canvas.addEventListener('pointerdown', () => this.capture());
+    document.addEventListener('pointerlockchange', () => {
+      this.leashed = null;
+      this.keepInside();
     });
     window.addEventListener('pointerup', (e) => {
       this.buttons = e.buttons;
@@ -60,6 +61,49 @@ export class MouseInput {
     });
     // Right-click will become a game button later, so suppress the browser menu on the canvas.
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  private leashed: { x: number; y: number; reach: number } | null = null;
+
+  /**
+   * Capture the mouse if the game wants it (call it from a click or key press). Straight after Esc the
+   * browser refuses for a moment: then `again` tries once more, if still wanted.
+   */
+  capture(again: (() => boolean) | null = null): void {
+    if (!this.lockPointer || this.locked || !this.canvas.requestPointerLock) return;
+    const refused = (): void => {
+      if (again) setTimeout(() => again() && this.capture(), 1400);
+      // Otherwise just play unlocked; the next click captures it.
+    };
+    try {
+      const p = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined;
+      p?.catch?.(refused);
+    } catch {
+      // not supported here
+    }
+  }
+
+  /** While captured: keep the pointer within `reach` of (x, y) on screen (it may then leave the window's edges). */
+  leash(x: number, y: number, reach: number): void {
+    if (!this.locked) return;
+    this.leashed = { x, y, reach };
+    this.pullIn();
+  }
+
+  private pullIn(): void {
+    const l = this.leashed;
+    if (!l) return;
+    const dx = this.x - l.x;
+    const dy = this.y - l.y;
+    const d = Math.hypot(dx, dy);
+    if (d <= l.reach) return;
+    this.x = l.x + (dx / d) * l.reach;
+    this.y = l.y + (dy / d) * l.reach;
+  }
+
+  private keepInside(): void {
+    this.x = Math.min(window.innerWidth - 1, Math.max(0, this.x));
+    this.y = Math.min(window.innerHeight - 1, Math.max(0, this.y));
   }
 
   /** True while the mouse is captured by the game. */

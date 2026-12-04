@@ -71,6 +71,7 @@ function start(): void {
     fade = { image: snapshot(), t: 0, seconds };
     menu.hide();
     clock.reset();
+    input.capture(() => !menu.open);
   };
   const menu = new Menu({
     input,

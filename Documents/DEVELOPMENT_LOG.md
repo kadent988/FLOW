@@ -2741,3 +2741,27 @@ Owner asked: "add like a glassy filter, where nothings really in focus for the w
 - Headless Chrome on the owner's graphics card at 1280x800: every layer in stills, the pop, the sign on its own and during a real hold (which then reorganized). The whole intro in real time: median frame 10 ms, 95% under 15 ms, longest 25 ms. No page errors. The hold step was reached by jumping there, not by playing the opening through.
 
 **Not tested:** how the rush and the glass feel in motion, whether 9 s is the right length, full-screen frame rate on the owner's monitor, and slower graphics cards.
+
+### 111. Movement update, restart fix, mouse sensitivity (2026-12-04, branch `movement`, off `origin-mutation-looks`)
+
+Owner asked: restarting during the intro spawned nothing, "restart should always just put you into a game right after the intro"; "a big movement update... less clunky... polished, smooth, and adaptive"; a mouse sensitivity setting.
+
+**Restart:** the intro keeps the world calm (nothing spawns) and Restart threw the intro away without ending that. It now always starts the open game, also from inside the zoom or the opening. The cell also starts at rest.
+
+**Movement** (the owner asked for this change to the shared handling; numbers are proposals, earlier owner-tuned values in brackets):
+- `HandlingModel` reworked, same inputs, outputs and sliders, so every stage and the menu cursor get it. The hard limits (speed cap, acceleration cap, turn limit) became soft ones, light and heavy blend instead of switching, the pointer moves through a frame instead of jumping, and the flow takes 25% of the pointer's own motion along. A reversal brakes straight through instead of swinging round.
+- Defaults: acceleration 18000 (10000), ease distance 90 (75), drag 0 (0.8). Top speed 1060, turn rate 32, precision 0.6 and heavy range 500 are unchanged. Saved developer sliders start afresh (`flow.handling.v2`, `flow.camera.v3`).
+- The response time is a fixed share of the approach time, so the old known limitation (ringing round the pointer at extreme sliders) is gone in the settings tested.
+- Camera (`core/camera/FollowCamera.ts`, ORIGIN and HUNT): still rests near the middle, then is drawn along smoothly in every direction alike, with a little mass. Catch-up 5 (8).
+- Pointer leash (ORIGIN, mouse captured): the pointer stays within 340 units of your cell, so turning round answers at once and full speed is possible in every direction. The divide/reorganize camera kick no longer tugs at the steering.
+- Duplicates in formation take along 55% of your velocity (`followCarry`).
+
+**Mouse sensitivity:** the old "Mouse speed" setting, renamed and widened to 0.2–3×. It only works while the mouse is captured, and that only happened on the first click inside the game; now Play, Continue and Restart capture it at once (with one retry, since browsers refuse just after Esc).
+
+**Tested:**
+- `npm test` 415 pass. Two handling tests were loosened on purpose (weight no longer switches in one frame; a first frame may reach half of top speed instead of a fifth). New: no ringing at 32 extreme slider combinations, a flick without jolts, the camera, the leash and sensitivity.
+- Model, old against new, scripted hand flicks of 20–600 units: same time to get there (0.09–0.55 s; old 0.10–0.56), full speed the other way after a flip 0.17 s (0.25). Largest camera jolt on a reversal about a sixth of the old one. Trails a little more when the pointer circles faster than top speed (54 units, was 38).
+- Simple bot, 6 seeds of 10 minutes: 25 duplicates lost per 10 min (old 26), 3.2 reorganizations (2.7), group a third closer at speed.
+- Headless Chrome: restart from the zoom and from the opening both fill the world; settings screen; steering with a simulated captured mouse; median frame 10 ms.
+
+**Not tested:** how it feels in the hand (the whole point), HUNT played with the new handling and camera.

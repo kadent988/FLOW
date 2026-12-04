@@ -161,6 +161,7 @@ function start(): void {
     input.lockPointer = id !== 'lab';
     logNext = id === 'origin';
     switchTo(id);
+    input.capture(() => !menu.open);
   };
   const menu = new Menu({
     input,
@@ -206,6 +207,7 @@ function start(): void {
     fade = { image: snapshot(), t: 0, seconds: 0.45 };
     menu.hide();
     clock.reset();
+    input.capture(() => !menu.open); // at once, so the sensitivity setting counts from the first moment
   };
   if (title) menu.show();
   window.addEventListener('keydown', (e) => {

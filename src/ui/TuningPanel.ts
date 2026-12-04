@@ -5,7 +5,7 @@ import { DEFAULT_HANDLING, HANDLING_PARAM_META, type HandlingParams } from '../c
  * Values are saved in the browser so tuning survives a refresh. Toggle with H.
  */
 
-const STORAGE_KEY = 'flow.handling.v1';
+const STORAGE_KEY = 'flow.handling.v2';
 
 /** Load saved parameters, ignoring anything missing or out of range. */
 export function loadSavedParams(): HandlingParams {

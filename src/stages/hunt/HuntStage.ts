@@ -1,4 +1,5 @@
 import type { AudioManager } from '../../core/audio/AudioManager.js';
+import { FollowCamera } from '../../core/camera/FollowCamera.js';
 import { HandlingModel, type HandlingParams } from '../../core/handling/HandlingModel.js';
 import type { MouseInput } from '../../core/input/MouseInput.js';
 import { AirField, type Body } from '../origin/AirField.js';
@@ -148,6 +149,7 @@ export class HuntStage implements PlayableStage {
     'At the top step: leap out of the water and click in mid-air.',
   ];
   readonly handling: HandlingModel;
+  private readonly follow = new FollowCamera();
   readonly sim: HuntSim;
   /** Painted fish (procedural painter) or the older drawn fish; P switches, for comparison. */
   private painted = true;
@@ -655,13 +657,7 @@ export class HuntStage implements PlayableStage {
       this.camX = x;
       this.camY = y;
     } else if (this.camera.mode === 'edge') {
-      const hx = (this.width / 2 / this.zoom) * (1 - this.camera.edgeZone);
-      const hy = (this.height / 2 / this.zoom) * (1 - this.camera.edgeZone);
-      const gx = Math.abs(dx) > hx ? x - Math.sign(dx) * hx : this.camX;
-      const gy = Math.abs(dy) > hy ? y - Math.sign(dy) * hy : this.camY;
-      const k = 1 - Math.exp(-this.camera.catchUp * dt);
-      this.camX += (gx - this.camX) * k;
-      this.camY += (gy - this.camY) * k;
+      [this.camX, this.camY] = this.follow.step(dt, this.camX, this.camY, x, y, this.width / 2 / this.zoom, this.height / 2 / this.zoom, this.camera.edgeZone, this.camera.catchUp);
     } else {
       const half = Math.min(this.width, this.height) / 2 / this.zoom;
       const n = Math.min(1.5, Math.hypot(dx, dy) / (half * 0.7));

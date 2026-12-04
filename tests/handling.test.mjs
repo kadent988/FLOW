@@ -2,6 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HandlingModel, DEFAULT_HANDLING } from '../dist/core/handling/HandlingModel.js';
+import { FollowCamera } from '../dist/core/camera/FollowCamera.js';
+import { MouseInput } from '../dist/core/input/MouseInput.js';
 
 /** Run the model for `seconds` at a fixed frame rate toward a fixed or scripted target. */
 function run(model, seconds, fps, target) {
@@ -37,7 +39,7 @@ test('does not react instantly: velocity builds up gradually', () => {
   m.update(1 / 60, 2000, 0);
   const maxV = DEFAULT_HANDLING.maxSpeed * m.scale;
   assert.ok(m.state.speed > 0, 'starts moving');
-  assert.ok(m.state.speed < maxV * 0.2, 'but not at full speed after one frame');
+  assert.ok(m.state.speed < maxV * 0.5, 'but not at full speed after one frame');
 });
 
 test('fast motion cannot reverse direction instantly (turn limit)', () => {
@@ -143,12 +145,14 @@ test('big fast movements feel the same regardless of precision (heavy end)', () 
   assert.ok(Math.abs(a - b) / a < 0.03, `lag ${a.toFixed(0)} vs ${b.toFixed(0)} px`);
 });
 
-test('weight is heavy for a big flick, light after settling, and rises instantly', () => {
+test('weight is heavy for a big flick, light after settling, and rises quickly but smoothly', () => {
   const m = new HandlingModel(500, 500);
   m.update(1 / 60, 500, 500);
   assert.ok(m.state.weight < 0.05, 'light when idle');
   m.update(1 / 60, 1400, 500); // big flick
-  assert.ok(m.state.weight > 0.95, `heavy at once (${m.state.weight.toFixed(2)})`);
+  assert.ok(m.state.weight < 0.9, 'no sudden switch');
+  for (let i = 0; i < 5; i++) m.update(1 / 60, 1400, 500);
+  assert.ok(m.state.weight > 0.95, `heavy within a tenth of a second (${m.state.weight.toFixed(2)})`);
   for (let i = 0; i < 20; i++) m.update(1 / 60, 1400, 500);
   assert.ok(m.state.weight > 0.3, 'still partly heavy shortly after (a landing stays heavy)');
   for (let i = 0; i < 180; i++) m.update(1 / 60, 1400, 500);
@@ -197,5 +201,84 @@ test('aggressive settings do not ring around the target (at most one overshoot)'
   for (const jump of [20, 100, 300, 800]) {
     const { crossings } = overshoot(extreme, jump);
     assert.ok(crossings <= 1, `jump ${jump}: ${crossings} crossings`);
+  }
+});
+
+// --- The smooth model (log entry 111) --------------------------------------------------------
+
+test('no slider setting makes it ring or circle round a still pointer', () => {
+  const pick = { maxSpeed: [300, 3000], acceleration: [4000, 60000], arriveRadius: [40, 800], turnRate: [4, 40], precision: [0, 1] };
+  const keys = Object.keys(pick);
+  for (let mask = 0; mask < 1 << keys.length; mask++) {
+    const params = Object.fromEntries(keys.map((k, i) => [k, pick[k][(mask >> i) & 1]]));
+    const m = new HandlingModel(0, 0, params);
+    run(m, 0.4, 60, { x: 0, y: 900 });
+    run(m, 12, 60, { x: 500, y: 0 });
+    assert.ok(Math.hypot(m.state.x - 500, m.state.y) < 12, JSON.stringify(params) + ' ends at ' + m.state.x.toFixed(0) + ',' + m.state.y.toFixed(0));
+  }
+});
+
+test('a hand flick moves it without a jolt: its push builds up over several frames', () => {
+  const m = new HandlingModel(0, 0);
+  const ease = (u) => (u >= 1 ? 1 : u * u * u * (10 - 15 * u + 6 * u * u));
+  let before = 0;
+  let biggest = 0;
+  let last = 0;
+  for (let i = 1; i <= 100; i++) {
+    m.update(1 / 100, 400 * ease(i / 14), 0);
+    const push = (m.state.vx - last) * 100;
+    biggest = Math.max(biggest, Math.abs(push - before));
+    before = push;
+    last = m.state.vx;
+  }
+  assert.ok(biggest < 16000, 'largest change of push in one frame ' + biggest.toFixed(0));
+  assert.ok(m.state.x > 396 && m.state.x < 402);
+});
+
+test('the camera rests near the middle, follows at full speed with the cell well inside the view, and never jolts', () => {
+  const cam = new FollowCamera();
+  assert.deepEqual(cam.step(1 / 60, 0, 0, 60, 40, 889, 500, 0.45, 5), [0, 0]);
+  for (const a of [0, Math.PI / 4, Math.PI / 2]) {
+    cam.reset();
+    let cx = 0, cy = 0, v = 0, jolt = 0;
+    for (let i = 1; i <= 600; i++) {
+      const x = Math.cos(a) * 1060 * (i / 100);
+      const y = Math.sin(a) * 1060 * (i / 100);
+      const [nx, ny] = cam.step(1 / 100, cx, cy, x, y, 889, 500, 0.45, 5);
+      const now = Math.hypot(nx - cx, ny - cy) * 100;
+      jolt = Math.max(jolt, Math.abs(now - v));
+      v = now;
+      cx = nx;
+      cy = ny;
+      assert.ok(Math.abs(x - cx) < 889 * 0.8 && Math.abs(y - cy) < 500 * 0.8, 'stays well inside');
+    }
+    assert.ok(Math.abs(v - 1060) < 5, 'keeps up');
+    assert.ok(jolt < 150, 'largest change of camera speed in one frame ' + jolt.toFixed(0));
+  }
+});
+
+test('the captured pointer stays on its leash, and sensitivity scales it', () => {
+  const on = {};
+  const saved = { window: globalThis.window, document: globalThis.document };
+  const canvas = { addEventListener() {} };
+  globalThis.window = { innerWidth: 1000, innerHeight: 800, addEventListener: (n, f) => (on[n] = f) };
+  globalThis.document = { pointerLockElement: canvas, addEventListener: (n, f) => (on[n] = f) };
+  try {
+    const input = new MouseInput(canvas);
+    input.sensitivity = 2;
+    on.pointermove({ movementX: 10, movementY: 0 });
+    assert.equal(input.x, 520);
+    on.pointermove({ movementX: 9000, movementY: 0 });
+    assert.equal(input.x, 999, 'without a leash the window holds it');
+    input.leash(900, 400, 300);
+    on.pointermove({ movementX: 9000, movementY: 0 });
+    assert.ok(Math.abs(input.x - 1200) < 1e-9, 'on the leash it may pass the edge, but no further than its reach');
+    on.pointermove({ movementX: -160, movementY: 0 });
+    assert.ok(input.x < 900, 'so turning round answers at once');
+    globalThis.document.pointerLockElement = null;
+    on.pointermove({ clientX: 5, clientY: 6 });
+    assert.equal(input.x, 5);
+  } finally {
+    Object.assign(globalThis, saved);
   }
 });

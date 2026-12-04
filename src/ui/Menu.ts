@@ -39,7 +39,7 @@ const SETTING_ROWS: readonly SettingRow[] = [
   { key: 'music', label: 'Music' },
   { key: 'sounds', label: 'Sounds' },
   { key: 'resolution', label: 'Resolution' },
-  { key: 'mouseSpeed', label: 'Mouse speed' },
+  { key: 'mouseSpeed', label: 'Mouse sensitivity' },
   { key: 'fullscreen', label: 'Fullscreen' },
   { key: 'back', label: 'Back' },
 ];

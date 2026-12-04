@@ -36,6 +36,7 @@ import { DEFAULT_LIQUID, type LiquidSettings } from './liquid/LiquidConfig.js';
 import type { LiquidFrame } from './liquid/LiquidLayer.js';
 import { GROUP, LiquidMotion, type LiquidBody } from './liquid/LiquidMotion.js';
 import { FORM } from './liquid/LiquidPack.js';
+import { FollowCamera } from '../../core/camera/FollowCamera.js';
 import { HoldPrompt } from './HoldPrompt.js';
 import { Microscope } from './Microscope.js';
 import { paintedCell, paintedDrop, paintedElectron, paintedEndingCell, paintedEnemy, paintedNutrient, paintedOriginBackground, backdropLayers, backdropVeil, paintedRing, paintedStreak, paintedTether, paintedWake } from './PaintedOrigin.js';
@@ -110,6 +111,8 @@ function hash2(ix: number, iy: number, k: number): number {
  * the world. Everything below is drawn in world coordinates unless noted.
  * Keys: M pointer marker, G debug text, R restart.
  */
+/** How far the captured pointer may be from your cell (screen units; full speed needs about 300). Proposal, entry 111. */
+const POINTER_LEASH = 340;
 /** Camera follow (proposals): a gentle constant drift, plus a pull that grows toward the edge. */
 /** Camera zoom: it zooms out as the main cell grows so the cell looks only a little bigger on screen. */
 const MIN_ZOOM = 0.25;
@@ -143,8 +146,8 @@ export interface CameraSettings {
   /** Steering target stays fixed in the world while the camera scrolls; it only updates when the mouse moves. */
   steeringIgnoresCamera: boolean;
 }
-export const DEFAULT_CAMERA: CameraSettings = { mode: 'edge', edgeZone: 0.45, catchUp: 8, steeringIgnoresCamera: false };
-const CAMERA_STORAGE_KEY = 'flow.camera.v2';
+export const DEFAULT_CAMERA: CameraSettings = { mode: 'edge', edgeZone: 0.45, catchUp: 5, steeringIgnoresCamera: false };
+const CAMERA_STORAGE_KEY = 'flow.camera.v3';
 
 export function loadCameraSettings(): CameraSettings {
   const out = { ...DEFAULT_CAMERA };
@@ -220,6 +223,7 @@ export class OriginStage implements PlayableStage {
   opening: Opening | null = null;
   /** The microscope zoom before the opening (entry 108); null once over or skipped. */
   microscope: Microscope | null = null;
+  private readonly follow = new FollowCamera();
   /** The opening's "hold the left button" sign (entry 110). */
   private readonly holdPrompt = new HoldPrompt();
   private openingStep = '';
@@ -405,10 +409,14 @@ export class OriginStage implements PlayableStage {
     // The pointer is a screen position; steer toward the world point under it.
     // Normally the target is the world point under the pointer. With steeringIgnoresCamera it is
     // only re-read when the mouse moves, so camera scrolling alone never changes the steering.
+    // The divide/reorganize kick is left out: a camera effect must not tug at the steering.
+    const aim = this.zoom * this.speedZoom;
+    const hand = this.handling.state;
+    this.input.leash(this.width / 2 + (hand.x - this.camX) * aim, this.height / 2 + (hand.y - this.camY) * aim, POINTER_LEASH * scale);
     const pointerMoved = this.input.x !== this.lastPointerX || this.input.y !== this.lastPointerY;
     if (pointerMoved || !this.camera.steeringIgnoresCamera) {
-      this.steerX = this.camX + (this.input.x - this.width / 2) / this.view;
-      this.steerY = this.camY + (this.input.y - this.height / 2) / this.view;
+      this.steerX = this.camX + (this.input.x - this.width / 2) / aim;
+      this.steerY = this.camY + (this.input.y - this.height / 2) / aim;
       this.lastPointerX = this.input.x;
       this.lastPointerY = this.input.y;
     }
@@ -512,14 +520,8 @@ export class OriginStage implements PlayableStage {
       this.camX = s.x;
       this.camY = s.y;
     } else if (this.camera.mode === 'edge') {
-      // Completely still until the cell is within edgeZone of the screen edge.
-      const hx = (this.width / 2 / this.zoom) * (1 - this.camera.edgeZone);
-      const hy = (this.height / 2 / this.zoom) * (1 - this.camera.edgeZone);
-      const targetX = Math.abs(dx) > hx ? s.x - Math.sign(dx) * hx : this.camX;
-      const targetY = Math.abs(dy) > hy ? s.y - Math.sign(dy) * hy : this.camY;
-      const follow = 1 - Math.exp(-this.camera.catchUp * dt);
-      this.camX += (targetX - this.camX) * follow;
-      this.camY += (targetY - this.camY) * follow;
+      // At rest while the cell is near the middle, drawn along smoothly further out.
+      [this.camX, this.camY] = this.follow.step(dt, this.camX, this.camY, s.x, s.y, this.width / 2 / this.zoom, this.height / 2 / this.zoom, this.camera.edgeZone, this.camera.catchUp);
     } else {
       const half = Math.min(this.width, this.height) / 2 / this.zoom;
       const n = Math.min(1.5, Math.hypot(dx, dy) / (half * CAMERA_EDGE_REACH));
@@ -1946,7 +1948,12 @@ export class OriginStage implements PlayableStage {
   restart(): void {
     this.microscope = null;
     const s = this.handling.state;
+    this.handling.reset(s.x, s.y);
+    this.follow.reset();
     this.sim.reset(s.x, s.y);
+    // Always the game as it is right after the intro, also when restarted in the middle of it (the intro
+    // keeps the world calm: nothing spawned; owner 2026-12-04).
+    this.sim.calm = false;
     this.resize(this.width, this.height);
     this.camX = s.x;
     this.camY = s.y;

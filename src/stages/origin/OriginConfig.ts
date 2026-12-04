@@ -55,6 +55,8 @@ export interface OriginConfig {
   // --- Group ---
   /** Spring strength pulling follower cells to their slot (1/s^2). */
   followSpring: number;
+  /** How much of your own velocity followers take along (0 = they lag far behind at speed, 1 = glued to you). */
+  followCarry: number;
   /** Maximum catch-up speed of followers (units per second). */
   followCap: number;
   /** Spacing of formation slots, in cell radii. */
@@ -601,6 +603,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   maxCells: 101, // includes the main cell: 100 duplicates at most (owner 2026-12-04; was 51, before that 21)
 
   followSpring: 70,
+  followCarry: 0.55, // entry 111 (proposal): the group flows with you instead of dragging behind
   followCap: 1800,
   slotSpacing: 2.5,
   stretchGain: 0.5,
