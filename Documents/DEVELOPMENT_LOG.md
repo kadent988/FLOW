@@ -2264,3 +2264,22 @@ The lag did not reproduce, so nothing was changed for it. Open: ask the owner wh
 - boss names;
 - what ends ORIGIN (absorbing the boss?);
 - tuning.
+
+### 91. ORIGIN 0.9: boss sizes and toxic slowness (2026-12-04)
+
+**Owner:**
+- The shadow boss should be slightly smaller, the toxic boss the biggest, the shielded boss in the middle.
+- The toxic boss should be really slow, and its minions too.
+- Idea: boss events should almost put you into a boss stage, with a time limit to kill the boss or you lose. This is a design question and not built yet; what "lose" means is being asked.
+
+**Built** (numbers are proposals):
+- `bossTypeSize`: toxic 1.3, shielded 1, shadow 0.8 times `bossSize` (16).
+- `bossTypeSpeed`: toxic 0.4 of every boss movement speed (stomping, orbit, following you); the others 1. The shadow boss's own dart and hiding speeds are unchanged.
+- `bossTypeMinionSpeed`: toxic minions 0.4 of `bossMinionSpeed`.
+- At 0.4 speed the toxic boss cannot keep up with you while orbiting; when it falls too far behind it goes back to stomping toward you. It still always heads for you.
+
+**Tested:** `npm test`: 351 pass. Two new tests:
+- the size order by type;
+- the toxic boss's top speed is under half the shielded boss's. The minion test only checks the config numbers; the code path is a single multiply.
+
+**Not tested:** feel. A bigger toxic boss needs more buds before it can be absorbed, so it is also the longest fight.

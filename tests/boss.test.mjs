@@ -202,3 +202,36 @@ test('shadow boss: the group is safe from its touch, only strays are taken; bait
   assert.equal(lured.state, 'forage', 'left out there');
   assert.ok(!s.traps.includes(bait), 'the bait is gone');
 });
+
+test('sizes by type: toxic the biggest, shielded in the middle, shadow slightly smaller (owner)', () => {
+  const r = {};
+  for (const type of ['toxic', 'shielded', 'shadow']) {
+    const s = makeSim();
+    s.skipToBoss(type);
+    r[type] = s.boss.home;
+  }
+  assert.ok(r.toxic > r.shielded && r.shielded > r.shadow, JSON.stringify(r));
+  assert.ok(r.shadow > r.shielded * 0.7, 'shadow only slightly smaller');
+});
+
+test('the toxic boss and its minions are really slow (owner)', () => {
+  const speeds = {};
+  for (const type of ['toxic', 'shielded']) {
+    const s = makeSim();
+    s.skipToBoss(type);
+    const b = s.boss;
+    b.x = s.main.x + 2500; b.y = s.main.y; b.vx = b.vy = 0;
+    let top = 0;
+    for (let i = 0; i < 300; i++) {
+      s.step(1 / 60, MAIN);
+      top = Math.max(top, Math.hypot(b.vx, b.vy));
+    }
+    speeds[type] = top;
+  }
+  assert.ok(speeds.toxic < speeds.shielded * 0.5, JSON.stringify(speeds));
+  const t = makeSim({ shieldUpTime: 1e9 });
+  t.skipToBoss('toxic');
+  const s = makeSim({ shieldUpTime: 1e9 });
+  s.skipToBoss('shielded');
+  assert.ok(t.config.bossMinionSpeed * t.config.bossTypeMinionSpeed.toxic < s.config.bossMinionSpeed * 0.5);
+});

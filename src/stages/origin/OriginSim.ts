@@ -1510,7 +1510,7 @@ export class OriginSim {
         }
       }
       const a = Math.atan2(target.y - e.y, target.x - e.x);
-      const s = (e.minion ? c.bossMinionSpeed : c.antidoteShardSpeed) * this.scale;
+      const s = (e.minion ? c.bossMinionSpeed * this.typeOf(c.bossTypeMinionSpeed) : c.antidoteShardSpeed) * this.scale;
       wantX = Math.cos(a) * s;
       wantY = Math.sin(a) * s;
     } else {
@@ -1872,6 +1872,11 @@ export class OriginSim {
     this.skipToBoss(type);
   }
 
+  /** This run's boss type's value from a per-type table (1 with no boss type yet). */
+  private typeOf(table: Record<BossType, number>): number {
+    return this.bossType ? (table[this.bossType] ?? 1) : 1;
+  }
+
   /** ORIGIN 0.9: one of the three types, random unless given. */
   private spawnBoss(type?: BossType): void {
     const c = this.config;
@@ -1884,7 +1889,7 @@ export class OriginSim {
     this.baitTimer = c.shadowBaitEvery * 0.5;
     this.dartTarget = null;
     const p = this.ringPoint();
-    this.bossBase = this.enemyBaseUnits(this.maxStage) * this.config.bossSize;
+    this.bossBase = this.enemyBaseUnits(this.maxStage) * this.config.bossSize * (c.bossTypeSize[this.bossType] ?? 1);
     const b = this.spawnEnemy('boss', p.x, p.y, this.bossBase);
     b.stage = this.maxStage;
     b.hp = b.maxHp = this.config.bossHp;
@@ -2048,12 +2053,13 @@ export class OriginSim {
       // circle, plus part of your own velocity (less than all of it, so it trails behind you).
       const ux = (b.x - m.x) / d;
       const uy = (b.y - m.y) / d;
-      const around = c.bossOrbitSpeed * this.scale * (0.85 + 0.15 * Math.sin(t * 0.23));
+      const k = this.typeOf(c.bossTypeSpeed);
+      const around = c.bossOrbitSpeed * k * this.scale * (0.85 + 0.15 * Math.sin(t * 0.23));
       const radial = (radius - d) * c.bossFollowGain;
       const yourSpeed = Math.hypot(m.vx, m.vy);
-      const top = c.bossFollowBase * this.scale + c.bossFollowMatch * yourSpeed;
-      wantX = -uy * around + ux * radial + m.vx * c.bossFollowCarry;
-      wantY = ux * around + uy * radial + m.vy * c.bossFollowCarry;
+      const top = (c.bossFollowBase * this.scale + c.bossFollowMatch * yourSpeed) * k;
+      wantX = -uy * around + ux * radial + m.vx * c.bossFollowCarry * k;
+      wantY = ux * around + uy * radial + m.vy * c.bossFollowCarry * k;
       const w = Math.hypot(wantX, wantY);
       if (w > top) {
         wantX *= top / w;
@@ -2069,8 +2075,9 @@ export class OriginSim {
       }
       const f = this.stompPhase % 1;
       const lurch = c.bossStompLow + (1 - c.bossStompLow) * Math.pow(Math.sin(Math.PI * Math.min(1, f * 1.6)), 2) * 1.6;
-      wantX = (dx / d) * c.bossSpeed * this.scale * lurch;
-      wantY = (dy / d) * c.bossSpeed * this.scale * lurch;
+      const k = this.typeOf(c.bossTypeSpeed);
+      wantX = (dx / d) * c.bossSpeed * k * this.scale * lurch;
+      wantY = (dy / d) * c.bossSpeed * k * this.scale * lurch;
     }
     const blend = 1 - Math.exp(-(b.orbiting ? c.bossFollowAccel : 3) * dt);
     b.vx += (wantX - b.vx) * blend;

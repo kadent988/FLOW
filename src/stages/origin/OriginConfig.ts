@@ -352,6 +352,14 @@ export interface OriginConfig {
    * one is random from bossTypes. Numbers are proposals.
    */
   bossTypes: BossType[];
+  /**
+   * Per type (owner 2026-12-04: toxic the biggest, shielded in the middle, shadow slightly smaller; the
+   * toxic boss and its minions really slow): size x bossSize, speed x all its movement speeds, and its
+   * minions' speed x bossMinionSpeed. The numbers are proposals.
+   */
+  bossTypeSize: Record<BossType, number>;
+  bossTypeSpeed: Record<BossType, number>;
+  bossTypeMinionSpeed: Record<BossType, number>;
   /** Toxic boss: drops a toxic cloud every toxicCloudEvery s (radius toxicCloudSize x its radius, lasting toxicCloudLife s); a duplicate inside is infected at toxicCloudInfect a second. Its minions infect what they touch, and so does the boss (instead of killing). */
   toxicCloudEvery: number;
   toxicCloudLife: number;
@@ -706,6 +714,9 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   minionHpPerSize: 2.5,
   minionHarm: 0.3,
   bossTypes: ['toxic', 'shielded', 'shadow'],
+  bossTypeSize: { toxic: 1.3, shielded: 1, shadow: 0.8 },
+  bossTypeSpeed: { toxic: 0.4, shielded: 1, shadow: 1 },
+  bossTypeMinionSpeed: { toxic: 0.4, shielded: 1, shadow: 1 },
   toxicCloudEvery: 0.8,
   toxicCloudLife: 7,
   toxicCloudSize: 0.5,
