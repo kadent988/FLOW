@@ -36,6 +36,7 @@ import { DEFAULT_LIQUID, type LiquidSettings } from './liquid/LiquidConfig.js';
 import type { LiquidFrame } from './liquid/LiquidLayer.js';
 import { GROUP, LiquidMotion, type LiquidBody } from './liquid/LiquidMotion.js';
 import { FORM } from './liquid/LiquidPack.js';
+import { HoldPrompt } from './HoldPrompt.js';
 import { Microscope } from './Microscope.js';
 import { paintedCell, paintedDrop, paintedElectron, paintedEndingCell, paintedEnemy, paintedNutrient, paintedOriginBackground, backdropLayers, backdropVeil, paintedRing, paintedStreak, paintedTether, paintedWake } from './PaintedOrigin.js';
 import { drawBent, simpleSpine } from '../../core/painting/Painter.js';
@@ -219,6 +220,8 @@ export class OriginStage implements PlayableStage {
   opening: Opening | null = null;
   /** The microscope zoom before the opening (entry 108); null once over or skipped. */
   microscope: Microscope | null = null;
+  /** The opening's "hold the left button" sign (entry 110). */
+  private readonly holdPrompt = new HoldPrompt();
   private openingStep = '';
   /** Fog of war (the opening), at a quarter size. */
   private fogCanvas: HTMLCanvasElement | null = null;
@@ -363,7 +366,7 @@ export class OriginStage implements PlayableStage {
     if (this.microscope) {
       // The microscope zoom (entry 108): the world waits under it; a click hurries it along.
       const m = this.microscope;
-      if (this.input.isDown(0)) m.hurry();
+      m.button(this.input.isDown(0));
       m.update(dt);
       if (!m.done) return;
       this.microscope = null;
@@ -450,6 +453,7 @@ export class OriginStage implements PlayableStage {
     for (const event of events) this.onEvent(event, scale);
     this.updateStreaks(dt);
     if (this.opening) this.updateOpening(dt, events, scale);
+    this.holdPrompt.update(dt, this.opening?.step === 'hold' && this.sim.phase === 'playing');
 
     if (this.sim.phase === 'complete' && !this.ending) {
       this.ending = new FishTransition();
@@ -1295,6 +1299,8 @@ export class OriginStage implements PlayableStage {
       this.microscope.draw(ctx, width, height);
       return;
     }
+    const me = this.sim.main;
+    this.holdPrompt.draw(ctx, width / 2 + (me.x - this.camX) * this.view, height / 2 + (me.y - this.camY) * this.view, me.radius * this.view, scale, height, this.sim.holding, this.sim.charge);
     // ORIGIN 0.9: the shadow boss's dark level, and the darkening that marks any boss's arrival.
     if (this.sim.darkness > 0.01 && !this.ending) this.drawFog(ctx, width, height, { fog: this.sim.darkness, sight: this.sim.config.shadowSight }, 0.45);
     if (this.gloom > 0.005 && !this.ending) {

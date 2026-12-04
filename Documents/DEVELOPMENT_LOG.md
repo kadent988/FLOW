@@ -2723,3 +2723,21 @@ Owner asked: "really up this intro, it should go super quick as if its zooming i
 - Headless Chrome: frames at 0.3–4.5 s showing every layer (slide, cell, nucleus, DNA, atom, atom's nucleus, the dark cell, black). No page errors.
 
 **Not tested:** how the rush feels at full frame rate, whether 4.6 s is the right speed, the length of the black, and the pop by ear. Owner to playtest.
+
+### 110. The intro through glass, longer and on the GPU; the hold sign (2026-12-04, branch `origin-mutation-looks`)
+
+Owner asked: "add like a glassy filter, where nothings really in focus for the whole intro, before the white cell pops up. also extend the intro and upgrade it, make it look visually much better. also add a left click hold prompt (no text just a icon to make it clearer) in the intro when you need to reorganize."
+
+**Implemented** (looks, timings and sizes are proposals):
+- **The zoom is drawn by shaders now** (`MicroscopeShaders.ts`, replaces entry 109's 2D drawing): ten layers instead of seven: slide, cell, nucleus, a thread of beads, DNA, molecules, an atom, its burning heart, a last swirl of light, one pale cell that is black inside. Specks rush past at many depths.
+- **Glass:** the whole zoom is seen through uneven glass and never comes into focus (a round lens blur that drifts in and out, colours splitting toward the edges, bending, a soft sheen, outward smear with speed). Your white cell is the first sharp thing on screen.
+- **Length:** 9 s of zoom (was 4.6), in lunges, one per layer, then about 2 s of black, then the pop. A fresh click still hurries it; a button still held from pressing Play no longer does.
+- **Hold sign** (`HoldPrompt.ts`): at the opening's last step a small mouse icon shows under your cell, its left button lit and going down while a ring fills, over and over. While you really hold, the ring is your own hold. It goes when the group fuses. This is a small exception to "no HUD", asked for by the owner, only in the opening.
+- One shader program per layer, prepared in the background from the title screen on. As one program it left about 4 s of black before the intro.
+- Without WebGL 2 the intro is only a fading light.
+
+**Tested:**
+- `npm test` 411 pass (new: only a fresh press hurries, the zoom only goes in and ends in black even on a 21:9 screen, the hold gesture).
+- Headless Chrome on the owner's graphics card at 1280x800: every layer in stills, the pop, the sign on its own and during a real hold (which then reorganized). The whole intro in real time: median frame 10 ms, 95% under 15 ms, longest 25 ms. No page errors. The hold step was reached by jumping there, not by playing the opening through.
+
+**Not tested:** how the rush and the glass feel in motion, whether 9 s is the right length, full-screen frame rate on the owner's monitor, and slower graphics cards.
