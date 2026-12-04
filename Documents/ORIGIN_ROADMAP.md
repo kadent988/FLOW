@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 3.2** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 3.3** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -204,7 +204,7 @@ Then: microscope glass, depth of field by layer, subtle ink plumes, and looks fo
 
 **Decided (owner, 2026-12-03):** duplicates that touch join by **short sticky bridges**, a small wet neck that stretches and snaps. Each keeps its own body, rim and nucleus, so the group stays countable. Only reorganizing melts them into one. (Built in `pixi-origin`, step 1.)
 
-## 7. Music driven by group size (ORIGIN 0.8)
+## 7. Music driven by group size (ORIGIN 0.8; first version built on `origin-0.8-music`, log entry 88)
 
 **Decided**
 - **The number of duplicates you have changes the music, in stages.**
@@ -280,6 +280,7 @@ Redo the sizing of everything around **mass**. **Built together with the liquid 
 - **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.
 - **2.4** (2026-12-03): infected mutations fuse into the DNA like healthy ones (one slot each); names Bloom and Symbiote proposed; DNA and hybrids built (log entry 66).
 - **2.5** (2026-12-03): milestone 5 (reorganize payoff, kill motes) built.
+- **3.3** (2026-12-04): 0.7 complete (scope optics, entry 87). 0.8 started on `origin-0.8-music`: placeholder music in five layers by duplicates (1, 5, 15, 30, 50), smoothed; a reorganize resolves into a chord; a slot for the owner's layer files (entry 88).
 - **3.2** (2026-12-04): microscope glass and depth of field built, subtle, O toggles (log entry 85).
 - **3.1** (2026-12-04): owner: enemies divide less with a cap per line, nothing spawns on screen, 25% less food. Subtle ink plumes from toxic cells built; depth of field and microscope glass held (they would add haze, which the owner just asked to remove). Log entry 84.
 - **3.0** (2026-12-04): owner: growth must clearly feel bigger; outgrown things clump only when much smaller; 25% fewer enemies. Parallax slowing and a background that grows with the lagging zoom built (log entry 83).

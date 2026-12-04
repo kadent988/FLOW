@@ -2,7 +2,7 @@
 
 FLOW is a 2D, mouse-controlled, stage-based browser game about the progression of life, civilization, and creation. You are the project's designer-collaborator and implementer. Read this file first, then `Documents/GAME_DESIGN.md` (design source of truth), `Documents/ORIGIN_ROADMAP.md` (the versioned plan for ORIGIN's next milestones; bump its version and changelog when it changes), `Documents/DEVELOPMENT_ROADMAP.md` (plan), and `Documents/DEVELOPMENT_LOG.md` (what was built, tested, decided, and what is open). `Documents/CLAUDE.md` is the older project-instruction document; this file supersedes it and contains the same rules.
 
-Last updated: 2026-12-03. ORIGIN work now follows `Documents/ORIGIN_ROADMAP.md` milestone by milestone, one branch each; milestones 1–5 (ORIGIN 0.2 controls, 0.3 opening, 0.4 zones and currents, 0.5 mutations with DNA and hybrids, 0.6 reorganize payoff) are built on chained branches ending in `origin-0.6-payoff` (not yet merged into `main`); 0.7 (GPU visuals) has started on `origin-0.7-gpu` (`pixi-origin` merged, presets removed; next is build step 2), and the "Mass and endless growth" redo is built in 0.7 too. State: Phase 0 and 1 done; Phase 2 ORIGIN done (owner playtested and approved 2026-12-02) and extended with mutations, antidotes and a boss (entries 35–50, merged into `main`); Phase 3 HUNT milestone 1 built and painted. Work is on `main`.
+Last updated: 2026-12-03. ORIGIN work now follows `Documents/ORIGIN_ROADMAP.md` milestone by milestone, one branch each; milestones 1–5 (ORIGIN 0.2 controls, 0.3 opening, 0.4 zones and currents, 0.5 mutations with DNA and hybrids, 0.6 reorganize payoff) are built on chained branches ending in `origin-0.6-payoff` (not yet merged into `main`); 0.7 (GPU visuals, mass growth, scope optics) is complete on `origin-0.7-gpu`, and 0.8 (music driven by group size) has started on `origin-0.8-music` (made from it). State: Phase 0 and 1 done; Phase 2 ORIGIN done (owner playtested and approved 2026-12-02) and extended with mutations, antidotes and a boss (entries 35–50, merged into `main`); Phase 3 HUNT milestone 1 built and painted. Work is on `main`.
 
 ---
 
@@ -88,6 +88,7 @@ src/core/handling/HandlingModel.ts   THE shared handling model (see section 5)
 src/core/input/MouseInput.ts    pointer x/y, buttons, onClick, contextmenu suppressed
 src/core/trails/Trail.ts        reusable trails: 'fade' | 'persist' | 'off' (offscreen persist layer)
 src/core/expression/Form.ts     expression interface (how a form reacts to handling)
+src/core/audio/MusicLayers.ts   ORIGIN 0.8: music layers by duplicates (1, 5, 15, 30, 50) and LayerGate smoothing (pure)
 src/core/audio/AudioManager.ts  Web Audio: unlock, loadSfx/playSfx, playTone (synth placeholder SFX), per-stage music slots with crossfade; SoftMusic.ts placeholder generative music (M toggles)
 src/core/rendering/Renderer.ts  canvas setup, DPR (capped at 2), resize, resolution scale
 src/core/rendering/ResolutionGovernor.ts  lowers the resolution when frames drop (all stages)
@@ -124,6 +125,7 @@ tests/opening.test.mjs          ORIGIN opening: steps in order, calm world, fog,
 tests/zones.test.mjs            ORIGIN zones and currents: map, soft borders, streams, spawn rules per zone, pushing
 tests/mutations.test.mjs        ORIGIN 0.5 named mutations: one test per behaviour, toxic scaling
 tests/liquid.test.mjs           liquid cells: packing, bridges, melt
+tests/music.test.mjs            ORIGIN 0.8 music layers by group size
 tests/payoff.test.mjs           ORIGIN 0.6 fusion payoff scaling and kill motes
 tests/mass.test.mjs             ORIGIN 0.7 mass growth: world rescale, clumps, fading
 tests/hybrids.test.mjs          ORIGIN 0.5 DNA (6 slots, toxic births) and the six hybrids

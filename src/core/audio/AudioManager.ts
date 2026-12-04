@@ -28,6 +28,13 @@ const MUSIC_TRACKS: Record<StageId, string | null> = {
   alone: null,
 };
 
+/**
+ * ORIGIN 0.8: the owner's own layered music. One file per layer (layer 0 = the base, then one per group
+ * size stage, see MusicLayers.ts), all the same length so they loop together. Set a stage's list to use
+ * it instead of the placeholder music, e.g. origin: ['assets/audio/music/origin-0.ogg', ..., 'origin-5.ogg'].
+ */
+const MUSIC_LAYERS: Partial<Record<StageId, string[]>> = {};
+
 const MUSIC_FADE_SECONDS = 1.5;
 
 export class AudioManager {
@@ -38,6 +45,11 @@ export class AudioManager {
   private currentMusic: { stage: StageId; element: HTMLAudioElement } | null = null;
   private sfx: AudioNode | null = null;
   private soft: SoftMusic | null = null;
+  /** The playing layered track (owner's files), if any, with one volume per layer. */
+  private layered: { stage: StageId; sources: AudioBufferSourceNode[]; gains: GainNode[] } | null = null;
+  private layerCount = 1;
+  /** The stage whose music was last asked for (its layer files start once audio is unlocked). */
+  private stage: StageId | null = null;
   /** Background music on or off (key M); remembered between visits. On by default. */
   musicOn = readMusicChoice();
 
@@ -65,7 +77,76 @@ export class AudioManager {
       this.soft = new SoftMusic(this.ctx, this.master);
     }
     if (this.ctx.state === 'suspended') await this.ctx.resume();
-    if (this.musicOn) this.soft?.start();
+    if (this.musicOn) {
+      const layers = this.stage ? MUSIC_LAYERS[this.stage] : undefined;
+      if (layers && this.stage) void this.playLayers(this.stage, layers);
+      else this.soft?.start();
+    }
+  }
+
+  /**
+   * ORIGIN 0.8: how many music layers play (0..5, from the group size). Drives the placeholder music, or
+   * the owner's layer files when a stage has them.
+   */
+  setMusicLayers(n: number): void {
+    if (n === this.layerCount) return;
+    this.layerCount = n;
+    this.soft?.setLayers(n);
+    if (this.layered && this.ctx) {
+      const now = this.ctx.currentTime;
+      this.layered.gains.forEach((g, i) => {
+        g.gain.cancelScheduledValues(now);
+        g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), now);
+        g.gain.linearRampToValueAtTime(i <= n ? 0.6 : 0.0001, now + 2.5);
+      });
+    }
+  }
+
+  /** A reorganize resolves the music into one chord (placeholder music only). */
+  musicResolve(fused: number): void {
+    if (this.musicOn) this.soft?.resolve(fused);
+  }
+
+  private async playLayers(stage: StageId, urls: string[]): Promise<void> {
+    const ctx = this.ctx;
+    if (!ctx || !this.master) return;
+    try {
+      const buffers = await Promise.all(urls.map(async (u) => ctx.decodeAudioData(await (await fetch(u)).arrayBuffer())));
+      if (this.layered || !this.musicOn) return;
+      const at = ctx.currentTime + 0.1;
+      const gains = buffers.map((_, i) => {
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.linearRampToValueAtTime(i <= this.layerCount ? 0.6 : 0.0001, at + MUSIC_FADE_SECONDS);
+        g.connect(this.master!);
+        return g;
+      });
+      const sources = buffers.map((b, i) => {
+        const s = ctx.createBufferSource();
+        s.buffer = b;
+        s.loop = true;
+        s.connect(gains[i]!);
+        s.start(at);
+        return s;
+      });
+      this.soft?.stop();
+      this.layered = { stage, sources, gains };
+    } catch (err) {
+      console.warn(`[flow] Could not load the music layers for "${stage}"; using the placeholder music:`, err);
+    }
+  }
+
+  private stopLayers(): void {
+    const l = this.layered;
+    if (!l || !this.ctx) return;
+    this.layered = null;
+    const now = this.ctx.currentTime;
+    for (const g of l.gains) {
+      g.gain.cancelScheduledValues(now);
+      g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), now);
+      g.gain.linearRampToValueAtTime(0.0001, now + MUSIC_FADE_SECONDS);
+    }
+    for (const s of l.sources) s.stop(now + MUSIC_FADE_SECONDS + 0.1);
   }
 
   /** Switch the background music on or off. Returns whether it is now on. */
@@ -78,7 +159,10 @@ export class AudioManager {
     }
     if (this.musicOn) {
       if (this.unlocked) this.soft?.start();
-    } else this.soft?.stop();
+    } else {
+      this.soft?.stop();
+      this.stopLayers();
+    }
     return this.musicOn;
   }
 
@@ -156,6 +240,15 @@ export class AudioManager {
 
   /** Crossfade to the given stage's music. Stages with no track simply fade the music out. */
   playMusic(stage: StageId): void {
+    this.stage = stage;
+    // Group-size layers belong to ORIGIN; other stages hear the placeholder music as it always was.
+    if (stage !== 'origin') this.setMusicLayers(1);
+    if (this.layered && this.layered.stage !== stage) {
+      this.stopLayers();
+      if (this.musicOn && this.unlocked) this.soft?.start();
+    }
+    const layers = MUSIC_LAYERS[stage];
+    if (layers && !this.layered && this.musicOn) void this.playLayers(stage, layers);
     if (this.currentMusic?.stage === stage) return;
     this.fadeOutCurrentMusic();
 

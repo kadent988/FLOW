@@ -1,4 +1,5 @@
 import type { AudioManager } from '../../core/audio/AudioManager.js';
+import { LayerGate, layersFor } from '../../core/audio/MusicLayers.js';
 import { HandlingModel, type HandlingParams } from '../../core/handling/HandlingModel.js';
 import type { MouseInput } from '../../core/input/MouseInput.js';
 import type { PlayableStage, StageId } from '../Stage.js';
@@ -216,6 +217,8 @@ export class OriginStage implements PlayableStage {
   private rings: Ring[] = [];
   private specks: Speck[] = [];
   private plumes: Plume[] = [];
+  /** ORIGIN 0.8: music layers from the group size, smoothed so they do not flicker. */
+  private readonly musicGate = new LayerGate(0);
   private plumeClock = new Map<number, number>();
   /** Kill feedback (ORIGIN 0.6): bits of a killed enemy flying to your cells to be soaked up. */
   private motes: (Mote & { target: Cell; rgb: Rgb; seed: number })[] = [];
@@ -393,6 +396,8 @@ export class OriginStage implements PlayableStage {
     // Pulling back out after growing is slow (about 12 s); other zoom changes ease at the usual rate.
     else this.zoom += (targetZoom - this.zoom) * (1 - Math.exp(-(this.zoom > targetZoom * 1.01 && c.massGrowth ? GROW_ZOOM_RATE : ZOOM_RATE) * dt));
     this.sim.viewZoom = this.zoom;
+    // ORIGIN 0.8 (owner): the number of duplicates changes the music, in stages.
+    this.audio.setMusicLayers(this.musicGate.step(layersFor(this.sim.duplicateCount), dt));
     this.targetZoom = targetZoom;
     this.sim.viewTargetZoom = this.ending ? this.zoom : targetZoom;
     this.sim.viewX = this.camX;
@@ -1588,6 +1593,8 @@ export class OriginStage implements PlayableStage {
       case 'fuse': {
         // ORIGIN 0.6 (owner): the payoff grows with the number of duplicates fused.
         const fx = fuseFx(event.count - 1);
+        // The music resolves into one chord as the group becomes one cell (0.8).
+        this.audio.musicResolve(event.count - 1);
         this.flash = Math.max(this.flash, fx.flash);
         this.kick += fx.kick * (event.final ? 0.6 : 1);
         this.shake = Math.max(this.shake, fx.shake);

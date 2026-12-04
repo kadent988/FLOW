@@ -2135,3 +2135,38 @@ The lag did not reproduce, so nothing was changed for it. Open: ask the owner wh
 **Not tested:** on the owner's screen. Corner danger: things in the dark corners are hard to see, but nothing spawns on screen and the danger glow warns about threats coming in.
 
 **0.7 status:** every item decided for 0.7 is built. Next is milestone 7 (0.8, music by group size), on its own branch `origin-0.8-music`.
+
+### 88. ORIGIN 0.8: music driven by group size (2026-12-04)
+
+**Owner:** continue the update. Every item decided for 0.7 is built (entry 87), so this starts roadmap milestone 7 (ORIGIN 0.8) on a new branch, `origin-0.8-music`, made from `origin-0.7-gpu`.
+
+**Decided (owner, roadmap):** the number of duplicates you have changes the music, in stages.
+
+**Built (layers, thresholds and sounds are proposals from the roadmap):**
+- **`src/core/audio/MusicLayers.ts` (pure):**
+  - layers come in at 1, 5, 15, 30 and 50 duplicates (`layersFor`);
+  - `LayerGate` smooths them: a layer comes in at once, but goes only after the group has stayed below it for 3 s, then one layer at a time, so cells dying and rejoining do not make the music flicker.
+- **The placeholder music (`SoftMusic`) is now in layers,** each with its own volume that fades over 2.5 s. A layer's notes are only scheduled while it is on.
+  - 0: the drone alone (no duplicates);
+  - 1: the wandering quarter-tone notes (the music as it was);
+  - 2: a soft low pulse on the root every other beat;
+  - 3: a quiet high shimmer from the drone's chord;
+  - 4: a warm held pad chord, and denser notes;
+  - 5: a slow bell melody.
+- **A reorganize resolves the music into one full chord** that swells and dies away. More of the chord sounds the bigger the group fused (`musicResolve`).
+- **The owner's own music:**
+  - `MUSIC_LAYERS` in `AudioManager.ts` takes one file per layer (layer 0 plus five), all the same length so they loop together.
+  - When set for a stage, the files replace the placeholder, and each layer's volume follows the group.
+  - Not tried with real files: none exist yet.
+- Other stages (HUNT) hear layer 1, as before.
+
+**Tested:**
+- `npm test`: 338 pass. New `tests/music.test.mjs` (3 tests): the thresholds; a layer comes in at once; a short dip changes nothing; a real loss thins the music one layer at a time.
+- Headless browser with audio running:
+  - 4 duplicates → 1 layer, 10 → 2, 22 → 3;
+  - a reorganize plays the chord, then the music thins to the drone over about 6 s;
+  - no page errors.
+
+**Not tested:** how any of it sounds (headless cannot judge audio); the owner's layer files.
+
+**Open (owner):** after a reorganize you have no duplicates, so the music drops back to the drone and rebuilds as the new group grows. Is that right, or should a reorganize keep some of the music (for example by level)?
