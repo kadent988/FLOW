@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 1.5** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 1.6** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -49,7 +49,7 @@ This is the plan for the next round of ORIGIN work. Each milestone is a separate
 2. **One prey** appears. Absorbing it produces **the first duplicate**.
 3. **A hunter** appears (before any reorganization) and **eats your duplicate**. With no duplicates left it **stops hunting you**; this is now a rule of the whole game.
 4. **You kill (eat) the hunter.** After a short, noticeable delay **a new duplicate pops out** of you.
-5. **A real carrier** appears, white like your cell. **Your duplicate attaches and strips its armour.** When it dies, **your cells turn blue**.
+5. **A real carrier** appears, looking like the normal blue main cell (owner, 1.6). **Your duplicate attaches and strips its armour.** When it dies, **your cells turn blue**.
 6. **Hold to reorganize.** The fog clears, the map opens and the full game starts.
 - It plays only on a fresh start; **R restarts the normal game without it**.
 - Toxic fog and toxic cells are not in the opening (maybe later).
@@ -57,9 +57,9 @@ This is the plan for the next round of ORIGIN work. Each milestone is a separate
 **Choice made in building (owner may move it):** the reorganize comes last, after the carrier. Your duplicate is needed for the carrier, and a reorganize would fuse it away. Coming last also teaches that reorganizing fixes the carrier's gene into your cell.
 
 **Proposal (as built)**
-- Fog of war: you see a circle round your cell (a smaller one round each duplicate), a little wider with each step. Places you have been stay partly clear. Each new thing appears out in the fog, so you go looking for it.
+- Fog of war (owner, 1.6): you only see a circle round your cell (a smaller one round each duplicate). Nothing stays revealed. The circle grows with every step and opens to the whole screen at the end. Each new thing appears out in the fog, so you go looking for it.
 - The hold cue: the cells pulse together with a soft heartbeat note.
-- The hunter is slowed and kept just outside your cell while it goes for the duplicate. During the carrier step the carrier cannot wear your duplicate down, and its armour lasts about 4 s.
+- The hunter is too big to eat until it has taken your duplicate (owner, 1.6). Then it shrinks and you can eat it. It is slowed and kept just outside your cell. During the carrier step the carrier cannot wear your duplicate down, and its armour lasts about 4 s.
 - Sounds: rising notes at each step, a bright plop when the duplicate pops, a chord when you go blue, another when the map opens.
 - **N** skips it.
 
@@ -188,6 +188,8 @@ Then: microscope glass, depth of field by layer, subtle ink plumes, and looks fo
 - Fossil echoes of lost cells drifting in the background; faint fish shadows late in the stage, foreshadowing HUNT.
 
 ## Changelog
+
+- **1.6** (2026-12-03): the opening's vision only grows (nothing stays revealed) and fills the screen at the end; the hunter cannot be eaten until it has taken your duplicate; the carrier looks like the blue main cell.
 
 - **1.5** (2026-12-03): opening revised by the owner: fog of war; a hunter eats the first duplicate, then you eat it and a new duplicate pops out; a real carrier, stripped by your duplicate, turns you blue; the reorganize comes last; R no longer replays it. Hunters only hunt you while you have duplicates (was fewer than 3).
 

@@ -73,6 +73,7 @@ test('the hunter eats your duplicate, then leaves you alone, and you can eat it'
   const y0 = h.y;
   for (let i = 0; i < 60; i++) frame(sim, opening, sim.main.x, sim.main.y);
   assert.ok(Math.hypot(h.x - x0, h.y - y0) < 80, 'no longer hunting');
+  for (let i = 0; i < 60 * 2; i++) frame(sim, opening, sim.main.x, sim.main.y);
   assert.ok(sim.main.radius >= h.radius * sim.config.eatRatio, 'small enough to eat');
 });
 
@@ -109,7 +110,8 @@ test('while it runs the world is calm and you see a little further with each ste
   assert.equal(sim.enemies.length, 0);
   const first = opening.sight;
   play(sim, opening, 30, 'hunter');
-  assert.ok(opening.sight > first);
+  for (let i = 0; i < 60 * 2; i++) frame(sim, opening, sim.main.x, sim.main.y);
+  assert.ok(opening.sight > first + 0.3, `${first} -> ${opening.sight}`);
   assert.ok(opening.fog === 1);
 });
 
@@ -128,4 +130,26 @@ test('skipping goes straight to the full game', () => {
   assert.equal(sim.calm, false);
   assert.equal(opening.fog, 0);
   assert.equal(opening.white, 0);
+});
+
+test('you cannot eat the hunter until it has taken your duplicate; then it shrinks and you can', () => {
+  const { sim, opening } = setup();
+  play(sim, opening, 60, 'hunter');
+  while (!opening.hunter) frame(sim, opening, sim.main.x, sim.main.y);
+  const h = opening.hunter;
+  // Ram it: it does not die.
+  for (let i = 0; i < 30 && opening.step === 'hunter'; i++) frame(sim, opening, h.x, h.y);
+  assert.ok(!h.dying || sim.duplicateCount === 0);
+  assert.ok(sim.main.radius < h.radius * sim.config.eatRatio, 'too big to eat while hunting');
+  play(sim, opening, 30, 'kill');
+  for (let i = 0; i < 60 * 2; i++) frame(sim, opening, sim.main.x + 300, sim.main.y);
+  assert.ok(sim.main.radius >= h.radius * sim.config.eatRatio, 'small enough now');
+});
+
+test('at the end the sight opens to the whole screen, then the fog is gone', () => {
+  const { sim, opening } = setup();
+  play(sim, opening);
+  for (let i = 0; i < 60 * 4; i++) frame(sim, opening, sim.main.x, sim.main.y);
+  assert.ok(opening.sight > 2.6);
+  assert.equal(opening.fog, 0);
 });

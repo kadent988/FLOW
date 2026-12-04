@@ -577,11 +577,11 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
  */
 export const OPENING = {
   /** Fog of war: how far you see round your cell at the start, how much further with each step, and round a duplicate (fraction of your sight). */
-  sight: 0.3,
-  sightGrow: 0.05,
+  sight: 0.28,
+  sightGrow: 0.13,
+  /** How fast the sight eases to its new size (per second). At the end it opens to the whole screen. */
+  sightRate: 2.2,
   dupSight: 0.45,
-  /** How much fog lifts from places you have already been (1 = all of it). */
-  explored: 0.55,
   /** Seconds the fog takes to fade once the opening is over, and the white cells to take their colour. */
   fogFade: 1.8,
   colourIn: 1.6,
@@ -591,7 +591,8 @@ export const OPENING = {
   /** Sizes relative to your cell: the food (nutrient size), prey, hunter, carrier. */
   foodSize: 1.6,
   preySize: 0.55,
-  hunterSize: 0.82,
+  hunterSize: 0.95, // too big for you to eat, too small to hurt you, until it has taken your duplicate
+  hunterShrink: 0.8, // then it shrinks to this, and you can eat it
   carrierSize: 1.5,
   /** Your duplicate's size while the hunter is out (so the hunter can eat it, and you can eat the hunter). */
   dupSize: 0.85,

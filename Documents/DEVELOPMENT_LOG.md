@@ -1336,3 +1336,12 @@ The saved camera and handling settings already matched the code defaults. The ex
 - Headless Chrome: a scripted mouse played the whole opening, with no page errors (screenshots).
 
 **Not tested:** whether it teaches without text; how the fog feels (it may be too dark, or the sight too small); whether losing the first duplicate reads as "hunters hunt duplicates"; the sounds; balance of the new hunter rule in the full game (very safe until your first division).
+
+### 58. ORIGIN 0.3: opening vision, hunter and carrier look (2026-12-03)
+
+**Owner feedback:** the circle of vision is right, but nothing should stay revealed; it should grow with every step and be the whole screen at the end. You must not be able to kill the hunter until it has killed your duplicate. The carrier should look like the normal blue main cell.
+**Changed (numbers proposals):**
+- **Vision:** no revealed areas. Sight starts at 0.28 of the half-screen and grows 0.13 per step, eased (`sightRate` 2.2). At the end it opens past the screen edges, then the fog goes.
+- **Hunter:** spawns at 0.95 of your size, too big for you to eat and too small to hurt you. When it has taken your duplicate it shrinks at once to 0.8, and you can eat it.
+- **Carrier:** drawn with the normal (blue) player design.
+**Tested:** `npm test` 266 pass. 2 new tests: ramming the hunter before it takes the duplicate does not kill it, and afterwards it is small enough to eat; the sight ends past the screen and the fog reaches 0. Headless Chrome played the whole opening (screenshots). **Not tested:** feel.

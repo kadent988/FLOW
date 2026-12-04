@@ -60,9 +60,12 @@ export class Opening {
     return this.step !== 'done';
   }
 
-  /** How far you see (fraction of the shorter half-screen). */
-  get sight(): number {
-    return OPENING.sight + OPENING.sightGrow * OPENING_STEPS.indexOf(this.step);
+  /** How far you see (fraction of the shorter half-screen); grows with each step, eased. */
+  sight = OPENING.sight as number;
+
+  /** Where the sight is heading: wider each step, the whole screen at the end. */
+  get sightGoal(): number {
+    return this.step === 'done' ? 4 : OPENING.sight + OPENING.sightGrow * OPENING_STEPS.indexOf(this.step);
   }
 
   /** Skip straight to the full game. */
@@ -70,14 +73,17 @@ export class Opening {
     this.finish();
     this.fog = 0;
     this.white = 0;
+    this.sight = 4;
     this.cues = [];
   }
 
   update(dt: number, events: readonly SimEvent[], view: OpeningView): void {
     const sim = this.sim;
     if (this.colouring) this.white = Math.max(0, this.white - dt / OPENING.colourIn);
+    this.sight += (this.sightGoal - this.sight) * (1 - Math.exp(-OPENING.sightRate * dt));
     if (this.step === 'done') {
-      this.fog = Math.max(0, this.fog - dt / OPENING.fogFade);
+      // The circle opens to the whole screen, then the last of the fog goes.
+      if (this.sight > 2.6) this.fog = Math.max(0, this.fog - dt / OPENING.fogFade);
       return;
     }
     this.keepOnScreen(view);
@@ -104,7 +110,7 @@ export class Opening {
       case 'hunter':
         // Small enough for the hunter to eat; the hunter stays small enough for you to eat.
         for (const c of sim.cells) if (!c.isMain) c.sizeMul = Math.min(c.sizeMul, OPENING.dupSize);
-        // It goes for the duplicate, not you: kept just outside your cell, so you cannot eat it yet.
+        // It goes for the duplicate, not you, and is kept just outside your cell.
         if (this.hunter && !this.hunter.dying) {
           const h = this.hunter;
           const m = sim.main;
@@ -115,8 +121,11 @@ export class Opening {
             h.y = m.y + ((h.y - m.y) / d) * keep;
           }
         }
-        if (sim.duplicateCount === 0) this.next();
-        else if (this.gone(this.hunter)) this.jumpTo('carrier'); // you ate it first: straight on
+        if (sim.duplicateCount === 0) {
+          // It has taken your duplicate: it shrinks, small enough for you to eat now.
+          if (this.hunter) this.hunter.units = this.hunter.home *= OPENING.hunterShrink / OPENING.hunterSize;
+          this.next();
+        } else if (this.gone(this.hunter)) this.jumpTo('carrier');
         break;
       case 'kill':
         if (this.gone(this.hunter)) this.next();

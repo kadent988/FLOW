@@ -183,9 +183,8 @@ export class OriginStage implements PlayableStage {
   /** The opening, "the haze" (roadmap milestone 2); null once skipped. Plays on every fresh start (proposal); N skips it. */
   opening: Opening | null = null;
   private openingStep = '';
-  /** Fog of war (the opening): the fog itself, and where you have been, at a quarter size. */
+  /** Fog of war (the opening), at a quarter size. */
   private fogCanvas: HTMLCanvasElement | null = null;
-  private seenCanvas: HTMLCanvasElement | null = null;
   private blanks = new WeakMap<CellDesign, CellDesign>();
   /** Left button held last frame (to spot a press). */
   private wasDown = false;
@@ -583,8 +582,8 @@ export class OriginStage implements PlayableStage {
     for (const enemy of this.sim.enemies) {
       if (!this.visible(enemy.x, enemy.y, enemy.radius * 3)) continue;
       // Carriers and toxic cells have only the painted look (also with P's old look on).
-      // The opening's carrier is a white carrier of your own kind of cell.
-      if (enemy === this.opening?.carrier) paintedCarrier(ctx, enemy, this.time, scale, this.blank(this.cells.design('player')));
+      // The opening's carrier is a carrier of your own kind of cell, in its usual colours: what you become.
+      if (enemy === this.opening?.carrier) paintedCarrier(ctx, enemy, this.time, scale, this.cells.design('player'));
       else if (enemy.kind === 'carrier') paintedCarrier(ctx, enemy, this.time, scale, this.cells.mutant(enemy.antidote ? ANTIDOTE_SEED : enemy.mutation?.seed ?? enemy.id));
       else if (enemy.kind === 'boss') boss = enemy; // drawn last, in front of everything
       else if (enemy.minion || enemy.shardGroup > 0) this.drawSpecial(ctx, enemy, scale);
@@ -1081,7 +1080,7 @@ export class OriginStage implements PlayableStage {
   }
 
   /**
-   * Fog of war: dark everywhere except round your cells; places you have been stay partly clear. Kept
+   * Fog of war: dark everywhere except round your cells (your sight grows with each step). Kept
    * in screen space (the camera does not move during the opening) at a quarter size, stretched over
    * the screen.
    */
@@ -1090,14 +1089,12 @@ export class OriginStage implements PlayableStage {
     const fw = Math.max(1, Math.round(w * q));
     const fh = Math.max(1, Math.round(h * q));
     const fog = (this.fogCanvas ??= document.createElement('canvas'));
-    const seen = (this.seenCanvas ??= document.createElement('canvas'));
     if (fog.width !== fw || fog.height !== fh) {
-      fog.width = seen.width = fw;
-      fog.height = seen.height = fh;
+      fog.width = fw;
+      fog.height = fh;
     }
     const fc = fog.getContext('2d');
-    const sc = seen.getContext('2d');
-    if (!fc || !sc) return;
+    if (!fc) return;
     const sight = o.sight * Math.min(w, h) * 0.5 * q;
     const hole = (c: CanvasRenderingContext2D, x: number, y: number, r: number, a: number): void => {
       const g = c.createRadialGradient(x, y, r * 0.35, x, y, r);
@@ -1113,16 +1110,11 @@ export class OriginStage implements PlayableStage {
       const y = (h / 2 + (cell.y - this.camY) * this.view) * q;
       lights.push({ x, y, r: cell.isMain ? sight : sight * OPENING.dupSight });
     }
-    // Where you have been stays partly clear.
-    for (const l of lights) hole(sc, l.x, l.y, l.r, 0.08);
     fc.globalCompositeOperation = 'source-over';
     fc.clearRect(0, 0, fw, fh);
     fc.fillStyle = 'rgb(4, 7, 16)';
     fc.fillRect(0, 0, fw, fh);
     fc.globalCompositeOperation = 'destination-out';
-    fc.globalAlpha = OPENING.explored;
-    fc.drawImage(seen, 0, 0);
-    fc.globalAlpha = 1;
     for (const l of lights) hole(fc, l.x, l.y, l.r, 1);
     fc.globalCompositeOperation = 'source-over';
     ctx.save();
