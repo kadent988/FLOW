@@ -273,6 +273,8 @@ export interface OriginConfig {
   enemyActiveRange: number;
   /** Every enemy divides by itself this often (random in this range of seconds), if its kind is below its cap. */
   enemyDivideInterval: [number, number];
+  /** How many times a line of enemies can divide: a spawned enemy is generation 0, both halves of a division go one up, and generation enemyMaxGenerations no longer divides (2: one spawn makes at most 4). */
+  enemyMaxGenerations: number;
   preyCap: number;
   /** Hunter radius as a fraction of a full-grown cell of the current level. */
   hunterSize: [number, number];
@@ -534,7 +536,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   zoneSize: 4000,
   zoneBorder: 0.18,
   zoneOdds: { light: 0.3, dark: 0.45, toxic: 0.25 },
-  zoneFood: { light: 2.2, dark: 0.5, toxic: 1 },
+  zoneFood: { light: 1.65, dark: 0.375, toxic: 0.75 }, // owner 2026-12-04: 25% less food (was 2.2/0.5/1)
   // Owner 2026-12-04: 25% fewer enemies of every kind (too many in dark zones). Were prey 0.1/1.6/0.8,
   // hunters 0.12/1.5/1.3, carriers 0.1/0.6/1.6, toxic 0/0.15/2.
   zonePrey: { light: 0.075, dark: 1.2, toxic: 0.6 },
@@ -626,7 +628,8 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   clumpMax: 5,
   clumpSpread: 70,
   enemyActiveRange: 2.2,
-  enemyDivideInterval: [6.5, 13.5], // was [5, 11]; owner: divide slightly less often
+  enemyDivideInterval: [10, 20], // was [6.5, 13.5]; owner 2026-12-04: divide less often
+  enemyMaxGenerations: 2, // owner 2026-12-04: a maximum of enemy divisions (number a proposal)
   preyCap: 300,
   divideShootSpeed: 900,
   zoomExponent: 0.8,

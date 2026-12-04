@@ -80,6 +80,24 @@ interface Ring {
   rgb: string;
 }
 
+/** Ink plumes (0.7, owner: subtle): murky colour a toxic cell leaks into the water, spreading and fading. */
+interface Plume {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  /** Radius at birth and when fully spread (world units). */
+  r0: number;
+  r1: number;
+  age: number;
+  life: number;
+}
+/** Plume numbers (proposals): how often a toxic cell leaks, how long a plume lasts, how strong it is at most. */
+const PLUME_EVERY = 0.45;
+const PLUME_LIFE = 3.2;
+const PLUME_ALPHA = 0.16;
+const PLUME_MAX = 140;
+
 interface Speck {
   x: number;
   y: number;
@@ -195,6 +213,8 @@ export class OriginStage implements PlayableStage {
 
   private rings: Ring[] = [];
   private specks: Speck[] = [];
+  private plumes: Plume[] = [];
+  private plumeClock = new Map<number, number>();
   /** Kill feedback (ORIGIN 0.6): bits of a killed enemy flying to your cells to be soaked up. */
   private motes: (Mote & { target: Cell; rgb: Rgb; seed: number })[] = [];
   /** Soft lights at the centre of a fusion (bigger the more were fused). */
@@ -370,6 +390,9 @@ export class OriginStage implements PlayableStage {
     else this.zoom += (targetZoom - this.zoom) * (1 - Math.exp(-(this.zoom > targetZoom * 1.01 && c.massGrowth ? GROW_ZOOM_RATE : ZOOM_RATE) * dt));
     this.sim.viewZoom = this.zoom;
     this.targetZoom = targetZoom;
+    this.sim.viewTargetZoom = this.ending ? this.zoom : targetZoom;
+    this.sim.viewX = this.camX;
+    this.sim.viewY = this.camY;
     // Keep the handling feeling the same on screen: distances and speeds grow as the world gets bigger on screen.
     this.handling.scale = this.uiScale / Math.max(this.zoom, 0.05);
     // Camera effects: a slight pull-out at speed, a faint breathing when the group is ready to fuse.
@@ -458,6 +481,7 @@ export class OriginStage implements PlayableStage {
       p.vy *= Math.exp(-2 * dt);
     }
     this.specks = this.specks.filter((p) => p.age < p.duration);
+    this.stepPlumes(dt);
     this.flash = Math.max(0, this.flash - dt * 1.6);
     this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2.2);
     // The camera always drifts gently toward the main cell, and pulls harder the nearer the cell
@@ -842,7 +866,64 @@ export class OriginStage implements PlayableStage {
     for (const trap of this.sim.traps) {
       if (this.visible(trap.x, trap.y, trap.radius * 1.5)) paintedTrap(ctx, trap, this.time);
     }
+    this.drawPlumes(ctx);
     ctx.restore();
+  }
+
+  /** Toxic cells on screen leak a puff of ink now and then; puffs drift a little, spread and fade. */
+  private stepPlumes(dt: number): void {
+    for (const p of this.plumes) {
+      p.age += dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= Math.exp(-0.8 * dt);
+      p.vy *= Math.exp(-0.8 * dt);
+    }
+    this.plumes = this.plumes.filter((p) => p.age < p.life);
+    const alive = new Set<number>();
+    for (const e of this.sim.enemies) {
+      if (e.kind !== 'toxic' || e.dying || !this.visible(e.x, e.y, e.radius * 4)) continue;
+      alive.add(e.id);
+      const t = (this.plumeClock.get(e.id) ?? Math.random() * PLUME_EVERY) - dt;
+      if (t > 0 || this.plumes.length >= PLUME_MAX) {
+        this.plumeClock.set(e.id, Math.max(t, 0));
+        continue;
+      }
+      this.plumeClock.set(e.id, PLUME_EVERY * (0.7 + 0.6 * Math.random()));
+      const a = Math.random() * Math.PI * 2;
+      const off = e.radius * 0.5;
+      // Left behind as the cell moves (it keeps a little of the cell's motion), with a slow random drift.
+      this.plumes.push({
+        x: e.x + Math.cos(a) * off,
+        y: e.y + Math.sin(a) * off,
+        vx: e.vx * 0.15 + Math.cos(a) * e.radius * 0.25,
+        vy: e.vy * 0.15 + Math.sin(a) * e.radius * 0.25,
+        r0: e.radius * 0.8,
+        r1: e.radius * (2.6 + Math.random()),
+        age: 0,
+        life: PLUME_LIFE * (0.8 + 0.4 * Math.random()),
+      });
+    }
+    for (const id of this.plumeClock.keys()) if (!alive.has(id)) this.plumeClock.delete(id);
+  }
+
+  private drawPlumes(ctx: CanvasRenderingContext2D): void {
+    for (const p of this.plumes) {
+      const k = p.age / p.life;
+      const r = p.r0 + (p.r1 - p.r0) * (1 - (1 - k) * (1 - k));
+      if (!this.visible(p.x, p.y, r)) continue;
+      // Fades in quickly, then thins out as it spreads.
+      const a = PLUME_ALPHA * Math.min(1, k * 6) * (1 - k) * (1 - k);
+      if (a < 0.004) continue;
+      const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+      g.addColorStop(0, `rgba(118, 160, 64, ${a})`);
+      g.addColorStop(0.55, `rgba(92, 128, 52, ${a * 0.55})`);
+      g.addColorStop(1, 'rgba(70, 100, 40, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   private drawWakes(ctx: CanvasRenderingContext2D): void {
@@ -1169,6 +1250,11 @@ export class OriginStage implements PlayableStage {
           r.width *= f;
         }
         for (const s of this.specks) at(s);
+        for (const p of this.plumes) {
+          at(p);
+          p.r0 *= f;
+          p.r1 *= f;
+        }
         for (const g of this.glows) {
           at(g);
           g.radius *= f;

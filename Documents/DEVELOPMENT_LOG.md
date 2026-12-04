@@ -2033,3 +2033,39 @@ The lag did not reproduce, so nothing was changed for it. Open: ask the owner wh
 - The desktop exe was rebuilt.
 
 **Not tested:** the feel in play, and whether 25% fewer enemies is the right amount (dark zones especially).
+
+### 84. ORIGIN 0.7: enemies divide less and only so often, nothing spawns on screen, less food, ink plumes (2026-12-04)
+
+**Owner:**
+- Reduce the rate of enemies duplicating, and cap enemy duplications.
+- No enemies should spawn on your screen.
+- Reduce food spawns by 25% too.
+- Continue the update.
+
+**Changes (owner-asked; numbers are proposals):**
+- **Slower dividing:** enemies divide every 10–20 s (was 6.5–13.5).
+- **A cap on divisions:**
+  - Each enemy has a `generation`. A spawned one is 0, and both halves of a division go one up.
+  - Generation `enemyMaxGenerations` (2) no longer divides, so one spawn makes at most 4.
+  - This also covers hunters dividing after meals.
+- **Nothing spawns on screen.** Before, spawns were placed outside the view measured around the main cell, which missed three cases:
+  - the camera is not always centred on the cell;
+  - clumps spread past the spawn edge;
+  - after a reorganize (mass growth) the camera is zoomed in, so things spawned "just off screen" came into view as it pulled back out.
+
+  Now the stage tells the sim where the camera looks and which zoom it is heading for. Spawn distances use the more zoomed-out of the two, and any spawn point inside the view (plus the clump spread) is pushed out past its edge. This covers prey, hunters, giants, carriers, toxic cells and traps. Divisions and the boss's buds are not spawns.
+- **25% less food:** `zoneFood` is now 1.65 / 0.375 / 0.75 (was 2.2 / 0.5 / 1).
+- **Ink plumes (milestone 6 "decided: subtle ink plumes"):**
+  - Toxic cells on screen leak a puff of murky green every ~0.45 s. It drifts a little, spreads to about 3× the cell's size and fades over ~3 s.
+  - It is drawn under the cells, very faint (alpha at most 0.16), and rescaled with the world when you grow.
+  - Numbers are in `OriginStage` (`PLUME_*`).
+- **Not built, and why:** depth-of-field blur and the microscope glass (also decided for 0.7) would add blur and softness right after the owner asked for less haze. They are held for an owner decision.
+
+**Tested:**
+- `npm test`: 335 pass. New tests:
+  - one prey dividing fast makes at most 4;
+  - over 5 s of heavy spawning with the camera zoomed in and off-centre, no new enemy appears inside the view the camera will pull back to.
+- Headless lab screenshot: toxic cells with faint plumes, no page errors.
+- Desktop exe rebuilt.
+
+**Not tested:** feel and balance in play (fewer enemies, divisions and food together may make the early game emptier or harder to fill the meter), and whether the plumes are visible enough.

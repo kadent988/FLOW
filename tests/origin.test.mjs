@@ -1691,3 +1691,36 @@ test('boss minions: duplicates swarm and kill even big ones, and minions wear du
   const slot = s['swarmSlot'](dups[0]);
   assert.ok(slot && Math.abs(Math.hypot(slot.x - m2.x, slot.y - m2.y) - (m2.radius + dups[0].radius * 0.45)) < 1e-6);
 });
+
+test('enemy division is capped: one spawned enemy makes at most four (owner 2026-12-04)', () => {
+  const s = makeSim({ enemyDivideInterval: [0.2, 0.3], preyCap: 999, despawnDistance: 1e9, enemyMaxGenerations: 2 });
+  s.enemies.length = 0;
+  s.spawnEnemy('prey', 520, 900, 6);
+  run(s, 20);
+  const prey = s.enemies.filter((e) => e.kind === 'prey' && !e.dying);
+  assert.ok(prey.length >= 2, `it divided (${prey.length})`);
+  assert.ok(prey.length <= 4, `${prey.length} prey from one`);
+  assert.ok(prey.every((e) => e.generation <= 2));
+});
+
+test('no enemy spawns on screen, even while the camera is still pulled in after growing', () => {
+  const s = makeSim({ enemyStartLevel: 0, hunterStartLevel: 0, preyBase: 60, preyMax: 80, hunterBase: 20, hunterMax: 30, enemySpawnInterval: 0.02, despawnDistance: 1e9 }, 3);
+  s.viewZoom = 2.5;
+  s.viewTargetZoom = 1;
+  s.viewX = 560;
+  s.viewY = 470;
+  const seen = new Set(s.enemies.map((e) => e.id));
+  const r = (s.viewHalfDiag * s.scale) / 1; // the view once pulled back out
+  let fresh = 0;
+  for (let i = 0; i < 300; i++) {
+    s.step(1 / 60, MAIN);
+    for (const e of s.enemies) {
+      if (seen.has(e.id)) continue;
+      seen.add(e.id);
+      if (e.generation > 0) continue; // a division, not a spawn
+      fresh++;
+      assert.ok(Math.hypot(e.x - 560, e.y - 470) > r, `spawned ${Math.hypot(e.x - 560, e.y - 470).toFixed(0)} from the view centre (view ${r.toFixed(0)})`);
+    }
+  }
+  assert.ok(fresh > 10, `${fresh} spawned`);
+});

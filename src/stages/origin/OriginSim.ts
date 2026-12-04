@@ -180,6 +180,8 @@ export class Enemy {
   home: number;
   /** Seconds until it divides by itself. */
   divideTimer = 15;
+  /** Divisions in its line so far (see enemyMaxGenerations). */
+  generation = 0;
   /** Carriers: the healthy mutation they hold, and their health (attacker-seconds). */
   mutation: Mutation | null = null;
   hp = 0;
@@ -328,6 +330,10 @@ export class OriginSim {
   mainGrace = 0;
   /** Camera zoom (1 = normal, smaller = zoomed out). Set by the stage; keeps spawning and loading just outside what is visible. */
   viewZoom = 1;
+  /** Where the camera looks, and the zoom it is easing toward (set by the stage), so nothing spawns where it can be seen, now or once the camera has pulled out. */
+  viewX = NaN;
+  viewY = NaN;
+  viewTargetZoom = NaN;
   /** Half the screen diagonal in screen units (set by resize); spawning and loading are sized from it so nothing pops in on screen. */
   viewHalfDiag = 1000;
   /** Half the screen's width and height in screen units (the boss circles at the screen's edge). */
@@ -1319,7 +1325,29 @@ export class OriginSim {
 
   /** How far from the main cell enemies appear: just beyond the corners of the screen, whatever the zoom. */
   private spawnRadius(): number {
-    return Math.max(this.config.spawnDistance, (1.15 * this.viewHalfDiag) / Math.max(0.2, this.viewZoom)) * this.scale;
+    return Math.max(this.config.spawnDistance, (1.15 * this.viewHalfDiag) / this.spawnZoom) * this.scale;
+  }
+
+  /** The most zoomed-out view coming up: the current zoom, or the one the camera is pulling back to. */
+  private get spawnZoom(): number {
+    const t = Number.isFinite(this.viewTargetZoom) ? this.viewTargetZoom : this.viewZoom;
+    return Math.max(0.2, Math.min(this.viewZoom, t));
+  }
+
+  /**
+   * Owner 2026-12-04: nothing spawns on your screen. A point inside the view (a circle round the camera
+   * centre, padded by pad) is moved straight out past its edge.
+   */
+  private offScreen(p: { x: number; y: number }, pad: number): { x: number; y: number } {
+    const cx = Number.isFinite(this.viewX) ? this.viewX : this.main.x;
+    const cy = Number.isFinite(this.viewY) ? this.viewY : this.main.y;
+    const r = (1.05 * this.viewHalfDiag * this.scale) / this.spawnZoom + pad;
+    const dx = p.x - cx;
+    const dy = p.y - cy;
+    const d = Math.hypot(dx, dy);
+    if (d >= r) return p;
+    const a = d > 1e-6 ? Math.atan2(dy, dx) : this.rng() * Math.PI * 2;
+    return { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r };
   }
 
   /**
@@ -2626,6 +2654,10 @@ export class OriginSim {
 
   /** Try a few spawn points and pick one, favouring the zones where this kind of thing lives. */
   private zonedPoint(pick: () => { x: number; y: number }, values: ZoneMix): { x: number; y: number } {
+    return this.offScreen(this.zonedPick(pick, values), (this.config.clumpSpread + 40) * this.scale);
+  }
+
+  private zonedPick(pick: () => { x: number; y: number }, values: ZoneMix): { x: number; y: number } {
     const c = this.config;
     if (!c.zonesOn || c.zoneSpawnTries <= 1) return pick();
     const options = Array.from({ length: c.zoneSpawnTries }, () => {
@@ -2735,6 +2767,7 @@ export class OriginSim {
   private divideEnemy(e: Enemy): void {
     e.eaten = 0;
     e.divideTimer = this.divideTime(e);
+    if (e.generation >= this.config.enemyMaxGenerations) return;
     const same = this.enemies.filter((o) => !o.dying && o.kind === e.kind).length;
     if (same >= (e.kind === 'hunter' ? this.config.hunterCap : this.config.preyCap)) return;
     // If a player cell is nearby, the new half of a HUNTER is shot out toward it; otherwise it just pops out at random.
@@ -2762,6 +2795,8 @@ export class OriginSim {
       d.kickX = Math.cos(a) * speed;
       d.kickY = Math.sin(a) * speed;
     }
+    e.generation++;
+    d.generation = e.generation;
     d.home = e.home;
     d.stage = e.stage;
     d.speedMul = Math.min(1.8, Math.max(e.breeder ? 0.15 : 0.55, e.speedMul * (0.9 + 0.2 * this.rng())));
