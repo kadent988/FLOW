@@ -1259,3 +1259,16 @@ The saved camera and handling settings already matched the code defaults. The ex
 
 **Not tested:** feel (is 0.6 s right? does the draw-in read as "keep holding"? is gathering too strong?); balance with hunters ignoring small groups (the start is now much safer, which may answer the earlier "level 0 too hard" finding, or make it too easy); whether idle foraging looks natural; sounds.
 **Next:** owner playtest; then milestone 2, the opening ("the haze").
+
+### 54. ORIGIN 0.2, revised after the owner's playtest (2026-12-03)
+
+**Owner feedback:** a click made the duplicates and electrons glitch; a click should only do something when duplicates are wandering. The hold did not make clear you should keep holding: the duplicates should all come inward, about 1 s in all, and audio could help. Later (after the WebGL upgrade) they should meld, sticky blobs gooing into one larger main cell.
+**Cause of the glitch:** every press started a small hold charge straight away (the not-ready draw-in and tightening electrons), so a plain click twitched the group.
+**Changed (numbers are proposals):**
+- A press must last `holdDelay` 0.15 s before holding shows at all, so a click only gathers wanderers, and does nothing when there are none.
+- Holding pulls the whole group to the main cell: `holdDrawIn` 0.92, on a slow-then-fast curve over `holdTime` 0.6 s. Then the fuse finishes in `fuseDuration` **0.35 s** (was 0.9). That is about 1.1 s in all.
+- Before the group is ready, the hold only draws in a little (`holdTease` 0.25).
+- Sound: while a ready group charges, eight soft notes climb a scale; letting go stops them.
+- The meld look is recorded for milestone 6 in the roadmap (v1.3).
+**Tested:** `npm test` 255 pass. 2 new tests: a quick click never charges; a full hold brings the group in to under half its spread before it fuses, about 1 s in all. Headless Chrome with real mouse events: a click left the charge at 0; a hold drew 12 duplicates in and fused (screenshots).
+**Not tested:** how it feels and sounds; whether the shorter fuse makes the old reorganize ring and sound feel rushed.

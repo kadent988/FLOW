@@ -180,6 +180,8 @@ export class OriginStage implements PlayableStage {
   private hurtFlash = 0;
   /** Left button held last frame (to spot a press). */
   private wasDown = false;
+  /** How far the hold charge got, in eighths (for the rising tone). */
+  private chargeStep = 0;
   private vignetteCanvas: HTMLCanvasElement | null = null;
   /** The ending animation (cells flow into a fish while the camera pulls out); null until ORIGIN is complete. */
   private ending: FishTransition | null = null;
@@ -324,6 +326,13 @@ export class OriginStage implements PlayableStage {
     if (down && !this.wasDown) this.sim.gather();
     this.wasDown = down;
     this.sim.holding = down;
+    // A rising tone while the hold charges: soft notes climbing a scale, so holding sounds like it builds.
+    const step = Math.floor(this.sim.charge * 8);
+    if (step > this.chargeStep && this.sim.groupReady) {
+      const scaleHz = [262, 294, 330, 392, 440, 523, 587, 659];
+      this.audio.playTone({ freq: scaleHz[Math.min(7, step)] ?? 659, duration: 0.18, gain: 0.05 + 0.01 * step, type: 'triangle' });
+    }
+    this.chargeStep = step;
 
     const s = this.handling.state;
     this.sim.step(dt, { x: s.x, y: s.y, vx: s.vx, vy: s.vy, speedNorm: s.speedNorm, heading: s.heading });

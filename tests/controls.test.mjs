@@ -33,7 +33,7 @@ test('holding reorganizes a ready group after the hold time, not before', () => 
   group(s, 3);
   ready(s);
   s.holding = true;
-  run(s, s.config.holdTime * 0.8);
+  run(s, s.config.holdDelay + s.config.holdTime * 0.8);
   assert.equal(s.phase, 'playing', 'a short press is not a reorganize');
   run(s, s.config.holdTime * 0.3);
   assert.equal(s.phase, 'fusing');
@@ -47,7 +47,7 @@ test('a hold that fused must be released before the next one counts', () => {
   group(s, 2);
   ready(s);
   s.holding = true;
-  run(s, s.config.holdTime + s.config.fuseDuration + 0.2);
+  run(s, s.config.holdDelay + s.config.holdTime + s.config.fuseDuration + 0.2);
   assert.equal(s.level, 1);
   group(s, 2);
   ready(s);
@@ -56,7 +56,7 @@ test('a hold that fused must be released before the next one counts', () => {
   s.holding = false;
   run(s, 0.1);
   s.holding = true;
-  run(s, s.config.holdTime + 0.1);
+  run(s, s.config.holdDelay + s.config.holdTime + 0.1);
   assert.equal(s.phase, 'fusing');
 });
 
@@ -187,4 +187,30 @@ test('while the main cell moves, duplicates do not leave to forage', () => {
     s.step(1 / 60, main);
   }
   assert.equal(s.nutrients.length, 1, 'the food off to the side is left alone');
+});
+
+test('a quick click never stirs the group or the electrons', () => {
+  const s = makeSim();
+  group(s, 6);
+  ready(s);
+  s.holding = true;
+  run(s, s.config.holdDelay * 0.9);
+  assert.equal(s.charge, 0);
+  s.holding = false;
+  run(s, 0.2);
+  assert.equal(s.charge, 0);
+});
+
+test('a full hold brings the whole group almost onto the main cell before it fuses', () => {
+  const s = makeSim();
+  group(s, 8);
+  ready(s);
+  run(s, 1.5);
+  const loose = spread(s);
+  s.holding = true;
+  run(s, s.config.holdDelay + s.config.holdTime * 0.95);
+  assert.equal(s.phase, 'playing');
+  assert.ok(spread(s) < loose * 0.5, `gathered in: ${spread(s).toFixed(1)} vs ${loose.toFixed(1)}`);
+  const total = s.config.holdDelay + s.config.holdTime + s.config.fuseDuration;
+  assert.ok(total > 0.9 && total < 1.3, `about a second in all: ${total}`);
 });

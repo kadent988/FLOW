@@ -108,8 +108,9 @@ export interface OriginConfig {
    * short click gathers wandering duplicates, hunters ignore small groups, idle duplicates forage.
    * The numbers are proposals.
    */
-  /** Seconds the button must be held to reorganize. */
+  /** Seconds the button must be held to reorganize (after holdDelay), and how long a press must last before holding shows at all, so a click never stirs the group. */
   holdTime: number;
+  holdDelay: number;
   /** How far a hold charges when the group is not ready yet (0..1): the group draws in a little, then relaxes. */
   holdTease: number;
   /** How much the group draws in toward the main cell at full charge (0.45 = 45% closer). */
@@ -424,15 +425,16 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   autoFirstFuse: false,
   autoFuseDelay: Infinity,
   holdTime: 0.6,
-  holdTease: 0.35,
-  holdDrawIn: 0.45,
+  holdDelay: 0.15,
+  holdTease: 0.25,
+  holdDrawIn: 0.92,
   gatherCooldown: 4,
   hunterIgnoreBelow: 3,
   idleSpeed: 40,
   idleDelay: 0.6,
   idleForageRange: 320,
   idleForageSpeed: 260,
-  fuseDuration: 0.9,
+  fuseDuration: 0.35, // (was 0.9; the hold now draws the group in first, about 1.1 s in all; owner 2026-12-03)
   goal: 1000,
   sizeLevelCap: 6,
 

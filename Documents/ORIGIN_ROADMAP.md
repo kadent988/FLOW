@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 1.2** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 1.3** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -132,6 +132,7 @@ Replaces the current procedural stat-boost mutations.
 3. Living background: a flowing shader in place of the baked pour tiles. It becomes the zone backgrounds from milestone 3 and gets the depth-of-field blur.
 4. Brush stamping: tethers, trails, splashes and rings stamped from brush textures (`assets/textures/`, CC0 or self-made, listed in `SOURCES.md`).
 5. The cell designer (`?stage=cells`) tunes the new settings live.
+**Owner (2026-12-03):** the reorganize hold should become a meld: as soon as you hold, the duplicates goo inward toward the main cell as sticky blobs and merge into one larger main cell, about 1 s in all. The motion and timing are already in 0.2 (entry 54); the gooey melding look is built here.
 Then: microscope glass, depth of field by layer, subtle ink plumes, and looks for the mutations from milestone 4.
 
 **Decided**
@@ -181,6 +182,7 @@ Then: microscope glass, depth of field by layer, subtle ink plumes, and looks fo
 
 ## Changelog
 
+- **1.3** (2026-12-03): owner playtest of 0.2: a click only acts when duplicates are wandering; holding pulls the whole group in (about 1 s in all) with a rising sound; the gooey meld is added to milestone 6.
 - **1.2** (2026-12-03): milestone 1 built (as-built details added). Milestone 6 gets the plan for the paused `pixi-origin` work, which waits until then; the sticky-bridges decision replaces its open question.
 - **1.1** (2026-12-03): hunters ignore fewer than 3 duplicates (main cell not counted); the opening's hold-to-reorganize prompt is a world cue, not text.
 - **1.0** (2026-12-03): first version, from the owner's decisions on the opening, controls, zones, mutations, visuals, audio and the boss.

@@ -343,6 +343,8 @@ export class OriginSim {
   charge = 0;
   /** A hold that has fused must be released before the next one counts. */
   private holdSpent = false;
+  /** Seconds the button has been held. */
+  private heldFor = 0;
   /** Seconds until a gather click works again. */
   gatherCooldown = 0;
   /** Seconds the main cell has been (nearly) still. */
@@ -949,7 +951,8 @@ export class OriginSim {
       oy += Math.sin(a) * d * r;
     }
     // Holding to reorganize draws the group in.
-    const pull = 1 - c.holdDrawIn * this.charge;
+    // Slow at first, then everyone hurries in (so holding visibly gathers pace).
+    const pull = 1 - c.holdDrawIn * this.charge * this.charge * (3 - 2 * this.charge);
     return { x: main.x + ox * pull, y: main.y + oy * pull };
   }
 
@@ -2243,7 +2246,8 @@ export class OriginSim {
   private stepCharge(dt: number): void {
     const c = this.config;
     if (!this.holding) this.holdSpent = false;
-    if (this.phase !== 'playing' || !this.holding || this.holdSpent) {
+    this.heldFor = this.holding ? this.heldFor + dt : 0;
+    if (this.phase !== 'playing' || !this.holding || this.holdSpent || this.heldFor < c.holdDelay) {
       this.charge = Math.max(0, this.charge - dt * 3);
       return;
     }
