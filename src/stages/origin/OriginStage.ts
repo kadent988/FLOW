@@ -446,8 +446,6 @@ export class OriginStage implements PlayableStage {
       const push = this.sim.config.currentPushMain * dt;
       hs.x += cur.vx * push;
       hs.y += cur.vy * push;
-      // The toxic boss's arena holds you in (owner).
-      this.sim.clampToArena(hs, this.sim.main.radius);
     }
 
     // Left button: a press gathers wandering duplicates, holding it reorganizes (roadmap milestone 1).
@@ -960,22 +958,22 @@ export class OriginStage implements PlayableStage {
   }
 
   /**
-   * The toxic boss's arena (owner): outside its wall the world is dim; the outer ring inside it is a
-   * toxic haze (sickly green, and it churns, so it reads by motion and brightness, not colour alone).
+   * The toxic boss's arena (owner): no wall; its outer ring and everything beyond is a toxic haze
+   * (sickly green, and it churns, so it reads by motion and brightness, not colour alone).
    */
   private drawArena(ctx: CanvasRenderingContext2D): void {
     const A = this.sim.arena;
     if (!A) return;
     const px = 1 / Math.max(1e-6, this.view);
     ctx.save();
-    // Outside the wall: dimmed.
+    const pulse = 0.85 + 0.15 * Math.sin(this.time * 1.7);
+    // Beyond the ring: all toxic, a flat haze that dims the world.
     ctx.beginPath();
     ctx.arc(A.x, A.y, A.r, 0, Math.PI * 2);
-    ctx.rect(A.x - A.r * 6, A.y - A.r * 6, A.r * 12, A.r * 12);
-    ctx.fillStyle = 'rgba(2, 4, 3, 0.62)';
+    ctx.rect(A.x - A.r * 8, A.y - A.r * 8, A.r * 16, A.r * 16);
+    ctx.fillStyle = `rgba(60, 85, 25, ${0.5 * pulse})`;
     ctx.fill('evenodd');
-    // The toxic ring, breathing.
-    const pulse = 0.85 + 0.15 * Math.sin(this.time * 1.7);
+    // The ring, fading in from clean water to the haze.
     const g = ctx.createRadialGradient(A.x, A.y, A.inner * 0.97, A.x, A.y, A.r);
     g.addColorStop(0, 'rgba(120, 170, 50, 0)');
     g.addColorStop(0.35, `rgba(130, 180, 55, ${0.22 * pulse})`);
@@ -1001,11 +999,12 @@ export class OriginStage implements PlayableStage {
       ctx.arc(x, y, s, 0, Math.PI * 2);
       ctx.fill();
     }
-    // The wall.
-    ctx.lineWidth = 3 * px;
-    ctx.strokeStyle = `rgba(200, 235, 140, ${0.55 * pulse})`;
+    // A faint line where the toxic water begins.
+    ctx.lineWidth = 2 * px;
+    ctx.setLineDash([10 * px, 14 * px]);
+    ctx.strokeStyle = `rgba(200, 235, 140, ${0.3 * pulse})`;
     ctx.beginPath();
-    ctx.arc(A.x, A.y, A.r, 0, Math.PI * 2);
+    ctx.arc(A.x, A.y, A.inner, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
@@ -1179,7 +1178,7 @@ export class OriginStage implements PlayableStage {
 
   private drawBossClock(ctx: CanvasRenderingContext2D, width: number, height: number): void {
     const s = this.sim;
-    if (!s.bossFight || s.bossLimit <= 0) return;
+    if (!s.bossFight || s.bossLimit <= 0 || !s.bossFound) return;
     const used = 1 - s.bossClock / s.bossLimit;
     const R = Math.hypot(width, height) / 2;
     // At the start only the far corners darken; at the end the dark reaches well in.
@@ -1524,8 +1523,21 @@ export class OriginStage implements PlayableStage {
         a.playTone({ freq: 520, endFreq: 1040, duration: 0.6, gain: 0.08 });
         break;
       }
+      case 'bossFound': {
+        // The Mire has found you: a lurch and a low groan; its clock starts.
+        this.shake = Math.max(this.shake, 0.6);
+        a.playTone({ freq: 65, endFreq: 45, duration: 1.2, gain: 0.18, type: 'sawtooth' });
+        break;
+      }
+      case 'umbraPhase': {
+        // Quiet cues in the dark: a breath for the wave, a sweet note for the lures, a hiss before the lunge.
+        if (event.phase === 'wave') a.playTone({ freq: 90, endFreq: 70, duration: 0.8, gain: 0.07 });
+        else if (event.phase === 'lure') a.playTone({ freq: 660, endFreq: 700, duration: 1.2, gain: 0.03, type: 'triangle' });
+        else a.playTone({ freq: 200, endFreq: 140, duration: 0.6, gain: 0.05 });
+        break;
+      }
       case 'arena': {
-        // The wall closes round you: a ring sweeping in to where it stands.
+        // The arena forms round you: a ring sweeping in to where the toxic water stops.
         this.addRing(event.x, event.y, 1.6, event.r * 1.6, event.r, 0.7, 6 * scale, '190,225,120');
         a.playTone({ freq: 110, endFreq: 82, duration: 1.8, gain: 0.1, type: 'triangle' });
         break;

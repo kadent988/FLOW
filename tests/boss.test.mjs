@@ -102,7 +102,7 @@ test('shielded boss: it lets out a big wave, then the shield is down for a while
 });
 
 test('shadow boss: the level goes dark, it keeps out of sight and drops baits by your duplicates', () => {
-  const s = makeSim({ shadowBaitEvery: 1, shadowRest: 1e9 }); // no darting here: only hiding and baits
+  const s = makeSim({ shadowBaitEvery: 1, shadowWave: 0, shadowWaveTime: 1, shadowLureTime: 1e9, bossGift: 0 }); // no lunge here: only hiding and lures
   for (let i = 0; i < 5; i++) s.spawnExtra(500 + i * 12, 520);
   s.skipToBoss('shadow');
   const b = s.boss;
@@ -120,7 +120,7 @@ test('shadow boss: the level goes dark, it keeps out of sight and drops baits by
 });
 
 test('shadow boss: it darts at a duplicate that strays and snatches it', () => {
-  const s = makeSim({ shadowRest: 0.2, shadowBaitEvery: 1e9 });
+  const s = makeSim({ shadowWaveTime: 0.1, shadowLureTime: 0.1, shadowBaitEvery: 1e9 });
   for (let i = 0; i < 4; i++) s.spawnExtra(500 + i * 12, 520);
   s.skipToBoss('shadow');
   const b = s.boss;
@@ -186,7 +186,7 @@ test('every type can be beaten: the toxic boss buds when it infects, the shadow 
 });
 
 test('shadow boss: the group is safe from its touch, only strays are taken; baits strand, never infect', () => {
-  const s = makeSim();
+  const s = makeSim({ bossGift: 0 });
   s.skipToBoss('shadow');
   const b = s.boss;
   const near = s.spawnExtra(s.main.x + 20, s.main.y);
@@ -262,6 +262,7 @@ test('boss stage: out of time you lose your mutations and shrink a level; the gr
   const cells = [];
   for (let i = 0; i < 5; i++) cells.push(s.spawnExtra(480 + i * 6, 520));
   s.setMutation(cells[0], s.mutationFor(123, false));
+  s.setMutation(cells[1], s.mutationFor(77, true));
   s.genes.push({ mutation: s.mutationFor(456, false), count: 1 });
   s.extraEaten = 7;
   s.skipToBoss('shielded');
@@ -278,6 +279,7 @@ test('boss stage: out of time you lose your mutations and shrink a level; the gr
   assert.equal(s.genes.length, 0, 'DNA gone');
   assert.equal(s.hybrids.length, 0);
   assert.equal(cells[0].mutation, null, 'duplicates lose their mutations');
+  assert.equal(cells[1].mutation, null, 'toxic infections go too (owner)');
   assert.ok(s.duplicateCount >= 1, 'the group stays');
   assert.equal(s.banked, banked, 'banked points stay');
   const grow = events.findLast((e) => e.type === 'rescale');
@@ -310,26 +312,67 @@ test('a boss brings you five duplicates with random healthy mutations', () => {
   assert.ok(gifts.every((c) => c.mutation && !c.mutation.toxic));
 });
 
-test('toxic boss: you are shut in an arena; its ring dooms duplicates even with a cure; it searches, then hunts', () => {
+test('the Mire: an arena whose ring and everything beyond is toxic (no wall); it dooms duplicates even with a cure; it searches, then hunts', () => {
   const s = makeSim({ bossGift: 0 });
   s.skipToBoss('toxic');
   const A = s.arena;
   assert.ok(A && A.r > A.inner);
-  const p = { x: A.x + A.r * 2, y: A.y, vx: 300, vy: 0 };
-  s.clampToArena(p, 5);
-  assert.ok(Math.hypot(p.x - A.x, p.y - A.y) <= A.r - 5 + 1e-6 && p.vx <= 0, 'the wall holds you in');
+  assert.ok(s.inArenaRing(A.x + A.r * 3, A.y), 'outside the arena is toxic too');
+  assert.ok(!s.inArenaRing(A.x + A.inner * 0.5, A.y), 'the middle is clean');
+  const out = s.spawnExtra(A.x + A.r * 2, A.y);
   const d = s.spawnExtra(A.x + (A.inner + A.r) / 2, A.y);
   run(s, 0.1);
   assert.ok(isToxic(d.mutation) && d.doom > 0, 'infected and doomed');
   s.setMutation(d, null); // a cure
   run(s, s.config.arenaWither + 0.5);
   assert.equal(d.state, 'dying', 'it withers anyway');
+  assert.equal(out.state, 'dying', 'and so does one outside the arena');
   // It starts away from you, not knowing where you are.
   const b = s.boss;
   assert.ok(Math.hypot(b.x - s.main.x, b.y - s.main.y) > A.r * 0.5);
   b.x = s.main.x + 200; b.y = s.main.y;
   run(s, 0.5);
   assert.equal(b.orbiting, true, 'it has found you');
+});
+
+test("the Mire's clock does not start until it finds you; then it keeps running even if you leave", () => {
+  const s = makeSim({ bossGift: 0, bossSearchSight: 0 });
+  s.skipToBoss('toxic');
+  const b = s.boss;
+  b.x = s.main.x + 1e4; // far off, searching
+  run(s, 3);
+  s.config.bossSearchSight = 0.9;
+  assert.equal(s.bossFound, false);
+  assert.equal(s.bossClock, s.bossLimit, 'not yet');
+  b.x = s.main.x + 150; b.y = s.main.y;
+  run(s, 1);
+  assert.equal(s.bossFound, true);
+  assert.ok(s.bossClock < s.bossLimit - 0.5, 'running');
+  b.x = s.main.x + 1e5; // far away: it still knows, and the clock runs on
+  const left = s.bossClock;
+  run(s, 1);
+  assert.ok(s.bossClock < left - 0.9);
+});
+
+test('the Umbra cycles: a small wave, then lures, then a sneak lunge, then again', () => {
+  const s = makeSim({ bossGift: 0, shadowWaveTime: 1, shadowLureTime: 1, shadowLungeWait: 1, shadowBaitEvery: 0.2 });
+  for (let i = 0; i < 4; i++) s.spawnExtra(500 + i * 12, 520);
+  s.skipToBoss('shadow');
+  const phases = [];
+  const events = [];
+  let maxBaits = 0;
+  for (let i = 0; i < 60 * 7; i++) {
+    s.step(1 / 60, { ...MAIN, x: s.main.x, y: s.main.y });
+    for (const e of s.drainEvents()) {
+      events.push(e);
+      if (e.type === 'umbraPhase') phases.push(e.phase);
+    }
+    if (s.umbraPhase === 'lure') maxBaits = Math.max(maxBaits, s.traps.filter((t) => t.bait).length);
+    if (s.umbraPhase === 'wave') assert.equal(s.traps.filter((t) => t.bait).length, 0, 'no lures outside the lure part');
+  }
+  assert.deepEqual(phases.slice(0, 4), ['wave', 'lure', 'lunge', 'wave']);
+  assert.ok(maxBaits > 0, 'lures');
+  assert.ok(events.filter((e) => e.type === 'minion').length >= s.config.shadowWave, 'a wave of minions');
 });
 
 test('the brute, once it has found you, cannot be escaped; the shadow boss keeps up with you too', () => {

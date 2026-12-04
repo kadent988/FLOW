@@ -418,6 +418,15 @@ export interface OriginConfig {
   shadowDartTime: number;
   shadowRest: number;
   /**
+   * The Umbra's cycle (owner 2026-12-04): a small wave of shadowWave minions (shadowWaveTime s), then
+   * lures (shadowLureTime s), then a sneak lunge at a duplicate that strayed (waiting up to
+   * shadowLungeWait s for one), and again. Wave minions do not shrink it; a lunge does.
+   */
+  shadowWave: number;
+  shadowWaveTime: number;
+  shadowLureTime: number;
+  shadowLungeWait: number;
+  /**
    * Two kinds of hunter (owner, 2026-12-02), same look: chasers are small, chase, and divide very
    * rarely; breeders are large and very slow but divide much more often. breederChance of hunters are
    * breeders. Size, speed and divide-interval multipliers; chasers divide after chaserDivideAfter meals.
@@ -773,6 +782,10 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   shadowDartSpeed: 1400, // owner: you cannot outrun it (top speed 1060)
   shadowDartTime: 2.6,
   shadowRest: 3.5,
+  shadowWave: 3,
+  shadowWaveTime: 6,
+  shadowLureTime: 8,
+  shadowLungeWait: 4,
   breederChance: 0.35,
   breederSizeMul: 1.6,
   breederSpeedMul: 0.4,

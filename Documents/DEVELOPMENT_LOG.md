@@ -2369,3 +2369,43 @@ The lag did not reproduce, so nothing was changed for it. Open: ask the owner wh
 - time limits;
 - arena size;
 - whether names should ever show in the game.
+
+### 94. ORIGIN 0.9: boss round 3 (Mire without a wall, Umbra's cycle) (2026-12-04)
+
+**Owner:**
+- **The Mire's arena:** no map limit. Once you leave the arena it is all toxic zone, which withers your duplicates. You can leave if you want, but you only waste time.
+- **The Mire's clock:** it does not start until the Mire finds you.
+- **The Umbra:** a repeating cycle: it sends out a small wave, lures in some of your duplicates, then makes a sneak lunge attack, and again.
+- **Losing:** toxic infections are removed too.
+
+**Built:**
+- **The Mire's arena:**
+  - no wall (the clamp code is gone): you, your duplicates and the boss move freely;
+  - the outer ring and everything beyond it is toxic (`inArenaRing`): a duplicate there is infected and withers after 4 s, cure or not;
+  - drawn as a toxic ring that deepens into a flat murky green haze over the whole world outside, with a faint dashed line where the toxic water begins.
+- **The Mire's clock:**
+  - it waits (`sim.bossFound`) until the Mire has you in sight, then runs;
+  - from then on it always knows where you are, even if you leave the arena;
+  - the edge darkening shows only once the clock runs;
+  - a lurch and a low groan when it finds you.
+- **The Umbra's cycle** (`umbraPhase`; numbers are proposals):
+  - **wave:** 3 free minions (`shadowWave`; they don't shrink it), 6 s;
+  - **lure:** fake food drops by your duplicates (as before) for 8 s;
+  - **lunge:** a sneak lunge at a duplicate that strayed. It waits up to 4 s for one; if none strays, the cycle starts again;
+  - after the lunge, the remaining lures are cleared and it starts again with a wave;
+  - only the lunge shrinks it (a bud);
+  - quiet sound cues for each part: a breath, a sweet note, a hiss.
+- **Losing:** every duplicate loses every mutation, toxic infections included, plus any arena doom.
+
+**Tested:**
+- `npm test`: 360 pass. New or changed tests:
+  - the Mire's arena with no wall (outside dooms too);
+  - the Mire's clock waits, then keeps running when you are far away;
+  - the Umbra's wave → lure → lunge → wave order, with no lures outside the lure part;
+  - losing clears an infection.
+- Headless lab check: leaving the arena well past its edge, the world outside is murky green, and all 9 duplicates turned toxic and withered. No page errors.
+
+**Not tested:**
+- feel;
+- whether the Umbra's cycle lengths read well;
+- whether the Umbra ever gets a lunge in against a careful player. If no duplicate strays, it never lunges and so never shrinks; only killing its wave minions (which buds it) makes progress. Owner playtest.

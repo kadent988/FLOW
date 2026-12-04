@@ -267,6 +267,10 @@ export type SimEvent =
   | { type: 'bossFailed'; x: number; y: number; level: number }
   /** The toxic boss shut you in its arena (centre and radius). */
   | { type: 'arena'; x: number; y: number; r: number }
+  /** The Mire has found you: its clock starts. */
+  | { type: 'bossFound'; x: number; y: number }
+  /** The Umbra's cycle moves on: a wave, lures, or a lunge. */
+  | { type: 'umbraPhase'; phase: 'wave' | 'lure' | 'lunge'; x: number; y: number }
   | { type: 'shieldDown'; x: number; y: number }
   | { type: 'shieldUp'; x: number; y: number }
   | { type: 'bossDart'; x: number; y: number }
@@ -393,6 +397,13 @@ export class OriginSim {
   private searchX = 0;
   private searchY = 0;
   private searchTime = 0;
+  /** The Mire has found you (its clock runs from then on; owner). */
+  bossFound = false;
+  /** The Umbra's cycle: which part, and seconds left in it. */
+  umbraPhase: 'wave' | 'lure' | 'lunge' = 'wave';
+  private umbraTimer = 0;
+  /** Whether this cycle's wave has gone out yet. */
+  private umbraWaved = false;
   /** Each reorganize's world shrink factor, so a lost level can grow the world back by the last one. */
   private growthSteps: number[] = [];
   private bossBase = 0;
@@ -412,7 +423,6 @@ export class OriginSim {
   /** Shadow boss: the duplicate it is darting at, how long the dart has left, its rest, its next bait. */
   private dartTarget: Cell | null = null;
   private dartTime = 0;
-  private restTime = 0;
   private baitTimer = 0;
   private nextShardGroup = 1;
   private shardsLeft = new Map<number, number>();
@@ -555,7 +565,6 @@ export class OriginSim {
     this.toxicClouds = [];
     this.dartTarget = null;
     this.dartTime = 0;
-    this.restTime = 0;
     this.shardsLeft.clear();
     this.engaged = null;
     this.holding = false;
@@ -1933,7 +1942,10 @@ export class OriginSim {
     for (const cell of this.cells) {
       if (cell.isMain || cell.state === 'dying') continue;
       cell.hybrid = null;
-      if (cell.mutation && !isToxic(cell.mutation)) this.setMutation(cell, null);
+      cell.doom = -1;
+      // Every mutation goes, toxic infections too (owner).
+      if (cell.mutation) this.setMutation(cell, null);
+      cell.before = null;
       if (c.bossFailLoseGroup) this.kill(cell, 'wither');
     }
     this.fxVersion++;
@@ -1962,7 +1974,6 @@ export class OriginSim {
     this.shieldUp = this.bossType === 'shielded';
     this.shieldTimer = c.shieldUpTime * 0.6;
     this.cloudTimer = 0;
-    this.restTime = c.shadowRest;
     this.baitTimer = c.shadowBaitEvery * 0.5;
     this.dartTarget = null;
     const m = this.main;
@@ -1990,6 +2001,10 @@ export class OriginSim {
     b.stage = this.maxStage;
     b.hp = b.maxHp = this.config.bossHp;
     if (this.bossType === 'shadow') b.orbiting = true;
+    this.bossFound = this.bossType !== 'toxic';
+    this.umbraPhase = 'wave';
+    this.umbraTimer = 0;
+    this.umbraWaved = false;
     this.boss = b;
     this.bossSpawned = true;
     this.bossLimit = this.bossClock = c.bossTimeLimit[this.bossType] ?? 120;
@@ -2007,46 +2022,22 @@ export class OriginSim {
     return (Math.hypot(this.viewHalfW, this.viewHalfH) * this.scale) / Math.max(0.2, this.viewZoom);
   }
 
-  /**
-   * The toxic arena's wall (used by the stage on the handling, and here on everything else): keeps a
-   * point of radius r inside the circle and takes away its outward speed.
-   */
-  clampToArena(p: { x: number; y: number; vx: number; vy: number }, r = 0): void {
-    const A = this.arena;
-    if (!A) return;
-    const dx = p.x - A.x;
-    const dy = p.y - A.y;
-    const d = Math.hypot(dx, dy);
-    const max = Math.max(1, A.r - r);
-    if (d <= max) return;
-    const ux = dx / d;
-    const uy = dy / d;
-    p.x = A.x + ux * max;
-    p.y = A.y + uy * max;
-    const out = p.vx * ux + p.vy * uy;
-    if (out > 0) {
-      p.vx -= out * ux;
-      p.vy -= out * uy;
-    }
-  }
-
-  /** Whether a point is in the arena's toxic ring. */
+  /** Whether a point is in the arena's toxic ring or anywhere beyond it (owner: outside is all toxic). */
   inArenaRing(x: number, y: number): boolean {
     const A = this.arena;
     return !!A && Math.hypot(x - A.x, y - A.y) > A.inner;
   }
 
   /**
-   * The arena (owner): its wall holds your cells and the boss in; a duplicate in its toxic ring is
-   * infected and withers after arenaWither s, cleanser or not. A doomed cell withers even after the
-   * arena is gone.
+   * The arena (owner): no wall; its outer ring and everything beyond it is toxic. A duplicate there is
+   * infected and withers after arenaWither s, cleanser or not. You can leave, but only lose time. A
+   * doomed cell withers even after the arena is gone.
    */
   private stepArena(dt: number): void {
     const c = this.config;
     for (const cell of this.cells) {
       if (cell.isMain || cell.state === 'dying') continue;
       if (this.arena) {
-        this.clampToArena(cell, cell.radius);
         if (cell.doom < 0 && this.inArenaRing(cell.x, cell.y)) {
           cell.doom = c.arenaWither;
           if (!isToxic(cell.mutation)) this.setMutation(cell, this.mutationFor(Math.floor(this.rng() * 2 ** 31), true));
@@ -2057,7 +2048,6 @@ export class OriginSim {
         if (cell.doom <= 0) this.kill(cell, 'wither');
       }
     }
-    if (this.arena && this.boss && !this.boss.dying) this.clampToArena(this.boss, this.boss.radius * 0.5);
   }
 
   /** The three types' own rules, each step while the boss lives (ORIGIN 0.9). */
@@ -2088,6 +2078,28 @@ export class OriginSim {
         }
       }
     } else if (this.bossType === 'shadow') {
+      // The cycle (owner): a small wave, then lures, then a sneak lunge (moveShadow), and again.
+      this.umbraTimer -= dt;
+      if (this.umbraTimer <= 0) {
+        if (this.umbraPhase === 'wave' && !this.umbraWaved) {
+          this.umbraWaved = true;
+          for (let i = 0; i < c.shadowWave; i++) this.bud(b, true);
+          this.umbraTimer = c.shadowWaveTime;
+          this.events.push({ type: 'umbraPhase', phase: 'wave', x: b.x, y: b.y });
+        } else if (this.umbraPhase === 'wave') {
+          this.umbraPhase = 'lure';
+          this.umbraTimer = c.shadowLureTime;
+          this.baitTimer = 0;
+          this.events.push({ type: 'umbraPhase', phase: 'lure', x: b.x, y: b.y });
+        } else if (this.umbraPhase === 'lure') {
+          this.umbraPhase = 'lunge';
+          this.umbraTimer = c.shadowLungeWait;
+          this.events.push({ type: 'umbraPhase', phase: 'lunge', x: b.x, y: b.y });
+        } else if (!this.dartTarget) {
+          this.endLunge(); // nobody strayed in time: start again
+        }
+      }
+      if (this.umbraPhase !== 'lure') return;
       // Baits near your duplicates, which the duplicates are drawn to as to any trap.
       this.baitTimer -= dt;
       const baits = this.traps.filter((t) => t.bait).length;
@@ -2133,7 +2145,8 @@ export class OriginSim {
     this.darkness += (dark - this.darkness) * (1 - Math.exp(-dt / 1.2));
     if (!b || b.dying) return;
     // The fight is a stage with a time limit (owner): run out of time and you lose.
-    this.bossClock = Math.max(0, this.bossClock - dt);
+    // The Mire's clock waits until it has found you (owner).
+    if (this.bossFound) this.bossClock = Math.max(0, this.bossClock - dt);
     if (this.bossClock <= 0) {
       this.failBoss(b);
       return;
@@ -2263,6 +2276,15 @@ export class OriginSim {
     b.y += b.vy * dt;
   }
 
+  /** The Umbra's lunge is over (or nobody strayed): clear the lures and start the cycle again with a wave. */
+  private endLunge(): void {
+    this.dartTarget = null;
+    this.traps = this.traps.filter((t) => !t.bait);
+    this.umbraPhase = 'wave';
+    this.umbraWaved = false;
+    this.umbraTimer = 0;
+  }
+
   /**
    * The toxic boss in its arena (owner): it searches (slow lurches toward a spot it picks in the arena)
    * until you are within bossSearchSight x the screen's half diagonal, then hunts you, slowly.
@@ -2270,7 +2292,12 @@ export class OriginSim {
   private moveToxic(b: Enemy, dt: number): void {
     const c = this.config;
     const m = this.main;
-    const seen = Math.hypot(m.x - b.x, m.y - b.y) < this.viewDiag() * c.bossSearchSight + b.radius;
+    if (!this.bossFound && Math.hypot(m.x - b.x, m.y - b.y) < this.viewDiag() * c.bossSearchSight + b.radius) {
+      this.bossFound = true;
+      this.events.push({ type: 'bossFound', x: b.x, y: b.y });
+    }
+    // Once it has found you it always knows where you are, even if you leave the arena.
+    const seen = this.bossFound;
     let tx = m.x;
     let ty = m.y;
     if (!seen) {
@@ -2324,27 +2351,21 @@ export class OriginSim {
     let ty: number;
     let speed: number;
     const t = this.dartTarget;
-    if (t && (t.state === 'dying' || !this.cells.includes(t))) {
-      this.dartTarget = null;
-      this.restTime = c.shadowRest;
-    }
+    if (t && (t.state === 'dying' || !this.cells.includes(t))) this.endLunge();
     if (this.dartTarget) {
       this.dartTime -= dt;
       // A snatch, never a charge into the group: it breaks off before its body reaches your cell.
       const close = d < b.radius + c.shadowStray * this.scale * 0.5;
-      if (this.dartTime <= 0 || close) {
-        this.dartTarget = null;
-        this.restTime = c.shadowRest;
-      }
+      if (this.dartTime <= 0 || close) this.endLunge();
     }
     if (this.dartTarget) {
       tx = this.dartTarget.x;
       ty = this.dartTarget.y;
       speed = c.shadowDartSpeed * this.scale;
     } else {
-      this.restTime -= dt;
-      // Pick a stray: a duplicate far from the main cell (wandering or not); the nearest to the boss.
-      if (this.restTime <= 0) {
+      // Its lunge (owner: after the wave and the lures): at a duplicate far from the main cell (wandering
+      // or not), the nearest to it.
+      if (this.umbraPhase === 'lunge') {
         const stray = c.shadowStray * this.scale;
         let best: Cell | null = null;
         let bestD = Infinity;
