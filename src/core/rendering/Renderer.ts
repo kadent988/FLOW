@@ -33,6 +33,17 @@ export class Renderer {
     this.resize();
   }
 
+  private left = 0;
+  private right = 0;
+
+  /** Keep this much of the window free at the sides (the lab's panels); the game uses the rest. */
+  setSides(left: number, right: number): void {
+    if (left === this.left && right === this.right) return;
+    this.left = left;
+    this.right = right;
+    this.resize();
+  }
+
   onResize(callback: (w: number, h: number) => void): void {
     this.onResizeCallbacks.push(callback);
   }
@@ -40,8 +51,12 @@ export class Renderer {
   resize(): void {
     const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1)) * this.scale;
     this.pixelRatio = dpr;
-    this.width = Math.max(1, window.innerWidth);
+    this.width = Math.max(1, window.innerWidth - this.left - this.right);
     this.height = Math.max(1, window.innerHeight);
+    // index.html makes the canvas fill the window; with room kept at the sides it is placed between them.
+    const free = this.left + this.right > 0;
+    this.canvas.style.left = free ? `${this.left}px` : '';
+    this.canvas.style.width = free ? `${this.width}px` : '';
     this.canvas.width = Math.round(this.width * dpr);
     this.canvas.height = Math.round(this.height * dpr);
     // Draw in CSS pixels; the transform handles the device pixel ratio.

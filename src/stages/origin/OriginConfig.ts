@@ -55,6 +55,8 @@ export interface OriginConfig {
   // --- Group ---
   /** Spring strength pulling follower cells to their slot (1/s^2). */
   followSpring: number;
+  /** How much of your own velocity followers take along (0 = they lag far behind at speed, 1 = glued to you). */
+  followCarry: number;
   /** Maximum catch-up speed of followers (units per second). */
   followCap: number;
   /** Spacing of formation slots, in cell radii. */
@@ -181,6 +183,13 @@ export interface OriginConfig {
   frenzyRange: number;
   /** Frenzy: how fast it rushes at its target (screen units/s). */
   frenzySpeed: number;
+  /** Movement by mutation (owner 2026-12-04, entry 106): frenzy duplicates twitch at random (kicks a
+   * second, units/s each); bloat duplicates are heavy (spring and idle sway multipliers, drag a second). */
+  frenzyTwitchRate: number;
+  frenzyTwitch: number;
+  bloatSpring: number;
+  bloatSway: number;
+  bloatDrag: number;
   frenzyEatRatio: number;
   frenzyBite: number;
   frenzyBiteEvery: number;
@@ -594,6 +603,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   maxCells: 101, // includes the main cell: 100 duplicates at most (owner 2026-12-04; was 51, before that 21)
 
   followSpring: 70,
+  followCarry: 0.55, // entries 111–112 (proposal): the group flows with you instead of dragging behind (each movement style sets its own)
   followCap: 1800,
   slotSpacing: 2.5,
   stretchGain: 0.5,
@@ -668,6 +678,11 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   sporeHatch: 5,
   frenzyRange: 900,
   frenzySpeed: 480,
+  frenzyTwitchRate: 5,
+  frenzyTwitch: 260,
+  bloatSpring: 0.35,
+  bloatSway: 0.2,
+  bloatDrag: 2.5,
   frenzyEatRatio: 0.7,
   frenzyBite: 0.85,
   frenzyBiteEvery: 0.8,

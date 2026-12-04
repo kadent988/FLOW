@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 5.5** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 5.13** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -324,6 +324,14 @@ Redo the sizing of everything around **mass**. **Built together with the liquid 
 
 ## Changelog
 
+- **5.8** (2026-12-04): microscope zoom before the opening, thick FLOW title, leech redone (log entry 108).
+- **5.9** (2026-12-04): microscope intro redone as a rushing zoom through seven layers (slide, cell, nucleus, DNA, atom, atom's nucleus, one dark cell), about 2 s of black, then the pop (log entry 109).
+- **5.10** (2026-12-04): microscope intro longer, on the GPU and seen through out-of-focus glass; a hold-left-button icon at the opening's reorganize step (log entry 110).
+- **5.11** (2026-12-04): movement update (smooth handling, camera, pointer leash, closer group), restart always lands after the intro, mouse sensitivity (log entry 111).
+- **5.12** (2026-12-04): movement made from scratch (the aim lives in the world, gliding camera), older movements kept as lab choices, lab keeps clear of its panels and pauses on right click (log entry 112).
+- **5.13** (2026-12-04): the entry 111 movement is the main one; old and experimental are lab-only; white dot menu cursor (log entry 113).
+- **5.7** (2026-12-04): mutation looks round 2 and the pause pop-up (log entry 107).
+- **5.6** (2026-12-04): mutation looks and movement (log entry 106): shaped carriers wearing their parts, ooze, darker plague, jerky frenzy, heavy bloat.
 - **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.
 - **2.4** (2026-12-03): infected mutations fuse into the DNA like healthy ones (one slot each); names Bloom and Symbiote proposed; DNA and hybrids built (log entry 66).
 - **2.5** (2026-12-03): milestone 5 (reorganize payoff, kill motes) built.

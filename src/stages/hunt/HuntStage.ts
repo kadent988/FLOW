@@ -1,8 +1,10 @@
 import type { AudioManager } from '../../core/audio/AudioManager.js';
+import type { CameraSettings } from '../../core/camera/CameraSettings.js';
+import type { MovementStyle } from '../../core/handling/Movement.js';
+import { Pilot, type View as Sight } from '../../core/handling/Pilot.js';
 import { HandlingModel, type HandlingParams } from '../../core/handling/HandlingModel.js';
 import type { MouseInput } from '../../core/input/MouseInput.js';
 import { AirField, type Body } from '../origin/AirField.js';
-import type { CameraSettings } from '../origin/OriginStage.js';
 import type { PlayableStage, StageId } from '../Stage.js';
 import { FishBody, MAX_BEND, mixRgb, type FishLook } from './FishRenderer.js';
 import { HuntEnding, PLANET_UNITS } from './HuntEnding.js';
@@ -148,6 +150,7 @@ export class HuntStage implements PlayableStage {
     'At the top step: leap out of the water and click in mid-air.',
   ];
   readonly handling: HandlingModel;
+  private readonly pilot: Pilot;
   readonly sim: HuntSim;
   /** Painted fish (procedural painter) or the older drawn fish; P switches, for comparison. */
   private painted = true;
@@ -206,8 +209,8 @@ export class HuntStage implements PlayableStage {
   private idleX = 0;
   private idleY = 0;
   private idleDir = 1;
-  private lastPointerX = NaN;
-  private lastPointerY = NaN;
+  private steerX = 0;
+  private steerY = 0;
 
   private ending: HuntEnding | null = null;
   private endZoom = 1;
@@ -222,11 +225,13 @@ export class HuntStage implements PlayableStage {
     width: number,
     height: number,
     params: HandlingParams,
-    private camera: CameraSettings,
+    camera: CameraSettings,
+    movement?: MovementStyle,
   ) {
     this.width = width;
     this.height = height;
-    this.handling = new HandlingModel(0, 0, params);
+    this.handling = new HandlingModel(0, 0, params, movement);
+    this.pilot = new Pilot(input, this.handling, camera);
     this.sim = new HuntSim(Math.floor(Math.random() * 1e9));
     this.resize(width, height);
     const startY = this.sim.startY;
@@ -308,6 +313,9 @@ export class HuntStage implements PlayableStage {
     this.rightWasDown = rdown;
     this.curlAmt += ((sim.curled ? 1 : 0) - this.curlAmt) * (1 - Math.exp(-14 * dt));
 
+    const steer = this.pilot.target(this.sight);
+    this.steerX = steer.x;
+    this.steerY = steer.y;
     this.updateIdle(dt);
 
     let vx = s.vx;
@@ -331,12 +339,13 @@ export class HuntStage implements PlayableStage {
       else if (s.y >= this.surface(s.x) && body.vy > 0) this.splashDown();
     } else {
       // Normal swimming: steer to the pointer, or idle when the mouse has been left alone.
-      let tx = this.camX + (this.input.x - this.width / 2) / this.zoom;
-      let ty = this.camY + (this.input.y - this.height / 2) / this.zoom;
+      let tx = steer.x;
+      let ty = steer.y;
       if (this.idleFor > IDLE_AFTER) {
         const t = idleTarget(this.idleKind, this.idleX, this.idleY, this.idleT, this.idleDir, worldScale);
         tx = t.x;
         ty = t.y;
+        steer.ride = false;
       }
       this.sinceSplash += dt;
       const surfaceY = this.surface(s.x);
@@ -345,8 +354,9 @@ export class HuntStage implements PlayableStage {
         const t = diveTarget(tx, ty, s.x, surfaceY, this.diveDir, worldScale);
         tx = t.x;
         ty = t.y;
+        steer.ride = false;
       }
-      this.handling.update(dt, tx, ty);
+      this.handling.update(dt, tx, ty, steer.ride);
       if (pressed) sim.requestBurst(s.heading);
       // The burst is pushed on top of the handling's own movement.
       s.x += sim.burstVx * dt;
@@ -450,11 +460,15 @@ export class HuntStage implements PlayableStage {
   }
 
   /** Track how long the mouse has been left alone, and pick and refresh idle patterns. */
+  private get sight(): Sight {
+    return { camX: this.camX, camY: this.camY, zoom: this.zoom, width: this.width, height: this.height };
+  }
+
   private updateIdle(dt: number): void {
-    const moved = this.input.x !== this.lastPointerX || this.input.y !== this.lastPointerY;
-    this.lastPointerX = this.input.x;
-    this.lastPointerY = this.input.y;
-    if (moved || this.airborne || this.ending) {
+    const { moved } = this.pilot;
+    // Still travelling on a held aim is not idling.
+    const cruising = this.handling.rides && this.idleFor <= IDLE_AFTER && this.handling.state.speedNorm > 0.15;
+    if (moved || cruising || this.airborne || this.ending) {
       this.idleFor = 0;
       return;
     }
@@ -649,26 +663,7 @@ export class HuntStage implements PlayableStage {
       this.camY = Math.min(this.endFishY + (R - this.endFishY) * k, Math.max(this.endFishY, keepTop));
       return;
     }
-    const dx = x - this.camX;
-    const dy = y - this.camY;
-    if (this.camera.mode === 'locked') {
-      this.camX = x;
-      this.camY = y;
-    } else if (this.camera.mode === 'edge') {
-      const hx = (this.width / 2 / this.zoom) * (1 - this.camera.edgeZone);
-      const hy = (this.height / 2 / this.zoom) * (1 - this.camera.edgeZone);
-      const gx = Math.abs(dx) > hx ? x - Math.sign(dx) * hx : this.camX;
-      const gy = Math.abs(dy) > hy ? y - Math.sign(dy) * hy : this.camY;
-      const k = 1 - Math.exp(-this.camera.catchUp * dt);
-      this.camX += (gx - this.camX) * k;
-      this.camY += (gy - this.camY) * k;
-    } else {
-      const half = Math.min(this.width, this.height) / 2 / this.zoom;
-      const n = Math.min(1.5, Math.hypot(dx, dy) / (half * 0.7));
-      const k = 1 - Math.exp(-(0.8 + 14 * n * n) * dt);
-      this.camX += dx * k;
-      this.camY += dy * k;
-    }
+    [this.camX, this.camY] = this.pilot.follow(dt, this.sight, x, y);
     // Do not show much sky above the surface or much ground below the seabed.
     const halfH = this.height / 2 / this.zoom;
     const minY = halfH * 0.35;
@@ -789,9 +784,10 @@ export class HuntStage implements PlayableStage {
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(this.input.x, this.input.y, 7 * scale, 0, Math.PI * 2);
+      ctx.arc(width / 2 + (this.steerX - this.camX) * this.zoom, height / 2 + (this.steerY - this.camY) * this.zoom, 7 * scale, 0, Math.PI * 2);
       ctx.stroke();
     }
+    if (!this.ending) this.pilot.drawAim(ctx, 1 / 60, this.sight, this.sim.fishLength * 0.4 * this.zoom, scale);
     if (this.showDebug) this.drawDebug(ctx, height);
   }
 
@@ -1804,6 +1800,7 @@ export class HuntStage implements PlayableStage {
   restart(): void {
     const y = this.sim.startY;
     this.handling.reset(this.handling.state.x, y);
+    this.pilot.reset();
     this.sim.reset(this.handling.state.x, y);
     this.zoom = 1;
     this.rings = [];

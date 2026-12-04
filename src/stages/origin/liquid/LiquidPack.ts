@@ -21,6 +21,48 @@ export const RIM_AT = 28;
 export const MAX_MARKS = 7;
 export const MARK_AT = 12;
 
+/** Body shapes (entry 106). */
+export const FORM = { none: 0, plus: 1, spiky: 2, leech: 3 } as const;
+
+/**
+ * How far a shaped body's rim reaches at `angle` (radians in the shape's own frame), as a multiple of
+ * the round rim. Plus: two crossed bars. Spiky: nine points.
+ */
+export function formRim(form: number, angle: number): number {
+  if (form === FORM.plus) {
+    // A soft, blobby plus (owner, entry 107: less obvious): only part way from round to the crossed bars.
+    const bar = (a: number): number => Math.min(1.3 / Math.max(1e-6, Math.abs(Math.cos(a))), 0.6 / Math.max(1e-6, Math.abs(Math.sin(a))));
+    return 1 + 0.55 * (Math.max(bar(angle), bar(angle + Math.PI / 2)) - 1);
+  }
+  if (form === FORM.leech) {
+    // A long, worm-like body along its heading (entry 108), its tail end a little fuller (the sucker).
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    return (1 / Math.sqrt((c / 1.5) ** 2 + (s / 0.66) ** 2)) * (1 - 0.08 * c);
+  }
+  if (form === FORM.spiky) return 0.94 + 0.3 * Math.pow(Math.max(0, Math.cos(angle * 9)), 6);
+  return 1;
+}
+
+/**
+ * Tendrils (owner, entry 107): the liquid itself reaches out. Each [world angle, length] pair pulls a
+ * narrow part of the rim outward by `length` radii, tapering to a point.
+ */
+export function reachRim(rim: Float32Array, reach: readonly number[], heading: number): void {
+  const n = rim.length;
+  for (let j = 0; j + 1 < reach.length; j += 2) {
+    const at = reach[j]! - heading;
+    const len = reach[j + 1]!;
+    if (len <= 0) continue;
+    for (let i = 0; i < n; i++) {
+      let d = (i / n) * Math.PI * 2 - at;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      const w = Math.exp(-((d / 0.14) ** 2));
+      if (w > 0.002) rim[i] = rim[i]! + len * w;
+    }
+  }
+}
+
 /** World to screen: screen = (world - cam) * zoom + centre. */
 export interface View {
   camX: number;
@@ -104,6 +146,11 @@ export class LiquidPack {
       rimProfile(d, b.t, rim);
       for (let i = 0; i < RIM; i++) rim[i] = 1 + (rim[i]! - 1) * s.shape;
     }
+    if (b.form) {
+      const turn = b.heading - (b.spin ?? 0);
+      for (let i = 0; i < RIM; i++) rim[i] = rim[i]! * formRim(b.form, (i / RIM) * Math.PI * 2 + turn);
+    }
+    if (b.reach) reachRim(rim, b.reach, b.heading);
     // Waves running round the rim, the drop shape of moving liquid, and thrown liquid piling up on one
     // side. sin(k a + p) comes from tables: sin(ka) cos(p) + cos(ka) sin(p).
     const { c1, s1, c2, s2, c3, s3, c4, s4, c5, s5 } = TRIG;

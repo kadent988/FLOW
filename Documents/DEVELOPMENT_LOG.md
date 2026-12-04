@@ -2647,3 +2647,162 @@ The owner asked for housekeeping first, then a quiet per-run log so playtests gi
 
 **Known issues / notes:** OriginStage's `showcase()` is now unused (left in place; OriginStage is the other branch's area). If a browser refuses fullscreen, the game just stays windowed.
 
+
+### 106. Mutation looks and movement: shaped carriers, ooze, darker plague, jerky frenzy, heavy bloat (2026-12-04, branch `origin-mutation-looks` off `main`)
+
+**Owner asked for (looks and movements decided; every size, colour and number is mine, a proposal):** carriers with unique shapes to tell them apart; cleanser a plus; glow glowing; spikes spiky; magnet carrier with a magnet ring; shell shaded as a shield, carrier too; tendrils with visible little tentacles (what latches onto cells); contagion oozing and leaving a trail of ooze; plague much darker; frenzy very sporadic movement; bloat heavy drag and little idle movement.
+
+**Implemented**
+- **Body shapes in the liquid layer** (`LiquidPack.ts` `FORM`, `formRim`; `LiquidBody.form`/`spin`): the cleanser's body is a slowly turning plus (two crossed bars), spikes' body has nine points. Both duplicates and carriers.
+- **Carriers wear their mutation's parts** (they wore none before): spikes, magnet rings, shell, tendrils and the rest, scaled to the carrier. Glow carriers glow like glow duplicates. Antidote carriers and the opening's carrier are unchanged.
+- **Parts redrawn:** shell is a thick pale shield with a dark lower-right and a lit upper-left arc; tendrils are six waving tentacles from the rim (the old threads to latched cells stay); cleanser has a small white plus at its heart that turns with the body (the orbiting crosses are gone); contagion has drops swelling on its rim and running off, and drops a trail of green-brown ooze that lingers 2–3 s (stage only, `ooze()`).
+- **Plague** duplicates are drawn in a much darker version of their design with a dark red heart.
+- **Movement (sim):** frenzy duplicates get random kicks (`frenzyTwitchRate` 5/s, `frenzyTwitch` 260 units/s) and shiver; bloat duplicates follow on a weaker, overdamped spring (`bloatSpring` 0.35), sway a fifth as much (`bloatSway` 0.2), have drag (`bloatDrag` 2.5/s), and their liquid wobbles at 30% speed.
+
+**Tested:** `npm test` 405 pass. New: frenzy is far jerkier and travels more than a plain duplicate, bloat travels less than 60% as far; the plus has four long arms and narrow diagonals, spikes have nine points. Headless Chrome in the lab: one carrier of each shaped kind and a duplicate of each changed kind, no page errors; screenshots checked (plus, spikes, glow, magnet ring, shaded shell, tentacles, ooze, dark plague all show).
+
+**Not tested:** how they read at real play size and in motion; whether plague is now too dark against dark zones; the old 2D look (lab P) does not show the carrier parts or shapes.
+
+### 107. Mutation looks round 2, and the pause pop-up (2026-12-04, branch `origin-mutation-looks`)
+
+**Owner (after entry 106):** plague should keep some of the dark green toxic look, only a little darker, and keep the red; tendrils' tentacles should come from the liquid itself, reaching out as long tendrils toward other cells, not a set shape; leech and camouflage must be easier to tell apart; the cleanser's plus less obvious, more of a blobby plus; the pause menu should be a pop-up, not the full-screen menu.
+
+**Implemented (proposals for every number and look):**
+- **Plague:** its toxic design darkened (red x0.42, green x0.55, blue x0.38), so it stays a dark toxic green, with a red nucleus and heart.
+- **Tendrils:** the drawn tentacles are gone. The liquid rim itself reaches out (`reachRim`, `LiquidBody.reach`): up to 3 tendrils for a duplicate, 4 for a carrier, toward the nearest duplicates within reach, as long as the gap (up to 2.4 radii), swaying. With nobody near, three short tendrils probe the water. The latch threads stay.
+- **Leech:** a sucker mouth at the front (dark red, red rim, six teeth, throbbing).
+- **Camouflage:** the body is blended 60–95% toward the water's blue, flickering, with no colour halo, a few dappled blotches and a broken, shimmering outline.
+- **Cleanser:** the plus goes only 55% of the way from round (`formRim`) and keeps the liquid wobble; the white plus at its centre is gone.
+- **Pause pop-up** (`Menu` `popup`, `pauseLayout`): Escape in a game shows a small panel ("PAUSED" and the items) over the frozen game, blurred and dimmed; the full title screen is only for the title and Main menu. Settings from the pause menu still use the full settings screen over the paused game.
+
+**Tested:** `npm test` 406 pass (new: a tendril reaches toward its target and nowhere else; the plus test follows the softer shape). Headless Chrome: lab screenshots of each changed duplicate and carrier, and the pause pop-up over a running ORIGIN, no page errors.
+
+**Not tested:** how tendrils look in motion when many cells move (they retarget each frame); whether camouflage is now too hard to see.
+
+### 108. Title, leech redone, and the microscope opening (2026-12-04, branch `origin-mutation-looks`)
+
+**Owner asked for:**
+- Remove the "the progression of life" text from the main menu.
+- Make FLOW big, in a simple thick font.
+- Redo the leech design entirely.
+- New start to the opening: an animation that looks like zooming in on a microscope, until it is fully black, then pop! your white cell appears and the intro starts.
+
+**Implemented (looks and timings are proposals):**
+- **Title:** the subtitle is gone. FLOW is 190 units tall, weight 900 (Segoe UI Black, then Arial Black), widely spaced, with a soft teal glow and a gentle breathing.
+- **Leech** (the mouth with teeth is gone):
+  - A long worm-like body along its heading (`FORM.leech`: an ellipse 1.5 x 0.66, the tail end a little fuller).
+  - Six segment rings that ripple back along it, and blood drops travelling from front to back.
+  - A round sucker at the tail.
+  - Its colours are drawn halfway toward a dark blood red, on duplicates and carriers.
+- **Microscope** (`Microscope.ts`, OriginStage `microscope`):
+  - On a fresh ORIGIN start, before the opening, a small bright eyepiece circle full of pond-water cells and diatoms swells to fill the screen.
+  - The view magnifies and hunts for focus. The light fades over the second half of the 5.5 s zoom, then 1 s of black.
+  - Pop: a two-tone pop sound and a white ring, and the white cell is there in the opening's fog.
+  - A click hurries it into the black.
+  - The lab, Skip the intro, Restart and the showcase skip it.
+
+**Tested:**
+- `npm test` 408 pass. New `tests/microscope.test.mjs`: the light only fades, it is black before the pop, the pop happens exactly once, and a click hurries it without skipping the pop.
+- Headless Chrome: title screen, five frames of the microscope (bright field, dimming blur, black, the white cell after the pop), and moving leech duplicates and a leech carrier in the lab. No page errors.
+
+**Not tested:**
+- How the zoom feels at full speed, and the pop sound by ear.
+- The microscope plays on every fresh ORIGIN start, including Play from the title. Owner to confirm.
+
+### 109. The microscope intro, redone (2026-12-04, branch `origin-mutation-looks`)
+
+Owner asked: "really up this intro, it should go super quick as if its zooming in and in on more and more smaller layers of atoms and cells... eventually it zooms into one cell and goes completely black for like 2 seconds. and then pop!"
+
+**Implemented** (`src/stages/origin/Microscope.ts`, rewritten; looks and timings are proposals):
+- One continuous zoom through seven painted layers, each hidden inside a small part of the one before: the slide (pond cells and diatoms through the eyepiece) → one cell (membrane, mitochondria, vesicles, reticulum folds, nucleus with pores) → its nucleus (chromatin threads, a bright DNA coil) → a DNA double helix with coloured rungs → an atom (electron orbits, nucleon cluster) → the atom's nucleus (big shaded nucleons) → one dark cell with a teal rim that the zoom flies into.
+- Each layer fades in inside its container as it grows on screen; layers whose container already covers the screen are skipped (cheap at any depth).
+- Timing: 4.6 s zoom that starts gently and rushes (speed streaks grow with it, the eyepiece rim falls away early), then black: the screen is inside the dark cell from about 3.7 s, plus `black` 1.2 s after the zoom, so about 2 s of black, then the existing pop (white ring, two tones) and the opening. A click still hurries it to just before the pop.
+
+**Tested:**
+- `npm test` 408 pass (the two microscope tests still hold with the new timing).
+- Headless Chrome: frames at 0.3–4.5 s showing every layer (slide, cell, nucleus, DNA, atom, atom's nucleus, the dark cell, black). No page errors.
+
+**Not tested:** how the rush feels at full frame rate, whether 4.6 s is the right speed, the length of the black, and the pop by ear. Owner to playtest.
+
+### 110. The intro through glass, longer and on the GPU; the hold sign (2026-12-04, branch `origin-mutation-looks`)
+
+Owner asked: "add like a glassy filter, where nothings really in focus for the whole intro, before the white cell pops up. also extend the intro and upgrade it, make it look visually much better. also add a left click hold prompt (no text just a icon to make it clearer) in the intro when you need to reorganize."
+
+**Implemented** (looks, timings and sizes are proposals):
+- **The zoom is drawn by shaders now** (`MicroscopeShaders.ts`, replaces entry 109's 2D drawing): ten layers instead of seven: slide, cell, nucleus, a thread of beads, DNA, molecules, an atom, its burning heart, a last swirl of light, one pale cell that is black inside. Specks rush past at many depths.
+- **Glass:** the whole zoom is seen through uneven glass and never comes into focus (a round lens blur that drifts in and out, colours splitting toward the edges, bending, a soft sheen, outward smear with speed). Your white cell is the first sharp thing on screen.
+- **Length:** 9 s of zoom (was 4.6), in lunges, one per layer, then about 2 s of black, then the pop. A fresh click still hurries it; a button still held from pressing Play no longer does.
+- **Hold sign** (`HoldPrompt.ts`): at the opening's last step a small mouse icon shows under your cell, its left button lit and going down while a ring fills, over and over. While you really hold, the ring is your own hold. It goes when the group fuses. This is a small exception to "no HUD", asked for by the owner, only in the opening.
+- One shader program per layer, prepared in the background from the title screen on. As one program it left about 4 s of black before the intro.
+- Without WebGL 2 the intro is only a fading light.
+
+**Tested:**
+- `npm test` 411 pass (new: only a fresh press hurries, the zoom only goes in and ends in black even on a 21:9 screen, the hold gesture).
+- Headless Chrome on the owner's graphics card at 1280x800: every layer in stills, the pop, the sign on its own and during a real hold (which then reorganized). The whole intro in real time: median frame 10 ms, 95% under 15 ms, longest 25 ms. No page errors. The hold step was reached by jumping there, not by playing the opening through.
+
+**Not tested:** how the rush and the glass feel in motion, whether 9 s is the right length, full-screen frame rate on the owner's monitor, and slower graphics cards.
+
+### 111. Movement update, restart fix, mouse sensitivity (2026-12-04, branch `movement`, off `origin-mutation-looks`)
+
+Owner asked: restarting during the intro spawned nothing, "restart should always just put you into a game right after the intro"; "a big movement update... less clunky... polished, smooth, and adaptive"; a mouse sensitivity setting.
+
+**Restart:** the intro keeps the world calm (nothing spawns) and Restart threw the intro away without ending that. It now always starts the open game, also from inside the zoom or the opening. The cell also starts at rest.
+
+**Movement** (the owner asked for this change to the shared handling; numbers are proposals, earlier owner-tuned values in brackets):
+- `HandlingModel` reworked, same inputs, outputs and sliders, so every stage and the menu cursor get it. The hard limits (speed cap, acceleration cap, turn limit) became soft ones, light and heavy blend instead of switching, the pointer moves through a frame instead of jumping, and the flow takes 25% of the pointer's own motion along. A reversal brakes straight through instead of swinging round.
+- Defaults: acceleration 18000 (10000), ease distance 90 (75), drag 0 (0.8). Top speed 1060, turn rate 32, precision 0.6 and heavy range 500 are unchanged. Saved developer sliders start afresh (`flow.handling.v2`, `flow.camera.v3`).
+- The response time is a fixed share of the approach time, so the old known limitation (ringing round the pointer at extreme sliders) is gone in the settings tested.
+- Camera (`core/camera/FollowCamera.ts`, ORIGIN and HUNT): still rests near the middle, then is drawn along smoothly in every direction alike, with a little mass. Catch-up 5 (8).
+- Pointer leash (ORIGIN, mouse captured): the pointer stays within 340 units of your cell, so turning round answers at once and full speed is possible in every direction. The divide/reorganize camera kick no longer tugs at the steering.
+- Duplicates in formation take along 55% of your velocity (`followCarry`).
+
+**Mouse sensitivity:** the old "Mouse speed" setting, renamed and widened to 0.2–3×. It only works while the mouse is captured, and that only happened on the first click inside the game; now Play, Continue and Restart capture it at once (with one retry, since browsers refuse just after Esc).
+
+**Tested:**
+- `npm test` 415 pass. Two handling tests were loosened on purpose (weight no longer switches in one frame; a first frame may reach half of top speed instead of a fifth). New: no ringing at 32 extreme slider combinations, a flick without jolts, the camera, the leash and sensitivity.
+- Model, old against new, scripted hand flicks of 20–600 units: same time to get there (0.09–0.55 s; old 0.10–0.56), full speed the other way after a flip 0.17 s (0.25). Largest camera jolt on a reversal about a sixth of the old one. Trails a little more when the pointer circles faster than top speed (54 units, was 38).
+- Simple bot, 6 seeds of 10 minutes: 25 duplicates lost per 10 min (old 26), 3.2 reorganizations (2.7), group a third closer at speed.
+- Headless Chrome: restart from the zoom and from the opening both fill the world; settings screen; steering with a simulated captured mouse; median frame 10 ms.
+
+**Not tested:** how it feels in the hand (the whole point), HUNT played with the new handling and camera.
+
+### 112. Movement from scratch, lab room and pause, normal menu cursor (2026-12-04, branch `movement`)
+
+Owner, on entry 111: "its not good enough, i need you to do a full movement revamp. do it from scratch." Also: the lab's play area must not overlap the settings, right click in the lab pauses and frees the mouse for its menus, the old, the current and the new movement as choices in the lab, and a normal cursor in the menu.
+
+**What was wrong with both older ones (my reading):** the pointer was an invisible spot on the screen while the camera sometimes rested and sometimes scrolled. The same hand position meant "stop there" one moment and "keep going" the next, and the scrolling itself changed the steering.
+
+**New movement** (`FlowMotion.ts`; the idea and all numbers are proposals):
+- The captured mouse moves an aim that lives in the world around you, up to 320 units away; the camera cannot change it.
+- Within 130 units the aim stays put: a small hand movement is an exact step. From there to 256 units it is carried along more and more: a flick throws you onward. Beyond that it travels with you: a steady cruise until the hand brings it back.
+- Pulling back counts up to 60% more, and when you glide past the aim it comes with you, so you slide to a stop and never spring back.
+- Turning is quicker than speeding up (it carves and keeps its speed), braking is quickest. Small moves answer quicker than big ones.
+- Camera (`GlideCamera.ts`): always gliding with you, looks a little ahead at speed, no edge where it starts or stops. The opening keeps its still camera.
+- A small soft light shows the aim while the mouse is captured; it fades out as you stop. **Proposal, an addition to the world: easy to remove.**
+- Duplicates in formation take along 75% of your speed.
+- HUNT uses all of it too; a fish travelling on a held aim is not "idle".
+- Without a captured mouse (a browser that refuses) it steers to the cursor with the same motion.
+
+**Structure:** `HandlingModel` is still the one shared model and reads the same for every stage; how it moves is one of three styles in `Movement.ts` (`classic` = the owner-tuned one from before entry 111, `smooth` = entry 111, `flow` = new), each with its own numbers, sliders, camera and group feel. `Pilot.ts` joins mouse, handling and camera for ORIGIN and HUNT. Camera settings moved to `core/camera/CameraSettings.ts`, with "The movement's own" as default. Saved sliders start afresh, per style.
+
+**Lab:** Play → Movement: Old / Previous / New; the choice is remembered **and used in the real game too**. The ORIGIN-only edition always plays New. The game's picture now keeps clear of the panel on the right and of the slider panels on the left while one is open; `Tab` gives the space back. The mouse is captured in the lab as in the game. Right click pauses, shows a note and frees the mouse; right click again or a click on the game plays on (that click does nothing else). Opened by its address, the lab waits paused. The lab's panel is hidden behind the title screen.
+
+**Menu:** the normal mouse cursor (a hand over a choice); the cell cursor is gone.
+
+**Tested:**
+- `npm test` 438 pass (new: the general handling tests run on all three movements; exact steps, throws, cruise, braking without springing back, carving, frame rates, slider extremes, the aim waiting during a dive, the gliding camera).
+- Model with scripted hand movements: 10–100 units land within 1 unit; 250 lands at 335; a held push cruises at 99% of top speed; pulling back 200 units stops in about 0.26 s; a right-angle turn never drops under 73% speed. A full reversal swings you at most about 245 units from the middle.
+- Simple bot, 6 seeds of 10 minutes: 19 duplicates lost per 10 min (classic 27, smooth 25), 2.2 reorganizations (2.5, 3.2).
+- Headless Chrome with a simulated captured mouse: lab pause, resume, all three movements, both slider panels, Tab; title cursor; the opening, a run, braking; HUNT cruising, leaping and diving. No page errors.
+
+**Not tested:** how it feels in the hand (the owner's call), and long play with it.
+
+### 113. Main movement chosen, white dot cursor (2026-12-04, branch `movement`)
+
+Owner: "make the last improved movement the main one, but still leave the 'old' one and the 'experimental' one in the lab. also make a cursor for the menus just dont give it handling, it should still look like a little white dot."
+
+**Implemented:**
+- The game plays entry 111's movement (`smooth`, "Main" in the lab) with its own camera and group feel. "Old" (`classic`) and "Experimental" (`flow`, entry 112) are lab choices, remembered for the lab **only**: the game, HUNT and lab jumps always play Main (proposal; before, the lab's choice counted everywhere).
+- Menu cursor: a little white dot with a faint glow, slightly bigger over a choice. It is the system's own cursor image, so it sits exactly on the mouse.
+
+**Tested:** `npm test` 438 pass; headless Chrome: the dot loads and changes over a choice, the lab remembers Experimental while the game and HUNT stay on Main, no page errors. **Not tested:** the dot's size and look on the owner's screen.

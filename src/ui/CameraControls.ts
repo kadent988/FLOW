@@ -1,4 +1,4 @@
-import { CAMERA_MODES, DEFAULT_CAMERA, saveCameraSettings, type CameraMode, type CameraSettings } from '../stages/origin/OriginStage.js';
+import { CAMERA_MODES, DEFAULT_CAMERA, saveCameraSettings, type CameraMode, type CameraSettings } from '../core/camera/CameraSettings.js';
 
 /** Developer controls for the ORIGIN camera, added to the top of the tuning panel. */
 export function addCameraControls(container: HTMLElement, camera: CameraSettings): void {

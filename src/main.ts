@@ -1,11 +1,13 @@
 import { AudioManager } from './core/audio/AudioManager.js';
+import { loadCameraSettings } from './core/camera/CameraSettings.js';
 import { installErrorHandling, reportError } from './core/errors/ErrorHandler.js';
+import { DEFAULT_MOVEMENT, loadMovement, loadParams, saveMovement } from './core/handling/Movement.js';
 import { MouseInput } from './core/input/MouseInput.js';
 import { Renderer } from './core/rendering/Renderer.js';
 import { HuntStage } from './stages/hunt/HuntStage.js';
 import { FrameClock } from './core/rendering/FrameClock.js';
 import { MutationLab, type FrameStats, type LabHost } from './stages/origin/MutationLab.js';
-import { OriginStage, loadCameraSettings } from './stages/origin/OriginStage.js';
+import { OriginStage } from './stages/origin/OriginStage.js';
 import { RunWatch } from './stages/origin/RunStore.js';
 import { OriginView } from './stages/origin/OriginView.js';
 import { CellDesigner } from './stages/painter/CellDesigner.js';
@@ -16,9 +18,12 @@ import { addCameraControls } from './ui/CameraControls.js';
 import { Fullscreen, isDesktop } from './ui/Fullscreen.js';
 import { Menu } from './ui/Menu.js';
 import { SettingsStore } from './ui/Settings.js';
-import { TuningPanel, loadSavedParams } from './ui/TuningPanel.js';
+import { TuningPanel } from './ui/TuningPanel.js';
 
 const MAX_FRAME_SECONDS = 0.1;
+/** Room kept beside the game for the lab's panel, and for its slider panels while one is open (pixels). */
+const LAB_RIGHT = 330;
+const LAB_LEFT = 310;
 
 function start(): void {
   const canvas = document.getElementById('game');
@@ -37,19 +42,28 @@ function start(): void {
   const startId = new URLSearchParams(window.location.search).get('stage') ?? 'origin';
   const useSandbox = startId === 'sandbox';
   const testBed = useSandbox || startId === 'painter' || startId === 'cells';
-  // Keep the cursor inside the window while playing (not in the lab, the designers and the test bed, which use the cursor).
-  input.lockPointer = !testBed && startId !== 'lab';
+  // Keep the cursor inside the window while playing (not in the designers and the test bed, which use the cursor).
+  input.lockPointer = !testBed;
   // One camera setting shared by every stage (edited in the tuning panel, saved in the browser).
   const camera = loadCameraSettings();
   // Developer tools live in the lab only. It measures the frames and reaches the page through this.
   const stats: FrameStats = { fps: 0, work: 0, worst: 0, width: 0, height: 0 };
   /** HUNT was opened as a developer: from the lab, or by its address. */
   let devHunt = startId === 'hunt';
+  /** The lab's panel, while the lab is open. */
+  let lab: MutationLab | null = null;
+  /** The lab is paused by a right click: the mouse is free for its panels. Opened by its address, it waits for a click. */
+  let labPaused = startId === 'lab';
   const labHost: LabHost = {
     stats,
+    setMovement: (style) => {
+      saveMovement(style);
+      stage.handling.setStyle(style, loadParams(style));
+      panel?.setStage(stage.handling, helpFor(stage));
+    },
     tuneHandling: (show) => panel?.toggle(show) ?? false,
     jump: (to) => {
-      input.lockPointer = true;
+      pauseLab(false);
       devHunt = true;
       if (to === 'origin' || to === 'hunt') switchTo(to);
       else if (to === 'origin-end') switchTo('origin', (s) => (s as OriginStage).skipToEnding());
@@ -66,17 +80,19 @@ function start(): void {
   });
   let logNext = startId === 'origin' && new URLSearchParams(window.location.search).has('stage');
   const makeStage = (id: string): PlayableStage => {
-    const params = loadSavedParams();
+    const movement = id === 'lab' ? loadMovement() : DEFAULT_MOVEMENT;
+    const params = loadParams(movement);
+    lab = null;
     if (id === 'sandbox') return new HandlingSandbox(input, renderer.width, renderer.height, params);
     if (id === 'painter') return new FishDesigner(input, renderer.width, renderer.height, params);
     if (id === 'cells') return new CellDesigner(input, renderer.width, renderer.height, params);
     if (id === 'hunt') {
-      const hunt = new HuntStage(input, audio, renderer.width, renderer.height, params, camera);
+      const hunt = new HuntStage(input, audio, renderer.width, renderer.height, params, camera, movement);
       hunt.devKeys = devHunt;
       return hunt;
     }
-    const origin = new OriginStage(input, audio, renderer.width, renderer.height, params, camera);
-    if (id === 'lab') new MutationLab(origin, labHost);
+    const origin = new OriginStage(input, audio, renderer.width, renderer.height, params, camera, movement);
+    if (id === 'lab') lab = new MutationLab(origin, labHost);
     return origin;
   };
   const helpFor = (s: PlayableStage): string[] => (s instanceof HuntStage ? HuntStage.help : s instanceof FishDesigner ? FishDesigner.help : s instanceof CellDesigner ? CellDesigner.help : s instanceof HandlingSandbox ? HandlingSandbox.help : OriginStage.help);
@@ -86,7 +102,7 @@ function start(): void {
   renderer.onResize((w, h) => stage.resize(w, h));
 
   panel = new TuningPanel({
-    params: stage.handling.params,
+    handling: stage.handling,
     help: helpFor(stage),
     extra: useSandbox ? undefined : (el) => addCameraControls(el, camera),
   });
@@ -145,12 +161,44 @@ function start(): void {
     logNext = false;
     sliders.setSide(id === 'lab' ? 'left' : 'right');
     afterCreate?.(stage);
-    sliders.setStage(stage.handling.params, helpFor(stage));
+    sliders.setStage(stage.handling, helpFor(stage));
     debugHandle.stage = stage;
   };
 
-  // The menu (owner 2026-12-04, log entry 105): drawn on the canvas with a handling-driven cell as the
-  // cursor and nothing of the game behind it. The title screen at launch (no ?stage) and on Main menu;
+  // The lab (owner 2026-12-04, log entry 112): the game keeps clear of its panels, and a right click pauses it and
+  // frees the mouse for them. Another right click, or a click on the game, plays on.
+  const pauseLab = (on: boolean): void => {
+    labPaused = on && lab !== null;
+    input.buttons = 0;
+    lab?.showPaused(labPaused);
+    canvas.style.cursor = labPaused ? 'default' : '';
+    if (labPaused) {
+      if (document.pointerLockElement) document.exitPointerLock();
+    } else input.capture(() => !menu.open && !labPaused);
+  };
+  const arrange = (): void => {
+    const room = lab && !title;
+    renderer.setSides(room && (sliders.open || lab!.leftPanel) ? LAB_LEFT : 0, room && lab!.open ? LAB_RIGHT : 0);
+    lab?.arrange(title, canvas.offsetLeft + renderer.width / 2);
+  };
+  let swallow = false;
+  window.addEventListener('pointerdown', (e) => {
+    if (!lab || menu.open) return;
+    if (e.button !== 2 && !(labPaused && e.target === canvas)) return;
+    e.stopPropagation();
+    swallow = true;
+    pauseLab(e.button === 2 ? !labPaused : false);
+  }, { capture: true });
+  window.addEventListener('pointerup', (e) => {
+    if (swallow) e.stopPropagation();
+    swallow = false;
+  }, { capture: true });
+  window.addEventListener('contextmenu', (e) => {
+    if (lab) e.preventDefault();
+  });
+
+  // The menu (owner 2026-12-04, log entries 105 and 112): drawn on the canvas, with a white dot as the mouse cursor
+  // and nothing of the game behind it. The title screen at launch (no ?stage) and on Main menu;
   // the pause menu on Escape. Items are proposals.
   let title = !new URLSearchParams(window.location.search).has('stage');
   const pick = (id: string): void => {
@@ -158,15 +206,16 @@ function start(): void {
     menu.hide();
     clock.reset();
     devHunt = false;
-    input.lockPointer = id !== 'lab';
     logNext = id === 'origin';
     switchTo(id);
+    pauseLab(false);
   };
   const menu = new Menu({
     input,
     settings,
-    subtitle: 'the progression of life',
     footer: 'Esc  back    ·    M  music',
+    // Owner 2026-12-04 (entry 107): pausing opens a pop-up over the game, not the title screen.
+    popup: () => !title,
     items: [
       { label: 'Play', when: () => title, pick: () => pick('origin') },
       { label: 'Continue', when: () => !title, pick: () => hideMenu() },
@@ -205,6 +254,7 @@ function start(): void {
     fade = { image: snapshot(), t: 0, seconds: 0.45 };
     menu.hide();
     clock.reset();
+    pauseLab(false); // captures the mouse at once, so the sensitivity setting counts from the first moment
   };
   if (title) menu.show();
   window.addEventListener('keydown', (e) => {
@@ -214,8 +264,9 @@ function start(): void {
   });
   // Escape while the cursor is captured only releases it (the browser eats that key press): open the menu then too.
   document.addEventListener('pointerlockchange', () => {
-    if (!document.pointerLockElement && !menu.open) showMenu();
+    if (!document.pointerLockElement && !menu.open && !labPaused) showMenu();
   });
+  if (labPaused) pauseLab(true);
 
   // ORIGIN on the GPU (log entry 52): liquid cells. Until the GPU view has started (a moment), or without
   // WebGL 2, ORIGIN shows its painted 2D look.
@@ -247,6 +298,7 @@ function start(): void {
     }
     const began = performance.now();
     try {
+      arrange();
       if (menu.open) {
         // The menu alone: no game behind it. The title has the soft music.
         if (title) audio.setSong('soft');
@@ -258,7 +310,8 @@ function start(): void {
         requestAnimationFrame(frame);
         return;
       }
-      stage.update(dt);
+      if (!labPaused) stage.update(dt);
+      else if (stage instanceof OriginStage) stage.hold();
       const origin = stage instanceof OriginStage ? stage : null;
       if (origin) origin.gpuReady = view !== null;
       const over = view && origin?.usesGpu ? view.beginOver(renderer.pixelRatio) : null;

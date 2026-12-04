@@ -1175,9 +1175,11 @@ export class OriginSim {
       cell.vy = 0;
       return;
     }
+    const kind = cell.mutation?.kind;
     if (cell.state === 'follow') {
-      cell.orbitAngle += cell.orbitSpeed * dt;
+      cell.orbitAngle += cell.orbitSpeed * dt * (kind === 'bloat' ? c.bloatSway : 1);
       const e = this.engaged;
+      let withMain = false;
       // Feeding: spread evenly round the carrier's rim instead of following the main cell.
       const host = cell.mutation?.kind === 'parasite' || cell.symbiote ? cell.host : null;
       const slot = host
@@ -1188,7 +1190,7 @@ export class OriginSim {
             const r = e.radius + cell.radius * 0.45;
             return { x: e.x + Math.cos(a) * r, y: e.y + Math.sin(a) * r };
           })()
-        : this.swarmSlot(cell) ?? this.fetchSlot(cell) ?? this.slotPosition(cell, main);
+        : this.swarmSlot(cell) ?? this.fetchSlot(cell) ?? ((withMain = true), this.slotPosition(cell, main));
       // A trap close by draws the duplicate's place toward it, more the closer it gets (owner, 2026-12-02).
       const lure = this.trapLure(cell);
       if (lure) {
@@ -1211,10 +1213,12 @@ export class OriginSim {
         }
       }
       const gs = this.speedMul(cell);
-      const k = c.followSpring * cell.springMul * gs * gs;
-      const damping = 2 * Math.sqrt(k) * (cell.springMul < 1 ? 0.55 : 1); // laggards are loosely damped, so they swing
-      cell.vx += (k * (slot.x - cell.x) - damping * cell.vx) * dt;
-      cell.vy += (k * (slot.y - cell.y) - damping * cell.vy) * dt;
+      const k = c.followSpring * cell.springMul * gs * gs * (kind === 'bloat' ? c.bloatSpring : 1);
+      const damping = 2 * Math.sqrt(k) * (cell.springMul < 1 ? 0.55 : 1) * (kind === 'bloat' ? 1.6 : 1); // laggards are loosely damped, so they swing
+      // In formation they move with you, so the group flows along; laggards and bloated ones less.
+      const carry = withMain ? c.followCarry * Math.min(1, cell.springMul) * (kind === 'bloat' ? c.bloatSpring : 1) : 0;
+      cell.vx += (k * (slot.x - cell.x) - damping * (cell.vx - carry * main.vx)) * dt;
+      cell.vy += (k * (slot.y - cell.y) - damping * (cell.vy - carry * main.vy)) * dt;
       const cap = ((this.fetching.has(cell) ? c.idleForageSpeed : c.followCap) * gs * this.scale) / Math.max(0.2, this.viewZoom);
       const sp = Math.hypot(cell.vx, cell.vy);
       if (sp > cap) {
@@ -1240,6 +1244,18 @@ export class OriginSim {
       const blend = 1 - Math.exp(-6 * dt);
       cell.vx += (wantX - cell.vx) * blend;
       cell.vy += (wantY - cell.vy) * blend;
+    }
+    if (kind === 'frenzy' && this.rng() < c.frenzyTwitchRate * dt) {
+      // Frenzy (entry 106): sporadic, jerky twitches.
+      const a = this.rng() * Math.PI * 2;
+      const kick = (c.frenzyTwitch * (0.5 + this.rng()) * this.scale) / Math.max(0.2, this.viewZoom);
+      cell.vx += Math.cos(a) * kick;
+      cell.vy += Math.sin(a) * kick;
+    } else if (kind === 'bloat') {
+      // Bloat (entry 106): heavy, dragging.
+      const drag = Math.exp(-c.bloatDrag * dt);
+      cell.vx *= drag;
+      cell.vy *= drag;
     }
     cell.x += cell.vx * dt;
     cell.y += cell.vy * dt;

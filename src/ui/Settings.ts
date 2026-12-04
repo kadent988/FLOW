@@ -15,7 +15,7 @@ export interface Settings {
   resolution: number;
   /** Fill the screen (the desktop window, or the browser's fullscreen after the first click). */
   fullscreen: boolean;
-  /** 0.5..2: how far the game's pointer moves per mouse movement while the mouse is captured. */
+  /** Mouse sensitivity, 0.2..3: how far the game's pointer moves per mouse movement while the mouse is captured. */
   mouseSpeed: number;
 }
 
@@ -37,7 +37,7 @@ export const SETTING_RANGES: Readonly<Record<NumberSettingKey, { min: number; ma
   music: { min: 0, max: 1, step: 0.05 },
   sounds: { min: 0, max: 1, step: 0.05 },
   resolution: { min: 0.5, max: 1, step: 0.05 },
-  mouseSpeed: { min: 0.5, max: 2, step: 0.05 },
+  mouseSpeed: { min: 0.2, max: 3, step: 0.05 },
 };
 
 /** A number setting held inside its range and snapped to its step (rounded clean, no 0.30000000000000004). */

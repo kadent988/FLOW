@@ -150,6 +150,10 @@ export class OriginView {
   /** Draw a frame. `frame` null = only the 2D canvas (the painted look). */
   show(frame: LiquidFrame | null, settings: LiquidSettings): void {
     const { width, height } = this.source;
+    // Exactly over the game's own canvas, also when the lab keeps room at the sides.
+    const { left, width: wide } = this.source.style;
+    if (this.canvas.style.left !== (left || '0px')) this.canvas.style.left = left || '0px';
+    if (this.canvas.style.width !== (wide || '100%')) this.canvas.style.width = wide || '100%';
     if (this.renderer.width !== width || this.renderer.height !== height) {
       this.renderer.resize(width, height, 1);
       this.picture.resize(width, height, 1);

@@ -34,6 +34,12 @@ export interface LiquidBody {
   main: boolean;
   /** Just divided (sim pulse 0..1). */
   pulse: number;
+  /** A body shape on top of the liquid (owner 2026-12-04, entry 106): FORM.plus (cleanser), FORM.spiky
+   * (spikes); `spin` is the shape's world angle. Optional. */
+  form?: number;
+  spin?: number;
+  /** Tendrils (entry 107): parts of the liquid reaching out, as [world angle, length in radii] pairs. */
+  reach?: number[];
   /** Toxic: dark, mottled murk (0..1). Optional. */
   murk?: number;
   /** Filled in by LiquidMotion: where the sloshing liquid has been thrown (world direction, fraction of the radius). */

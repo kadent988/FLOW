@@ -12,6 +12,10 @@ import { OriginSim, isToxic, type Cell, type Enemy, type Nutrient, type SimEvent
 import { fuseFx, stepMote, type Mote } from './Payoff.js';
 import { hybridInfo, type Mutation } from './Mutations.js';
 
+/** Camouflage blends toward the water; the leech is drawn toward a dark blood red (entries 107–108). */
+const WATER: Rgb = [38, 62, 120];
+const LEECH_RED: Rgb = [95, 22, 34];
+
 /** The antidote carrier's and the boss's species seeds (fixed, so they always look the same). */
 const ANTIDOTE_SEED = 0x0a11d07e;
 const BOSS_SEED = 0x0b055eed;
@@ -31,6 +35,12 @@ import { CanvasPen, curve, type Pen } from './Pen.js';
 import { DEFAULT_LIQUID, type LiquidSettings } from './liquid/LiquidConfig.js';
 import type { LiquidFrame } from './liquid/LiquidLayer.js';
 import { GROUP, LiquidMotion, type LiquidBody } from './liquid/LiquidMotion.js';
+import { FORM } from './liquid/LiquidPack.js';
+import { loadCameraSettings, type CameraSettings } from '../../core/camera/CameraSettings.js';
+import { Pilot, type View } from '../../core/handling/Pilot.js';
+import { MOVEMENTS, type MovementStyle } from '../../core/handling/Movement.js';
+import { HoldPrompt } from './HoldPrompt.js';
+import { Microscope } from './Microscope.js';
 import { paintedCell, paintedDrop, paintedElectron, paintedEndingCell, paintedEnemy, paintedNutrient, paintedOriginBackground, backdropLayers, backdropVeil, paintedRing, paintedStreak, paintedTether, paintedWake } from './PaintedOrigin.js';
 import { drawBent, simpleSpine } from '../../core/painting/Painter.js';
 import { mix, rgba, type Rgb } from '../../core/painting/Palette.js';
@@ -103,7 +113,6 @@ function hash2(ix: number, iy: number, k: number): number {
  * the world. Everything below is drawn in world coordinates unless noted.
  * Keys: M pointer marker, G debug text, R restart.
  */
-/** Camera follow (proposals): a gentle constant drift, plus a pull that grows toward the edge. */
 /** Camera zoom: it zooms out as the main cell grows so the cell looks only a little bigger on screen. */
 const MIN_ZOOM = 0.25;
 const ZOOM_RATE = 0.8; // per second, how quickly the zoom eases toward its target
@@ -115,51 +124,6 @@ const BOSS_BEAT_FROM = 20;
 const PARALLAX_PER_LEVEL = 0.88;
 const PARALLAX_FLOOR = 0.35;
 const ELECTRONS = 8; // electrons shown around the main cell when the reorganize meter is full
-const CAMERA_BASE_RATE = 0.8; // per second, when the cell is near the centre
-const CAMERA_EDGE_RATE = 14; // extra per second at offset = CAMERA_EDGE_REACH
-const CAMERA_EDGE_REACH = 0.7; // fraction of half the shorter screen side that counts as "at the edge"
-
-export type CameraMode = 'locked' | 'edge' | 'drift';
-export const CAMERA_MODES: { value: CameraMode; label: string }[] = [
-  { value: 'edge', label: 'Still until near the edge' },
-  { value: 'locked', label: 'Locked on cell' },
-  { value: 'drift', label: 'Always drifting, stronger at edge' },
-];
-
-/** Camera options, editable from the tuning panel and saved in the browser (proposals). */
-export interface CameraSettings {
-  mode: CameraMode;
-  /** 'edge' mode: how close to the screen edge (fraction of half-screen) before the camera moves. */
-  edgeZone: number;
-  /** How quickly the camera catches up (per second). Low = loose and lagging, high = tight. */
-  catchUp: number;
-  /** Steering target stays fixed in the world while the camera scrolls; it only updates when the mouse moves. */
-  steeringIgnoresCamera: boolean;
-}
-export const DEFAULT_CAMERA: CameraSettings = { mode: 'edge', edgeZone: 0.45, catchUp: 8, steeringIgnoresCamera: false };
-const CAMERA_STORAGE_KEY = 'flow.camera.v2';
-
-export function loadCameraSettings(): CameraSettings {
-  const out = { ...DEFAULT_CAMERA };
-  try {
-    const saved = JSON.parse(localStorage.getItem(CAMERA_STORAGE_KEY) ?? '{}') as Partial<CameraSettings>;
-    if (CAMERA_MODES.some((m) => m.value === saved.mode)) out.mode = saved.mode as CameraMode;
-    if (typeof saved.edgeZone === 'number' && saved.edgeZone >= 0.05 && saved.edgeZone <= 0.8) out.edgeZone = saved.edgeZone;
-    if (typeof saved.catchUp === 'number' && saved.catchUp >= 0.5 && saved.catchUp <= 20) out.catchUp = saved.catchUp;
-    if (typeof saved.steeringIgnoresCamera === 'boolean') out.steeringIgnoresCamera = saved.steeringIgnoresCamera;
-  } catch {
-    // Storage unavailable or corrupt: use the defaults.
-  }
-  return out;
-}
-
-export function saveCameraSettings(settings: CameraSettings): void {
-  try {
-    localStorage.setItem(CAMERA_STORAGE_KEY, JSON.stringify(settings));
-  } catch {
-    // Not critical.
-  }
-}
 
 export class OriginStage implements PlayableStage {
   /** How the camera follows the main cell (edited from the tuning panel). */
@@ -167,8 +131,6 @@ export class OriginStage implements PlayableStage {
   /** Set to 'hunt' when the player clicks after the ending. */
   nextStage: StageId | null = null;
   private removeClick: () => void;
-  private lastPointerX = NaN;
-  private lastPointerY = NaN;
   private steerX = 0;
   private steerY = 0;
   readonly handling: HandlingModel;
@@ -211,10 +173,17 @@ export class OriginStage implements PlayableStage {
   private hurtFlash = 0;
   /** The opening, "the haze" (roadmap milestone 2); null once skipped. Plays on every fresh start (proposal); N skips it. */
   opening: Opening | null = null;
+  /** The microscope zoom before the opening (entry 108); null once over or skipped. */
+  microscope: Microscope | null = null;
+  private readonly pilot: Pilot;
+  /** The opening's "hold the left button" sign (entry 110). */
+  private readonly holdPrompt = new HoldPrompt();
   private openingStep = '';
   /** Fog of war (the opening), at a quarter size. */
   private fogCanvas: HTMLCanvasElement | null = null;
   private blanks = new WeakMap<CellDesign, CellDesign>();
+  private readonly darks = new Map<CellDesign, CellDesign>();
+  private readonly camos = new Map<CellDesign, CellDesign[]>();
   /** Left button held last frame (to spot a press). */
   private wasDown = false;
   /** How far the hold charge got, in eighths (for the rising tone). */
@@ -273,18 +242,21 @@ export class OriginStage implements PlayableStage {
     height: number,
     params: HandlingParams,
     camera?: CameraSettings,
+    movement?: MovementStyle,
   ) {
     this.camera = camera ?? loadCameraSettings();
     this.width = width;
     this.height = height;
     // The world starts at (0, 0) and has no edges.
-    this.handling = new HandlingModel(0, 0, params);
+    this.handling = new HandlingModel(0, 0, params, movement);
+    this.pilot = new Pilot(input, this.handling, this.camera);
     this.handling.reset(0, 0);
     this.sim = new OriginSim(0, 0, Math.floor(Math.random() * 1e9));
     this.zoom = this.sim.config.cameraCloser;
     this.resize(width, height);
     this.sim.reset(0, 0);
     this.opening = new Opening(this.sim);
+    this.microscope = new Microscope(Math.floor(Math.random() * 1e6));
 
     this.removeClick = input.onClick((button) => {
       if (button !== 0) return;
@@ -306,6 +278,7 @@ export class OriginStage implements PlayableStage {
   /** Behind the title: a small well-fed group in open water, nothing hunting it. */
   showcase(): void {
     this.isShowcase = true;
+    this.microscope = null;
     this.opening?.skip();
     const c = this.sim.config;
     c.hunterStartLevel = c.mutationStartLevel = 99;
@@ -317,6 +290,7 @@ export class OriginStage implements PlayableStage {
   /** A lab shortcut: straight to ORIGIN's ending (the cells forming the fish), as if the goal had been reached. */
   skipToEnding(): void {
     if (this.sim.phase === 'complete') return;
+    this.microscope = null;
     this.opening?.skip();
     // A few cells around the main one, so the burst into the fish has something to show.
     for (let i = 0; i < 6; i++) this.sim.spawnExtra(this.sim.main.x + Math.cos(i) * 40, this.sim.main.y + Math.sin(i) * 40);
@@ -345,8 +319,23 @@ export class OriginStage implements PlayableStage {
     this.sim.resize(width, height, scale);
   }
 
+  /** Nothing moves this frame, not even the liquid (the lab's pause). */
+  hold(): void {
+    this.frameDt = 1e-5; // not 0: speeds are measured over it
+  }
+
   update(dt: number): void {
     this.frameDt = dt;
+    if (this.microscope) {
+      // The microscope zoom (entry 108): the world waits under it; a click hurries it along.
+      const m = this.microscope;
+      m.button(this.input.isDown(0));
+      this.input.takeDelta(); // the mouse steers nothing yet
+      m.update(dt);
+      if (!m.done) return;
+      this.microscope = null;
+      this.pop();
+    }
     this.time += dt;
     // Electrons move by a running angle, so changing their speed (ready, holding) never makes them jump.
     this.orbitPhase += dt * ((this.sim.groupReady ? 3.2 : 1.4) + 7 * this.sim.charge);
@@ -377,29 +366,25 @@ export class OriginStage implements PlayableStage {
     this.speedZoom += (wantSpeedZoom - this.speedZoom) * (1 - Math.exp(-1.6 * dt));
     this.kick *= Math.exp(-3.2 * dt);
     this.shake = Math.max(0, this.shake - dt * 2.5);
-    // The pointer is a screen position; steer toward the world point under it.
-    // Normally the target is the world point under the pointer. With steeringIgnoresCamera it is
-    // only re-read when the mouse moves, so camera scrolling alone never changes the steering.
-    const pointerMoved = this.input.x !== this.lastPointerX || this.input.y !== this.lastPointerY;
-    if (pointerMoved || !this.camera.steeringIgnoresCamera) {
-      this.steerX = this.camX + (this.input.x - this.width / 2) / this.view;
-      this.steerY = this.camY + (this.input.y - this.height / 2) / this.view;
-      this.lastPointerX = this.input.x;
-      this.lastPointerY = this.input.y;
-    }
+    // Where the mouse wants you to go. The camera effects are left out: they must not tug at the steering
+    // (the old movement did read the pointer through the divide/reorganize kick).
+    const steer = this.pilot.target(this.sight(this.handling.style === 'classic' ? this.view : this.zoom * this.speedZoom));
     if (this.opening?.running) {
       // The cell can only move within the screen while the camera is still.
       const kx = (this.width / 2 / this.view) * 0.92;
       const ky = (this.height / 2 / this.view) * 0.92;
-      this.steerX = Math.max(this.camX - kx, Math.min(this.camX + kx, this.steerX));
-      this.steerY = Math.max(this.camY - ky, Math.min(this.camY + ky, this.steerY));
+      steer.x = Math.max(this.camX - kx, Math.min(this.camX + kx, steer.x));
+      steer.y = Math.max(this.camY - ky, Math.min(this.camY + ky, steer.y));
     }
     if (this.ending) {
       // The final cell stays where it is while it turns into the fish.
-      this.steerX = this.handling.state.x;
-      this.steerY = this.handling.state.y;
+      steer.x = this.handling.state.x;
+      steer.y = this.handling.state.y;
     }
-    this.handling.update(dt, this.steerX, this.steerY);
+    this.steerX = steer.x;
+    this.steerY = steer.y;
+    this.sim.config.followCarry = MOVEMENTS[this.handling.style].groupCarry;
+    this.handling.update(dt, steer.x, steer.y, steer.ride);
     if (!this.opening?.running && !this.ending) {
       const hs = this.handling.state;
       const cur = this.sim.currentAt(hs.x, hs.y);
@@ -428,6 +413,7 @@ export class OriginStage implements PlayableStage {
     for (const event of events) this.onEvent(event, scale);
     this.updateStreaks(dt);
     if (this.opening) this.updateOpening(dt, events, scale);
+    this.holdPrompt.update(dt, this.opening?.step === 'hold' && this.sim.phase === 'playing');
 
     if (this.sim.phase === 'complete' && !this.ending) {
       this.ending = new FishTransition();
@@ -450,6 +436,7 @@ export class OriginStage implements PlayableStage {
     this.updateMotes(dt);
     for (const g of this.glows) g.age += dt;
     this.glows = this.glows.filter((g) => g.age < g.duration);
+    this.ooze(dt);
     for (const p of this.specks) {
       p.age += dt;
       p.x += p.vx * dt;
@@ -465,9 +452,6 @@ export class OriginStage implements PlayableStage {
     this.stepBossClock(dt);
     this.flash = Math.max(0, this.flash - dt * 1.6);
     this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2.2);
-    // The camera always drifts gently toward the main cell, and pulls harder the nearer the cell
-    // is to the screen edge (follow rate grows with the square of the offset), so it never lets
-    // the cell leave the screen.
     const dx = s.x - this.camX;
     const dy = s.y - this.camY;
     if (this.opening?.running) {
@@ -479,28 +463,7 @@ export class OriginStage implements PlayableStage {
       const k = 1 - Math.exp(-2 * dt);
       this.camX += dx * k;
       this.camY += dy * k;
-    } else if (this.camera.mode === 'locked') {
-      // Cell always centred: the pointer is purely relative to the cell, so the camera never
-      // changes where the cell is steering.
-      this.camX = s.x;
-      this.camY = s.y;
-    } else if (this.camera.mode === 'edge') {
-      // Completely still until the cell is within edgeZone of the screen edge.
-      const hx = (this.width / 2 / this.zoom) * (1 - this.camera.edgeZone);
-      const hy = (this.height / 2 / this.zoom) * (1 - this.camera.edgeZone);
-      const targetX = Math.abs(dx) > hx ? s.x - Math.sign(dx) * hx : this.camX;
-      const targetY = Math.abs(dy) > hy ? s.y - Math.sign(dy) * hy : this.camY;
-      const follow = 1 - Math.exp(-this.camera.catchUp * dt);
-      this.camX += (targetX - this.camX) * follow;
-      this.camY += (targetY - this.camY) * follow;
-    } else {
-      const half = Math.min(this.width, this.height) / 2 / this.zoom;
-      const n = Math.min(1.5, Math.hypot(dx, dy) / (half * CAMERA_EDGE_REACH));
-      const rate = CAMERA_BASE_RATE + CAMERA_EDGE_RATE * n * n;
-      const follow = 1 - Math.exp(-rate * dt);
-      this.camX += dx * follow;
-      this.camY += dy * follow;
-    }
+    } else [this.camX, this.camY] = this.pilot.follow(dt, this.sight(this.zoom), s.x, s.y);
 
     // Air particles are pushed aside by everything that moves; cells leave wakes.
     const bodies: Body[] = [];
@@ -678,6 +641,11 @@ export class OriginStage implements PlayableStage {
       under.restore();
     }
     if (!(this.ending && this.ending.t > 0.45)) for (const c of this.sim.cells) if (c.state !== 'dying' && this.visible(c.x, c.y, c.radius * 3)) this.drawCellExtras(fx.over, c, Math.atan2(c.vy, c.vx));
+    // Carriers wear their mutation's parts too (owner, entry 106), so each kind reads at a glance.
+    for (const e of this.sim.enemies) {
+      if (e.kind !== 'carrier' || e.dying || e.antidote || !e.mutation || e === this.opening?.carrier || !this.visible(e.x, e.y, e.radius * 3)) continue;
+      this.drawParts(fx.over, this.carrierAsCell(e), e.mutation.kind, Math.atan2(e.vy, e.vx), 1, this.uiScale);
+    }
     this.fxOver(fx);
     if (this.sim.bossType === 'shielded' && this.sim.shieldUp) {
       over.save();
@@ -757,11 +725,12 @@ export class OriginStage implements PlayableStage {
     this.drawPlumes(u);
     this.drawToxicClouds(u);
     for (const e of this.sim.enemies) if (e.kind === 'carrier' && this.visible(e.x, e.y, e.radius * 3)) fxCarrierShell(u, e, this.time, this.carrierDesign(e));
+    for (const e of this.sim.enemies) if (e.kind === 'carrier' && !e.antidote && e.mutation?.kind === 'glow' && this.visible(e.x, e.y, e.radius * 4)) this.drawGlow(u, this.carrierAsCell(e));
     for (const c of this.sim.cells) {
       if (c.state === 'dying') continue;
       if (this.hasGlow(c)) this.drawGlow(u, c);
       // A faint halo in the mutation's colour under a healthy mutant duplicate (0.7 step 2).
-      else if (c.mutation && !c.mutation.toxic && !c.isMain) u.soft(c.x, c.y, c.radius * (2.2 + 0.15 * Math.sin(this.time * 2 + c.id)), this.mutationColour(c.mutation), 0.3);
+      else if (c.mutation && !c.mutation.toxic && !c.isMain && c.mutation.kind !== 'camouflage') u.soft(c.x, c.y, c.radius * (2.2 + 0.15 * Math.sin(this.time * 2 + c.id)), this.mutationColour(c.mutation), 0.3);
     }
   }
 
@@ -808,6 +777,7 @@ export class OriginStage implements PlayableStage {
       let design: CellDesign;
       if (e.kind === 'carrier') {
         design = this.carrierDesign(e);
+        if (!e.antidote && e.mutation?.kind === 'leech' && e !== this.opening?.carrier) design = this.camo(design, 0.5, LEECH_RED);
         r = carrierRadius(e);
         t *= 0.6;
         level = 3;
@@ -833,7 +803,9 @@ export class OriginStage implements PlayableStage {
       }
       if (e.kind === 'carrier' || e.kind === 'toxic' || special) t += e.id * 7.3;
       const group = hunter && !special ? GROUP.hunter : special ? GROUP.boss : GROUP.prey;
-      out.push({ key: `e${e.id}`, id: e.id, group, x: e.x, y: e.y, r: r * drain(e.alpha), heading, stretch, t, design, grey, shiver: 0, level, hunter: hunter && !special, main: e.kind === 'boss', pulse: e.pulse, murk: e.kind === 'toxic' || (special && this.sim.bossType === 'toxic' && (e.kind === 'boss' || e.venom)) ? 1 : 0 });
+      const shape = e.kind === 'carrier' && !e.antidote && e !== this.opening?.carrier ? this.formOf(e.mutation?.kind) : 0;
+      const reach = e.kind === 'carrier' && !e.antidote && e.mutation?.kind === 'tendrils' ? this.reachFor(e.x, e.y, carrierRadius(e), e.id, 4) : undefined;
+      out.push({ reach, form: shape, spin: e.mutation?.kind === 'leech' ? heading : this.spinOf(e.id + 50000), key: `e${e.id}`, id: e.id, group, x: e.x, y: e.y, r: r * drain(e.alpha), heading, stretch, t, design, grey, shiver: 0, level, hunter: hunter && !special, main: e.kind === 'boss', pulse: e.pulse, murk: e.kind === 'toxic' || (special && this.sim.bossType === 'toxic' && (e.kind === 'boss' || e.venom)) ? 1 : 0 });
     }
     if (this.ending && this.ending.t > 0.45) return out;
     const readyPulse = this.sim.groupReady ? 0.5 + 0.5 * Math.sin(this.time * 4) : 0;
@@ -842,7 +814,13 @@ export class OriginStage implements PlayableStage {
     for (const c of this.sim.cells) {
       const hunger = c.isMain ? 0 : c.hunger;
       const sick = (isToxic(c.mutation) ? 1 + 0.1 * stutter(c.id, this.time) : 1) * (c.mutation?.kind === 'bloat' ? 1 + this.sim.effects(c).bloat : 1);
+      const kind = c.isMain ? undefined : c.mutation?.kind;
+      // Bloat (entry 106): heavy, the liquid barely sways; frenzy shivers.
+      const slow = kind === 'bloat' ? 0.3 : 1;
       out.push({
+        form: this.formOf(kind),
+        spin: kind === 'leech' ? (c.isMain ? 0 : Math.atan2(c.vy, c.vx)) : this.spinOf(c.id),
+        reach: kind === 'tendrils' ? this.reachFor(c.x, c.y, c.radius, c.id, 3) : undefined,
         key: `c${c.id}`,
         id: c.id,
         group: GROUP.player,
@@ -851,10 +829,11 @@ export class OriginStage implements PlayableStage {
         r: c.radius * sick * (1 - 0.12 * hunger) * (1 + 0.06 * readyPulse) * drain(c.alpha),
         heading: c.isMain ? hs.heading : Math.atan2(c.vy, c.vx),
         stretch: c.isMain ? Math.min(1, hs.speedNorm) * 0.6 : Math.min(1, Math.hypot(c.vx, c.vy) / (maxSpeed * 0.8)),
-        t: this.time * (1 + 1.5 * hunger * hunger) + c.id * 7.3,
-        design: this.cellDesign(c),
+        t: this.time * (1 + 1.5 * hunger * hunger) * slow + c.id * 7.3,
+        // Camouflage (entry 107): blended toward the water's colour, flickering in and out of sight.
+        design: kind === 'camouflage' ? this.camo(this.cellDesign(c), 0.78 + 0.17 * Math.sin(this.time * 1.7 + c.id)) : kind === 'leech' ? this.camo(this.cellDesign(c), 0.5, LEECH_RED) : this.cellDesign(c),
         grey: hunger,
-        shiver: 0.03 * hunger,
+        shiver: 0.03 * hunger + (kind === 'frenzy' ? 0.06 : 0),
         level: this.sim.visualLevel,
         hunter: false,
         main: c.isMain,
@@ -863,6 +842,49 @@ export class OriginStage implements PlayableStage {
       });
     }
     return out;
+  }
+
+  /** Body shapes by mutation (owner 2026-12-04, entry 106): the cleanser a plus, spikes spiky. */
+  private formOf(kind: string | undefined): number {
+    return kind === 'cleanser' ? FORM.plus : kind === 'spikes' ? FORM.spiky : kind === 'leech' ? FORM.leech : FORM.none;
+  }
+
+  /**
+   * Tendrils (owner, entry 107): the liquid reaches toward nearby duplicates (the ones it can latch onto),
+   * up to `most` of them; with none near, a few short tendrils probe the water.
+   */
+  private reachFor(x: number, y: number, r: number, id: number, most: number): number[] {
+    const range = Math.max(r * 4, this.sim.config.tendrilLink * this.sim.scale);
+    const near: [number, number][] = [];
+    for (const o of this.sim.cells) {
+      if (o.isMain || o.state === 'dying' || (o.x === x && o.y === y)) continue;
+      const d = Math.hypot(o.x - x, o.y - y);
+      if (d < range && d > r) near.push([d, Math.atan2(o.y - y, o.x - x)]);
+    }
+    near.sort((a, b) => a[0] - b[0]);
+    const out: number[] = [];
+    const t = this.time;
+    for (const [i, [d, a]] of near.slice(0, most).entries()) {
+      const sway = Math.sin(t * 2.1 + id + i * 1.7);
+      out.push(a + 0.12 * sway, Math.min(2.4, Math.max(0.3, ((d - r) / r) * 0.9)) * (0.85 + 0.15 * sway));
+    }
+    if (out.length === 0) {
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2 + t * 0.3 + id;
+        out.push(a + 0.3 * Math.sin(t * 0.9 + i), 0.45 + 0.35 * Math.sin(t * 1.3 + id + i * 2.1));
+      }
+    }
+    return out;
+  }
+
+  /** The world angle of a shaped body (carriers, as stand-in cells, have ids from 50000 up and turn slower). */
+  private spinOf(id: number): number {
+    return id >= 50000 ? this.time * 0.25 + (id - 50000) : this.time * 0.6 + id;
+  }
+
+  /** A carrier as a stand-in cell, so it can wear its mutation's parts like a duplicate does. */
+  private carrierAsCell(e: Enemy): Cell {
+    return { x: e.x, y: e.y, radius: carrierRadius(e), id: e.id + 50000, lifeCharge: 1, host: null, mutation: e.mutation, vx: e.vx, vy: e.vy } as unknown as Cell;
   }
 
   private hasGlow(cell: Cell): boolean {
@@ -1209,6 +1231,12 @@ export class OriginStage implements PlayableStage {
   private drawScreen(ctx: CanvasRenderingContext2D, width: number, height: number): void {
     const scale = this.uiScale;
     if (this.opening && this.opening.fog > 0.005) this.drawFog(ctx, width, height, this.opening);
+    if (this.microscope) {
+      this.microscope.draw(ctx, width, height);
+      return;
+    }
+    const me = this.sim.main;
+    this.holdPrompt.draw(ctx, width / 2 + (me.x - this.camX) * this.view, height / 2 + (me.y - this.camY) * this.view, me.radius * this.view, scale, height, this.sim.holding, this.sim.charge);
     // ORIGIN 0.9: the shadow boss's dark level, and the darkening that marks any boss's arrival.
     if (this.sim.darkness > 0.01 && !this.ending) this.drawFog(ctx, width, height, { fog: this.sim.darkness, sight: this.sim.config.shadowSight }, 0.45);
     if (this.gloom > 0.005 && !this.ending) {
@@ -1228,9 +1256,10 @@ export class OriginStage implements PlayableStage {
       ctx.strokeStyle = 'rgba(220, 245, 240, 0.35)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(this.input.x, this.input.y, 7 * scale, 0, Math.PI * 2);
+      ctx.arc(width / 2 + (this.steerX - this.camX) * this.view, height / 2 + (this.steerY - this.camY) * this.view, 7 * scale, 0, Math.PI * 2);
       ctx.stroke();
     }
+    if (!this.ending) this.pilot.drawAim(ctx, this.frameDt, this.sight(this.view), me.radius * this.view, scale);
 
     this.drawDangerAhead(ctx, width, height);
 
@@ -1256,6 +1285,10 @@ export class OriginStage implements PlayableStage {
   /** The zoom things are shown at: the camera zoom with the camera effects on top. */
   private get view(): number {
     return this.zoom * (1 + this.kick) * this.speedZoom;
+  }
+
+  private sight(zoom: number): View {
+    return { camX: this.camX, camY: this.camY, zoom, width: this.width, height: this.height };
   }
 
   /** Is a world point inside (or near) the visible area? Used so off-screen events stay silent. */
@@ -1284,9 +1317,38 @@ export class OriginStage implements PlayableStage {
     return b;
   }
 
+  /** Camouflage (entry 107): the design blended toward the colour of the water, `k` of the way (in 8 steps, cached). */
+  private camo(d: CellDesign, k: number, toward: Rgb = WATER): CellDesign {
+    const step = Math.round(Math.max(0, Math.min(1, k)) * 8) + (toward === WATER ? 0 : 9);
+    let byStep = this.camos.get(d);
+    if (!byStep) {
+      byStep = [];
+      this.camos.set(d, byStep);
+    }
+    let b = byStep[step];
+    if (!b) {
+      const m = (c: Rgb): Rgb => mix(c, toward, (step % 9) / 8);
+      b = { ...d, skin: m(d.skin), body: m(d.body), nucleus: m(d.nucleus), heart: m(d.heart), granule: m(d.granule), partA: m(d.partA), partB: m(d.partB), fold: m(d.fold), spotColour: m(d.spotColour) };
+      byStep[step] = b;
+    }
+    return b;
+  }
+
+  /** Plague (owner, entry 106): a much darker version of a design (made once per design). */
+  private darker(d: CellDesign): CellDesign {
+    let b = this.darks.get(d);
+    if (!b) {
+      // Still the toxic green, only darker (owner, entry 107), with a red heart.
+      const k = (c: Rgb): Rgb => [Math.round(c[0] * 0.42), Math.round(c[1] * 0.55), Math.round(c[2] * 0.38)];
+      b = { ...d, skin: k(d.skin), body: k(d.body), nucleus: [130, 18, 32], heart: [200, 30, 45], granule: k(d.granule), partA: k(d.partA), partB: k(d.partB), fold: k(d.fold), spotColour: k(d.spotColour) };
+      this.darks.set(d, b);
+    }
+    return b;
+  }
+
   private plainDesign(cell: Cell): CellDesign {
     if (cell.isMain) return this.cells.design('player');
-    if (isToxic(cell.mutation)) return this.cells.toxic(cell.lookSeed, cell.id);
+    if (isToxic(cell.mutation)) return cell.mutation?.kind === 'plague' ? this.darker(this.cells.toxic(cell.lookSeed, cell.id)) : this.cells.toxic(cell.lookSeed, cell.id);
     if (cell.lookSeed !== null) return this.cells.mutantIndividual(cell.lookSeed, cell.id);
     return this.cells.individual('player', cell.id);
   }
@@ -1823,8 +1885,14 @@ export class OriginStage implements PlayableStage {
 
   /** Start ORIGIN again where you are (the opening only plays the first time). */
   restart(): void {
+    this.microscope = null;
     const s = this.handling.state;
+    this.handling.reset(s.x, s.y);
+    this.pilot.reset();
     this.sim.reset(s.x, s.y);
+    // Always the game as it is right after the intro, also when restarted in the middle of it (the intro
+    // keeps the world calm: nothing spawned; owner 2026-12-04).
+    this.sim.calm = false;
     this.resize(this.width, this.height);
     this.camX = s.x;
     this.camY = s.y;
@@ -1849,7 +1917,18 @@ export class OriginStage implements PlayableStage {
   }
 
   skipOpening(): void {
+    this.microscope = null;
     if (this.inOpening) this.opening?.skip();
+  }
+
+  /** Pop! Out of the black, your white cell (entry 108). */
+  private pop(): void {
+    const m = this.sim.main;
+    const scale = this.uiScale;
+    m.pulse = 1.5;
+    this.addRing(m.x, m.y, 0.5, m.radius, m.radius * 4, 0.9, 2.5 * scale, [255, 255, 255]);
+    this.audio.playTone({ freq: 520, endFreq: 1400, duration: 0.09, gain: 0.12, type: 'sine' });
+    this.audio.playTone({ freq: 180, endFreq: 70, duration: 0.25, gain: 0.1, type: 'sine' });
   }
 
   get look(): string {
@@ -1932,6 +2011,18 @@ export class OriginStage implements PlayableStage {
     }
   }
 
+  /** Contagion (owner, entry 106): it oozes, leaving a trail of drops that linger. */
+  private ooze(dt: number): void {
+    const scale = this.uiScale;
+    for (const c of this.sim.cells) {
+      if (c.isMain || c.state === 'dying' || c.mutation?.kind !== 'contagion' || !this.visible(c.x, c.y, c.radius * 4)) continue;
+      if (Math.random() > 9 * dt) continue;
+      const a = Math.random() * Math.PI * 2;
+      const r = c.radius * (0.85 + 0.2 * Math.random());
+      this.specks.push({ x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r, vx: Math.cos(a) * 6 * scale, vy: Math.sin(a) * 6 * scale, age: 0, duration: 2.2 + Math.random(), size: c.radius * (0.18 + 0.14 * Math.random()), rgb: Math.random() < 0.5 ? [96, 112, 38] : [70, 84, 30] });
+    }
+  }
+
   /** A small body part for each named mutation, so the group shows its DNA (ORIGIN 0.5; looks are proposals). */
   private drawParts(pen: Pen, cell: Cell, kind: string, heading: number, swell: number, scale: number): void {
     const r = cell.radius * swell;
@@ -1977,16 +2068,60 @@ export class OriginStage implements PlayableStage {
           pen.circle(x, y, r * (1.35 + 0.35 * k), Math.max(1, r * 0.12), [170, 200, 255], 0.8 * (1 - k));
         }
         break;
-      case 'leech':
-        dot(heading, 0.75, Math.max(1.5, r * 0.28), [150, 20, 40], 0.9);
+      case 'leech': {
+        // Redone (owner, entry 108): a long worm-like body (FORM.leech), ringed with segments that ripple
+        // back along it, blood drawn from the front to the back, and a round sucker at its tail.
+        const ux = Math.cos(heading);
+        const uy = Math.sin(heading);
+        const half = r * 0.66;
+        for (let i = 0; i < 6; i++) {
+          const along = r * (1.05 - i * 0.42) + Math.sin(t * 5 - i * 1.1) * r * 0.06;
+          const w = half * Math.sqrt(Math.max(0.05, 1 - (along / (r * 1.5)) ** 2)) * 0.9;
+          const cx = x + ux * along;
+          const cy = y + uy * along;
+          pen.line(cx - uy * w, cy + ux * w, cx + uy * w, cy - ux * w, Math.max(1, r * 0.07), [40, 10, 20], 0.35);
+        }
+        for (let i = 0; i < 3; i++) {
+          const k = (t * 0.7 + i / 3) % 1;
+          const along = r * (1.0 - 2.1 * k);
+          pen.disc(x + ux * along, y + uy * along, r * (0.16 - 0.05 * k), [175, 20, 40], 0.8 * Math.sin(Math.PI * k));
+        }
+        const bx = x - ux * r * 1.22;
+        const by = y - uy * r * 1.22;
+        pen.circle(bx, by, r * 0.3, Math.max(1, r * 0.09), [110, 15, 30], 0.75);
+        break;
+      }
+      case 'camouflage':
+        // Dappled like the water around it, its outline broken (entry 107).
+        for (let i = 0; i < 5; i++) dot(i * 1.3 + cell.id + Math.sin(t * 0.4 + i) * 0.4, 0.35 + 0.12 * (i % 3), r * (0.22 + 0.06 * (i % 2)), [70, 110, 170], 0.45);
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * Math.PI * 2 + t * 0.2;
+          ray(a, 1.05, 1.05, Math.max(1, r * 0.08), [170, 210, 255], 0.25 + 0.2 * Math.sin(t * 3 + i), a + 0.22);
+        }
         break;
       case 'shell': {
         const whole = cell.lifeCharge >= 1;
-        // Spent, it grows back round the cell, thin and faint until it is whole.
-        pen.circle(x, y, r * 1.12, whole ? Math.max(1.5, r * 0.22) : Math.max(1, r * 0.12), [235, 225, 200], whole ? 0.95 : 0.35, whole ? 1 : Math.max(0.05, cell.lifeCharge));
+        if (!whole) {
+          // Spent, it grows back round the cell, thin and faint until it is whole.
+          pen.circle(x, y, r * 1.12, Math.max(1, r * 0.12), [235, 225, 200], 0.35, Math.max(0.05, cell.lifeCharge));
+          break;
+        }
+        // A shaded shield (owner, entry 106): a thick pale shell, dark on the lower right, lit on the upper left.
+        pen.circle(x, y, r * 1.14, Math.max(2, r * 0.3), [205, 195, 170], 0.55);
+        const arc = (from: number, to: number, d: number, w: number, c: Rgb, alpha: number): void => {
+          const n = 8;
+          for (let i = 0; i < n; i++) {
+            const a0 = from + ((to - from) * i) / n;
+            const a1 = from + ((to - from) * (i + 1)) / n;
+            pen.line(x + Math.cos(a0) * r * d, y + Math.sin(a0) * r * d, x + Math.cos(a1) * r * d, y + Math.sin(a1) * r * d, w, c, alpha);
+          }
+        };
+        arc(-0.2, 1.9, 1.2, Math.max(1.5, r * 0.18), [95, 85, 70], 0.5);
+        arc(Math.PI + 0.3, Math.PI * 1.75, 1.1, Math.max(1, r * 0.1), [255, 252, 240], 0.85);
         break;
       }
       case 'tendrils': {
+        // The tentacles are the liquid itself reaching out (reachFor, entry 107); here only the latch threads.
         // Threads to every duplicate linked to it (they ignore temptation while linked).
         const reach = this.sim.config.tendrilLink * this.sim.scale;
         let n = 0;
@@ -1998,18 +2133,9 @@ export class OriginStage implements PlayableStage {
         }
         break;
       }
-      case 'cleanser': {
-        const w = Math.max(1, r * 0.1);
-        const k = r * 0.22;
-        for (let i = 0; i < 4; i++) {
-          const a = t * 1.5 + (i / 4) * Math.PI * 2;
-          const px = x + Math.cos(a) * r * 1.3;
-          const py = y + Math.sin(a) * r * 1.3;
-          pen.line(px - k, py, px + k, py, w, [255, 255, 255], 0.8);
-          pen.line(px, py - k, px, py + k, w, [255, 255, 255], 0.8);
-        }
+      case 'cleanser':
+        // The body itself is a soft plus (entries 106–107).
         break;
-      }
       case 'frenzy':
         for (let i = 0; i < 6; i++) ray((i / 6) * Math.PI * 2 + Math.sin(t * 30 + i) * 0.4, 1.05, 1.35, Math.max(1, r * 0.12), [255, 90, 60], 0.85);
         break;
@@ -2017,6 +2143,11 @@ export class OriginStage implements PlayableStage {
         for (let i = 0; i < 7; i++) dot(i * 0.9 + cell.id, 0.55, Math.max(1, r * (0.3 + 0.12 * (i % 3)) * (1 + 0.2 * Math.sin(t * 5 + i)) * 0.35), [120, 10, 30], 0.85);
         break;
       case 'contagion':
+        // Oozing (entry 106): drops swell on the rim and run off (the trail is in ooze()).
+        for (let i = 0; i < 5; i++) {
+          const k = (t * 0.5 + i * 0.37) % 1;
+          dot(i * 1.9 + cell.id, 0.95 + 0.35 * k, r * (0.22 - 0.1 * k), [96, 112, 38], 0.85 * (1 - k * 0.6));
+        }
         for (let i = 0; i < 4; i++) dot(i * 2.4 + cell.id, 0.45, r * (0.14 + 0.05 * i), [60, 45, 20], 0.7);
         break;
       case 'parasite': {

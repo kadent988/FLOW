@@ -1,13 +1,11 @@
 /**
  * The title and pause menu (owner 2026-12-04, log entry 105): drawn on the canvas, no gameplay behind it
- * and no page buttons or text boxes. A little cell, steered by the shared handling model with the
- * owner-tuned defaults (used unchanged), is the cursor: an item wakes when the cell reaches it and is
- * chosen with a click. The settings screen is drawn the same way. Look and layout are proposals.
+ * and no page buttons or text boxes. The cursor is a little white dot, exactly where the mouse is (owner, entry 113): an item wakes
+ * under it and is chosen with a click. The settings screen is drawn the same way. Look and layout are proposals.
  */
-import { DEFAULT_HANDLING, HandlingModel } from '../core/handling/HandlingModel.js';
 import type { MouseInput } from '../core/input/MouseInput.js';
 import { MenuBackdrop } from './MenuBackdrop.js';
-import { alongTrack, boxAt, mainLayout, settingsLayout, unitsPer, type Box } from './MenuLayout.js';
+import { alongTrack, boxAt, mainLayout, pauseLayout, settingsLayout, unitsPer, type Box } from './MenuLayout.js';
 import { formatSetting, settingAt, settingPosition, type NumberSettingKey, type SettingKey, type SettingsStore } from './Settings.js';
 
 export interface MenuItem {
@@ -24,6 +22,9 @@ export interface MenuOptions {
   items: readonly MenuItem[];
   subtitle?: string;
   footer?: string;
+  /** True while the game is paused under the menu (owner, entry 107): the menu is then a small pop-up
+   * over the frozen, dimmed game instead of the full title screen. */
+  popup?: () => boolean;
 }
 
 interface SettingRow {
@@ -36,7 +37,7 @@ const SETTING_ROWS: readonly SettingRow[] = [
   { key: 'music', label: 'Music' },
   { key: 'sounds', label: 'Sounds' },
   { key: 'resolution', label: 'Resolution' },
-  { key: 'mouseSpeed', label: 'Mouse speed' },
+  { key: 'mouseSpeed', label: 'Mouse sensitivity' },
   { key: 'fullscreen', label: 'Fullscreen' },
   { key: 'back', label: 'Back' },
 ];
@@ -46,101 +47,25 @@ const SLIDERS = 5;
 const FONT = '"Segoe UI Light", "Segoe UI", system-ui, sans-serif';
 const APPEAR_SECONDS = 0.45;
 
+/** The mouse cursor itself, drawn by the system, so it never trails behind the hand. */
+const dot = (r: number, glow: number): string => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="${r + 4}" fill="#bff5ee" opacity="${glow}"/><circle cx="16" cy="16" r="${r}" fill="#fff"/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 16 16, default`;
+};
+const DOT = dot(5, 0.2);
+const DOT_OVER = dot(6.5, 0.35);
+
 /** Eases `v` toward `to` at `rate` per second. */
 const ease = (v: number, to: number, rate: number, dt: number): number => v + (to - v) * (1 - Math.exp(-rate * dt));
-
-/** The menu's cursor: a small cell on the shared handling model, with a short trail of droplets. */
-class CursorCell {
-  readonly handling = new HandlingModel(0, 0, { ...DEFAULT_HANDLING });
-  private readonly trail: { x: number; y: number }[] = [];
-  private time = 0;
-  private nx = 0;
-  private ny = 0;
-  /** 0..1: swells while over something it can choose. */
-  focus = 0;
-
-  reset(x: number, y: number): void {
-    this.handling.reset(x, y);
-    this.trail.length = 0;
-  }
-
-  update(dt: number, tx: number, ty: number, k: number): void {
-    this.time += dt;
-    this.handling.scale = k;
-    this.handling.update(dt, tx, ty);
-    const s = this.handling.state;
-    this.nx = ease(this.nx, -s.vx * 0.012, 8, dt);
-    this.ny = ease(this.ny, -s.vy * 0.012, 8, dt);
-    this.trail.unshift({ x: s.x, y: s.y });
-    if (this.trail.length > 16) this.trail.length = 16;
-  }
-
-  draw(ctx: CanvasRenderingContext2D, k: number): void {
-    const s = this.handling.state;
-    const t = this.time;
-    const r = (9 + 3 * this.focus) * k;
-    ctx.save();
-    // Droplets left behind.
-    for (let i = 3; i < this.trail.length; i += 2) {
-      const p = this.trail[i]!;
-      const a = 1 - i / this.trail.length;
-      ctx.fillStyle = `rgba(140, 235, 225, ${(0.22 * a).toFixed(3)})`;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, r * 0.42 * a + 0.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // Glow.
-    const glow = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, r * 3.2);
-    glow.addColorStop(0, `rgba(90, 230, 215, ${(0.22 + 0.18 * this.focus).toFixed(3)})`);
-    glow.addColorStop(1, 'rgba(90, 230, 215, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(s.x - r * 3.2, s.y - r * 3.2, r * 6.4, r * 6.4);
-    // Membrane: stretches along its heading with speed, and wobbles.
-    const stretch = 1 + 0.6 * Math.min(1, s.speedNorm);
-    const squeeze = 1 / Math.sqrt(stretch);
-    const cos = Math.cos(s.heading);
-    const sin = Math.sin(s.heading);
-    const N = 18;
-    const pts: [number, number][] = [];
-    for (let i = 0; i < N; i++) {
-      const a = (i / N) * Math.PI * 2;
-      const wob = 1 + 0.07 * Math.sin(t * 2.4 + a * 3) + 0.05 * Math.sin(t * 3.7 - a * 4);
-      const lx = Math.cos(a) * r * wob * stretch;
-      const ly = Math.sin(a) * r * wob * squeeze;
-      pts.push([s.x + lx * cos - ly * sin, s.y + lx * sin + ly * cos]);
-    }
-    ctx.beginPath();
-    for (let i = 0; i <= N; i++) {
-      const p = pts[i % N]!;
-      const q = pts[(i + 1) % N]!;
-      const mx = (p[0] + q[0]) / 2;
-      const my = (p[1] + q[1]) / 2;
-      if (i === 0) ctx.moveTo(mx, my);
-      else ctx.quadraticCurveTo(p[0], p[1], mx, my);
-    }
-    ctx.closePath();
-    const body = ctx.createRadialGradient(s.x - r * 0.35, s.y - r * 0.4, r * 0.1, s.x, s.y, r * 1.4);
-    body.addColorStop(0, 'rgba(200, 255, 245, 0.55)');
-    body.addColorStop(1, 'rgba(50, 170, 175, 0.35)');
-    ctx.fillStyle = body;
-    ctx.fill();
-    ctx.lineWidth = Math.max(1, 1.6 * k);
-    ctx.strokeStyle = 'rgba(215, 255, 250, 0.9)';
-    ctx.stroke();
-    // Nucleus, lagging behind the motion.
-    ctx.fillStyle = 'rgba(235, 255, 252, 0.85)';
-    ctx.beginPath();
-    ctx.arc(s.x + this.nx * k, s.y + this.ny * k, r * 0.32, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-}
 
 export class Menu {
   private shown = false;
   private screen: 'main' | 'settings' = 'main';
   private readonly backdrop = new MenuBackdrop();
-  private readonly cursor = new CursorCell();
+  private canvas: HTMLCanvasElement | null = null;
+  /** The pointer, softened, for the backdrop's lean. */
+  private leanX = 0;
+  private leanY = 0;
   private visible: MenuItem[] = [];
   /** Per row: how awake it is (0..1), and a flash when chosen. */
   private hover: number[] = [];
@@ -154,6 +79,8 @@ export class Menu {
   private time = 0;
   private lastSize = { w: 1, h: 1 };
   private hovered = -1;
+  /** The paused game under the pop-up. */
+  private paused: HTMLCanvasElement | null = null;
 
   constructor(private readonly options: MenuOptions) {
     // While open, the menu takes the clicks: nothing reaches the game (or captures the mouse).
@@ -176,14 +103,20 @@ export class Menu {
       this.shown = true;
       this.appear = from ? 0 : 1;
       this.from = from;
-      const { input } = this.options;
-      this.cursor.reset(input.x, input.y);
     }
+    if (this.isPopup) {
+      // The pop-up sits over the frozen game: no dissolve into a title screen.
+      if (from) this.paused = from;
+      this.appear = 0;
+      this.from = null;
+    } else this.paused = null;
     this.setScreen('main');
   }
 
   hide(): void {
     this.shown = false;
+    if (this.canvas) this.canvas.style.cursor = '';
+    this.paused = null;
     this.dragging = -1;
     this.from = null;
   }
@@ -209,16 +142,26 @@ export class Menu {
     this.flash = new Array<number>(n).fill(0);
   }
 
+  private get isPopup(): boolean {
+    return this.options.popup?.() ?? false;
+  }
+
   private rows(): Box[] {
     const { w, h } = this.lastSize;
+    if (this.screen === 'main' && this.isPopup) return pauseLayout(this.visible.length, w, h).rows;
     return this.screen === 'main' ? mainLayout(this.visible.length, w, h).rows : settingsLayout(SETTING_ROWS.length, SLIDERS, w, h).rows;
+  }
+
+  /** The row under the mouse now. */
+  private under(): number {
+    return boxAt(this.rows(), this.options.input.x, this.options.input.y);
   }
 
   private onDown(e: PointerEvent): void {
     if (!this.shown) return;
     e.stopPropagation();
     if (e.button !== 0 || this.screen !== 'settings') return;
-    const i = this.hovered;
+    const i = this.under();
     if (i >= 0 && i < SLIDERS) this.dragging = i;
   }
 
@@ -230,7 +173,7 @@ export class Menu {
       this.dragging = -1;
       return;
     }
-    const i = this.hovered;
+    const i = this.under();
     if (i < 0) return;
     this.flash[i] = 1;
     if (this.screen === 'main') {
@@ -257,7 +200,7 @@ export class Menu {
     settings.set(key, settingAt(key, settingPosition(key, settings.values[key]) + step * 0.05));
   }
 
-  /** One frame: the backdrop, the screen, the cursor. */
+  /** One frame: the backdrop and the screen. */
   render(ctx: CanvasRenderingContext2D, w: number, h: number, dt: number): void {
     if (this.pending) {
       const run = this.pending;
@@ -271,23 +214,25 @@ export class Menu {
     this.content = Math.min(1, this.content + dt / 0.3);
     const k = unitsPer(w, h);
     const { input, settings } = this.options;
-    this.cursor.update(dt, input.x, input.y, k);
-    const cs = this.cursor.handling.state;
-    const rows = this.rows();
-    this.hovered = this.dragging >= 0 ? this.dragging : boxAt(rows, cs.x, cs.y);
+    this.hovered = this.dragging >= 0 ? this.dragging : this.under();
+    this.leanX = ease(this.leanX, (input.x / w) * 2 - 1, 5, dt);
+    this.leanY = ease(this.leanY, (input.y / h) * 2 - 1, 5, dt);
+    this.canvas = ctx.canvas;
+    this.canvas.style.cursor = this.hovered >= 0 ? DOT_OVER : DOT;
     for (let i = 0; i < this.hover.length; i++) {
       this.hover[i] = ease(this.hover[i]!, i === this.hovered ? 1 : 0, 10, dt);
       this.flash[i] = Math.max(0, this.flash[i]! - dt * 2.2);
     }
-    this.cursor.focus = ease(this.cursor.focus, this.hovered >= 0 ? 1 : 0, 10, dt);
     if (this.dragging >= 0) {
       const lay = settingsLayout(SETTING_ROWS.length, SLIDERS, w, h);
       const key = SETTING_ROWS[this.dragging]!.key as NumberSettingKey;
-      settings.set(key, settingAt(key, alongTrack(lay.tracks[this.dragging]!, cs.x)));
+      settings.set(key, settingAt(key, alongTrack(lay.tracks[this.dragging]!, input.x)));
     }
 
     ctx.save();
-    this.backdrop.draw(ctx, w, h, dt, k, { x: (cs.x / w) * 2 - 1, y: (cs.y / h) * 2 - 1 });
+    const popup = this.isPopup && this.paused !== null;
+    if (popup) this.drawPaused(ctx, w, h);
+    else this.backdrop.draw(ctx, w, h, dt, k, { x: this.leanX, y: this.leanY });
     // Behind the settings, a soft dark veil keeps the rows easy to read over the liquid.
     if (this.screen === 'settings') {
       const veil = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.max(w, h) * 0.55);
@@ -297,7 +242,8 @@ export class Menu {
       ctx.fillRect(0, 0, w, h);
     }
     ctx.globalAlpha = this.content * this.content * (3 - 2 * this.content);
-    if (this.screen === 'main') this.drawMain(ctx, w, h, k);
+    if (this.screen === 'main' && popup) this.drawPause(ctx, w, h, k);
+    else if (this.screen === 'main') this.drawMain(ctx, w, h, k);
     else this.drawSettings(ctx, w, h, k);
     ctx.globalAlpha = 1;
     if (this.options.footer) {
@@ -309,7 +255,6 @@ export class Menu {
       ctx.fillText(this.options.footer, w / 2, h - 28 * k);
       spacing(ctx, 0);
     }
-    this.cursor.draw(ctx, k);
     ctx.restore();
 
     // Dissolve from the picture that was on screen when the menu opened.
@@ -323,26 +268,89 @@ export class Menu {
     } else this.from = null;
   }
 
+  /** The frozen game, softly blurred and dimmed, under the pop-up. */
+  private drawPaused(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+    const img = this.paused!;
+    const e = this.appear * this.appear * (3 - 2 * this.appear);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.filter = `blur(${(6 * e).toFixed(1)}px)`;
+    ctx.drawImage(img, 0, 0, ctx.canvas.width, ctx.canvas.height);
+    ctx.filter = 'none';
+    ctx.restore();
+    ctx.fillStyle = `rgba(2, 6, 14, ${(0.5 * e).toFixed(3)})`;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  /** The pause pop-up: a small liquid-glass panel with the items. */
+  private drawPause(ctx: CanvasRenderingContext2D, w: number, h: number, k: number): void {
+    const lay = pauseLayout(this.visible.length, w, h);
+    const p = lay.panel;
+    const e = this.appear * this.appear * (3 - 2 * this.appear);
+    const t = this.time;
+    ctx.save();
+    ctx.globalAlpha *= e;
+    // The panel grows in from a little smaller, and its edge breathes like a membrane.
+    const grow = 0.92 + 0.08 * e;
+    ctx.translate(w / 2, h / 2);
+    ctx.scale(grow, grow);
+    ctx.translate(-w / 2, -h / 2);
+    const N = 72;
+    ctx.beginPath();
+    for (let i = 0; i <= N; i++) {
+      const a = (i / N) * Math.PI * 2;
+      const sx = Math.cos(a);
+      const sy = Math.sin(a);
+      const wob = 1 + 0.008 * Math.sin(t * 1.7 + a * 3) + 0.006 * Math.sin(t * 2.3 - a * 5);
+      // A rounded box as a superellipse, so the edge can wobble.
+      const x = w / 2 + Math.sign(sx) * Math.pow(Math.abs(sx), 0.2) * (p.w / 2) * wob;
+      const y = h / 2 + Math.sign(sy) * Math.pow(Math.abs(sy), 0.25) * (p.h / 2) * wob;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.shadowColor = 'rgba(70, 225, 215, 0.35)';
+    ctx.shadowBlur = 40 * k;
+    const fill = ctx.createLinearGradient(0, p.y, 0, p.y + p.h);
+    fill.addColorStop(0, 'rgba(14, 40, 52, 0.82)');
+    fill.addColorStop(1, 'rgba(5, 16, 28, 0.88)');
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.lineWidth = Math.max(1, 1.4 * k);
+    ctx.strokeStyle = 'rgba(150, 240, 230, 0.45)';
+    ctx.stroke();
+    // Heading.
+    ctx.font = `200 ${Math.round(34 * k)}px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(230, 252, 248, 0.92)';
+    spacing(ctx, 10 * k);
+    ctx.fillText('PAUSED', lay.titleX + 5 * k, lay.titleY);
+    spacing(ctx, 0);
+    ctx.restore();
+    for (let i = 0; i < this.visible.length; i++) {
+      const row = lay.rows[i]!;
+      this.drawWord(ctx, this.visible[i]!.label, row.x + row.w / 2, row.y + row.h / 2, k, this.hover[i]!, this.flash[i]!, i);
+    }
+  }
+
   private drawMain(ctx: CanvasRenderingContext2D, w: number, h: number, k: number): void {
     const lay = mainLayout(this.visible.length, w, h);
     const t = this.time;
-    // The title: thin letters that breathe, each a little out of step.
-    const size = 120 * k;
-    ctx.font = `200 ${Math.round(size)}px ${FONT}`;
+    // The title (owner, entry 108): big, simple, thick letters that breathe together.
+    const size = 190 * k;
+    ctx.font = `900 ${Math.round(size)}px "Segoe UI Black", "Arial Black", "Segoe UI", system-ui, sans-serif`;
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
-    const letters = 'FLOW';
-    const gap = size * 0.95;
+    const y = lay.titleY + Math.sin(t * 0.9) * 4 * k;
     ctx.save();
-    ctx.shadowColor = 'rgba(70, 225, 215, 0.7)';
-    ctx.shadowBlur = 34 * k;
-    for (let i = 0; i < letters.length; i++) {
-      const x = lay.titleX + (i - (letters.length - 1) / 2) * gap;
-      const y = lay.titleY + Math.sin(t * 0.9 + i * 0.8) * 5 * k;
-      const a = 0.82 + 0.18 * Math.sin(t * 0.7 + i * 1.3);
-      ctx.fillStyle = `rgba(230, 252, 248, ${a.toFixed(3)})`;
-      ctx.fillText(letters[i]!, x, y);
-    }
+    spacing(ctx, 14 * k);
+    ctx.shadowColor = 'rgba(70, 225, 215, 0.55)';
+    ctx.shadowBlur = 50 * k;
+    ctx.fillStyle = `rgba(235, 253, 250, ${(0.92 + 0.08 * Math.sin(t * 0.7)).toFixed(3)})`;
+    ctx.fillText('FLOW', lay.titleX + 7 * k, y);
+    spacing(ctx, 0);
     ctx.restore();
     if (this.options.subtitle) {
       ctx.font = `300 ${Math.round(14 * k + 2)}px ${FONT}`;
@@ -358,7 +366,7 @@ export class Menu {
     }
   }
 
-  /** One choice: a word that opens up when the cell reaches it, held in a liquid membrane with two electrons. */
+  /** One choice: a word that opens up under the cursor, held in a liquid membrane with two electrons. */
   private drawWord(ctx: CanvasRenderingContext2D, label: string, cx: number, cy: number, k: number, hv: number, fl: number, seed: number): void {
     const t = this.time;
     const size = 22 * k;
@@ -448,7 +456,7 @@ export class Menu {
         this.drawWord(ctx, def.label, w / 2, cy + 14 * k, k, hv, this.flash[i]!, i);
         continue;
       }
-      // A faint band of light under the row the cell is on.
+      // A faint band of light under the row the cursor is on.
       if (hv > 0.01) {
         const g = ctx.createLinearGradient(row.x, 0, row.x + row.w, 0);
         g.addColorStop(0, 'rgba(60, 215, 205, 0)');
