@@ -337,6 +337,12 @@ export class OriginSim {
   private fxVersion = 0;
   /** The carrier the duplicates are surrounding and feeding on, if any. */
   engaged: Enemy | null = null;
+  /**
+   * Calm (the opening, roadmap milestone 2): the world spawns nothing by itself (no nutrients, enemies,
+   * carriers, toxic cells, traps or boss) and enemies do not divide on their own. The opening places
+   * what it needs by hand.
+   */
+  calm = false;
   /** Left button held (set by the stage each frame). Holding charges a reorganize. */
   holding = false;
   /** Reorganize charge, 0..1: the group draws in as it rises; at 1 (and ready) the group fuses. */
@@ -353,7 +359,8 @@ export class OriginSim {
   private fetching = new Map<Cell, Nutrient>();
   traps: Trap[] = [];
 
-  private scale = 1;
+  /** Pixels per screen unit. */
+  scale = 1;
   private chunkPx = 600;
   private chunks = new Map<number, Chunk>();
   private seed: number;
@@ -812,6 +819,10 @@ export class OriginSim {
 
   private updateNutrients(dt: number): void {
     const c = this.config;
+    if (this.calm) {
+      this.moveNutrients(dt);
+      return;
+    }
     this.updateChunks();
 
     // Respawn: loaded chunks refill slowly up to their target, but never where the player can see
@@ -839,8 +850,12 @@ export class OriginSim {
         this.spawnNutrient(key, chunk);
       }
     }
+    this.moveNutrients(dt);
+  }
 
-    const drift = c.nutrientDrift * this.scale;
+  /** Nutrients drift a little. */
+  private moveNutrients(dt: number): void {
+    const drift = this.config.nutrientDrift * this.scale;
     for (const n of this.nutrients) {
       n.phase += dt;
       n.vx += (this.rng() - 0.5) * drift * 8 * dt;
@@ -1133,7 +1148,7 @@ export class OriginSim {
     // Enemies left far behind are dropped, a little beyond the area that is kept populated.
     const despawnR = Math.max(c.despawnDistance * this.scale, this.spawnRadius() * c.enemyActiveRange * 1.25);
     this.enemies = this.enemies.filter((e) => (e.dying ? e.alpha > 0 : e.kind === 'boss' || Math.hypot(e.x - m.x, e.y - m.y) < despawnR));
-    if (interact) {
+    if (interact && !this.calm) {
       // Only enemies near the player count, so wherever you travel the area around you fills up again.
       const target = this.enemyTargets();
       const activeR = this.spawnRadius() * c.enemyActiveRange;
@@ -1183,7 +1198,7 @@ export class OriginSim {
         this.enemyContacts(e, players, dt);
         // Enemies also divide on their own, fairly often, while they are near the player (carriers and toxic cells never do).
         e.divideTimer -= dt;
-        if (e.kind === 'carrier' || e.kind === 'toxic' || e.kind === 'boss' || e.minion || e.shardGroup > 0) e.divideTimer = this.nextDivideTimeFixed();
+        if (this.calm || e.kind === 'carrier' || e.kind === 'toxic' || e.kind === 'boss' || e.minion || e.shardGroup > 0) e.divideTimer = this.nextDivideTimeFixed();
         else if (!e.dying && e.divideTimer <= 0 && Math.hypot(e.x - m.x, e.y - m.y) < activeRange) this.divideEnemy(e);
         else if (e.divideTimer <= 0) e.divideTimer = this.divideTime(e);
       }

@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 1.3** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 1.4** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -41,6 +41,8 @@ This is the plan for the next round of ORIGIN work. Each milestone is a separate
 - *(As built, proposals)* the hold charge also shows on the electrons (they tighten and spin faster). Holding before the group is ready draws it in only a little (35%) and relaxes on release. A press gathers at once, so holding also gathers. The cooldown is 4 s and only starts when the click called someone back; it also frees duplicates lured by a trap. Boss minions still hunt small groups. Idle foraging starts after 0.6 s nearly still and reaches 320 units, one duplicate per bit of food, nutrients only (not prey).
 
 ## 2. The opening: the haze (ORIGIN 0.3)
+
+**Status:** built on branch `origin-0.3-opening` (log entry 56), with the proposals below. Not built: making the opening skippable only after a first playthrough. For now it plays on every fresh start and **N** skips it. Waiting for the owner's playtest.
 
 **Decided:** a short, staged opening that teaches the game, each step lifting the haze.
 1. The screen is heavy haze. The player is a **blank white cell** and can only move within the screen (no camera movement).
@@ -182,6 +184,7 @@ Then: microscope glass, depth of field by layer, subtle ink plumes, and looks fo
 
 ## Changelog
 
+- **1.4** (2026-12-03): milestone 2 (the opening) built; the 0.2 hold no longer charges before the group is ready.
 - **1.3** (2026-12-03): owner playtest of 0.2: a click only acts when duplicates are wandering; holding pulls the whole group in (about 1 s in all) with a rising sound; the gooey meld is added to milestone 6.
 - **1.2** (2026-12-03): milestone 1 built (as-built details added). Milestone 6 gets the plan for the paused `pixi-origin` work, which waits until then; the sticky-bridges decision replaces its open question.
 - **1.1** (2026-12-03): hunters ignore fewer than 3 duplicates (main cell not counted); the opening's hold-to-reorganize prompt is a world cue, not text.

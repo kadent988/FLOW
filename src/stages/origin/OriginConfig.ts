@@ -569,3 +569,31 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   minAppetiteMul: 0.5,
   minStarveAt: 0.6,
 };
+
+/**
+ * The opening, "the haze" (ORIGIN roadmap milestone 2). The steps are owner-decided; every number here
+ * is a proposal. Distances are screen units, times seconds.
+ */
+export const OPENING = {
+  /** Haze at the start of each step: food, prey, first duplicate, hold, enemy, the white look-alike; then 0. */
+  haze: [1, 0.82, 0.66, 0.5, 0.34, 0.18],
+  /** How fast the haze eases to its new level, per second. */
+  hazeRate: 1.2,
+  /** How far from the player each new thing appears, as a fraction of the shorter half-screen. */
+  appearAt: 0.55,
+  /** Things are kept this far inside the screen edge (fraction of the half-screen), so nothing is lost while the camera is still. */
+  keepInside: 0.85,
+  /** Sizes relative to the player's cell: the food (nutrient size), the prey, the weak enemy, the white look-alike. */
+  foodSize: 1.6,
+  preySize: 0.55,
+  enemySize: 0.6,
+  kinSize: 0.7,
+  /** Prey and the look-alike move slowly here (their normal speed times this). */
+  slow: 0.35,
+  /** Seconds between the synced pulses that invite the hold. */
+  cuePeriod: 1.1,
+  /** Seconds the white style takes to turn into the usual colours, and the haze to clear. */
+  colourIn: 1.6,
+  /** A step waits this long after the last one before its thing appears. */
+  pause: 0.8,
+};

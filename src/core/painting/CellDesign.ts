@@ -386,3 +386,41 @@ export function designPour(seed: number): PourDesign {
     laceChance: r.range(0.15, 0.45),
   };
 }
+
+/** A blank cell (ORIGIN's opening): the same make, all in pale whites, no marks. */
+export function blankCell(d: CellDesign): CellDesign {
+  const white = P('white');
+  const pale = (c: Rgb, k: number): Rgb => desaturate(mix(c, white, k), 0.9);
+  return {
+    ...d,
+    skin: pale(d.skin, 0.85),
+    body: pale(d.body, 0.9),
+    nucleus: pale(d.nucleus, 0.6),
+    heart: pale(d.heart, 0.75),
+    granule: pale(d.granule, 0.8),
+    partA: pale(d.partA, 0.85),
+    partB: pale(d.partB, 0.85),
+    fold: pale(d.fold, 0.85),
+    spots: [],
+    spotColour: pale(d.spotColour, 0.9),
+  };
+}
+
+/** Colours part way from `a` to `b` (0 = a, 1 = b); the shape is b's. */
+export function mixDesign(a: CellDesign, b: CellDesign, t: number): CellDesign {
+  if (t >= 1) return b;
+  const m = (x: Rgb, y: Rgb): Rgb => mix(x, y, t);
+  return {
+    ...b,
+    skin: m(a.skin, b.skin),
+    body: m(a.body, b.body),
+    nucleus: m(a.nucleus, b.nucleus),
+    heart: m(a.heart, b.heart),
+    granule: m(a.granule, b.granule),
+    partA: m(a.partA, b.partA),
+    partB: m(a.partB, b.partB),
+    fold: m(a.fold, b.fold),
+    spots: t < 0.5 ? a.spots : b.spots,
+    spotColour: m(a.spotColour, b.spotColour),
+  };
+}

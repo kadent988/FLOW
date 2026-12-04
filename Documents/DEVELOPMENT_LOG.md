@@ -1279,3 +1279,31 @@ The saved camera and handling settings already matched the code defaults. The ex
 **Cause:** each electron's position was time × speed, and the speed changes with the hold charge and readiness, so every change of speed teleported them round their orbit. Holding a group that was not ready also gave a small charge that could never finish.
 **Fixed:** electrons now move by a running angle (`orbitPhase`), so their speed changes smoothly. Holding before the group is ready does nothing (`holdTease` 0).
 **Tested:** `npm test` 256 pass. The not-ready test is replaced: no charge, no draw-in. New test: a half hold that is let go falls smoothly. **Not tested:** by eye in the browser (the jump was a drawing issue).
+
+---
+
+## 56. ORIGIN 0.3: the opening, "the haze" (2026-12-03, branch `origin-0.3-opening`)
+
+**Owner request:** continue with the roadmap after the 0.2 fixes. Milestone 2 is the opening.
+**Branch:** `origin-0.3-opening`, made from `origin-0.2-controls` (the opening teaches the hold).
+
+**Implemented. The steps are owner-decided. Every number (`OPENING` in `OriginConfig.ts`) and every cue is a proposal.**
+- `Opening.ts` (pure) runs these steps, each placed on screen about half a screen from you: food → one prey → the first duplicate → hold → one weak enemy → a white look-alike cell.
+  - Food: eat it.
+  - Prey: absorbing it fills your cell, which divides into the first duplicate.
+  - Hold: the group is kept ready. Both cells pulse together every 1.1 s with a soft low note; holding reorganizes (level 1).
+  - Enemy: small and slow; you eat it. With fewer than 3 duplicates it cannot hurt you anyway.
+  - Look-alike: absorbing it turns your cells from blank white to the usual colours over 1.6 s, with a flash, splash and chord, the haze clears and the map opens.
+- Until the map opens:
+  - **The world is calm** (`sim.calm`): no nutrients, enemies, carriers, toxic cells, traps or boss spawn, and enemies do not divide by themselves.
+  - **The camera is still.** Your steering is kept inside the screen, and placed things cannot leave it.
+- **The haze:** the frame shrunk twice and stretched back (a cheap blur) with a pale veil. It eases from 1 down to 0.18 step by step, then clears. Soft rising notes play as each step lifts it.
+- **Blank white cells:** `blankCell` and `mixDesign` (in `CellDesign.ts`) give the painted look a white version that blends into the usual colours. The old look (P) is not whitened.
+- The opening plays on every fresh start and after **R**. **N** skips it (in the `.exe` too). Key 2 (the ending) skips it.
+
+**Tested**
+- `npm test`: 263 pass. 7 new in `opening.test.mjs`: a scripted player goes through every step in order; nothing spawns while calm; the haze falls step by step to 0; exactly one duplicate from the prey; the hold step waits for a hold (about 1 s); placed things stay on screen; skipping.
+- Headless Chrome: a scripted mouse played the whole opening with no page errors. Screenshots of each step: haze, white cells, colours arriving, map opening.
+
+**Not tested:** whether it teaches without text (it needs a fresh player); the feel of the haze (it may be too light at the start, since the background still reads); how readable the small start cell and food are under it; the sounds. **Not built:** "skippable only after the first playthrough" (N skips any time for now). Toxic fog and toxic cells are left out, as decided.
+**Open (roadmap):** should the full game also bring its systems in gradually after the opening? Not decided yet.

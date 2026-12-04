@@ -36,7 +36,8 @@ const ICONS: Record<MutationStat, string> = {
 };
 import { CellLibrary, loadCellSeeds } from './CellSeeds.js';
 import { paintedCarrier, paintedFixedGenes, paintedTrap, stutter } from './PaintedOrigin.js';
-import type { CellDesign } from '../../core/painting/CellDesign.js';
+import { blankCell, mixDesign, type CellDesign } from '../../core/painting/CellDesign.js';
+import { Opening } from './Opening.js';
 import { paintedCell, paintedDrop, paintedElectron, paintedEndingCell, paintedEnemy, paintedNutrient, paintedOriginBackground, paintedRing, paintedTether, paintedWake } from './PaintedOrigin.js';
 import { drawBent, simpleSpine } from '../../core/painting/Painter.js';
 import { mix, rgba, type Rgb } from '../../core/painting/Palette.js';
@@ -178,6 +179,13 @@ export class OriginStage implements PlayableStage {
   private readonly air = new AirField();
   private readonly wake = new WakeTrails();
   private hurtFlash = 0;
+  /** The opening, "the haze" (roadmap milestone 2); null once skipped. Plays on every fresh start (proposal); N skips it. */
+  opening: Opening | null = null;
+  private openingStep = '';
+  private lastCue = 0;
+  private hazeSmall: HTMLCanvasElement | null = null;
+  private hazeTiny: HTMLCanvasElement | null = null;
+  private blanks = new WeakMap<CellDesign, CellDesign>();
   /** Left button held last frame (to spot a press). */
   private wasDown = false;
   /** How far the hold charge got, in eighths (for the rising tone). */
@@ -234,6 +242,7 @@ export class OriginStage implements PlayableStage {
     this.zoom = this.sim.config.cameraCloser;
     this.resize(width, height);
     this.sim.reset(0, 0);
+    this.opening = new Opening(this.sim);
 
     this.removeClick = input.onClick((button) => {
       if (button !== 0) return;
@@ -259,6 +268,7 @@ export class OriginStage implements PlayableStage {
   /** Development shortcut: jump straight to ORIGIN's ending (the cells forming the fish), as if the goal had been reached. */
   skipToEnding(): void {
     if (this.sim.phase === 'complete') return;
+    this.opening?.skip();
     // A few cells around the main one, so the burst into the fish has something to show.
     for (let i = 0; i < 6; i++) this.sim.spawnExtra(this.sim.main.x + Math.cos(i) * 40, this.sim.main.y + Math.sin(i) * 40);
     this.sim.phase = 'complete';
@@ -317,6 +327,13 @@ export class OriginStage implements PlayableStage {
       this.lastPointerX = this.input.x;
       this.lastPointerY = this.input.y;
     }
+    if (this.opening?.running) {
+      // The cell can only move within the screen while the camera is still.
+      const kx = (this.width / 2 / this.view) * 0.92;
+      const ky = (this.height / 2 / this.view) * 0.92;
+      this.steerX = Math.max(this.camX - kx, Math.min(this.camX + kx, this.steerX));
+      this.steerY = Math.max(this.camY - ky, Math.min(this.camY + ky, this.steerY));
+    }
     if (this.ending) {
       // The final cell stays where it is while it turns into the fish.
       this.steerX = this.handling.state.x;
@@ -339,7 +356,9 @@ export class OriginStage implements PlayableStage {
 
     const s = this.handling.state;
     this.sim.step(dt, { x: s.x, y: s.y, vx: s.vx, vy: s.vy, speedNorm: s.speedNorm, heading: s.heading });
-    for (const event of this.sim.drainEvents()) this.onEvent(event, scale);
+    const events = this.sim.drainEvents();
+    for (const event of events) this.onEvent(event, scale);
+    if (this.opening) this.updateOpening(dt, events, scale);
 
     if (this.sim.phase === 'complete' && !this.ending) {
       this.ending = new FishTransition();
@@ -374,7 +393,11 @@ export class OriginStage implements PlayableStage {
     // the cell leave the screen.
     const dx = s.x - this.camX;
     const dy = s.y - this.camY;
-    if (this.ending) {
+    if (this.opening?.running) {
+      // The opening: the camera stays still on the first screen (the map is not open yet).
+      this.camX = this.opening.anchor.x;
+      this.camY = this.opening.anchor.y;
+    } else if (this.ending) {
       // Centre the final cell so the fish forms in the middle of the screen.
       const k = 1 - Math.exp(-2 * dt);
       this.camX += dx * k;
@@ -559,7 +582,11 @@ export class OriginStage implements PlayableStage {
     for (const enemy of this.sim.enemies) {
       if (!this.visible(enemy.x, enemy.y, enemy.radius * 3)) continue;
       // Carriers and toxic cells have only the painted look (also with P's old look on).
-      if (enemy.kind === 'carrier') paintedCarrier(ctx, enemy, this.time, scale, this.cells.mutant(enemy.antidote ? ANTIDOTE_SEED : enemy.mutation?.seed ?? enemy.id));
+      if (enemy === this.opening?.kin) {
+        // The opening's look-alike: a blank white cell like your own.
+        const look = { level: this.sim.visualLevel, time: this.time, scale, heading: Math.atan2(enemy.vy, enemy.vx), stretch: 0, readyPulse: 0 };
+        paintedCell(ctx, { id: enemy.id, x: enemy.x, y: enemy.y, vx: enemy.vx, vy: enemy.vy, radius: enemy.radius, alpha: enemy.alpha, hunger: 0, isMain: true }, look, this.blank(this.cells.design('player')));
+      } else if (enemy.kind === 'carrier') paintedCarrier(ctx, enemy, this.time, scale, this.cells.mutant(enemy.antidote ? ANTIDOTE_SEED : enemy.mutation?.seed ?? enemy.id));
       else if (enemy.kind === 'boss') boss = enemy; // drawn last, in front of everything
       else if (enemy.minion || enemy.shardGroup > 0) this.drawSpecial(ctx, enemy, scale);
       else if (enemy.kind === 'toxic') {
@@ -599,6 +626,7 @@ export class OriginStage implements PlayableStage {
     this.drawGraceRing(ctx, scale);
     if (boss) this.drawSpecial(ctx, boss, scale);
     ctx.restore();
+    if (this.opening && this.opening.haze > 0.005) this.drawHaze(ctx, width, height, this.opening.haze);
 
     if (this.ending) {
       const m = this.sim.main;
@@ -659,6 +687,22 @@ export class OriginStage implements PlayableStage {
    * whichever of those it looked like.
    */
   private cellDesign(cell: Cell): CellDesign {
+    const d = this.plainDesign(cell);
+    const white = this.opening?.white ?? 0;
+    return white > 0 ? mixDesign(this.blank(d), d, 1 - white) : d;
+  }
+
+  /** The opening's blank white version of a design (made once per design). */
+  private blank(d: CellDesign): CellDesign {
+    let b = this.blanks.get(d);
+    if (!b) {
+      b = blankCell(d);
+      this.blanks.set(d, b);
+    }
+    return b;
+  }
+
+  private plainDesign(cell: Cell): CellDesign {
     if (cell.isMain) return this.cells.design('player');
     if (isToxic(cell.mutation)) return this.cells.toxic(cell.lookSeed, cell.id);
     if (cell.lookSeed !== null) return this.cells.mutantIndividual(cell.lookSeed, cell.id);
@@ -1001,6 +1045,71 @@ export class OriginStage implements PlayableStage {
     }
   }
 
+  /** Steps of the opening: sounds as the haze lifts, the soft pulse that invites a hold, the blue arriving. */
+  private updateOpening(dt: number, events: SimEvent[], scale: number): void {
+    const o = this.opening;
+    if (!o) return;
+    o.update(dt, events, { x: this.camX, y: this.camY, halfW: this.width / 2 / this.view, halfH: this.height / 2 / this.view });
+    if (o.step !== this.openingStep) {
+      const first = this.openingStep === '';
+      this.openingStep = o.step;
+      if (!first && o.step === 'done') {
+        // The look-alike absorbed: your cells take on their colour, the haze clears and the map opens.
+        const m = this.sim.main;
+        this.flash = 0.6;
+        this.splash(m.x, m.y, 26, 300, 3, this.cells.design('player').skin);
+        this.addRing(m.x, m.y, 1.6, 20 * scale, 420 * scale, 0.7, 3 * scale, '200,240,255');
+        for (const [i, f] of [392, 494, 587, 784].entries()) this.audio.playTone({ freq: f, duration: 2.4, gain: 0.07, delay: i * 0.09 });
+      } else if (!first && o.step !== 'first') {
+        // A step done: a soft rising pair of notes as the haze lifts.
+        this.audio.playTone({ freq: 330, endFreq: 392, duration: 0.6, gain: 0.05 });
+        this.audio.playTone({ freq: 494, duration: 0.8, gain: 0.04, delay: 0.15 });
+      }
+    }
+    // The hold invitation: a soft heartbeat as the two cells pulse together.
+    if (o.step === 'hold' && o.cue > 0.95 && this.lastCue <= 0.95) this.audio.playTone({ freq: 196, endFreq: 262, duration: 0.35, gain: 0.05, type: 'triangle' });
+    this.lastCue = o.cue;
+    if (o.step === 'done' && o.white <= 0 && o.haze < 0.005) this.opening = null;
+  }
+
+  /**
+   * The haze: the picture out of focus, like a microscope not yet focused (a cheap blur: the frame is
+   * shrunk twice and stretched back), with a pale milky veil. Drawn in device pixels.
+   */
+  private drawHaze(ctx: CanvasRenderingContext2D, w: number, h: number, haze: number): void {
+    const src = ctx.canvas;
+    const small = (this.hazeSmall ??= document.createElement('canvas'));
+    const tiny = (this.hazeTiny ??= document.createElement('canvas'));
+    const sw = Math.max(1, Math.round(src.width / 6));
+    const sh = Math.max(1, Math.round(src.height / 6));
+    if (small.width !== sw || small.height !== sh) {
+      small.width = sw;
+      small.height = sh;
+      tiny.width = Math.max(1, Math.round(sw / 4));
+      tiny.height = Math.max(1, Math.round(sh / 4));
+    }
+    const sc = small.getContext('2d');
+    const tc = tiny.getContext('2d');
+    if (!sc || !tc) return;
+    sc.imageSmoothingEnabled = tc.imageSmoothingEnabled = true;
+    sc.drawImage(src, 0, 0, sw, sh);
+    tc.drawImage(small, 0, 0, tiny.width, tiny.height);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    // Two layers of blur: a soft one first, the very soft one on top as the haze thickens.
+    ctx.globalAlpha = Math.min(1, haze * 1.4);
+    ctx.drawImage(small, 0, 0, src.width, src.height);
+    ctx.globalAlpha = haze * 0.85;
+    ctx.drawImage(tiny, 0, 0, src.width, src.height);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = `rgba(196, 214, 226, ${0.32 * haze})`;
+    ctx.fillRect(0, 0, src.width, src.height);
+    ctx.restore();
+    void w;
+    void h;
+  }
+
   private addRing(x: number, y: number, duration: number, from: number, to: number, alpha: number, width: number, rgb: string): void {
     this.rings.push({ x, y, age: 0, duration, from, to, alpha, width, rgb });
   }
@@ -1030,6 +1139,10 @@ export class OriginStage implements PlayableStage {
       this.sim.skipToBoss(); // testing: jump to the boss (works in the ORIGIN edition too)
       return;
     }
+    if (e.key.toLowerCase() === 'n' && !e.repeat && this.opening?.running) {
+      this.opening.skip(); // skip the opening (works in the ORIGIN edition too)
+      return;
+    }
     if (!this.devKeys && e.key.toLowerCase() !== 'r') return;
     switch (e.key.toLowerCase()) {
       case 'r': {
@@ -1048,6 +1161,9 @@ export class OriginStage implements PlayableStage {
         this.kick = 0;
         this.speedZoom = 1;
         this.fishLib = null;
+        this.opening = new Opening(this.sim);
+        this.camX = this.opening.anchor.x;
+        this.camY = this.opening.anchor.y;
         break;
       }
       case 'g':

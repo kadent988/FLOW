@@ -31,6 +31,7 @@ Move the mouse to steer your cell through an endless world. Cells eat nutrients 
 | `F` | Show or hide the frame-rate counter |
 | `Y` | Mutations: off → icons → icons and full panel |
 | `Tab` (hold) | Label the mutation icons (while they are shown) |
+| `N` | Skip the opening (the haze) |
 | `B` | Testing: spawn the boss now (banks up to 5000 points) |
 | `1` / `2` / `3` / `4` | Development: ORIGIN from the start / ORIGIN's ending (click to dive into HUNT) / HUNT / HUNT's ending |
 
