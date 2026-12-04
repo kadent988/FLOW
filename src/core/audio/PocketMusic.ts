@@ -199,6 +199,12 @@ export class PocketMusic {
         this.noiseHit(t, h.vel * 0.16, into, 'bandpass', 2400, 0.9, 0.13);
         break;
       case 'clap':
+        if (s.metal) {
+          // A metal slam: an inharmonic struck plate over a dull thud.
+          this.bell(into, 118, t, 0.32, h.vel * 0.2, 1.41, 3);
+          this.drum(into, t, 150, 0.5, 0.16, h.vel * 0.35);
+          break;
+        }
         for (let k = 0; k < 3; k++) this.noiseHit(t + k * 0.012, h.vel * (k < 2 ? 0.12 : 0.2), into, 'bandpass', 1400, 1.4, k < 2 ? 0.012 : 0.14);
         this.drum(into, t, 420, 0.7, 0.05, h.vel * 0.12);
         break;
@@ -208,16 +214,28 @@ export class PocketMusic {
         this.drum(into, t, 1640, 0.95, 0.025, h.vel * 0.08);
         break;
       case 'hat':
+        if (s.metal) {
+          // A clockwork tick: two short high pitched clicks, no noise.
+          this.drum(into, t, 3100, 0.1, 0.018, h.vel * 0.06);
+          this.drum(into, t, 4700, 0.1, 0.012, h.vel * 0.03);
+          break;
+        }
         this.noiseHit(t, h.vel * 0.07, into, 'highpass', 7500, 0.6, 0.035);
         break;
       case 'openHat':
+        if (s.metal) {
+          // A soft piston hiss: low, narrow noise, quiet.
+          this.noiseHit(t, h.vel * 0.05, into, 'bandpass', 1100, 2.5, 0.3);
+          break;
+        }
         this.noiseHit(t, h.vel * 0.05, into, 'highpass', 7000, 0.6, 0.2);
         break;
       case 'tom':
         this.drum(into, t, hz, 0.6, 0.28, h.vel * 0.45);
         break;
       case 'perc':
-        this.bell(into, hz, t, 0.18, h.vel * 0.16, s.percRatio);
+        if (s.metal) this.bell(into, hz, t, 0.12, h.vel * 0.13, s.percRatio, 4);
+        else this.bell(into, hz, t, 0.18, h.vel * 0.16, s.percRatio);
         break;
       case 'bass':
         this.synthNote(into, s.bassWave, hz, t, len * 0.9, h.vel * 0.32, 0.008, 0.08, s.bassCutoff, 2);

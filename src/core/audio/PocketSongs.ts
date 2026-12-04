@@ -51,6 +51,9 @@ export interface Song {
   rootHz: number;
   /** How much round sub (a sine an octave under the bass) there is: the weight. */
   subWeight: number;
+  /** Machine kit (owner, entry 103): hats become clockwork ticks, the clap a metal slam, the open hat a
+   * soft piston hiss, the percussion a clank. */
+  metal?: boolean;
   /** How long and deep the kick is (1 normal). */
   kickWeight: number;
   /** How far the bass and pad dip under each kick (0 none .. 1 full): the thump. */
@@ -163,12 +166,14 @@ const BULWARK: Song = {
 
 // The Mire (round 3, owner entry 102): little melody, all kick and bass. One chord most of the time,
 // a busy syncopated kick, a sub bass locked to it and pumping hard, a low stab instead of an arpeggio.
+// Round 4 (entry 103): slower, straight (no swing) and industrial: a machine kit of ticks, clanks and slams.
 const E5 = [0, 7, 12];
 const C5 = [-4, 3, 8];
 const MIRE: Song = {
   name: 'mire',
-  bpm: 100,
-  swing: 0.08,
+  bpm: 88,
+  swing: 0,
+  metal: true,
   rootHz: 41.2, // E1
   subWeight: 1.4,
   kickWeight: 1.4,
@@ -176,7 +181,7 @@ const MIRE: Song = {
   bassWave: 'sawtooth',
   bassCutoff: 170,
   lead: 'soft',
-  percRatio: 2,
+  percRatio: 3.73,
   padCutoff: 500,
   echoSteps: 3,
   echoFeedback: 0.3,
@@ -192,9 +197,11 @@ const MIRE: Song = {
       ...grid(bar % 2 === 0 ? 'x..x..x...x..x..' : 'x..x..x...x.x.x.', step, 'bass', 1).map((h) => ({ ...h, note: root + (step === 14 ? 12 : 0), len: step === 6 ? 3 : 2 })),
       // Hardly a melody: a low two-note call at the end of each phrase.
       ...(turn ? line([[0, 8, -12, 4], [0, 12, -9, 4]], 1, bar, step, 'lead', 0.6) : []),
-      ...grid('..o...o...o...o.', step, 'hat', 0.55),
-      ...grid('........x.......', step, 'clap', 0.75),
-      ...grid('.......o.......o', step, 'perc', 0.6).map((h) => ({ ...h, note: root })),
+      // Clockwork: an even tick on every 16th, accented on the offbeats.
+      ...grid('oxoooxoooxoooxoo', step, 'hat', 0.5),
+      ...grid('........x.......', step, 'clap', 0.8),
+      // Clanks, like a press working.
+      ...grid(bar % 2 === 0 ? '...x......x..x..' : '...x.....x....x.', step, 'perc', 0.6).map((h) => ({ ...h, note: root + 12 })),
       // A low stab on the root and fifth, not an arpeggio.
       ...arp(this, bar, step, '..x.....o.x.....', 0.6, [0, 1, 0]).map((h) => ({ ...h, note: h.note! - 12 })),
       ...grid(turn ? '............ooxx' : '..............o.', step, turn ? 'tom' : 'openHat', 0.6).map((h) => (h.voice === 'tom' ? { ...h, note: 7 - (step - 12) * 2 } : h)),

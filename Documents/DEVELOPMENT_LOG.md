@@ -2575,3 +2575,13 @@ The owner asked for housekeeping first, then a quiet per-run log so playtests gi
 **Tested:** `npm test` 391 pass (the character test now checks the Mire kicks the most, has the most bass notes and less than half the melody notes of the others). Rendered all three in headless Chrome: no errors, peaks 0.26–0.43, layer 0 quiet. Previews in `build/song-previews/`.
 
 **Not tested:** how they sound to the owner. Note the Bulwark was meant to be "high energy"; it is now the calm, melodic song by the owner's choice.
+
+### 103. The Mire, round 4: slower and industrial (2026-12-04, branch `origin-runlog`)
+
+**Owner:** make the Mire a little slower and more industrial, with mechanical sounds.
+
+**Implemented (proposals):** 100 → 88 bpm, swing removed (machines keep straight time). A machine kit for the Mire only (`Song.metal`): hats become clockwork ticks (two short high pitched clicks, no noise) on every 16th; the clap becomes a metal slam (an inharmonic FM plate over a dull thud); the percussion becomes short metallic clanks (FM ratio 3.73) in a press-like rhythm, an octave higher; the open hat becomes a quiet low piston hiss. Kick, bass, pad and the rest are as in entry 102. The Bulwark and the Umbra are unchanged.
+
+**Tested:** `npm test` 391 pass; rendered in headless Chrome, no errors, peaks 0.27–0.43 (as before). Preview `build/song-previews/mire.wav`.
+
+**Not tested:** whether it sounds industrial enough to the owner.
