@@ -137,6 +137,12 @@ export class Opening {
         // The carrier wears down whoever feeds on it; here it must not take your only duplicate.
         for (const c of sim.cells) c.harm = 0;
         if (events.some((e) => e.type === 'carrierKilled') || this.gone(this.carrier)) {
+          // The duplicate it gives you is a normal one (owner): no mutation, your own blue.
+          for (const c of sim.cells) {
+            c.mutation = null;
+            c.lookSeed = null;
+          }
+          sim.fxVersion++;
           this.colouring = true;
           this.cues.push('blue');
           this.next();

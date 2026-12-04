@@ -1345,3 +1345,9 @@ The saved camera and handling settings already matched the code defaults. The ex
 - **Hunter:** spawns at 0.95 of your size, too big for you to eat and too small to hurt you. When it has taken your duplicate it shrinks at once to 0.8, and you can eat it.
 - **Carrier:** drawn with the normal (blue) player design.
 **Tested:** `npm test` 266 pass. 2 new tests: ramming the hunter before it takes the duplicate does not kill it, and afterwards it is small enough to eat; the sight ends past the screen and the fog reaches 0. Headless Chrome played the whole opening (screenshots). **Not tested:** feel.
+
+### 59. ORIGIN 0.3: quicker carrier, normal duplicate from it (2026-12-03)
+
+**Owner:** the carrier should die a little quicker, and the duplicate it gives should be a normal blue one. Otherwise the opening is approved ("mostly good"); carry on to the next milestone.
+**Changed:** `carrierSeconds` 2 (was 4). When the opening's carrier dies, every cell's mutation is cleared, so the duplicate it gives is an ordinary one and the reorganize fixes no gene.
+**Tested:** `npm test` 266 pass (the carrier test now also checks that no cell carries a mutation afterwards).

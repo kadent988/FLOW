@@ -601,7 +601,7 @@ export const OPENING = {
   /** After you eat the hunter, this long before the new duplicate pops out. */
   popDelay: 1.1,
   /** Seconds one duplicate takes to strip the carrier's armour. */
-  carrierSeconds: 4,
+  carrierSeconds: 2, // (was 4; owner 2026-12-03: a little quicker)
   /** Seconds between the synced pulses that invite the hold. */
   cuePeriod: 1.1,
   /** A step waits this long after the last before its thing appears. */

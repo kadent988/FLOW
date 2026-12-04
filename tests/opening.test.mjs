@@ -98,6 +98,7 @@ test('the carrier is a real carrier: the duplicate strips it, and your cells tur
   play(sim, opening, 40, 'hold');
   assert.equal(opening.step, 'hold');
   assert.ok(sim.duplicateCount >= 1, 'the duplicate survived');
+  assert.ok(sim.cells.every((c) => c.mutation === null && c.lookSeed === null), 'the duplicates it gives are normal ones');
   for (let i = 0; i < 60 * 2; i++) frame(sim, opening, sim.main.x, sim.main.y);
   assert.equal(opening.white, 0, 'blue');
 });

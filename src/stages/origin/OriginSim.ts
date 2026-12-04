@@ -334,7 +334,8 @@ export class OriginSim {
   private nextShardGroup = 1;
   private shardsLeft = new Map<number, number>();
   /** Bumped whenever mutation effects may have changed (and every step). */
-  private fxVersion = 0;
+  /** Bumped whenever genes change, so cached effects are worked out again. */
+  fxVersion = 0;
   /** The carrier the duplicates are surrounding and feeding on, if any. */
   engaged: Enemy | null = null;
   /**

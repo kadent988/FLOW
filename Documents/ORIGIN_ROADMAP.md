@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 1.6** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 1.7** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -42,7 +42,7 @@ This is the plan for the next round of ORIGIN work. Each milestone is a separate
 
 ## 2. The opening (ORIGIN 0.3)
 
-**Status:** built on branch `origin-0.3-opening` (log entries 56 and 57); revised once after the owner's first look. Waiting for the owner's playtest.
+**Status:** built on branch `origin-0.3-opening` (log entries 56–59); revised with the owner three times and approved (2026-12-03).
 
 **Decided (owner, revised 2026-12-03):** a short, staged opening that teaches the game, with no text anywhere, in a **fog of war** (not a haze).
 1. You are a **blank white cell**; the camera does not move. **One food** appears out in the fog.
@@ -54,12 +54,12 @@ This is the plan for the next round of ORIGIN work. Each milestone is a separate
 - It plays only on a fresh start; **R restarts the normal game without it**.
 - Toxic fog and toxic cells are not in the opening (maybe later).
 
-**Choice made in building (owner may move it):** the reorganize comes last, after the carrier. Your duplicate is needed for the carrier, and a reorganize would fuse it away. Coming last also teaches that reorganizing fixes the carrier's gene into your cell.
+**Choice made in building (owner may move it):** the reorganize comes last, after the carrier. Your duplicate is needed for the carrier, and a reorganize would fuse it away. 
 
 **Proposal (as built)**
 - Fog of war (owner, 1.6): you only see a circle round your cell (a smaller one round each duplicate). Nothing stays revealed. The circle grows with every step and opens to the whole screen at the end. Each new thing appears out in the fog, so you go looking for it.
 - The hold cue: the cells pulse together with a soft heartbeat note.
-- The hunter is too big to eat until it has taken your duplicate (owner, 1.6). Then it shrinks and you can eat it. It is slowed and kept just outside your cell. During the carrier step the carrier cannot wear your duplicate down, and its armour lasts about 4 s.
+- The hunter is too big to eat until it has taken your duplicate (owner, 1.6). Then it shrinks and you can eat it. It is slowed and kept just outside your cell. During the carrier step the carrier cannot wear your duplicate down, and its armour lasts about 2 s. The duplicate it gives is a normal blue one, not a mutant (owner, 1.7).
 - Sounds: rising notes at each step, a bright plop when the duplicate pops, a chord when you go blue, another when the map opens.
 - **N** skips it.
 
@@ -188,6 +188,8 @@ Then: microscope glass, depth of field by layer, subtle ink plumes, and looks fo
 - Fossil echoes of lost cells drifting in the background; faint fish shadows late in the stage, foreshadowing HUNT.
 
 ## Changelog
+
+- **1.7** (2026-12-03): the opening's carrier dies quicker and gives a normal duplicate; owner approved the opening and moved on to milestone 3.
 
 - **1.6** (2026-12-03): the opening's vision only grows (nothing stays revealed) and fills the screen at the end; the hunter cannot be eaten until it has taken your duplicate; the carrier looks like the blue main cell.
 
