@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 2.6** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 2.7** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -221,7 +221,7 @@ Then: microscope glass, depth of field by layer, subtle ink plumes, and looks fo
 
 ## Mass and endless growth (planned, not scheduled; owner 2026-12-03)
 
-Redo the sizing of everything around **mass**. Best built together with the liquid (metaball) cells of milestone 6, since both change how dividing and fusing look.
+Redo the sizing of everything around **mass**. **Built together with the liquid (metaball) cells of milestone 6 (owner).**
 
 **Decided (owner)**
 - Everything has mass, and mass adds up:
@@ -230,6 +230,14 @@ Redo the sizing of everything around **mass**. Best built together with the liqu
 - No zoom-out cap: ORIGIN can in theory run endlessly, with you growing bigger and bigger.
 - The world grows with you: the bigger you are, the bigger enemies, food and everything else can be.
 - Smaller things **conglomerate** once you have outgrown them (they clump into bigger things instead of vanishing).
+
+- **Mass is the area** of a cell (owner agreed).
+- **Everything is relative to your size, so the handling never changes** (owner agreed).
+- **Feeling bigger (owner 2026-12-03):**
+  - **Zoom lags behind growth:** after a reorganize you fill much more of the screen, then the camera slowly pulls back out over about 10–20 s (time is a proposal).
+  - **See what you outgrew:** former threats drift past as specks, then clump and fade into background texture.
+  - **Parallax:** background layers shift more slowly relative to you as you grow.
+  - **Rejected:** layers of scale that change the world's look (they would cap how many times you can grow), and heavier sound and motion on a big main cell.
 
 **Proposals (Claude, for discussion)**
 - **Mass is the area** of a cell (radius = sqrt(mass)), so two halves look right and a fusion of many small cells is visibly but not absurdly bigger.
@@ -247,8 +255,7 @@ Redo the sizing of everything around **mass**. Best built together with the liqu
 - **Handling:** speeds stay the same on screen (relative units), so the shared handling model is untouched.
 
 **Open**
-- Does the 1000-point goal (the ending into HUNT) stay, with endless growth only after it or in the endless edition?
-- Should growing also change the world's look (layers of scale: bacteria, then cells, then small animals)?
+- The 1000-point ending is gone (log entry 70). What ends ORIGIN instead (absorbing the boss?) is open.
 - What happens to the boss and the zones at large sizes (do they scale too)?
 
 ## Parking lot (liked, not scheduled)
@@ -271,6 +278,7 @@ Redo the sizing of everything around **mass**. Best built together with the liqu
 - **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.
 - **2.4** (2026-12-03): infected mutations fuse into the DNA like healthy ones (one slot each); names Bloom and Symbiote proposed; DNA and hybrids built (log entry 66).
 - **2.5** (2026-12-03): milestone 5 (reorganize payoff, kill motes) built.
+- **2.7** (2026-12-03): mass plan decisions: area, relative units, lagging zoom, outgrown things, parallax; world-look layers and heavier sound rejected; built with milestone 6.
 - **2.6** (2026-12-03): "Mass and endless growth" plan added (owner goals plus proposals); hybrid reach recorded (Purifier and Symbiote group-wide, the others their own duplicates, log entry 67).
 
 - **2.2** (2026-12-03): owner revisions to frenzy, bloat, parasite, tendrils; rot renamed contagion; plague added; drifter removed.
