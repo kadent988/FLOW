@@ -1766,3 +1766,30 @@ Recorded in `ORIGIN_ROADMAP.md` 2.6 as a new unscheduled section, with proposals
 - the zone tints in the GPU background (the lab run sat outside the zones).
 
 **Next:** build step 4 (brush stamping), then 5 (designer settings), then the mass and endless-growth redo.
+
+### 76. ORIGIN 0.7: microscopic background, a look per zone (2026-12-04)
+
+**Owner feedback:** the animation and quality are good, but the poured-paint look is not right. It should look cellular and microscopic, and the zones should look different from each other.
+
+**Implemented** (`liquid/Background.ts`; every number and colour is a proposal):
+- **Layers, back to front:**
+  - out-of-focus tissue (parallax 0.1): cells packed together with soft insides, membranes, faint nuclei in some, and granules;
+  - fibres winding between them (0.18);
+  - a nearer, smaller tissue layer (0.26);
+  - fine drifting specks (0.4);
+  - large soft discs of light (0.6).
+  - Cell centres wander and the tissue warps slowly, so it is alive but calm.
+- **Microscope field:** a little brighter in the middle, darker toward the edges, with grain.
+- **A look per zone,** blended at the borders:
+  - **Light:** clear, dark teal tissue, pale glassy walls, bright specks.
+  - **Dark:** deep navy-violet, big shadowy cells, tangled violet fibres, few lights.
+  - **Toxic:** murky green, small crowded cells, sickly yellow walls, bubbles (hollow rings).
+  - **No zones** (the opening, zones off): the background design's own blues.
+- The zone map now holds the zone mix itself (light, dark, toxic). The shader picks the look from it instead of the old multiply/screen tints.
+- Contrast was kept low so your cells read clearly on top.
+
+**Tested:**
+- `npm test`: 323 pass.
+- Headless screenshots with the cell moved into deep light, dark and toxic zones: all three looks are distinct, and the near discs are no longer clipped into squares. No page errors.
+
+**Not tested:** performance on the owner's GPU (about 25 noise lookups and 2 cell-pattern passes per pixel), and how it feels in motion.
