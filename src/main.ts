@@ -128,6 +128,39 @@ function start(): void {
     else if (e.key === '4') switchTo('hunt', (s) => (s as HuntStage).skipToEnding());
   });
 
+  // Quick menu (owner 2026-12-03): shown at launch (no ?stage) and on Escape; pick ORIGIN or the mutation lab.
+  const menu = document.createElement('div');
+  menu.style.cssText = 'position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(4,10,16,0.78);font:16px system-ui,sans-serif;color:#dff4ef';
+  menu.innerHTML = '<div style="font-size:34px;letter-spacing:10px;margin-bottom:10px">FLOW</div>';
+  for (const [label, id] of [['ORIGIN', 'origin'], ['Mutation lab', 'lab']] as const) {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.style.cssText = 'width:220px;padding:10px;font:16px system-ui,sans-serif;color:#eafffa;background:rgba(160,230,215,0.12);border:1px solid rgba(160,230,215,0.5);border-radius:8px;cursor:pointer';
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      hideMenu();
+      input.lockPointer = id !== 'lab';
+      switchTo(id);
+    });
+    menu.appendChild(b);
+  }
+  for (const type of ['pointerdown', 'mousedown', 'mouseup'] as const) menu.addEventListener(type, (e) => e.stopPropagation());
+  const showMenu = (): void => {
+    if (!menu.isConnected) document.body.appendChild(menu);
+    if (document.pointerLockElement) document.exitPointerLock();
+  };
+  const hideMenu = (): void => menu.remove();
+  if (!new URLSearchParams(window.location.search).has('stage')) showMenu();
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (menu.isConnected) hideMenu();
+    else showMenu();
+  });
+  // Escape while the cursor is captured only releases it (the browser eats that key press): open the menu then too.
+  document.addEventListener('pointerlockchange', () => {
+    if (!document.pointerLockElement) showMenu();
+  });
+
   let last = performance.now();
   let running = true;
   // Lowers the resolution while frames are being dropped (proposal; shown next to the fps).

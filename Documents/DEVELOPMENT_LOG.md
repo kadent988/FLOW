@@ -1406,3 +1406,9 @@ The saved camera and handling settings already matched the code defaults. The ex
 **Tested:** `npm test` 293 pass. Headless Chrome: spikes + hunter (the hunter got 2 of 7), spores (killed one, the spore hatched a new duplicate 5 s later), tendrils with the current on (streaks everywhere); panel shown; no page errors.
 **Not tested:** by the owner.
 
+### 64. Quick menu (2026-12-03)
+
+**Owner:** a quick menu at launch and on Escape to pick ORIGIN or the lab.
+**Implemented:** an HTML overlay in `main.ts` (FLOW title, ORIGIN, Mutation lab). It shows at launch when there is no `?stage`, on Escape (toggles), and when the captured cursor is released (the browser swallows that first Escape). Picking switches stage (lab without pointer lock). The game keeps running under it (no pause).
+**Tested:** headless Chrome: menu at launch, lab opens and the menu closes, Escape shows it, ORIGIN removes the lab panel; no page errors; `npm test` 293 pass.
+
