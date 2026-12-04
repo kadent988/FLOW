@@ -18,25 +18,29 @@ test('each boss has its own song', () => {
   assert.deepEqual([...SONGS].sort(), ['bulwark', 'mire', 'umbra']);
 });
 
-test('the characters: the Mire slow and heaviest in the bass, the Bulwark fastest, the Umbra in between and sparse', () => {
+const leadNotes = (song) => {
+  const notes = new Set();
+  for (let bar = 0; bar < 8; bar++) for (let step = 0; step < 16; step++) for (const h of hitsAt(song, bar, step, MAX_LAYERS)) if (h.voice === 'lead') notes.add(h.note);
+  return notes.size;
+};
+const count = (song, voice) => {
+  let n = 0;
+  for (let bar = 0; bar < 8; bar++) for (let step = 0; step < 16; step++) n += hitsAt(song, bar, step, MAX_LAYERS).filter((h) => h.voice === voice).length;
+  return n / (8 * 16 * stepSeconds(song));
+};
+
+test('the characters (owner, entry 102): the Mire all kick and bass, the Bulwark the warm melodic one, the Umbra sparse with a bell', () => {
   const { mire, bulwark, umbra } = SONG;
-  assert.ok(mire.bpm < umbra.bpm && umbra.bpm < bulwark.bpm, `${mire.bpm} / ${umbra.bpm} / ${bulwark.bpm}`);
   assert.ok(mire.subWeight > bulwark.subWeight && mire.subWeight > umbra.subWeight, 'the Mire has the heaviest sub');
-  assert.ok(mire.pump > umbra.pump, 'the Mire thumps more than the Umbra');
-  assert.equal(umbra.lead, 'bell', 'the Umbra sings with a bell');
+  assert.ok(mire.pump > bulwark.pump && mire.pump > umbra.pump, 'the Mire pumps the hardest');
   assert.ok(mire.rootHz < 50, 'the Mire sits low');
-  const kicks = (song) => {
-    let n = 0;
-    for (let bar = 0; bar < 4; bar++) for (let step = 0; step < 16; step++) n += hitsAt(song, bar, step, MAX_LAYERS).filter((h) => h.voice === 'kick').length;
-    return n;
-  };
-  assert.ok(kicks(umbra) < kicks(bulwark), 'the Umbra kicks less than the Bulwark');
-  const hits = (song) => {
-    let n = 0;
-    for (let bar = 0; bar < 4; bar++) for (let step = 0; step < 16; step++) n += hitsAt(song, bar, step, MAX_LAYERS).length;
-    return n / (4 * 16 * stepSeconds(song));
-  };
-  assert.ok(hits(bulwark) > hits(umbra) * 1.5, 'the Bulwark is the busiest per second');
+  for (const other of [bulwark, umbra]) {
+    assert.ok(count(mire, 'kick') > count(other, 'kick'), 'the Mire kicks the most');
+    assert.ok(count(mire, 'bass') > count(other, 'bass'), 'the Mire has the most bass notes');
+    assert.ok(leadNotes(mire) < leadNotes(other) / 2, 'the Mire has hardly any melody');
+  }
+  assert.ok(count(umbra, 'kick') < count(bulwark, 'kick'), 'the Umbra kicks the least');
+  assert.equal(umbra.lead, 'bell', 'the Umbra sings with a bell');
 });
 
 test('the song grows with the group: no duplicates = kick and drone only; every layer adds its voices', () => {
@@ -92,8 +96,8 @@ test('the start is calm: layer 0 has no hats, claps or noise, only a soft kick a
   assert.ok(layerVolume(0) <= 0.6);
 });
 
-test('every song has a melody that comes in early (layer 2) and changes over the phrase', () => {
-  for (const name of SONGS) {
+test('the Bulwark and the Umbra have a melody that comes in early (layer 2) and changes over the phrase', () => {
+  for (const name of ['bulwark', 'umbra']) {
     const notes = new Set();
     for (let bar = 0; bar < 8; bar++) for (let step = 0; step < 16; step++) for (const h of hitsAt(SONG[name], bar, step, 2)) if (h.voice === 'lead') notes.add(h.note);
     assert.ok(notes.size >= 5, name + ': ' + notes.size + ' melody notes');

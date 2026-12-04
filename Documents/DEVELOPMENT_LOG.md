@@ -2565,3 +2565,13 @@ The owner asked for housekeeping first, then a quiet per-run log so playtests gi
 **Tested:** `npm test` 391 pass (`songs.test.mjs` now 10: also the calm start and that each song has a melody of at least 5 notes by layer 2; notes between 25 Hz and 2 kHz). Rendered in headless Chrome at 44.1 kHz, about 5.5 s per layer: no page errors; layer 0 peaks 0.26 (was 0.46–0.59), full song peaks 0.35–0.42 (was 0.63–0.70). Previews in `build/song-previews/`.
 
 **Not tested:** whether it now sounds good and like "tonic" to the owner (I can measure levels, not taste).
+
+### 102. Boss songs round 3: the old Mire becomes the Bulwark, a new kick-and-bass Mire (2026-12-04, branch `origin-runlog`)
+
+**Owner:** the current Mire song should become the Bulwark's; make a new Mire, less melodic, more kick and bass.
+
+**Implemented (patterns and sounds proposals):** the round-2 Mire (E minor, 84 bpm, half-time, warm melody) is now the Bulwark, unchanged; round 2's A-major Bulwark is gone. New Mire: 100 bpm, one E chord for three bars and C for one, a syncopated kick (5–6 per bar), a sawtooth sub bass hitting with the kick through a low filter and pumping hard (`pump` 0.6), the heaviest sub and longest kick (new `kickWeight` per song), hardly any melody (a low two-note call every 4 bars), a low root-and-fifth stab instead of an arpeggio. The Umbra is unchanged.
+
+**Tested:** `npm test` 391 pass (the character test now checks the Mire kicks the most, has the most bass notes and less than half the melody notes of the others). Rendered all three in headless Chrome: no errors, peaks 0.26–0.43, layer 0 quiet. Previews in `build/song-previews/`.
+
+**Not tested:** how they sound to the owner. Note the Bulwark was meant to be "high energy"; it is now the calm, melodic song by the owner's choice.

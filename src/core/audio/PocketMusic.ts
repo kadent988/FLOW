@@ -191,7 +191,7 @@ export class PocketMusic {
     const hz = hitHz(s, h);
     switch (h.voice) {
       case 'kick':
-        this.kick(t, h.vel, into, s.name === 'mire' ? 1.3 : 1);
+        this.kick(t, h.vel, into, s.kickWeight);
         this.pump(t);
         break;
       case 'snare':

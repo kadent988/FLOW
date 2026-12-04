@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 5.1** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 5.2** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -215,7 +215,7 @@ Then: microscope glass, depth of field by layer, subtle ink plumes, and looks fo
 - The music has layers (for example at 1, 5, 15, 30 and 50 duplicates). Each stage adds a voice; losing cells thins it again; reorganizing resolves into one full chord.
 - Built so the owner's own music can replace the placeholder layers later (one file per layer).
 
-**Decided (owner, 2026-12-04, log entry 100):** three songs, one per boss (known from the start of the run), in the style of a pocket operator drum machine: the Mire heavy bass and thumpy, the Bulwark high energy, the Umbra slightly ominous; selectable in the lab. Built (patterns and sounds proposals). Round 2 (owner, entry 101): calmer start, synth melodies, closer to the pocket operator "tonic", no loud scratchy layers.
+**Decided (owner, 2026-12-04, log entry 100):** three songs, one per boss (known from the start of the run), in the style of a pocket operator drum machine: the Mire heavy bass and thumpy, the Bulwark high energy, the Umbra slightly ominous; selectable in the lab. Built (patterns and sounds proposals). Round 2 (owner, entry 101): calmer start, synth melodies, closer to the pocket operator "tonic", no loud scratchy layers. Round 3 (owner, entry 102): that melodic Mire became the Bulwark; the new Mire is mostly kick and bass.
 
 ## 8. The boss as an event (ORIGIN 0.9; first version built on `origin-0.9-boss`, log entry 90)
 
@@ -323,6 +323,7 @@ Redo the sizing of everything around **mass**. **Built together with the liquid 
 - **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.
 - **2.4** (2026-12-03): infected mutations fuse into the DNA like healthy ones (one slot each); names Bloom and Symbiote proposed; DNA and hybrids built (log entry 66).
 - **2.5** (2026-12-03): milestone 5 (reorganize payoff, kill motes) built.
+- **5.2** (2026-12-04): boss songs round 3 (log entry 102): the melodic song moves to the Bulwark; a new kick-and-bass Mire.
 - **5.1** (2026-12-04): boss songs round 2 (log entry 101): calmer start, synth melodies, pocket operator "tonic" style, no crunch.
 - **5.0** (2026-12-04): second logged playtest (log entry 100): zones follow the owner's new rules; three boss songs (drum machine), boss picked at run start, lab music picker.
 - **4.9** (2026-12-04): first logged playtest (log entry 99): run log adds zones; enemy nerfs and easier dividing; duplicate shields parked.

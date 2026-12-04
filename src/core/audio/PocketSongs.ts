@@ -4,8 +4,8 @@
  * melodies, one song per boss, chosen when the run starts. Pure data and rules (no audio), so they can be
  * tested; PocketMusic.ts plays them. Every pattern, tempo and sound is a proposal.
  *
- *   the Mire (toxic)       heavy, thumpy, calm: slow, half-time, deep round sub bass, E minor
- *   the Bulwark (brute)    high energy: four-on-the-floor, offbeat bass, bright arpeggio, A major
+ *   the Mire (toxic)       kick and bass: syncopated kick, hard-pumping sub, almost no melody, E
+ *   the Bulwark (brute)    slow, half-time, warm melody, deep round bass, E minor (owner's pick, entry 102)
  *   the Umbra (stealth)    slightly ominous: sparse, swung, rimshots, bell melody, D phrygian
  *
  * Owner round 2 (entry 101): calmer start, melodies on synthesizers, no loud scratchy layers.
@@ -51,6 +51,8 @@ export interface Song {
   rootHz: number;
   /** How much round sub (a sine an octave under the bass) there is: the weight. */
   subWeight: number;
+  /** How long and deep the kick is (1 normal). */
+  kickWeight: number;
   /** How far the bass and pad dip under each kick (0 none .. 1 full): the thump. */
   pump: number;
   bassWave: OscillatorType;
@@ -109,12 +111,13 @@ function arp(song: Song, bar: number, step: number, rhythm: string, vel: number,
   return [{ voice: 'pluck', vel: c === 'x' ? vel : vel * 0.6, note, len: 2 }];
 }
 
+// The Bulwark: this was the Mire of round 2 (owner moved it here, entry 102).
 // Chords (E minor): Em, C, G, D, two bars each.
 const EM = [0, 7, 10, 15];
 const C_ = [-4, 3, 8, 12];
 const G_ = [3, 7, 10, 14];
 const D_ = [-2, 5, 10, 14];
-const MIRE_MELODY: Line = [
+const BULWARK_MELODY: Line = [
   [0, 0, 7, 6], [0, 8, 10, 4], [0, 12, 12, 4],
   [1, 0, 10, 8], [1, 10, 7, 6],
   [2, 0, 12, 6], [2, 8, 15, 4], [2, 12, 12, 4],
@@ -125,12 +128,13 @@ const MIRE_MELODY: Line = [
   [7, 0, 7, 14],
 ];
 
-const MIRE: Song = {
-  name: 'mire',
+const BULWARK: Song = {
+  name: 'bulwark',
   bpm: 84,
   swing: 0.1,
   rootHz: 41.2, // E1
   subWeight: 1,
+  kickWeight: 1.3,
   pump: 0.45,
   bassWave: 'triangle',
   bassCutoff: 260,
@@ -147,7 +151,7 @@ const MIRE: Song = {
       ...grid(bar % 2 === 0 ? 'x......x..x.....' : 'x......x..x...o.', step, 'kick', 0.85),
       ...pad(this, bar, step, 0.8),
       ...line([[0, 0, 0, 6], [0, 7, 0, 3], [0, 10, 0, 5], [0, 14, 12, 2]], 1, bar, step, 'bass', 1).map((h) => ({ ...h, note: h.note! + root })),
-      ...line(MIRE_MELODY, 8, bar, step, 'lead', 0.75),
+      ...line(BULWARK_MELODY, 8, bar, step, 'lead', 0.75),
       ...grid('..o...o...o...o.', step, 'hat', 0.6),
       ...grid('........x.......', step, 'clap', 0.8),
       ...grid('......o......x..', step, 'perc', 0.6).map((h) => ({ ...h, note: root + 7 })),
@@ -157,51 +161,43 @@ const MIRE: Song = {
   },
 };
 
-// Chords (A major): A, E, F#m, D, a bar each.
-const A_ = [0, 7, 11, 16];
-const E_ = [-5, 7, 11, 14];
-const FSM = [-3, 7, 12, 16];
-const D2 = [-7, 9, 12, 17];
-const BULWARK_MELODY: Line = [
-  [0, 0, 12, 2], [0, 3, 16, 2], [0, 6, 19, 2], [0, 8, 16, 4], [0, 12, 14, 2], [0, 14, 12, 2],
-  [1, 0, 11, 4], [1, 6, 14, 2], [1, 8, 19, 6], [1, 14, 16, 2],
-  [2, 0, 16, 2], [2, 3, 21, 2], [2, 6, 19, 2], [2, 8, 16, 4], [2, 12, 14, 4],
-  [3, 0, 17, 4], [3, 4, 16, 2], [3, 6, 14, 2], [3, 8, 12, 8],
-  [4, 0, 12, 2], [4, 3, 16, 2], [4, 6, 19, 2], [4, 8, 24, 4], [4, 12, 21, 4],
-  [5, 0, 23, 4], [5, 6, 21, 2], [5, 8, 19, 6], [5, 14, 16, 2],
-  [6, 0, 16, 2], [6, 3, 21, 2], [6, 6, 19, 2], [6, 8, 16, 4], [6, 12, 19, 4],
-  [7, 0, 21, 4], [7, 4, 19, 2], [7, 6, 16, 2], [7, 8, 12, 8],
-];
-
-const BULWARK: Song = {
-  name: 'bulwark',
-  bpm: 124,
-  swing: 0,
-  rootHz: 55, // A1
-  subWeight: 0.45,
-  pump: 0.35,
+// The Mire (round 3, owner entry 102): little melody, all kick and bass. One chord most of the time,
+// a busy syncopated kick, a sub bass locked to it and pumping hard, a low stab instead of an arpeggio.
+const E5 = [0, 7, 12];
+const C5 = [-4, 3, 8];
+const MIRE: Song = {
+  name: 'mire',
+  bpm: 100,
+  swing: 0.08,
+  rootHz: 41.2, // E1
+  subWeight: 1.4,
+  kickWeight: 1.4,
+  pump: 0.6,
   bassWave: 'sawtooth',
-  bassCutoff: 700,
+  bassCutoff: 170,
   lead: 'soft',
-  percRatio: 1.48,
-  padCutoff: 1500,
+  percRatio: 2,
+  padCutoff: 500,
   echoSteps: 3,
-  echoFeedback: 0.25,
-  chords: [A_, E_, FSM, D2],
+  echoFeedback: 0.3,
+  chords: [E5, E5, E5, C5],
   pattern(bar, step) {
     const root = this.chords[bar % 4]![0]!;
-    const fill = bar % 8 === 7;
+    const turn = bar % 4 === 3;
+    const kick = bar % 2 === 0 ? 'x..x..x...x..x..' : 'x..x..x...x.x..o';
     return [
-      ...grid('x...x...x...x...', step, 'kick', 0.8),
-      ...pad(this, bar, step, 0.6),
-      ...grid('..x...x...x...xo', step, 'bass', 0.9).map((h) => ({ ...h, note: root + (step === 15 ? 12 : 0), len: 2 })),
-      ...line(BULWARK_MELODY, 8, bar, step, 'lead', 0.7).map((h) => ({ ...h, note: h.note! - 12 })),
-      ...grid('oooxoooxoooxooox', step, 'hat', 0.5),
-      ...grid('....x.......x...', step, 'clap', 0.8),
-      ...grid('...o......o...o.', step, 'perc', 0.6).map((h) => ({ ...h, note: 19 })),
-      ...arp(this, bar, step, 'x.oox.oox.oox.oo', 0.5, [0, 1, 2, 3, 4, 3, 2, 1]),
-      ...grid('..x...x...x...x.', step, 'openHat', 0.5),
-      ...(fill ? grid('............ooxx', step, 'tom', 0.6).map((h) => ({ ...h, note: 14 - (step - 12) * 2 })) : []),
+      ...grid(kick, step, 'kick', 0.85),
+      ...pad(this, bar, step, 0.45),
+      // The bass hits with the kick (and once between), in the kick's rhythm.
+      ...grid(bar % 2 === 0 ? 'x..x..x...x..x..' : 'x..x..x...x.x.x.', step, 'bass', 1).map((h) => ({ ...h, note: root + (step === 14 ? 12 : 0), len: step === 6 ? 3 : 2 })),
+      // Hardly a melody: a low two-note call at the end of each phrase.
+      ...(turn ? line([[0, 8, -12, 4], [0, 12, -9, 4]], 1, bar, step, 'lead', 0.6) : []),
+      ...grid('..o...o...o...o.', step, 'hat', 0.55),
+      ...grid('........x.......', step, 'clap', 0.75),
+      ...grid('.......o.......o', step, 'perc', 0.6).map((h) => ({ ...h, note: root })),
+      // A low stab on the root and fifth, not an arpeggio.
+      ...arp(this, bar, step, '..x.....o.x.....', 0.6, [0, 1, 0]).map((h) => ({ ...h, note: h.note! - 12 })),
+      ...grid(turn ? '............ooxx' : '..............o.', step, turn ? 'tom' : 'openHat', 0.6).map((h) => (h.voice === 'tom' ? { ...h, note: 7 - (step - 12) * 2 } : h)),
     ];
   },
 };
@@ -228,6 +224,7 @@ const UMBRA: Song = {
   swing: 0.22,
   rootHz: 36.7, // D1
   subWeight: 0.6,
+  kickWeight: 1,
   pump: 0.2,
   bassWave: 'triangle',
   bassCutoff: 400,
