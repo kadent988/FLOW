@@ -1,4 +1,4 @@
-// ORIGIN's opening, "the haze" (roadmap milestone 2): the steps, the calm world, the haze lifting.
+// ORIGIN's opening (roadmap milestone 2, revised 2026-12-03): fog of war, the steps in order, the calm world.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { OriginSim } from '../dist/stages/origin/OriginSim.js';
@@ -6,111 +6,119 @@ import { Opening } from '../dist/stages/origin/Opening.js';
 import { OPENING } from '../dist/stages/origin/OriginConfig.js';
 
 const VIEW = { x: 0, y: 0, halfW: 640, halfH: 400 };
-function setup() {
-  const sim = new OriginSim(0, 0, 7);
+function setup(seed = 7) {
+  const sim = new OriginSim(0, 0, seed);
   sim.resize(1280, 800, 0.8);
   sim.reset(0, 0);
-  const opening = new Opening(sim);
-  return { sim, opening };
+  return { sim, opening: new Opening(sim) };
 }
-/** One frame: the main cell sits at (x, y) (as if the player steered there); the opening reads the events. */
 function frame(sim, opening, x, y, holding = false) {
   sim.holding = holding;
   sim.step(1 / 60, { x, y, vx: 0, vy: 0, speedNorm: 0, heading: 0 });
   opening.update(1 / 60, sim.drainEvents(), VIEW);
 }
-/** Where the player would go: the thing the current step is about. */
-function goal(sim, opening) {
-  if (opening.step === 'food') return sim.nutrients[0];
-  if (opening.step === 'kin') return opening.kin;
-  return sim.enemies.find((e) => !e.dying);
+/** Where a (very direct) player goes at each step; null = stay. */
+function goal(sim, o) {
+  if (o.step === 'food') return sim.nutrients[0] ?? null;
+  if (o.step === 'prey') return sim.enemies.find((e) => !e.dying) ?? null;
+  if (o.step === 'kill') return o.hunter;
+  if (o.step === 'carrier') return o.carrier;
+  return null;
 }
-/** Play like a (very direct) player: glide toward each new thing; at the hold step, hold. Returns the steps seen. */
-function play(sim, opening, seconds = 60) {
-  const seen = [opening.step];
+function play(sim, o, seconds = 90, until = 'done') {
+  const seen = [o.step];
   let x = sim.main.x;
   let y = sim.main.y;
-  for (let i = 0; i < seconds * 60 && opening.running; i++) {
-    const g = goal(sim, opening);
-    if (g && opening.step !== 'hold' && opening.step !== 'first') {
+  for (let i = 0; i < seconds * 60 && o.step !== until; i++) {
+    const g = goal(sim, o);
+    if (g) {
       const d = Math.hypot(g.x - x, g.y - y);
-      const stepLen = Math.min(d, 8);
+      const len = Math.min(d, 6);
       if (d > 0) {
-        x += ((g.x - x) / d) * stepLen;
-        y += ((g.y - y) / d) * stepLen;
+        x += ((g.x - x) / d) * len;
+        y += ((g.y - y) / d) * len;
       }
     }
-    frame(sim, opening, x, y, opening.step === 'hold');
-    if (seen.at(-1) !== opening.step) seen.push(opening.step);
+    frame(sim, o, x, y, o.step === 'hold');
+    if (seen.at(-1) !== o.step) seen.push(o.step);
   }
   return seen;
 }
 
-test('the opening runs through every step, in order, and opens the map', () => {
+test('the opening runs through every step in order, then the fog clears and the map opens', () => {
   const { sim, opening } = setup();
   const seen = play(sim, opening);
-  assert.deepEqual(seen, ['food', 'prey', 'first', 'hold', 'enemy', 'kin', 'done']);
+  assert.deepEqual(seen, ['food', 'prey', 'first', 'hunter', 'kill', 'second', 'carrier', 'hold', 'done']);
   assert.equal(sim.calm, false, 'the world spawns again');
   assert.equal(sim.level, 1, 'the hold reorganized once');
+  for (let i = 0; i < 60 * 4; i++) frame(sim, opening, sim.main.x, sim.main.y);
+  assert.equal(opening.fog, 0);
+  assert.equal(opening.white, 0);
 });
 
-test('while it runs the world is calm: nothing appears but what the opening places', () => {
+test('it works the same for other seeds', () => {
+  for (const seed of [1, 2, 3, 99]) {
+    const { sim, opening } = setup(seed);
+    assert.equal(play(sim, opening).at(-1), 'done', `seed ${seed}`);
+  }
+});
+
+test('the hunter eats your duplicate, then leaves you alone, and you can eat it', () => {
+  const { sim, opening } = setup();
+  play(sim, opening, 60, 'kill');
+  assert.equal(opening.step, 'kill');
+  assert.equal(sim.duplicateCount, 0);
+  const h = opening.hunter;
+  const x0 = h.x;
+  const y0 = h.y;
+  for (let i = 0; i < 60; i++) frame(sim, opening, sim.main.x, sim.main.y);
+  assert.ok(Math.hypot(h.x - x0, h.y - y0) < 80, 'no longer hunting');
+  assert.ok(sim.main.radius >= h.radius * sim.config.eatRatio, 'small enough to eat');
+});
+
+test('a new duplicate pops out a moment after you eat the hunter', () => {
+  const { sim, opening } = setup();
+  play(sim, opening, 60, 'second');
+  let frames = 0;
+  while (opening.step === 'second' && frames < 600) {
+    frame(sim, opening, sim.main.x, sim.main.y);
+    frames++;
+  }
+  assert.equal(sim.duplicateCount, 1);
+  assert.ok(frames / 60 >= OPENING.popDelay - 0.05, `after a delay (${(frames / 60).toFixed(2)} s)`);
+});
+
+test('the carrier is a real carrier: the duplicate strips it, and your cells turn from white', () => {
+  const { sim, opening } = setup();
+  play(sim, opening, 80, 'carrier');
+  for (let i = 0; i < 60 && !opening.carrier; i++) frame(sim, opening, sim.main.x, sim.main.y);
+  assert.equal(opening.carrier.kind, 'carrier');
+  assert.equal(opening.white, 1);
+  play(sim, opening, 40, 'hold');
+  assert.equal(opening.step, 'hold');
+  assert.ok(sim.duplicateCount >= 1, 'the duplicate survived');
+  for (let i = 0; i < 60 * 2; i++) frame(sim, opening, sim.main.x, sim.main.y);
+  assert.equal(opening.white, 0, 'blue');
+});
+
+test('while it runs the world is calm and you see a little further with each step', () => {
   const { sim, opening } = setup();
   for (let i = 0; i < 60 * 20; i++) frame(sim, opening, 0, 0);
-  assert.equal(opening.step, 'food', 'the player never moved');
+  assert.equal(opening.step, 'food');
   assert.equal(sim.nutrients.length, 1);
   assert.equal(sim.enemies.length, 0);
-  assert.equal(sim.traps.length, 0);
+  const first = opening.sight;
+  play(sim, opening, 30, 'hunter');
+  assert.ok(opening.sight > first);
+  assert.ok(opening.fog === 1);
 });
 
-test('the haze lifts a little with each step and is gone at the end', () => {
+test('things appear out in the fog, beyond what you can see', () => {
   const { sim, opening } = setup();
-  assert.equal(opening.haze, 1);
-  for (let i = 1; i < OPENING.haze.length; i++) assert.ok(OPENING.haze[i] < OPENING.haze[i - 1]);
-  play(sim, opening);
-  for (let i = 0; i < 60 * 8; i++) frame(sim, opening, sim.main.x, sim.main.y);
-  assert.ok(opening.haze < 0.01, `haze ${opening.haze}`);
-  assert.equal(opening.white, 0, 'the cells have their usual colours');
-});
-
-test('absorbing the prey makes the first duplicate', () => {
-  const { sim, opening } = setup();
-  let steps = 0;
-  while (opening.step !== 'hold' && steps++ < 60 * 30) {
-    const g = goal(sim, opening);
-    frame(sim, opening, g && opening.step !== 'first' ? g.x : sim.main.x, g && opening.step !== 'first' ? g.y : sim.main.y);
-  }
-  assert.equal(opening.step, 'hold');
-  assert.equal(sim.duplicateCount, 1);
-});
-
-test('the hold step waits for the hold: a ready pair that pulses together', () => {
-  const { sim, opening } = setup();
-  while (opening.step !== 'hold') {
-    const g = goal(sim, opening);
-    frame(sim, opening, g && opening.step !== 'first' ? g.x : sim.main.x, g && opening.step !== 'first' ? g.y : sim.main.y);
-  }
-  for (let i = 0; i < 60 * 10; i++) frame(sim, opening, sim.main.x, sim.main.y);
-  assert.equal(opening.step, 'hold', 'nothing happens without holding');
-  assert.ok(sim.groupReady);
-  let held = 0;
-  while (opening.step === 'hold' && held++ < 120) frame(sim, opening, sim.main.x, sim.main.y, true);
-  assert.equal(opening.step, 'enemy');
-  assert.ok(held < 90, `about a second of holding (${held} frames)`);
-});
-
-test('nothing the opening places can leave the screen', () => {
-  const { sim, opening } = setup();
-  let steps = 0;
-  while (opening.step !== 'prey' || sim.enemies.length === 0) {
-    const g = goal(sim, opening);
-    frame(sim, opening, g ? g.x : 0, g ? g.y : 0);
-    if (steps++ > 60 * 20) break;
-  }
-  // Chase the prey from the side it is on, so it runs for the edge.
-  const prey = sim.enemies[0];
-  for (let i = 0; i < 60 * 6; i++) frame(sim, opening, prey.x - Math.sign(prey.x || 1) * 40, prey.y);
-  assert.ok(Math.abs(prey.x) <= VIEW.halfW && Math.abs(prey.y) <= VIEW.halfH);
+  for (let i = 0; i < 60 * 2; i++) frame(sim, opening, 0, 0);
+  const n = sim.nutrients[0];
+  const half = Math.min(VIEW.halfW, VIEW.halfH);
+  assert.ok(Math.hypot(n.x, n.y) > opening.sight * half);
 });
 
 test('skipping goes straight to the full game', () => {
@@ -118,6 +126,6 @@ test('skipping goes straight to the full game', () => {
   opening.skip();
   assert.equal(opening.running, false);
   assert.equal(sim.calm, false);
-  assert.equal(opening.haze, 0);
+  assert.equal(opening.fog, 0);
   assert.equal(opening.white, 0);
 });

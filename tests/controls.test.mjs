@@ -139,9 +139,8 @@ test('gathering also frees duplicates lured by a trap', () => {
   assert.equal(a.lured, false);
 });
 
-test('hunters leave a group of fewer than 3 duplicates alone, the main cell not counted', () => {
+test('hunters leave you alone while you have no duplicates', () => {
   const s = makeSim();
-  group(s, 2);
   const h = s.spawnEnemy('hunter', 800, 500, 40);
   run(s, 1);
   assert.ok(Math.abs(h.x - 800) < 120, `does not chase: x ${h.x.toFixed(0)}`);
@@ -155,9 +154,9 @@ test('hunters leave a group of fewer than 3 duplicates alone, the main cell not 
   assert.ok(!s.drainEvents().some((e) => e.type === 'hurt' || e.type === 'cellEaten'));
 });
 
-test('from 3 duplicates on, hunters hunt the group again', () => {
+test('with a single duplicate, hunters hunt the group', () => {
   const s = makeSim();
-  group(s, 3);
+  group(s, 1);
   const h = s.spawnEnemy('hunter', 800, 500, 40);
   run(s, 1);
   assert.ok(h.x < 800 - 100, `chases: x ${h.x.toFixed(0)}`);

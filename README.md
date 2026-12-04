@@ -19,7 +19,7 @@ Open http://localhost:5173 (it opens the ORIGIN prototype; add `?stage=hunt` to 
 
 ## ORIGIN prototype (Phase 2, in progress)
 
-Move the mouse to steer your cell through an endless world. Cells eat nutrients and divide into two half-size cells. Extras get hungry and wander off at random; bring them back by getting close, or they may find food on their own. Once the duplicates have eaten enough (little electrons orbit your cell as they eat; all eight spinning fast means ready), **hold** left click to reorganize the group into one larger cell and bank progress. A short **click** calls wandering duplicates back. Hunters leave you alone while you have fewer than 3 duplicates, and when you keep still your duplicates fetch food close by. Audio starts after your first click.
+Move the mouse to steer your cell through an endless world. Cells eat nutrients and divide into two half-size cells. Extras get hungry and wander off at random; bring them back by getting close, or they may find food on their own. Once the duplicates have eaten enough (little electrons orbit your cell as they eat; all eight spinning fast means ready), **hold** left click to reorganize the group into one larger cell and bank progress. A short **click** calls wandering duplicates back. Hunters leave you alone while you have no duplicates, and when you keep still your duplicates fetch food close by. Audio starts after your first click.
 
 | Key | Action |
 |---|---|
@@ -31,7 +31,7 @@ Move the mouse to steer your cell through an endless world. Cells eat nutrients 
 | `F` | Show or hide the frame-rate counter |
 | `Y` | Mutations: off → icons → icons and full panel |
 | `Tab` (hold) | Label the mutation icons (while they are shown) |
-| `N` | Skip the opening (the haze) |
+| `N` | Skip the opening |
 | `B` | Testing: spawn the boss now (banks up to 5000 points) |
 | `1` / `2` / `3` / `4` | Development: ORIGIN from the start / ORIGIN's ending (click to dive into HUNT) / HUNT / HUNT's ending |
 

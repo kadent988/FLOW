@@ -498,7 +498,7 @@ test('sporadic followers hop to new spots from time to time', () => {
 // ---- Enemies (proposals) ----
 
 const WITH_ENEMIES = { ...QUIET, enemyStartLevel: 0, hunterStartLevel: 0 };
-/** Hunters normally leave groups of fewer than 3 duplicates alone (roadmap 1.1); these tests check the hunting itself. */
+/** Hunters normally leave you alone while you have no duplicates (owner 2026-12-03); these tests check the hunting itself. */
 const HUNTED = { hunterIgnoreBelow: 0 };
 
 test('enemies appear from level 0, outside the screen, up to their limits', () => {

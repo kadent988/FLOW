@@ -1,22 +1,27 @@
 /**
- * ORIGIN's opening, "the haze" (roadmap milestone 2; the steps are owner-decided, the numbers and cues
- * proposals). It teaches the game without text, one thing at a time, each step lifting the haze:
+ * ORIGIN's opening (roadmap milestone 2; steps owner-decided 2026-12-03, numbers and cues proposals).
+ * It teaches the game without text, one thing at a time, in a fog of war that you see a little further
+ * through with each step:
  *
  *   food      one bit of food: eat it
  *   prey      one prey: absorbing it makes your first duplicate
- *   hold      the two cells pulse together: hold the button to reorganize
- *   enemy     one weak enemy: kill (eat) it
- *   kin       a white cell like your own: absorbing it turns your cells blue, the haze clears, the map opens
+ *   hunter    a hunter comes out of the fog and eats your duplicate
+ *   kill      with no duplicates it stops hunting you: eat it
+ *   second    a moment later a new duplicate pops out of you
+ *   carrier   a carrier like your own cell: your duplicate attaches and strips its armour; when it
+ *             dies your cells take on their colour (blue)
+ *   hold      the cells pulse together: hold the button to reorganize; the fog clears, the map opens
  *   done      the full game
  *
- * While it runs the world is calm (nothing spawns by itself) and the camera stays still. Pure (no DOM):
- * it reads the sim's events and places things in the sim.
+ * Until then the world is calm (nothing spawns by itself) and the camera stays still. Pure (no DOM).
  */
 import { OPENING } from './OriginConfig.js';
 import type { Enemy, OriginSim, SimEvent } from './OriginSim.js';
 
-export const OPENING_STEPS = ['food', 'prey', 'first', 'hold', 'enemy', 'kin', 'done'] as const;
+export const OPENING_STEPS = ['food', 'prey', 'first', 'hunter', 'kill', 'second', 'carrier', 'hold', 'done'] as const;
 export type OpeningStep = (typeof OPENING_STEPS)[number];
+/** Moments the stage marks with sound and paint. */
+export type OpeningCue = 'step' | 'pop' | 'blue' | 'open' | 'pulse';
 
 /** What the camera shows, in world pixels. */
 export interface OpeningView {
@@ -28,19 +33,22 @@ export interface OpeningView {
 
 export class Opening {
   step: OpeningStep = 'food';
-  /** 1 = thick haze, 0 = clear. */
-  haze = OPENING.haze[0] as number;
-  /** 1 = the player's cells are blank white, 0 = the usual colours. */
+  /** Fog strength: 1 while teaching, falls to 0 once the map opens. */
+  fog = 1;
+  /** 1 = the player's cells are blank white, 0 = their usual colours. */
   white = 1;
-  /** The white look-alike cell (step 'kin'). */
-  kin: Enemy | null = null;
-  /** 0..1, peaks when the two cells pulse together (step 'hold'). */
-  cue = 0;
+  /** The carrier (drawn white like your cell). */
+  carrier: Enemy | null = null;
+  /** The hunter. */
+  hunter: Enemy | null = null;
+  /** Moments since the stage last looked. */
+  cues: OpeningCue[] = [];
   private wait = OPENING.pause;
   private placed = false;
   private target: Enemy | null = null;
   private cueTime = 0;
-  /** The view where the opening started: the camera stays here. */
+  private colouring = false;
+  /** Where the camera stays while the opening runs. */
   readonly anchor: { x: number; y: number };
 
   constructor(private readonly sim: OriginSim) {
@@ -52,30 +60,27 @@ export class Opening {
     return this.step !== 'done';
   }
 
-  /** Has the opening finished teaching (the map is open)? The colours and haze may still be settling. */
-  get open(): boolean {
-    return this.step === 'done';
+  /** How far you see (fraction of the shorter half-screen). */
+  get sight(): number {
+    return OPENING.sight + OPENING.sightGrow * OPENING_STEPS.indexOf(this.step);
   }
 
   /** Skip straight to the full game. */
   skip(): void {
     this.finish();
-    this.haze = 0;
+    this.fog = 0;
     this.white = 0;
+    this.cues = [];
   }
 
   update(dt: number, events: readonly SimEvent[], view: OpeningView): void {
     const sim = this.sim;
-    const index = OPENING_STEPS.indexOf(this.step);
-    const level = this.step === 'done' ? 0 : (OPENING.haze[index] ?? 0);
-    this.haze += (level - this.haze) * (1 - Math.exp(-OPENING.hazeRate * dt));
+    if (this.colouring) this.white = Math.max(0, this.white - dt / OPENING.colourIn);
     if (this.step === 'done') {
-      this.white = Math.max(0, this.white - dt / OPENING.colourIn);
+      this.fog = Math.max(0, this.fog - dt / OPENING.fogFade);
       return;
     }
     this.keepOnScreen(view);
-    const ate = (kind: 'eat' | 'eatEnemy'): boolean => events.some((e) => e.type === kind);
-
     if (!this.placed) {
       this.wait -= dt;
       if (this.wait > 0) return;
@@ -84,12 +89,11 @@ export class Opening {
     }
     switch (this.step) {
       case 'food':
-        if (ate('eat') || sim.nutrients.length === 0) this.next();
+        if (events.some((e) => e.type === 'eat') || sim.nutrients.length === 0) this.next();
         break;
       case 'prey':
         if (this.gone(this.target)) {
           // Absorbing the prey fills the cell: it divides, and that is the first duplicate.
-          // (Unless it already did by itself: exactly one duplicate either way.)
           if (sim.duplicateCount === 0) sim.main.growth = 1;
           this.next();
         }
@@ -97,58 +101,97 @@ export class Opening {
       case 'first':
         if (sim.duplicateCount > 0) this.next();
         break;
+      case 'hunter':
+        // Small enough for the hunter to eat; the hunter stays small enough for you to eat.
+        for (const c of sim.cells) if (!c.isMain) c.sizeMul = Math.min(c.sizeMul, OPENING.dupSize);
+        // It goes for the duplicate, not you: kept just outside your cell, so you cannot eat it yet.
+        if (this.hunter && !this.hunter.dying) {
+          const h = this.hunter;
+          const m = sim.main;
+          const d = Math.hypot(h.x - m.x, h.y - m.y) || 1e-6;
+          const keep = m.radius * 1.1 + h.radius * 0.2;
+          if (d < keep) {
+            h.x = m.x + ((h.x - m.x) / d) * keep;
+            h.y = m.y + ((h.y - m.y) / d) * keep;
+          }
+        }
+        if (sim.duplicateCount === 0) this.next();
+        else if (this.gone(this.hunter)) this.jumpTo('carrier'); // you ate it first: straight on
+        break;
+      case 'kill':
+        if (this.gone(this.hunter)) this.next();
+        break;
+      case 'second':
+        if (sim.duplicateCount > 0) this.next();
+        break;
+      case 'carrier':
+        // The carrier wears down whoever feeds on it; here it must not take your only duplicate.
+        for (const c of sim.cells) c.harm = 0;
+        if (events.some((e) => e.type === 'carrierKilled') || this.gone(this.carrier)) {
+          this.colouring = true;
+          this.cues.push('blue');
+          this.next();
+        }
+        break;
       case 'hold': {
         if (events.some((e) => e.type === 'fuse')) {
-          this.cue = 0;
-          this.next();
+          this.cues.push('open');
+          this.finish();
           break;
         }
-        // Keep the group ready and together; the cells pulse in sync, inviting a hold.
         if (sim.duplicateCount === 0) sim.main.growth = 1;
         sim.extraEaten = Math.max(sim.extraEaten, sim.reorganizeNeed);
         this.cueTime += dt;
         if (this.cueTime >= OPENING.cuePeriod) {
           this.cueTime = 0;
+          this.cues.push('pulse');
           for (const c of sim.cells) if (c.state !== 'dying') c.pulse = Math.max(c.pulse, 0.8);
         }
-        this.cue = Math.pow(1 - this.cueTime / OPENING.cuePeriod, 3);
         break;
       }
-      case 'enemy':
-        if (this.gone(this.target)) this.next();
-        break;
-      case 'kin':
-        if (this.gone(this.kin)) this.finish();
-        break;
     }
   }
 
   private next(): void {
-    this.step = OPENING_STEPS[OPENING_STEPS.indexOf(this.step) + 1] ?? 'done';
-    this.placed = this.step === 'first' || this.step === 'hold';
-    this.wait = OPENING.pause;
+    this.jumpTo(OPENING_STEPS[OPENING_STEPS.indexOf(this.step) + 1] ?? 'done');
+  }
+
+  private jumpTo(step: OpeningStep): void {
+    this.step = step;
+    this.wait = step === 'second' ? OPENING.popDelay : OPENING.pause;
+    this.placed = step === 'first' || step === 'kill';
     this.target = null;
-    if (this.step === 'hold') this.cueTime = OPENING.cuePeriod; // pulse at once
+    this.cueTime = OPENING.cuePeriod; // the hold cue pulses at once
+    this.cues.push('step');
   }
 
   private finish(): void {
     this.step = 'done';
     this.sim.calm = false;
     this.target = null;
-    this.cue = 0;
+    this.colouring = true;
   }
 
   private gone(e: Enemy | null): boolean {
     return !e || e.dying || !this.sim.enemies.includes(e);
   }
 
-  /** Put the step's thing on screen, some way from the player, inside the view. */
+  /** Put the step's thing out in the fog, some way from the player, inside the view. */
   private place(view: OpeningView): void {
     const sim = this.sim;
     const m = sim.main;
+    if (this.step === 'second') {
+      // The new duplicate pops out of you.
+      sim.main.growth = 1;
+      this.cues.push('pop');
+      return;
+    }
+    if (this.step === 'hold') return;
     const half = Math.min(view.halfW, view.halfH);
-    // A different side each step (a fixed spread, so it never lands on the last thing).
-    const a = OPENING_STEPS.indexOf(this.step) * 2.4 + 0.7;
+    // A different side each step (a fixed spread), pointing into the screen rather than off it.
+    let a = OPENING_STEPS.indexOf(this.step) * 2.4 + 0.7;
+    const towardCentre = Math.atan2(view.y - m.y, view.x - m.x);
+    if (Math.hypot(view.x - m.x, view.y - m.y) > half * 0.4) a = towardCentre + Math.sin(a) * 0.9;
     const d = half * OPENING.appearAt;
     const x = this.clampX(m.x + Math.cos(a) * d, view);
     const y = this.clampY(m.y + Math.sin(a) * d, view);
@@ -158,13 +201,12 @@ export class Opening {
     } else if (this.step === 'prey') {
       this.target = sim.spawnEnemy('prey', x, y, units * OPENING.preySize);
       this.target.speedMul *= OPENING.slow;
-    } else if (this.step === 'enemy') {
-      this.target = sim.spawnEnemy('hunter', x, y, units * OPENING.enemySize, false);
-      this.target.speedMul *= OPENING.slow;
-    } else if (this.step === 'kin') {
-      // Like the player's cell: drifts slowly and does not run.
-      this.kin = sim.spawnEnemy('prey', x, y, units * OPENING.kinSize);
-      this.kin.speedMul *= 0.08;
+    } else if (this.step === 'hunter') {
+      this.hunter = sim.spawnEnemy('hunter', x, y, units * OPENING.hunterSize, false);
+      this.hunter.speedMul *= OPENING.slow;
+    } else if (this.step === 'carrier') {
+      this.carrier = sim.spawnCarrier(x, y, units * OPENING.carrierSize);
+      this.carrier.hp = this.carrier.maxHp = sim.config.carrierDamage * OPENING.carrierSeconds;
     }
   }
 

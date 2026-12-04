@@ -38,6 +38,7 @@ import { CellLibrary, loadCellSeeds } from './CellSeeds.js';
 import { paintedCarrier, paintedFixedGenes, paintedTrap, stutter } from './PaintedOrigin.js';
 import { blankCell, mixDesign, type CellDesign } from '../../core/painting/CellDesign.js';
 import { Opening } from './Opening.js';
+import { OPENING } from './OriginConfig.js';
 import { paintedCell, paintedDrop, paintedElectron, paintedEndingCell, paintedEnemy, paintedNutrient, paintedOriginBackground, paintedRing, paintedTether, paintedWake } from './PaintedOrigin.js';
 import { drawBent, simpleSpine } from '../../core/painting/Painter.js';
 import { mix, rgba, type Rgb } from '../../core/painting/Palette.js';
@@ -182,9 +183,9 @@ export class OriginStage implements PlayableStage {
   /** The opening, "the haze" (roadmap milestone 2); null once skipped. Plays on every fresh start (proposal); N skips it. */
   opening: Opening | null = null;
   private openingStep = '';
-  private lastCue = 0;
-  private hazeSmall: HTMLCanvasElement | null = null;
-  private hazeTiny: HTMLCanvasElement | null = null;
+  /** Fog of war (the opening): the fog itself, and where you have been, at a quarter size. */
+  private fogCanvas: HTMLCanvasElement | null = null;
+  private seenCanvas: HTMLCanvasElement | null = null;
   private blanks = new WeakMap<CellDesign, CellDesign>();
   /** Left button held last frame (to spot a press). */
   private wasDown = false;
@@ -582,11 +583,9 @@ export class OriginStage implements PlayableStage {
     for (const enemy of this.sim.enemies) {
       if (!this.visible(enemy.x, enemy.y, enemy.radius * 3)) continue;
       // Carriers and toxic cells have only the painted look (also with P's old look on).
-      if (enemy === this.opening?.kin) {
-        // The opening's look-alike: a blank white cell like your own.
-        const look = { level: this.sim.visualLevel, time: this.time, scale, heading: Math.atan2(enemy.vy, enemy.vx), stretch: 0, readyPulse: 0 };
-        paintedCell(ctx, { id: enemy.id, x: enemy.x, y: enemy.y, vx: enemy.vx, vy: enemy.vy, radius: enemy.radius, alpha: enemy.alpha, hunger: 0, isMain: true }, look, this.blank(this.cells.design('player')));
-      } else if (enemy.kind === 'carrier') paintedCarrier(ctx, enemy, this.time, scale, this.cells.mutant(enemy.antidote ? ANTIDOTE_SEED : enemy.mutation?.seed ?? enemy.id));
+      // The opening's carrier is a white carrier of your own kind of cell.
+      if (enemy === this.opening?.carrier) paintedCarrier(ctx, enemy, this.time, scale, this.blank(this.cells.design('player')));
+      else if (enemy.kind === 'carrier') paintedCarrier(ctx, enemy, this.time, scale, this.cells.mutant(enemy.antidote ? ANTIDOTE_SEED : enemy.mutation?.seed ?? enemy.id));
       else if (enemy.kind === 'boss') boss = enemy; // drawn last, in front of everything
       else if (enemy.minion || enemy.shardGroup > 0) this.drawSpecial(ctx, enemy, scale);
       else if (enemy.kind === 'toxic') {
@@ -626,7 +625,7 @@ export class OriginStage implements PlayableStage {
     this.drawGraceRing(ctx, scale);
     if (boss) this.drawSpecial(ctx, boss, scale);
     ctx.restore();
-    if (this.opening && this.opening.haze > 0.005) this.drawHaze(ctx, width, height, this.opening.haze);
+    if (this.opening && this.opening.fog > 0.005) this.drawFog(ctx, width, height, this.opening);
 
     if (this.ending) {
       const m = this.sim.main;
@@ -1045,69 +1044,92 @@ export class OriginStage implements PlayableStage {
     }
   }
 
-  /** Steps of the opening: sounds as the haze lifts, the soft pulse that invites a hold, the blue arriving. */
+  /** The opening's moments: sounds and paint as you see further, the new duplicate, the blue arriving, the map opening. */
   private updateOpening(dt: number, events: SimEvent[], scale: number): void {
     const o = this.opening;
     if (!o) return;
     o.update(dt, events, { x: this.camX, y: this.camY, halfW: this.width / 2 / this.view, halfH: this.height / 2 / this.view });
-    if (o.step !== this.openingStep) {
-      const first = this.openingStep === '';
-      this.openingStep = o.step;
-      if (!first && o.step === 'done') {
-        // The look-alike absorbed: your cells take on their colour, the haze clears and the map opens.
-        const m = this.sim.main;
-        this.flash = 0.6;
-        this.splash(m.x, m.y, 26, 300, 3, this.cells.design('player').skin);
-        this.addRing(m.x, m.y, 1.6, 20 * scale, 420 * scale, 0.7, 3 * scale, '200,240,255');
-        for (const [i, f] of [392, 494, 587, 784].entries()) this.audio.playTone({ freq: f, duration: 2.4, gain: 0.07, delay: i * 0.09 });
-      } else if (!first && o.step !== 'first') {
-        // A step done: a soft rising pair of notes as the haze lifts.
-        this.audio.playTone({ freq: 330, endFreq: 392, duration: 0.6, gain: 0.05 });
-        this.audio.playTone({ freq: 494, duration: 0.8, gain: 0.04, delay: 0.15 });
+    const m = this.sim.main;
+    for (const cue of o.cues) {
+      if (cue === 'step') {
+        // You see a little further: a soft rising pair of notes.
+        this.audio.playTone({ freq: 330, endFreq: 392, duration: 0.6, gain: 0.04 });
+        this.audio.playTone({ freq: 494, duration: 0.8, gain: 0.03, delay: 0.15 });
+      } else if (cue === 'pop') {
+        // The new duplicate pops out of you: a swell, a ring and a bright plop.
+        this.kick += 0.05;
+        this.addRing(m.x, m.y, 0.9, m.radius * 0.8, m.radius * 5, 0.8, 2.5 * scale, '220,255,245');
+        this.splash(m.x, m.y, 10, 160, 2.4, this.cellDesign(m).skin);
+        this.audio.playTone({ freq: 392, endFreq: 784, duration: 0.25, gain: 0.09, type: 'triangle' });
+        this.audio.playTone({ freq: 988, duration: 0.4, gain: 0.05, delay: 0.12 });
+      } else if (cue === 'blue') {
+        // The carrier is done: your cells take on their colour.
+        this.flash = 0.45;
+        this.splash(m.x, m.y, 22, 280, 3, this.cells.design('player').skin);
+        this.addRing(m.x, m.y, 1.4, 20 * scale, 300 * scale, 0.6, 3 * scale, '170,210,255');
+        for (const [i, f] of [392, 494, 587].entries()) this.audio.playTone({ freq: f, duration: 1.8, gain: 0.06, delay: i * 0.08 });
+      } else if (cue === 'open') {
+        // The fog clears and the map opens.
+        for (const [i, f] of [523, 659, 784, 1047].entries()) this.audio.playTone({ freq: f, duration: 2.6, gain: 0.05, delay: 0.3 + i * 0.1 });
+      } else if (cue === 'pulse') {
+        // The hold invitation: a soft heartbeat as the cells pulse together.
+        this.audio.playTone({ freq: 196, endFreq: 262, duration: 0.35, gain: 0.05, type: 'triangle' });
       }
     }
-    // The hold invitation: a soft heartbeat as the two cells pulse together.
-    if (o.step === 'hold' && o.cue > 0.95 && this.lastCue <= 0.95) this.audio.playTone({ freq: 196, endFreq: 262, duration: 0.35, gain: 0.05, type: 'triangle' });
-    this.lastCue = o.cue;
-    if (o.step === 'done' && o.white <= 0 && o.haze < 0.005) this.opening = null;
+    o.cues = [];
+    if (!o.running && o.white <= 0 && o.fog <= 0) this.opening = null;
   }
 
   /**
-   * The haze: the picture out of focus, like a microscope not yet focused (a cheap blur: the frame is
-   * shrunk twice and stretched back), with a pale milky veil. Drawn in device pixels.
+   * Fog of war: dark everywhere except round your cells; places you have been stay partly clear. Kept
+   * in screen space (the camera does not move during the opening) at a quarter size, stretched over
+   * the screen.
    */
-  private drawHaze(ctx: CanvasRenderingContext2D, w: number, h: number, haze: number): void {
-    const src = ctx.canvas;
-    const small = (this.hazeSmall ??= document.createElement('canvas'));
-    const tiny = (this.hazeTiny ??= document.createElement('canvas'));
-    const sw = Math.max(1, Math.round(src.width / 6));
-    const sh = Math.max(1, Math.round(src.height / 6));
-    if (small.width !== sw || small.height !== sh) {
-      small.width = sw;
-      small.height = sh;
-      tiny.width = Math.max(1, Math.round(sw / 4));
-      tiny.height = Math.max(1, Math.round(sh / 4));
+  private drawFog(ctx: CanvasRenderingContext2D, w: number, h: number, o: Opening): void {
+    const q = 0.25;
+    const fw = Math.max(1, Math.round(w * q));
+    const fh = Math.max(1, Math.round(h * q));
+    const fog = (this.fogCanvas ??= document.createElement('canvas'));
+    const seen = (this.seenCanvas ??= document.createElement('canvas'));
+    if (fog.width !== fw || fog.height !== fh) {
+      fog.width = seen.width = fw;
+      fog.height = seen.height = fh;
     }
-    const sc = small.getContext('2d');
-    const tc = tiny.getContext('2d');
-    if (!sc || !tc) return;
-    sc.imageSmoothingEnabled = tc.imageSmoothingEnabled = true;
-    sc.drawImage(src, 0, 0, sw, sh);
-    tc.drawImage(small, 0, 0, tiny.width, tiny.height);
+    const fc = fog.getContext('2d');
+    const sc = seen.getContext('2d');
+    if (!fc || !sc) return;
+    const sight = o.sight * Math.min(w, h) * 0.5 * q;
+    const hole = (c: CanvasRenderingContext2D, x: number, y: number, r: number, a: number): void => {
+      const g = c.createRadialGradient(x, y, r * 0.35, x, y, r);
+      g.addColorStop(0, `rgba(0,0,0,${a})`);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = g;
+      c.fillRect(x - r, y - r, r * 2, r * 2);
+    };
+    const lights: { x: number; y: number; r: number }[] = [];
+    for (const cell of this.sim.cells) {
+      if (cell.state === 'dying') continue;
+      const x = (w / 2 + (cell.x - this.camX) * this.view) * q;
+      const y = (h / 2 + (cell.y - this.camY) * this.view) * q;
+      lights.push({ x, y, r: cell.isMain ? sight : sight * OPENING.dupSight });
+    }
+    // Where you have been stays partly clear.
+    for (const l of lights) hole(sc, l.x, l.y, l.r, 0.08);
+    fc.globalCompositeOperation = 'source-over';
+    fc.clearRect(0, 0, fw, fh);
+    fc.fillStyle = 'rgb(4, 7, 16)';
+    fc.fillRect(0, 0, fw, fh);
+    fc.globalCompositeOperation = 'destination-out';
+    fc.globalAlpha = OPENING.explored;
+    fc.drawImage(seen, 0, 0);
+    fc.globalAlpha = 1;
+    for (const l of lights) hole(fc, l.x, l.y, l.r, 1);
+    fc.globalCompositeOperation = 'source-over';
     ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.imageSmoothingEnabled = true;
-    // Two layers of blur: a soft one first, the very soft one on top as the haze thickens.
-    ctx.globalAlpha = Math.min(1, haze * 1.4);
-    ctx.drawImage(small, 0, 0, src.width, src.height);
-    ctx.globalAlpha = haze * 0.85;
-    ctx.drawImage(tiny, 0, 0, src.width, src.height);
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = `rgba(196, 214, 226, ${0.32 * haze})`;
-    ctx.fillRect(0, 0, src.width, src.height);
+    ctx.globalAlpha = Math.min(1, o.fog * 0.96);
+    ctx.drawImage(fog, 0, 0, w, h);
     ctx.restore();
-    void w;
-    void h;
   }
 
   private addRing(x: number, y: number, duration: number, from: number, to: number, alpha: number, width: number, rgb: string): void {
@@ -1161,9 +1183,7 @@ export class OriginStage implements PlayableStage {
         this.kick = 0;
         this.speedZoom = 1;
         this.fishLib = null;
-        this.opening = new Opening(this.sim);
-        this.camX = this.opening.anchor.x;
-        this.camY = this.opening.anchor.y;
+        this.opening = null; // R restarts the game itself; the opening only plays on a fresh start
         break;
       }
       case 'g':

@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 1.4** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 1.5** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -32,7 +32,7 @@ This is the plan for the next round of ORIGIN work. Each milestone is a separate
 
 **Decided**
 - **Hold left click to reorganize.** A short click **gathers the group**: wandering duplicates return to the main cell.
-- **Hunters ignore groups of fewer than 3 duplicates** (the main cell does not count).
+- **Hunters only hunt you while you have duplicates** (owner, 2026-12-03; was "fewer than 3").
 - **Idle foraging:** when the player is still, duplicates seek out food that is close by, then return.
 
 **Proposal**
@@ -40,27 +40,32 @@ This is the plan for the next round of ORIGIN work. Each milestone is a separate
 - Gathering has a short cooldown, so it can't be spammed to escape every threat.
 - *(As built, proposals)* the hold charge also shows on the electrons (they tighten and spin faster). Holding before the group is ready draws it in only a little (35%) and relaxes on release. A press gathers at once, so holding also gathers. The cooldown is 4 s and only starts when the click called someone back; it also frees duplicates lured by a trap. Boss minions still hunt small groups. Idle foraging starts after 0.6 s nearly still and reaches 320 units, one duplicate per bit of food, nutrients only (not prey).
 
-## 2. The opening: the haze (ORIGIN 0.3)
+## 2. The opening (ORIGIN 0.3)
 
-**Status:** built on branch `origin-0.3-opening` (log entry 56), with the proposals below. Not built: making the opening skippable only after a first playthrough. For now it plays on every fresh start and **N** skips it. Waiting for the owner's playtest.
+**Status:** built on branch `origin-0.3-opening` (log entries 56 and 57); revised once after the owner's first look. Waiting for the owner's playtest.
 
-**Decided:** a short, staged opening that teaches the game, each step lifting the haze.
-1. The screen is heavy haze. The player is a **blank white cell** and can only move within the screen (no camera movement).
-2. **One food** appears. Eating it lifts the haze a little.
-3. **One prey** appears. Absorbing it produces **the first duplicate**. The haze lifts.
-4. A **world cue** (no text) invites the player to **hold left click**. They reorganize and grow a little. The haze lifts. There is no text anywhere in the opening.
-5. **One enemy** appears, and the player kills it. The haze lifts.
-6. **A carrier that looks like the player's cell** appears. Absorbing it turns the cell and duplicates into **the usual blue style**. The haze clears, the map opens, and the full game starts.
-- Toxic fog and toxic cells are not introduced in the opening yet (maybe later).
+**Decided (owner, revised 2026-12-03):** a short, staged opening that teaches the game, with no text anywhere, in a **fog of war** (not a haze).
+1. You are a **blank white cell**; the camera does not move. **One food** appears out in the fog.
+2. **One prey** appears. Absorbing it produces **the first duplicate**.
+3. **A hunter** appears (before any reorganization) and **eats your duplicate**. With no duplicates left it **stops hunting you**; this is now a rule of the whole game.
+4. **You kill (eat) the hunter.** After a short, noticeable delay **a new duplicate pops out** of you.
+5. **A real carrier** appears, white like your cell. **Your duplicate attaches and strips its armour.** When it dies, **your cells turn blue**.
+6. **Hold to reorganize.** The fog clears, the map opens and the full game starts.
+- It plays only on a fresh start; **R restarts the normal game without it**.
+- Toxic fog and toxic cells are not in the opening (maybe later).
 
-**Proposal**
-- The haze is a soft, out-of-focus microscope blur, and each step pulls it into focus. This pairs with the depth-of-field work in milestone 6, but a simple 2D version works now.
-- The hold cue: the main cell and duplicate pulse in sync and lean toward each other, and while the button is held they visibly draw together, so the player discovers holding by trying. If the player clicks but doesn't hold, the cells start drawing in and relax when released, hinting that holding longer finishes the move.
-- The enemy in step 5 is weaker than normal and cannot hurt the group badly, so the opening can't be failed.
-- The opening is skippable after the first playthrough (for testing and returning players).
+**Choice made in building (owner may move it):** the reorganize comes last, after the carrier. Your duplicate is needed for the carrier, and a reorganize would fuse it away. Coming last also teaches that reorganizing fixes the carrier's gene into your cell.
+
+**Proposal (as built)**
+- Fog of war: you see a circle round your cell (a smaller one round each duplicate), a little wider with each step. Places you have been stay partly clear. Each new thing appears out in the fog, so you go looking for it.
+- The hold cue: the cells pulse together with a soft heartbeat note.
+- The hunter is slowed and kept just outside your cell while it goes for the duplicate. During the carrier step the carrier cannot wear your duplicate down, and its armour lasts about 4 s.
+- Sounds: rising notes at each step, a bright plop when the duplicate pops, a chord when you go blue, another when the map opens.
+- **N** skips it.
 
 **Open**
-- Should the full game also stage its systems in after the opening (for example, toxic cells and traps arriving a few minutes in)? This was suggested earlier and not yet decided.
+- Should the full game also stage its systems in after the opening (for example, toxic cells and traps arriving a few minutes in)?
+- Should it skip itself for returning players?
 
 ## 3. Zones and currents (ORIGIN 0.4)
 
@@ -183,6 +188,8 @@ Then: microscope glass, depth of field by layer, subtle ink plumes, and looks fo
 - Fossil echoes of lost cells drifting in the background; faint fish shadows late in the stage, foreshadowing HUNT.
 
 ## Changelog
+
+- **1.5** (2026-12-03): opening revised by the owner: fog of war; a hunter eats the first duplicate, then you eat it and a new duplicate pops out; a real carrier, stripped by your duplicate, turns you blue; the reorganize comes last; R no longer replays it. Hunters only hunt you while you have duplicates (was fewer than 3).
 
 - **1.4** (2026-12-03): milestone 2 (the opening) built; the 0.2 hold no longer charges before the group is ready.
 - **1.3** (2026-12-03): owner playtest of 0.2: a click only acts when duplicates are wandering; holding pulls the whole group in (about 1 s in all) with a rising sound; the gooey meld is added to milestone 6.

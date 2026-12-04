@@ -117,7 +117,7 @@ export interface OriginConfig {
   holdDrawIn: number;
   /** Seconds before another gather click works (only spent when it called someone back). */
   gatherCooldown: number;
-  /** Hunters ignore the group while it has fewer duplicates than this (the main cell does not count). Owner-decided: 3. */
+  /** Hunters ignore the group while it has fewer duplicates than this (the main cell does not count). Owner-decided: 1 (2026-12-03; was 3), so hunters only hunt you while you have duplicates. */
   hunterIgnoreBelow: number;
   /** The main cell counts as still below this speed (screen units/s), after this many seconds. */
   idleSpeed: number;
@@ -429,7 +429,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   holdTease: 0, // (was 0.25: a half-drawn group that cannot fuse looked like a glitch; owner 2026-12-03)
   holdDrawIn: 0.92,
   gatherCooldown: 4,
-  hunterIgnoreBelow: 3,
+  hunterIgnoreBelow: 1, // hunters only hunt you while you have duplicates (owner 2026-12-03; was 3)
   idleSpeed: 40,
   idleDelay: 0.6,
   idleForageRange: 320,
@@ -571,29 +571,38 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
 };
 
 /**
- * The opening, "the haze" (ORIGIN roadmap milestone 2). The steps are owner-decided; every number here
- * is a proposal. Distances are screen units, times seconds.
+ * The opening (ORIGIN roadmap milestone 2, revised by the owner 2026-12-03: fog of war, a hunter that
+ * takes your first duplicate, a real carrier). The steps are owner-decided; every number here is a
+ * proposal. Distances are fractions of the shorter half-screen unless noted, times seconds.
  */
 export const OPENING = {
-  /** Haze at the start of each step: food, prey, first duplicate, hold, enemy, the white look-alike; then 0. */
-  haze: [1, 0.82, 0.66, 0.5, 0.34, 0.18],
-  /** How fast the haze eases to its new level, per second. */
-  hazeRate: 1.2,
-  /** How far from the player each new thing appears, as a fraction of the shorter half-screen. */
-  appearAt: 0.55,
-  /** Things are kept this far inside the screen edge (fraction of the half-screen), so nothing is lost while the camera is still. */
-  keepInside: 0.85,
-  /** Sizes relative to the player's cell: the food (nutrient size), the prey, the weak enemy, the white look-alike. */
+  /** Fog of war: how far you see round your cell at the start, how much further with each step, and round a duplicate (fraction of your sight). */
+  sight: 0.3,
+  sightGrow: 0.05,
+  dupSight: 0.45,
+  /** How much fog lifts from places you have already been (1 = all of it). */
+  explored: 0.55,
+  /** Seconds the fog takes to fade once the opening is over, and the white cells to take their colour. */
+  fogFade: 1.8,
+  colourIn: 1.6,
+  /** How far from your cell each new thing appears (out in the fog), and how far inside the screen edge things are kept. */
+  appearAt: 0.62,
+  keepInside: 0.88,
+  /** Sizes relative to your cell: the food (nutrient size), prey, hunter, carrier. */
   foodSize: 1.6,
   preySize: 0.55,
-  enemySize: 0.6,
-  kinSize: 0.7,
-  /** Prey and the look-alike move slowly here (their normal speed times this). */
-  slow: 0.35,
+  hunterSize: 0.82,
+  carrierSize: 1.5,
+  /** Your duplicate's size while the hunter is out (so the hunter can eat it, and you can eat the hunter). */
+  dupSize: 0.85,
+  /** Prey and hunter speed here (their normal speed times this). */
+  slow: 0.6,
+  /** After you eat the hunter, this long before the new duplicate pops out. */
+  popDelay: 1.1,
+  /** Seconds one duplicate takes to strip the carrier's armour. */
+  carrierSeconds: 4,
   /** Seconds between the synced pulses that invite the hold. */
   cuePeriod: 1.1,
-  /** Seconds the white style takes to turn into the usual colours, and the haze to clear. */
-  colourIn: 1.6,
-  /** A step waits this long after the last one before its thing appears. */
+  /** A step waits this long after the last before its thing appears. */
   pause: 0.8,
 };

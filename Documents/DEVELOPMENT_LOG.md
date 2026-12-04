@@ -1307,3 +1307,32 @@ The saved camera and handling settings already matched the code defaults. The ex
 
 **Not tested:** whether it teaches without text (it needs a fresh player); the feel of the haze (it may be too light at the start, since the background still reads); how readable the small start cell and food are under it; the sounds. **Not built:** "skippable only after the first playthrough" (N skips any time for now). Toxic fog and toxic cells are left out, as decided.
 **Open (roadmap):** should the full game also bring its systems in gradually after the opening? Not decided yet.
+
+### 57. ORIGIN 0.3: the opening redone after the owner's first look (2026-12-03)
+
+**Owner feedback:**
+- A fog of war, not a haze.
+- The enemy comes before the reorganization: a hunter that kills your duplicate, then stops hunting. Hunters should only hunt you while you have duplicates, in the whole game too.
+- You then kill it, and after a noticeable delay a new duplicate pops up.
+- Then a real carrier (not an enemy): your duplicate attaches and strips its armour, then you go blue.
+- R should not replay the opening.
+
+**Implemented (steps owner-decided; numbers in `OPENING` and cues proposals)**
+- **Game rule:** `hunterIgnoreBelow` 1 (was 3). Hunters only hunt you while you have duplicates; boss minions still do.
+- **Steps:** food → prey (first duplicate) → hunter eats it → you eat the hunter → after 1.1 s a new duplicate pops out (ring, splash, bright plop) → a real white carrier (your duplicate strips its armour in about 4 s) → you turn blue (flash, chord) → hold to reorganize → the fog clears and the map opens.
+- **Order (my choice, flagged in the roadmap):** the reorganize comes last. A reorganize would fuse away the duplicate the carrier step needs, and coming last it also fixes the carrier's gene.
+- **Opening-only aids:**
+  - The hunter is slowed and kept just outside your cell, so it takes the duplicate before you can eat it.
+  - The duplicate is shrunk a little so the hunter can eat it.
+  - The carrier cannot wear your duplicate down.
+- **Fog of war** (quarter-size canvas, in screen space while the camera is still): dark everywhere except a soft circle round your cell and a smaller one round each duplicate. The circle widens a little with each step. Places you have been stay partly clear (55%). Things appear out in the fog. It fades over 1.8 s at the end.
+- **R** restarts the normal game without the opening. A fresh start (page load, key 1) plays it. **N** skips it.
+- The haze code is gone.
+
+**Tested**
+- `npm test`: 264 pass.
+- `opening.test.mjs` rewritten, 8 tests: every step in order for 5 seeds; the hunter eats the duplicate, stops, and can be eaten; the duplicate pops after the delay; a real carrier is stripped and the cells turn from white; calm world and widening sight; things appear beyond sight; skip.
+- `controls.test.mjs`: the hunter tests now cover 0 and 1 duplicates.
+- Headless Chrome: a scripted mouse played the whole opening, with no page errors (screenshots).
+
+**Not tested:** whether it teaches without text; how the fog feels (it may be too dark, or the sight too small); whether losing the first duplicate reads as "hunters hunt duplicates"; the sounds; balance of the new hunter rule in the full game (very safe until your first division).

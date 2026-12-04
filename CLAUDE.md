@@ -95,7 +95,7 @@ src/stages/hunt/PaintedOcean.ts  the painted ocean (sky, water, reflections, mou
 src/stages/hunt/HuntSeabed.ts   rules for eels in dens and seabed creatures (no DOM)
 src/stages/painter/FishDesigner.ts  ?stage=painter: reroll/lock species seeds, view individuals, worn paint
 src/stages/painter/CellDesigner.ts  ?stage=cells: reroll/lock ORIGIN's cell, prey, hunter, food and background seeds
-src/stages/origin/Opening.ts    ORIGIN opening "the haze" (pure step controller; the stage draws the haze)
+src/stages/origin/Opening.ts    ORIGIN opening (pure step controller; the stage draws the fog of war)
 src/stages/origin/CellSeeds.ts  ORIGIN's locked cell seeds (DEFAULT_CELL_SEEDS), browser overrides, CellLibrary; mutant(seed), mutantIndividual, toxic() designs for mutations
 src/stages/origin/Mutations.ts  procedural mutations (seed -> random bonuses/debuff), descriptions for the Y panel
 src/stages/hunt/PaintedFish.ts  HUNT's locked seeds (DEFAULT_SEEDS), browser overrides, texture cache
@@ -108,7 +108,7 @@ src/stages/BootStage.ts         UNUSED Phase 0 placeholder; safe to delete
 src/ui/TuningPanel.ts           developer slider panel (saved in localStorage), "Weight now" bar, Copy values, loadSavedParams()
 tests/handling.test.mjs         15 tests
 tests/origin.test.mjs           ORIGIN rules (incl. balance and mutations)
-tests/opening.test.mjs          ORIGIN opening: steps in order, calm world, haze, first duplicate, hold, skip
+tests/opening.test.mjs          ORIGIN opening: steps in order, calm world, fog, hunter, new duplicate, carrier, skip
 tests/controls.test.mjs         ORIGIN controls: hold to reorganize, gather, hunters ignore small groups, idle foraging
 tests/fish.test.mjs             ORIGIN ending (cell-to-fish) timing and shape
 tests/hunt.test.mjs             HUNT rules
@@ -149,8 +149,8 @@ Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts`. The dev
 **Mechanics as built (numbers are proposals unless confirmed above)**
 - Eating/dividing: cells absorb nutrients and smaller enemies (`eatRatio` 1.15); a full cell divides; followers sit in a formation behind the main cell.
 - Hunger (duplicates only): rates by level `[0, 1/56, 1/40, 1/32, 1/28]`; wandering starts at 0.4 hunger; reattach within 110 units after 2.5 s of wandering.
-- **Controls (roadmap milestone 1, entry 53; owner-decided, numbers proposals):** **hold** left click to reorganize: after 0.15 s the whole group is pulled in to the main cell over 0.6 s with rising notes, then fuses in 0.35 s (about 1.1 s in all, owner 2026-12-03; a click never stirs the group, and holding does nothing until the group is ready); a short **click** gathers wandering duplicates (4 s cooldown); **hunters ignore groups of fewer than 3 duplicates** (`hunterIgnoreBelow`; minions do not); when the main cell is still, duplicates fetch nearby food and come back.
-- **Opening, "the haze" (roadmap milestone 2, entry 56; steps owner-decided, numbers in `OPENING` proposals):** `Opening.ts` runs food → prey (first duplicate) → hold → weak enemy → a white look-alike cell, which turns your cells blue and opens the map. The camera is still and `sim.calm` stops all spawning until then; the haze (a cheap blur and veil) lifts each step. It plays on every fresh start or R; **N** skips it.
+- **Controls (roadmap milestone 1, entry 53; owner-decided, numbers proposals):** **hold** left click to reorganize: after 0.15 s the whole group is pulled in to the main cell over 0.6 s with rising notes, then fuses in 0.35 s (about 1.1 s in all, owner 2026-12-03; a click never stirs the group, and holding does nothing until the group is ready); a short **click** gathers wandering duplicates (4 s cooldown); **hunters only hunt you while you have duplicates** (`hunterIgnoreBelow` 1, owner 2026-12-03; minions do not); when the main cell is still, duplicates fetch nearby food and come back.
+- **Opening (roadmap milestone 2, entries 56–57; steps owner-decided, numbers in `OPENING` proposals):** `Opening.ts` runs in a fog of war: food → prey (first duplicate) → a hunter eats it → you eat the hunter → a new duplicate pops out → a white carrier your duplicate strips (you turn blue) → hold to reorganize (fog clears, map opens). The camera is still and `sim.calm` stops all spawning until then. It plays on a fresh start only (not on R); **N** skips it.
 - Reorganize: possible once duplicates have eaten `25 + 15·level` (the meter); a hold fuses the group (0.9 s); level +1, size grows (cap `sizeLevelCap` 6), more complex cell visuals (0–4).
 - Hunters chase within 420 units; reaching the main cell halves the meter (`hurtLoss` 0.5, 3 s grace); they eat duplicates and divide after 2 meals.
 - Ending (2F): the final cell bursts into small cells that flow into HUNT's painted fish while the camera pulls far out; click continues into HUNT.
