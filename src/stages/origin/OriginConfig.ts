@@ -358,6 +358,16 @@ export interface OriginConfig {
    * minions' speed x bossMinionSpeed. The numbers are proposals.
    */
   bossTypeSize: Record<BossType, number>;
+  /**
+   * The boss fight as a stage (owner 2026-12-04): beat the boss within bossTimeLimit s (per type) or
+   * you lose: your unbanked progress (the meter, and the group if bossFailLoseGroup) and one level (the
+   * world grows back by the last growth step). The boss then leaves and comes back once you have banked
+   * bossReturnPoints more. While the fight is on, no ordinary enemies or mutation things spawn
+   * (food still does). The numbers and the calm world are proposals.
+   */
+  bossTimeLimit: Record<BossType, number>;
+  bossFailLoseGroup: boolean;
+  bossReturnPoints: number;
   bossTypeSpeed: Record<BossType, number>;
   bossTypeMinionSpeed: Record<BossType, number>;
   /** Toxic boss: drops a toxic cloud every toxicCloudEvery s (radius toxicCloudSize x its radius, lasting toxicCloudLife s); a duplicate inside is infected at toxicCloudInfect a second. Its minions infect what they touch, and so does the boss (instead of killing). */
@@ -715,6 +725,9 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   minionHarm: 0.3,
   bossTypes: ['toxic', 'shielded', 'shadow'],
   bossTypeSize: { toxic: 1.3, shielded: 1, shadow: 0.8 },
+  bossTimeLimit: { toxic: 150, shielded: 120, shadow: 120 },
+  bossFailLoseGroup: true,
+  bossReturnPoints: 2000,
   bossTypeSpeed: { toxic: 0.4, shielded: 1, shadow: 1 },
   bossTypeMinionSpeed: { toxic: 0.4, shielded: 1, shadow: 1 },
   toxicCloudEvery: 0.8,

@@ -135,6 +135,8 @@ const MIN_ZOOM = 0.25;
 const ZOOM_RATE = 0.8; // per second, how quickly the zoom eases toward its target
 /** Mass growth: how quickly the camera pulls back out after you grow (per second; about 12 s to settle). Proposal. */
 const GROW_ZOOM_RATE = 0.15;
+/** The boss clock's heartbeat starts this many seconds before time runs out (ORIGIN 0.9, proposal). */
+const BOSS_BEAT_FROM = 20;
 /** Mass growth: the background drifts past more slowly the bigger you have grown, per reorganize, down to a floor (owner plan, numbers proposals). */
 const PARALLAX_PER_LEVEL = 0.88;
 const PARALLAX_FLOOR = 0.35;
@@ -220,6 +222,9 @@ export class OriginStage implements PlayableStage {
   private plumes: Plume[] = [];
   /** ORIGIN 0.9: the screen darkens as the boss arrives (arrival 1 -> 0), and stays a little darker while it lives. */
   private gloom = 0;
+  /** The boss clock's heartbeat (ORIGIN 0.9): time to the next beat, and the last beat's pulse (1 -> 0). */
+  private beatIn = 0;
+  private beat = 0;
   private arrival = 0;
   /** ORIGIN 0.8: music layers from the group size, smoothed so they do not flicker. */
   private readonly musicGate = new LayerGate(0);
@@ -496,6 +501,7 @@ export class OriginStage implements PlayableStage {
     this.arrival = Math.max(0, this.arrival - dt / 4);
     const living = this.sim.boss && !this.sim.boss.dying ? BOSS_GLOOM : 0;
     this.gloom += (living + BOSS_ARRIVAL_GLOOM * Math.sin(Math.PI * Math.min(1, this.arrival * 1.2)) - this.gloom) * (1 - Math.exp(-dt * 3));
+    this.stepBossClock(dt);
     this.flash = Math.max(0, this.flash - dt * 1.6);
     this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2.2);
     // The camera always drifts gently toward the main cell, and pulls harder the nearer the cell
@@ -1098,6 +1104,41 @@ export class OriginStage implements PlayableStage {
     this.drawShield(ctx);
   }
 
+  /**
+   * The boss clock has no HUD (the world is the HUD): the dark at the screen's edge closes in as time
+   * runs out, and in the last BOSS_BEAT_FROM s a heartbeat thumps, faster toward the end.
+   */
+  private stepBossClock(dt: number): void {
+    this.beat = Math.max(0, this.beat - dt * 2.5);
+    const left = this.sim.bossClock;
+    if (!this.sim.bossFight || left > BOSS_BEAT_FROM) {
+      this.beatIn = 0;
+      return;
+    }
+    this.beatIn -= dt;
+    if (this.beatIn > 0) return;
+    this.beatIn = 0.45 + 0.65 * (left / BOSS_BEAT_FROM);
+    this.beat = 1;
+    this.audio.playTone({ freq: 62, endFreq: 40, duration: 0.18, gain: 0.16 });
+    this.audio.playTone({ freq: 58, endFreq: 38, duration: 0.16, gain: 0.11, delay: 0.17 });
+  }
+
+  private drawBossClock(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+    const s = this.sim;
+    if (!s.bossFight || s.bossLimit <= 0) return;
+    const used = 1 - s.bossClock / s.bossLimit;
+    const R = Math.hypot(width, height) / 2;
+    // At the start only the far corners darken; at the end the dark reaches well in.
+    const inner = R * (0.95 - 0.7 * used - 0.06 * this.beat);
+    const g = ctx.createRadialGradient(width / 2, height / 2, Math.max(0, inner), width / 2, height / 2, R);
+    const a = Math.min(0.97, 0.5 + 0.45 * used + 0.12 * this.beat);
+    g.addColorStop(0, 'rgba(3, 1, 4, 0)');
+    g.addColorStop(0.55, `rgba(3, 1, 4, ${a * 0.7})`);
+    g.addColorStop(1, `rgba(3, 1, 4, ${a})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, width, height);
+  }
+
   /** Everything in screen space, on top: the ending, markers, flashes, text and panels. */
   private drawScreen(ctx: CanvasRenderingContext2D, width: number, height: number): void {
     const scale = this.uiScale;
@@ -1108,6 +1149,7 @@ export class OriginStage implements PlayableStage {
       ctx.fillStyle = `rgba(2, 3, 10, ${this.gloom})`;
       ctx.fillRect(0, 0, width, height);
     }
+    if (!this.ending) this.drawBossClock(ctx, width, height);
     if (this.ending) {
       const m = this.sim.main;
       const sx = width / 2 + (m.x - this.camX) * this.view;
@@ -1456,6 +1498,15 @@ export class OriginStage implements PlayableStage {
       case 'stomp': {
         this.shake = Math.max(this.shake, 0.15 + 0.6 * event.near);
         a.playTone({ freq: 55, endFreq: 35, duration: 0.35, gain: 0.08 + 0.2 * event.near });
+        break;
+      }
+      case 'bossFailed': {
+        // Out of time: the group dissolves, you shrink back a level, the boss sinks into the dark.
+        this.hurtFlash = 1;
+        this.shake = 1;
+        this.arrival = 0.6;
+        this.addRing(event.x, event.y, 1.2, 600 * scale, 40 * scale, 0.8, 5 * scale, '120,90,140');
+        for (const [i, f] of [392, 330, 262, 196].entries()) a.playTone({ freq: f, duration: 0.9, gain: 0.08, delay: i * 0.16, type: 'triangle' });
         break;
       }
       case 'bossDefeated': {

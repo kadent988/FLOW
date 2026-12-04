@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 4.1** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 4.2** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -231,7 +231,8 @@ Then: microscope glass, depth of field by layer, subtle ink plumes, and looks fo
 - **Shielded boss:** a glowing shield ring; touching it kills, and it stops the boss from budding while up. The shield drops for a few seconds after its minions swarm out in a big wave (these wave buds do not shrink it), so the fight is: thin the swarm, then strike while the shield is down. The ring flickers just before it drops.
 - **Shadow boss:** the level goes dark around you while it lives (you see only a small circle round your group, like the opening's fog). It does not circle in plain sight: it waits out of view, drops lures (fake food) near your duplicates, and darts in to snatch a duplicate that strays from the group, then backs off. Built details: a lure is not a trap (no infection); a duplicate that reaches it is left out there, wandering. The shadow boss can only take duplicates that have left the group (the group itself is safe from its touch). Each lunge buds a minion, so it shrinks like the others.
 - **Decided (owner 2026-12-04):** sizes by type: toxic the biggest, shielded in the middle, shadow slightly smaller. The toxic boss and its minions are really slow. (Built: 1.3x, 1x, 0.8x the boss size; toxic and its minions at 0.4x speed; numbers proposals.)
-- **Owner idea, being discussed (2026-12-04):** the boss event becomes almost a boss stage: you must kill the boss within a time limit or you lose. What losing means is open (the project rule is "no resets"; ORIGIN can lose unbanked progress).
+- **Decided (owner 2026-12-04):** the boss event is almost a boss stage: kill the boss within a time limit or you lose. **Losing = your unbanked progress and one level** (owner).
+- **Built (log entry 92; details proposals):** a time limit per type (toxic 150 s, others 120 s); no ordinary enemies, carriers, toxic cells or traps spawn during the fight (food does). The clock is shown in the world, not a HUD: the dark at the screen's edge closes in, and a heartbeat thumps in the last 20 s. Out of time: the meter empties, the group dissolves (counted as unbanked progress), you drop a level and the world grows back by your last growth step (you are smaller again); banked points stay. The boss withdraws and comes back after 2000 more banked points (a new random type).
 - All three: the screen darkens as it arrives; it always sees you; which one comes is random each run.
 - **Open:** names.
 
@@ -298,6 +299,7 @@ Redo the sizing of everything around **mass**. **Built together with the liquid 
 - **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.
 - **2.4** (2026-12-03): infected mutations fuse into the DNA like healthy ones (one slot each); names Bloom and Symbiote proposed; DNA and hybrids built (log entry 66).
 - **2.5** (2026-12-03): milestone 5 (reorganize payoff, kill motes) built.
+- **4.2** (2026-12-04): boss stage with a time limit; losing costs unbanked progress and a level (owner); details proposed and built.
 - **4.1** (2026-12-04): boss sizes and toxic slowness (owner, log entry 91); the boss-stage idea with a time limit recorded as under discussion.
 - **4.0** (2026-12-04): 0.9 first version built (log entry 90): the three boss types, arrival darkening, lab buttons; shadow and toxic details adjusted so every type can be beaten.
 - **3.9** (2026-12-04): all three bosses are defeated the same way (owner); behaviour details proposed.

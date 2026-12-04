@@ -235,3 +235,69 @@ test('the toxic boss and its minions are really slow (owner)', () => {
   s.skipToBoss('shielded');
   assert.ok(t.config.bossMinionSpeed * t.config.bossTypeMinionSpeed.toxic < s.config.bossMinionSpeed * 0.5);
 });
+
+test('boss stage: the fight has a clock; while it runs no ordinary enemies or mutation things spawn', () => {
+  const s = makeSim({ enemyStartLevel: 0, hunterStartLevel: 0, zonesOn: false });
+  s.enemies.length = 0;
+  s.skipToBoss('shielded');
+  assert.equal(s.bossClock, s.config.bossTimeLimit.shielded);
+  assert.equal(s.bossFight, true);
+  run(s, 3);
+  assert.ok(s.bossClock < s.bossLimit - 2.9);
+  assert.equal(s.enemies.filter((e) => e.kind === 'prey' || (e.kind === 'hunter' && !e.minion)).length, 0, 'no ordinary enemies');
+  assert.equal(s.config.bossTimeLimit.toxic > s.config.bossTimeLimit.shielded, true, 'the slow, big toxic boss gets longer');
+});
+
+test('boss stage: out of time you lose the meter, the group and a level, shrink back, and the boss leaves for a while', () => {
+  const s = makeSim({ bossTimeLimit: { toxic: 2, shielded: 2, shadow: 2 } });
+  // Two reorganizes, so there is a growth step to undo.
+  for (let k = 0; k < 2; k++) {
+    for (let i = 0; i < 6; i++) s.spawnExtra(480 + i * 6, 520);
+    s.extraEaten = s.reorganizeNeed;
+    s.step(1 / 60, MAIN);
+    assert.equal(s.requestFuse(), true);
+    run(s, 2);
+  }
+  assert.equal(s.level, 2);
+  for (let i = 0; i < 5; i++) s.spawnExtra(480 + i * 6, 520);
+  s.extraEaten = 7;
+  s.skipToBoss('toxic');
+  const banked = s.banked;
+  const food = s.spawnEnemy('prey', s.main.x + 300, s.main.y, 20);
+  food.vx = food.vy = 0;
+  const events = [];
+  for (let i = 0; i < 60 * 3; i++) {
+    s.step(1 / 60, { ...MAIN, x: s.main.x, y: s.main.y });
+    events.push(...s.drainEvents());
+  }
+  const failed = events.find((e) => e.type === 'bossFailed');
+  assert.ok(failed, 'failed');
+  assert.equal(s.level, 1);
+  assert.equal(s.extraEaten, 0);
+  assert.equal(s.duplicateCount, 0, 'the group is lost');
+  assert.equal(s.banked, banked, 'banked points stay');
+  const grow = events.findLast((e) => e.type === 'rescale');
+  assert.ok(grow && grow.f > 1, 'the world grows back: you are smaller');
+  assert.equal(s.boss, null);
+  assert.equal(s.bossFight, false);
+  assert.equal(s.enemies.filter((e) => e.minion && !e.dying).length, 0, 'minions withdraw');
+  assert.equal(s.bossDueAt, banked + s.config.bossReturnPoints);
+  // It comes back once enough more is banked.
+  s.banked = s.bossDueAt;
+  s.config.enemyStartLevel = 0;
+  run(s, 0.1);
+  assert.ok(s.boss && !s.boss.dying, 'back again');
+});
+
+test('boss stage: beating it in time ends the fight and the clock', () => {
+  const s = makeSim();
+  s.skipToBoss('toxic');
+  const b = s.boss;
+  b.home = b.units = s.main.radius * 0.3;
+  b.radius = b.units * s.scale;
+  b.x = s.main.x; b.y = s.main.y;
+  run(s, 0.2);
+  assert.equal(b.dying, true);
+  assert.equal(s.bossFight, false);
+  assert.equal(s.bossClock, 0);
+});

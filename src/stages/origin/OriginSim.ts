@@ -261,6 +261,8 @@ export type SimEvent =
   | { type: 'minion'; x: number; y: number }
   | { type: 'stomp'; x: number; y: number; near: number }
   | { type: 'bossDefeated'; x: number; y: number }
+  /** The boss fight's time ran out: you lost the meter, the group and a level; the boss withdraws. */
+  | { type: 'bossFailed'; x: number; y: number; level: number }
   | { type: 'shieldDown'; x: number; y: number }
   | { type: 'shieldUp'; x: number; y: number }
   | { type: 'bossDart'; x: number; y: number }
@@ -375,6 +377,13 @@ export class OriginSim {
   /** The boss, once it has appeared (it appears only once a run). */
   boss: Enemy | null = null;
   bossSpawned = false;
+  /** Seconds left to beat the boss (0 when no fight is on), and the fight's full length. */
+  bossClock = 0;
+  bossLimit = 0;
+  /** Banked points at which the (next) boss comes. */
+  bossDueAt = 0;
+  /** Each reorganize's world shrink factor, so a lost level can grow the world back by the last one. */
+  private growthSteps: number[] = [];
   private bossBase = 0;
   private budCooldown = 0;
   private hadMinions = false;
@@ -522,6 +531,10 @@ export class OriginSim {
     this.symbioteTime = 0;
     this.boss = null;
     this.bossSpawned = false;
+    this.bossClock = 0;
+    this.bossLimit = 0;
+    this.bossDueAt = this.config.bossPoints;
+    this.growthSteps = [];
     this.bossType = null;
     this.shieldUp = false;
     this.shieldTimer = 0;
@@ -1305,7 +1318,7 @@ export class OriginSim {
       let hunters = near.filter((e) => e.kind === 'hunter').length;
       const total = target.prey + target.hunters;
       this.enemyTimer = Math.max(0, this.enemyTimer - dt);
-      if (this.enemyTimer <= 0 && (prey < target.prey || hunters < target.hunters)) {
+      if (!this.bossFight && this.enemyTimer <= 0 && (prey < target.prey || hunters < target.hunters)) {
         // The emptier the area, the faster it refills: several groups at once when it is nearly empty
         // (for example after a long trip at top speed).
         const fullness = (prey + hunters + 1) / (total + 1);
@@ -1318,7 +1331,7 @@ export class OriginSim {
         }
         this.enemyTimer = c.enemySpawnInterval * Math.min(1, Math.max(0.1, fullness * fullness));
       }
-      this.spawnMutationThings(dt, near);
+      if (!this.bossFight) this.spawnMutationThings(dt, near);
       this.updateBoss(dt);
     }
 
@@ -1858,7 +1871,7 @@ export class OriginSim {
 
   /** Spawn the boss now (also the test key), banking up to bossPoints if needed. */
   skipToBoss(type?: BossType): void {
-    this.banked = Math.max(this.banked, this.config.bossPoints);
+    this.banked = Math.max(this.banked, this.bossDueAt || this.config.bossPoints);
     if (!this.bossSpawned) this.spawnBoss(type);
   }
 
@@ -1870,6 +1883,45 @@ export class OriginSim {
     this.boss = null;
     this.bossSpawned = false;
     this.skipToBoss(type);
+  }
+
+  /** The boss fight is on: the boss is alive and its clock is running. */
+  get bossFight(): boolean {
+    return !!this.boss && !this.boss.dying && this.bossClock > 0;
+  }
+
+  /**
+   * Out of time (owner: you lose): the meter empties, the group dissolves (bossFailLoseGroup), you drop
+   * a level and the world grows back by your last growth step (you are smaller again). The boss and its
+   * minions withdraw into the dark; it comes back after bossReturnPoints more banked points.
+   */
+  private failBoss(b: Enemy): void {
+    const c = this.config;
+    const m = this.main;
+    b.dying = true;
+    b.deathTime = 0;
+    this.bossClock = 0;
+    this.shieldUp = false;
+    this.dartTarget = null;
+    this.traps = this.traps.filter((t) => !t.bait);
+    this.toxicClouds.length = 0;
+    for (const e of this.enemies) {
+      if (!e.minion || e.dying) continue;
+      e.dying = true;
+      e.deathTime = 0;
+    }
+    this.extraEaten = 0;
+    if (c.bossFailLoseGroup) for (const cell of this.cells) if (!cell.isMain && cell.state !== 'dying') this.kill(cell, 'wither');
+    this.level = Math.max(0, this.level - 1);
+    const f = this.growthSteps.pop();
+    if (f !== undefined && f > 0 && f < 1) {
+      this.rescaleWorld(1 / f, m.x, m.y);
+      this.events.push({ type: 'rescale', x: m.x, y: m.y, f: 1 / f });
+    }
+    this.bossSpawned = false;
+    this.boss = null;
+    this.bossDueAt = this.banked + c.bossReturnPoints;
+    this.events.push({ type: 'bossFailed', x: b.x, y: b.y, level: this.level });
   }
 
   /** This run's boss type's value from a per-type table (1 with no boss type yet). */
@@ -1895,6 +1947,7 @@ export class OriginSim {
     b.hp = b.maxHp = this.config.bossHp;
     this.boss = b;
     this.bossSpawned = true;
+    this.bossLimit = this.bossClock = c.bossTimeLimit[this.bossType] ?? 120;
     this.events.push({ type: 'bossSpawn', x: b.x, y: b.y });
   }
 
@@ -1962,13 +2015,19 @@ export class OriginSim {
 
   private updateBoss(dt: number): void {
     const c = this.config;
-    if (!this.bossSpawned && this.banked >= c.bossPoints) this.spawnBoss();
+    if (!this.bossSpawned && this.banked >= (this.bossDueAt || c.bossPoints)) this.spawnBoss();
     this.stepToxicClouds(dt);
     const b = this.boss;
     // The shadow boss darkens the level while it lives (eased in and out).
     const dark = b && !b.dying && this.bossType === 'shadow' ? 1 : 0;
     this.darkness += (dark - this.darkness) * (1 - Math.exp(-dt / 1.2));
     if (!b || b.dying) return;
+    // The fight is a stage with a time limit (owner): run out of time and you lose.
+    this.bossClock = Math.max(0, this.bossClock - dt);
+    if (this.bossClock <= 0) {
+      this.failBoss(b);
+      return;
+    }
     this.stepBossType(b, dt);
     this.budCooldown = Math.max(0, this.budCooldown - dt);
     // Owner: it duplicates whenever you have killed all its duplicates.
@@ -1983,6 +2042,7 @@ export class OriginSim {
     const m = this.main;
     if (!this.shieldUp && m.radius >= b.radius * this.eatRatioFor(m) && Math.hypot(m.x - b.x, m.y - b.y) <= m.radius) {
       b.dying = true;
+      this.bossClock = 0;
       this.shieldUp = false;
       this.dartTarget = null;
       this.traps = this.traps.filter((t) => !t.bait);
@@ -3343,6 +3403,7 @@ export class OriginSim {
       const f = Math.min(1, now / Math.sqrt(Math.max(1e-9, mass)));
       if (f < 0.999) {
         this.rescaleWorld(f, mainCell.x, mainCell.y);
+        this.growthSteps.push(f);
         this.events.push({ type: 'rescale', x: mainCell.x, y: mainCell.y, f });
       }
       mainCell.radius = now;

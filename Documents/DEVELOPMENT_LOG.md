@@ -2283,3 +2283,38 @@ The lag did not reproduce, so nothing was changed for it. Open: ask the owner wh
 - the toxic boss's top speed is under half the shielded boss's. The minion test only checks the config numbers; the code path is a single multiply.
 
 **Not tested:** feel. A bigger toxic boss needs more buds before it can be absorbed, so it is also the longest fight.
+
+### 92. ORIGIN 0.9: the boss fight as a stage with a time limit (2026-12-04)
+
+**Owner:**
+- Boss events should almost put you into a boss stage: kill the boss within a time limit or you lose.
+- Asked what losing means, the owner chose: **lose your unbanked progress and a level**.
+
+**Built** (numbers and the details below are proposals):
+- **Clock:** `bossTimeLimit`, 150 s for the toxic boss (biggest and slowest), 120 s for the others. It starts when the boss appears; beating it stops it (`sim.bossClock`, `sim.bossFight`).
+- **A stage, not just an enemy:** while the fight is on, no ordinary prey, hunters, carriers, toxic cells or traps spawn (food still does). Those already around stay.
+- **No HUD:** the dark at the screen's edge closes in as time runs out. A heartbeat (two low thumps) starts 20 s before the end and speeds up. The first version was too faint on the dark background and was strengthened after a screenshot.
+- **Out of time** (`failBoss`, event `bossFailed`):
+  - the meter empties and the whole group dissolves. **My reading:** "unbanked progress" includes the group, since the group is what the next reorganize would bank. `bossFailLoseGroup` switches that off.
+  - you drop one level, and the world grows back by your last growth step, so you are visibly smaller again. Each reorganize's growth is now remembered for this.
+  - banked points stay;
+  - the boss and its minions sink away (a collapsing ring and falling notes);
+  - it comes back once you bank 2000 more points (`bossReturnPoints`), as a new random type.
+
+**Tested:**
+- `npm test`: 354 pass. New tests:
+  - the clock runs and nothing ordinary spawns during the fight;
+  - running out costs the meter, the group and a level, grows the world back, keeps banked points, removes the boss and minions, and the boss returns at the new point total;
+  - beating it in time ends the clock.
+- Headless lab screenshots: the edge dark early and near the end, and the state after failing. No page errors.
+
+**Not tested:**
+- whether the time limits are fair (no bot can fight the bosses yet), the feel, and the heartbeat sound;
+- how harsh losing the whole group feels;
+- how the camera handles shrinking back (it uses the same rescale path as growing, with the factor inverted).
+
+**Open:**
+- the time limits per type;
+- whether losing should keep the group;
+- the boss names;
+- what ends ORIGIN.
