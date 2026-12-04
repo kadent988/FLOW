@@ -2708,3 +2708,18 @@ The owner asked for housekeeping first, then a quiet per-run log so playtests gi
 **Not tested:**
 - How the zoom feels at full speed, and the pop sound by ear.
 - The microscope plays on every fresh ORIGIN start, including Play from the title. Owner to confirm.
+
+### 109. The microscope intro, redone (2026-12-04, branch `origin-mutation-looks`)
+
+Owner asked: "really up this intro, it should go super quick as if its zooming in and in on more and more smaller layers of atoms and cells... eventually it zooms into one cell and goes completely black for like 2 seconds. and then pop!"
+
+**Implemented** (`src/stages/origin/Microscope.ts`, rewritten; looks and timings are proposals):
+- One continuous zoom through seven painted layers, each hidden inside a small part of the one before: the slide (pond cells and diatoms through the eyepiece) → one cell (membrane, mitochondria, vesicles, reticulum folds, nucleus with pores) → its nucleus (chromatin threads, a bright DNA coil) → a DNA double helix with coloured rungs → an atom (electron orbits, nucleon cluster) → the atom's nucleus (big shaded nucleons) → one dark cell with a teal rim that the zoom flies into.
+- Each layer fades in inside its container as it grows on screen; layers whose container already covers the screen are skipped (cheap at any depth).
+- Timing: 4.6 s zoom that starts gently and rushes (speed streaks grow with it, the eyepiece rim falls away early), then black: the screen is inside the dark cell from about 3.7 s, plus `black` 1.2 s after the zoom, so about 2 s of black, then the existing pop (white ring, two tones) and the opening. A click still hurries it to just before the pop.
+
+**Tested:**
+- `npm test` 408 pass (the two microscope tests still hold with the new timing).
+- Headless Chrome: frames at 0.3–4.5 s showing every layer (slide, cell, nucleus, DNA, atom, atom's nucleus, the dark cell, black). No page errors.
+
+**Not tested:** how the rush feels at full frame rate, whether 4.6 s is the right speed, the length of the black, and the pop by ear. Owner to playtest.
