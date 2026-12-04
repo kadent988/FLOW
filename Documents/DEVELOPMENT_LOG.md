@@ -2113,4 +2113,4 @@ The lag did not reproduce, so nothing was changed for it. Open: ask the owner wh
 - 505 fps headless (uncapped) with the optics on.
 - Desktop exe rebuilt.
 
-**Not tested:** how it looks on the owner's screen; whether the corners are now too dark at the edges where hunters come from (the danger glow at the screen edge is drawn under the vignette).
+**Not tested:** how it looks on the owner's screen; whether the corners are now too dark. The glass is drawn under the danger glow at the screen edge and the hurt flash, so the warnings for threats coming in are not dimmed.

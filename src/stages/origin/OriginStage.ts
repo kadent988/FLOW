@@ -1115,8 +1115,9 @@ export class OriginStage implements PlayableStage {
       ctx.stroke();
     }
 
-    this.drawDangerAhead(ctx, width, height);
+    // The glass goes under the warnings, so the eyepiece never dims the glow for threats coming in.
     if (opticsOn() && !this.ending) ctx.drawImage(this.glass(width, height), 0, 0, width, height);
+    this.drawDangerAhead(ctx, width, height);
 
     if (this.hurtFlash > 0) {
       // The red edge is painted once, small (it is a soft gradient), and stretched over the screen.
