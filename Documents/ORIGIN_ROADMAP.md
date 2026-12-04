@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 3.7** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 3.8** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -219,10 +219,12 @@ Then: microscope glass, depth of field by layer, subtle ink plumes, and looks fo
 
 **Decided (owner 2026-12-04):** the boss's arrival is marked by the **screen darkening** (chosen over the currents shifting as the mood-setter). It **always sees you** (owner 2026-12-04: no hiding by keeping still; the stillness idea is dropped). Each run gets **one of three boss types that behave differently** (owner 2026-12-04: presets, not traits that specific DNA builds counter).
 
-**Proposal (Claude, for the owner):** the three types:
-- **Stalker** (today's boss): circles at the screen edge trailing your movement, buds minions when it eats.
-- **Charger:** hangs back, then lunges at you in bursts with a visible wind-up; tired after each lunge, a window to strike its minions.
-- **Brood mother:** slow and huge, keeps its distance and releases waves of small fast minions that swarm your group.
+**Decided (owner 2026-12-04): the three boss types** (replacing Claude's Stalker/Charger/Brood mother proposal):
+- **Toxic boss:** toxic; infection is its weapon.
+- **Shielded boss:** has a shield and lots of minions.
+- **Shadow boss:** makes the level dark and attacks sneakily: it lures, and tries to separate your duplicates from you.
+
+**Open:** how each is defeated (today: it shrinks each time it buds and is absorbed once small enough); details of each type's behaviour; names.
 
 **Ideas to discuss (proposals):** the screen darkens and the currents shift when it arrives; it hunts by sensing movement, so stillness hides you; each run's boss has a random trait that different DNA builds counter.
 
@@ -287,6 +289,7 @@ Redo the sizing of everything around **mass**. **Built together with the liquid 
 - **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.
 - **2.4** (2026-12-03): infected mutations fuse into the DNA like healthy ones (one slot each); names Bloom and Symbiote proposed; DNA and hybrids built (log entry 66).
 - **2.5** (2026-12-03): milestone 5 (reorganize payoff, kill motes) built.
+- **3.8** (2026-12-04): the three boss types decided by the owner: toxic, shielded with many minions, shadow (dark level, lures, separates duplicates).
 - **3.7** (2026-12-04): boss event: one of three boss types per run, behaving differently (owner); three types proposed.
 - **3.6** (2026-12-04): boss event: it always sees you; hiding by stillness dropped (owner).
 - **3.5** (2026-12-04): boss event: the screen darkens when it arrives (owner). Discussion continues one question at a time.
