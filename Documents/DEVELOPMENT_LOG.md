@@ -2409,3 +2409,17 @@ The lag did not reproduce, so nothing was changed for it. Open: ask the owner wh
 - feel;
 - whether the Umbra's cycle lengths read well;
 - whether the Umbra ever gets a lunge in against a careful player. If no duplicate strays, it never lunges and so never shrinks; only killing its wave minions (which buds it) makes progress. Owner playtest.
+
+### 95. ORIGIN 0.9: the boss's gift is your own duplicates (2026-12-04)
+
+**Owner:**
+- If nobody strays, the Umbra should not lunge at the group (kept as built).
+- The 5 duplicates a boss brings should be 5 of yours, not random ones.
+
+**Built:** the main cell's birth rule is now one function (`bornOfMain`), used both by divisions and by the gift. Each of the 5 gift duplicates is born as the main cell births: from your DNA or an active hybrid, at the usual `mutantChance`; otherwise plain. With no DNA they are all plain. The random-mutation gift is gone.
+
+**Tested:** `npm test`: 360 pass. The gift test now checks both cases: with a DNA entry and `mutantChance` 1, all 5 carry it; with no DNA, all 5 are plain.
+
+**Not tested:** feel.
+
+**Still open:** whether a careful player can beat the Umbra in time without it ever lunging (only killing its wave minions shrinks it then).

@@ -2008,13 +2008,30 @@ export class OriginSim {
     this.boss = b;
     this.bossSpawned = true;
     this.bossLimit = this.bossClock = c.bossTimeLimit[this.bossType] ?? 120;
-    // Owner: it brings you bossGift duplicates with random healthy mutations.
+    // Owner: it brings you bossGift of your own duplicates (born as the main cell births them, from your DNA).
     for (let i = 0; i < c.bossGift && this.cells.length < c.maxCells; i++) {
       const a = (i / Math.max(1, c.bossGift)) * Math.PI * 2;
       const d = this.spawnExtra(m.x + Math.cos(a) * m.radius * 3, m.y + Math.sin(a) * m.radius * 3);
-      this.setMutation(d, this.mutationFor(Math.floor(this.rng() * 2 ** 31), false));
+      this.bornOfMain(d);
     }
     this.events.push({ type: 'bossSpawn', x: b.x, y: b.y });
+  }
+
+  /**
+   * A duplicate the main cell births: what its DNA holds, or one of its active per-duplicate hybrids
+   * (equal odds, proposal), mutantChance of the time; otherwise plain. A toxic entry is born infected
+   * (owner 2026-12-03), except under the Purifier (born plain).
+   */
+  private bornOfMain(daughter: Cell): void {
+    if (this.unlocked.length === 0 || this.rng() >= this.config.mutantChance) return;
+    const hyb = this.hybrids.filter((h) => CELL_HYBRIDS.includes(h));
+    const i = Math.floor(this.rng() * (this.unlocked.length + hyb.length));
+    if (i >= this.unlocked.length) this.giveHybrid(daughter, hyb[i - this.unlocked.length] as HybridKind);
+    else {
+      const m = this.unlocked[i] as Mutation;
+      if (!m.toxic) this.mutate(daughter, m);
+      else if (!this.hasHybrid('purifier')) this.setMutation(daughter, m);
+    }
   }
 
   /** Half the screen's diagonal, in world pixels at the camera's zoom. */
@@ -3306,18 +3323,7 @@ export class OriginSim {
         this.setMutation(extra, cell.mutation);
       }
     }
-    else if (cell.isMain && this.unlocked.length > 0 && this.rng() < this.config.mutantChance) {
-      // The main cell births what its DNA holds, or one of its active per-duplicate hybrids (equal odds, proposal).
-      // A toxic entry is born infected (owner 2026-12-03), except under the Purifier (born plain).
-      const hyb = this.hybrids.filter((h) => CELL_HYBRIDS.includes(h));
-      const i = Math.floor(this.rng() * (this.unlocked.length + hyb.length));
-      if (i >= this.unlocked.length) this.giveHybrid(daughter, hyb[i - this.unlocked.length] as HybridKind);
-      else {
-        const m = this.unlocked[i] as Mutation;
-        if (!m.toxic) this.mutate(daughter, m);
-        else if (!this.hasHybrid('purifier')) this.setMutation(daughter, m);
-      }
-    }
+    else if (cell.isMain) this.bornOfMain(daughter);
     if (!cell.isMain && cell.hybrid) daughter.hybrid = cell.hybrid; // a hybrid's line passes it on
     this.events.push({ type: 'divide', x: cell.x, y: cell.y });
   }

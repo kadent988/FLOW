@@ -370,8 +370,8 @@ export interface OriginConfig {
   bossFailLoseGroup: boolean;
   /**
    * When the boss comes (owner 2026-12-04): after bossAfter s of play or once the DNA is full (dnaMax),
-   * whichever is first; after a loss, the same again from then. It brings bossGift duplicates with
-   * random healthy mutations.
+   * whichever is first; after a loss, the same again from then. It brings bossGift of your own
+   * duplicates (born from your DNA, as the main cell births them).
    */
   bossAfter: number;
   bossGift: number;

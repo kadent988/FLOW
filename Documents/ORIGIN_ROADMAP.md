@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 4.4** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 4.5** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -245,6 +245,8 @@ Then: microscope glass, depth of field by layer, subtle ink plumes, and looks fo
     - The Mire's clock starts only once it has found you.
     - The Umbra repeats a cycle: a small wave, lures to draw some of your duplicates out, then a sneak lunge.
     - Losing removes toxic infections too.
+    - The 5 duplicates the boss brings are **your own** (born from your DNA, like the main cell's births), not random mutations (owner correction).
+    - If nobody strays, the Umbra does **not** lunge at the group (owner).
   - **Names** (owner asked Claude): **the Mire** (toxic), **the Bulwark** (brute, shielded), **the Umbra** (shadow).
 - All three: the screen darkens as it arrives; it always sees you; which one comes is random each run.
 - **Open:** names.
@@ -312,6 +314,7 @@ Redo the sizing of everything around **mass**. **Built together with the liquid 
 - **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.
 - **2.4** (2026-12-03): infected mutations fuse into the DNA like healthy ones (one slot each); names Bloom and Symbiote proposed; DNA and hybrids built (log entry 66).
 - **2.5** (2026-12-03): milestone 5 (reorganize payoff, kill motes) built.
+- **4.5** (2026-12-04): the boss's 5 duplicates are your own; the Umbra never lunges at the group (owner, log entry 95).
 - **4.4** (2026-12-04): boss round 3 (owner, log entry 94): the Mire's arena has no wall (outside is all toxic), its clock waits until it finds you; the Umbra's wave, lure and lunge cycle; losing cures infections too.
 - **4.3** (2026-12-04): boss round 2 (owner, log entry 93): 30 minutes or full DNA, 5 gift duplicates, only food during the fight, toxic arena, shadow and brute inescapable, losing costs mutations and size; names.
 - **4.2** (2026-12-04): boss stage with a time limit; losing costs unbanked progress and a level (owner); details proposed and built.
