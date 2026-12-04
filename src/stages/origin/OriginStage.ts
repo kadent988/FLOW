@@ -92,6 +92,8 @@ interface Plume {
   age: number;
   life: number;
 }
+/** The scope's field of view, as a share of half the screen diagonal (1 = touching the corners). */
+const SCOPE_RADIUS = 0.84;
 /** Plume numbers (proposals): how often a toxic cell leaks, how long a plume lasts, how strong it is at most. */
 const PLUME_EVERY = 0.45;
 const PLUME_LIFE = 3.2;
@@ -643,12 +645,12 @@ export class OriginStage implements PlayableStage {
     }
     ctx.restore();
   }
-
   /**
-   * Looking through a microscope (owner: a slight glass effect, kept subtle): the round edge of the
-   * eyepiece darkens the corners a little, a faint soft reflection lies across the glass, and a few
-   * out-of-focus specks of dust sit on it (they stay put on screen). Painted small and stretched; all
-   * soft, so nothing in it looks pixelated. Numbers are proposals.
+   * Looking through a microscope (owner 2026-12-04: it should look like a scope; no dust or lines). A
+   * round field of view: clear inside, darkening slightly toward the lens edge, then a quick, soft
+   * falloff into near black outside the circle. The circle is a little narrower than the screen's
+   * diagonal, so the corners are dark and the sides are just clipped. Painted small and stretched (all
+   * soft gradients). Numbers are proposals.
    */
   private glass(width: number, height: number): HTMLCanvasElement {
     const w = Math.max(16, Math.round(width / 3));
@@ -663,47 +665,18 @@ export class OriginStage implements PlayableStage {
     if (!g2) return c;
     const cx = w / 2;
     const cy = h / 2;
-    const diag = Math.hypot(w, h) / 2;
-    // The eyepiece: clear in the middle, a gentle deep-blue falloff toward the corners.
-    const v = g2.createRadialGradient(cx, cy, Math.min(w, h) * 0.32, cx, cy, diag);
-    // Owner 2026-12-04: much stronger, almost a vignette: the field of view reads as a round eyepiece.
-    v.addColorStop(0, 'rgba(3, 6, 16, 0)');
-    v.addColorStop(0.35, 'rgba(3, 6, 16, 0.16)');
-    v.addColorStop(0.7, 'rgba(3, 6, 16, 0.48)');
-    v.addColorStop(1, 'rgba(3, 6, 16, 0.78)');
+    const R = (Math.hypot(w, h) / 2) * SCOPE_RADIUS;
+    const v = g2.createRadialGradient(cx, cy, 0, cx, cy, R * 1.04);
+    v.addColorStop(0, 'rgba(2, 4, 10, 0)');
+    v.addColorStop(0.6, 'rgba(2, 4, 10, 0)');
+    // The lens edge: a gentle darkening inside the circle...
+    v.addColorStop(0.86, 'rgba(2, 4, 10, 0.22)');
+    v.addColorStop(0.92, 'rgba(2, 4, 10, 0.45)');
+    // ...then the tube of the scope.
+    v.addColorStop(0.97, 'rgba(2, 4, 10, 0.9)');
+    v.addColorStop(1, 'rgba(2, 4, 10, 0.96)');
     g2.fillStyle = v;
     g2.fillRect(0, 0, w, h);
-    // A faint curved reflection across the upper left of the glass.
-    g2.save();
-    g2.translate(w * 0.3, h * 0.22);
-    g2.rotate(-0.5);
-    g2.scale(1, 0.32);
-    const s = g2.createRadialGradient(0, 0, 0, 0, 0, Math.min(w, h) * 0.45);
-    s.addColorStop(0, 'rgba(225, 240, 255, 0.035)');
-    s.addColorStop(1, 'rgba(225, 240, 255, 0)');
-    g2.fillStyle = s;
-    g2.beginPath();
-    g2.arc(0, 0, Math.min(w, h) * 0.45, 0, Math.PI * 2);
-    g2.fill();
-    g2.restore();
-    // Dust on the glass, out of focus: a few soft rings and blots, very faint.
-    let seed = 913;
-    const rnd = (): number => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
-    for (let i = 0; i < 9; i++) {
-      const x = rnd() * w;
-      const y = rnd() * h;
-      const r = Math.min(w, h) * (0.012 + 0.03 * rnd());
-      const ring = rnd() < 0.5;
-      const d = g2.createRadialGradient(x, y, ring ? r * 0.55 : 0, x, y, r);
-      const a = 0.025 + 0.03 * rnd();
-      d.addColorStop(0, ring ? 'rgba(200, 220, 235, 0)' : `rgba(200, 220, 235, ${a})`);
-      if (ring) d.addColorStop(0.75, `rgba(200, 220, 235, ${a})`);
-      d.addColorStop(1, 'rgba(200, 220, 235, 0)');
-      g2.fillStyle = d;
-      g2.beginPath();
-      g2.arc(x, y, r, 0, Math.PI * 2);
-      g2.fill();
-    }
     return c;
   }
 

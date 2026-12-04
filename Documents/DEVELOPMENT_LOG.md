@@ -2114,3 +2114,24 @@ The lag did not reproduce, so nothing was changed for it. Open: ask the owner wh
 - Desktop exe rebuilt.
 
 **Not tested:** how it looks on the owner's screen; whether the corners are now too dark. The glass is drawn under the danger glow at the screen edge and the hurt flash, so the warnings for threats coming in are not dimmed.
+
+### 87. ORIGIN 0.7: the optics as a scope (2026-12-04)
+
+**Owner:**
+- Still very subtle; it should almost look like a scope.
+- The random circles and lines in the effect (dust and reflection) are not wanted.
+
+**Changes (numbers proposals; O switches it off):**
+- The dust specks and the reflection are removed.
+- The vignette is replaced by a **scope field of view**:
+  - a round circle, `SCOPE_RADIUS` 0.84 of half the screen diagonal, so the corners are dark and the sides just clipped;
+  - clear inside, darkening gently near the lens edge (0.22 to 0.45), then a quick soft falloff into near black (0.9 to 0.96) outside.
+- The danger glow and hurt flash are still drawn above it. The darker background veil and the contact shadows from entry 86 stay.
+
+**Tested:**
+- `npm test` passes.
+- Headless screenshot: a clear round scope view; cells and food sharp inside; no page errors.
+
+**Not tested:** on the owner's screen. Corner danger: things in the dark corners are hard to see, but nothing spawns on screen and the danger glow warns about threats coming in.
+
+**0.7 status:** every item decided for 0.7 is built. Next is milestone 7 (0.8, music by group size), on its own branch `origin-0.8-music`.
