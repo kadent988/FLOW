@@ -184,12 +184,24 @@ test('sim: a hunter eating a duplicate is a hunter loss; the boss body is a boss
   assert.deepEqual(causes(t.drainEvents()), ['boss']);
 });
 
-test('sim: prey big enough to eat a duplicate is logged as prey', () => {
+test('sim: prey never eat a duplicate, however big (owner, entry 104)', () => {
   const s = makeSim();
   const d = s.spawnExtra(500, 560);
   const p = s.spawnEnemy('prey', d.x, d.y, 40);
   p.radius = d.radius * 3;
   s['enemyContacts'](p, [d], 1 / 60);
+  assert.deepEqual(causes(s.drainEvents()), []);
+  assert.equal(d.state === 'dying', false);
+});
+
+test('sim: a duplicate that withers on a big prey it surrounds is logged as prey', () => {
+  const s = makeSim();
+  const d = s.spawnExtra(500, 560);
+  const p = s.spawnEnemy('prey', d.x, d.y, 40);
+  p.radius = d.radius * 3;
+  p.hp = p.maxHp = 1e9;
+  s.engaged = p;
+  for (let i = 0; i < 60 * 30; i++) s['enemyContacts'](p, [d], 1 / 60);
   assert.deepEqual(causes(s.drainEvents()), ['prey']);
 });
 

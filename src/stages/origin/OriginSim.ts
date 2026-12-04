@@ -776,7 +776,8 @@ export class OriginSim {
     this.idleTime = Math.hypot(main.vx, main.vy) < c.idleSpeed * this.scale ? this.idleTime + dt : 0;
     this.planFetching(followers);
 
-    const hungerRate = c.hungerRates[Math.min(this.level, c.hungerRates.length - 1)] ?? 0;
+    const hungerRate = (c.hungerRates[Math.min(this.level, c.hungerRates.length - 1)] ?? 0) * this.zoneMul(this.main.x, this.main.y, c.zoneHunger);
+    this.toxicWater(followers, dt);
     const infected = followers.filter((x) => isToxic(x.mutation)).length;
     this.toxicScale = c.toxicScaleBase + (followers.length > 0 ? infected / followers.length : 0) * c.toxicScaleShare;
     this.updateTethers(followers);
@@ -1471,7 +1472,7 @@ export class OriginSim {
     }
     const [lo, hi] = kind === 'prey' ? c.preySize : c.hunterSize;
     // Biased toward the small end, so there are many small cells and a few big ones.
-    const units = base * (lo + (hi - lo) * Math.pow(this.rng(), 1.6));
+    const units = base * (lo + (hi - lo) * Math.pow(this.rng(), 1.6)) * (kind === 'hunter' ? this.zoneMul(cx, cy, c.zoneHunterSize) : 1);
     let n = 1;
     if (this.rng() < c.clumpChance) n = 2 + Math.floor(this.rng() * Math.max(1, c.clumpMax - 1));
     if (kind === 'hunter') n = Math.min(n, 3);
@@ -1522,6 +1523,13 @@ export class OriginSim {
         const a = Math.atan2(e.y - best.y, e.x - best.x);
         wantX = Math.cos(a) * c.preyFleeSpeed * sc;
         wantY = Math.sin(a) * c.preyFleeSpeed * sc;
+      }
+      if (e === this.engaged && e.attackers > 0) {
+        // Surrounded: it can barely move.
+        wantX *= c.bigPreyHeld;
+        wantY *= c.bigPreyHeld;
+        e.vx *= c.bigPreyHeld;
+        e.vy *= c.bigPreyHeld;
       }
     } else if (e.kind === 'carrier') {
       // Carriers drift slowly and never hunt.
@@ -1615,6 +1623,10 @@ export class OriginSim {
       this.carrierContacts(e, players, dt);
       return;
     }
+    if (e.kind === 'prey' && e === this.engaged) {
+      this.bigPreyContacts(e, players, dt);
+      return;
+    }
     if (e.kind === 'toxic') {
       this.toxicContacts(e, players);
       return;
@@ -1674,7 +1686,7 @@ export class OriginSim {
         e.backoff = Math.max(e.backoff, c.frenzyBiteEvery + 0.2); // reeling until the next bite: it cannot eat the biter
         e.pulse = 1;
         this.events.push({ type: 'thorns', x: p.x, y: p.y });
-      } else if (e.radius >= p.radius * c.eatRatio && d <= e.radius && !this.ignoredBy(e) && !(e.backoff > 0 && !p.isMain && this.effects(p).frenzy > 0)) {
+      } else if (e.kind !== 'prey' && e.radius >= p.radius * c.eatRatio && d <= e.radius && !this.ignoredBy(e) && !(e.backoff > 0 && !p.isMain && this.effects(p).frenzy > 0)) {
         if (p.isMain) {
           if (this.mainGrace > 0) continue;
           this.mainGrace = c.hurtGrace;
@@ -2693,16 +2705,40 @@ export class OriginSim {
     } else if (this.followerCount > 0) {
       let best = c.carrierEngage * this.scale;
       for (const o of this.enemies) {
-        if (o.kind !== 'carrier' || o.dying) continue;
+        if ((o.kind !== 'carrier' && !this.isBigPrey(o)) || o.dying) continue;
         const gap = Math.hypot(m.x - o.x, m.y - o.y) - o.radius;
         if (gap < best) {
           best = gap;
           e = o;
         }
       }
+      if (e && e.kind === 'prey' && e.maxHp <= 0) {
+        const size = e.units / (c.baseRadius * this.stageSize(e.stage));
+        e.hp = e.maxHp = c.bigPreyHpPerSize * size * size;
+      }
       if (e) this.events.push({ type: 'engage', x: e.x, y: e.y });
     }
     this.engaged = e;
+  }
+
+  /** Prey the main cell cannot eat (owner, entry 104): the duplicates surround and wear it down instead. */
+  private isBigPrey(e: Enemy): boolean {
+    return e.kind === 'prey' && e.shardGroup <= 0 && !e.minion && e.radius * this.eatRatioFor(this.main) > this.main.radius;
+  }
+
+  /**
+   * A toxic zone's water (owner, entry 104): it should be almost impossible to go in and stay clean. Each
+   * healthy duplicate catches a toxin at toxicWaterInfect a second times how toxic the water is there.
+   */
+  private toxicWater(followers: Cell[], dt: number): void {
+    const c = this.config;
+    if (c.toxicWaterInfect <= 0 || !c.zonesOn) return;
+    for (const cell of followers) {
+      if (isToxic(cell.mutation) || isDying(cell)) continue;
+      const mix = this.zoneAt(cell.x, cell.y);
+      if (!mix || mix.toxic <= 0.05) continue;
+      if (this.rng() < c.toxicWaterInfect * mix.toxic * dt) this.infect(cell);
+    }
   }
 
   private kill(cell: Cell, type: 'wither' | 'cellEaten', cause: LossCause): void {
@@ -3008,6 +3044,41 @@ export class OriginSim {
   }
 
   /**
+   * Big prey (owner, entry 104): surrounded like a carrier. Duplicates touching it wear it down together
+   * and it wears them down (too few and they wither first); when it dies they eat it.
+   */
+  private bigPreyContacts(e: Enemy, players: Cell[], dt: number): void {
+    const c = this.config;
+    let n = 0;
+    const touching: Cell[] = [];
+    for (const p of players) {
+      if (p.isMain || p.state === 'dying') continue;
+      if (Math.hypot(p.x - e.x, p.y - e.y) > e.radius + p.radius * 0.95) continue;
+      n++;
+      touching.push(p);
+      p.harm += c.carrierHarm * Math.max(0.2, 1 - Math.max(0, this.effects(p).armour)) * dt;
+      if (p.harm >= 1 && this.useExtraLife(p)) p.harm = 0;
+      if (p.harm >= 1) this.kill(p, 'cellEaten', 'prey');
+    }
+    e.attackers = n;
+    if (n === 0) return;
+    e.hp -= n * c.carrierDamage * dt;
+    e.pulse = Math.max(e.pulse, 0.35);
+    if (e.hp > 0) return;
+    e.dying = true;
+    e.deathTime = 0;
+    const value = Math.max(1, Math.round((c.preyValue * e.units) / c.baseRadius));
+    this.extraEaten += value;
+    const alive = touching.filter((p) => p.state !== 'dying');
+    for (const p of alive) {
+      p.pulse = 1;
+      p.hunger = 0;
+      p.growth = Math.min(1, p.growth + (value * this.appetiteMul(p)) / this.divisionCost() / Math.max(1, alive.length));
+    }
+    this.events.push({ type: 'eatEnemy', x: e.x, y: e.y, value });
+  }
+
+  /**
    * Duplicates touching a carrier wear it down, together: the more attack at once, the faster it
    * dies. It wears down each of them in turn. The main cell only pushes it. Killing it wins its
    * healthy gene: the duplicates still on it take the gene at once, and later duplicates may be born with it.
@@ -3259,7 +3330,7 @@ export class OriginSim {
       const p = this.zonedPoint(() => this.ringPoint(), c.zoneCarriers);
       const [lo, hi] = c.carrierSize;
       const car = this.spawnCarrier(p.x, p.y, this.enemyBaseUnits(this.maxStage) * (lo + (hi - lo) * this.rng()), this.maxStage);
-      car.antidote = this.rng() < c.antidoteChance * this.zoneMul(p.x, p.y, c.zoneAntidote);
+      car.antidote = this.rng() < c.antidoteChance * this.zoneMul(p.x, p.y, c.zoneAntidote) && (this.zoneAt(p.x, p.y)?.toxic ?? 0) < 0.5; // never in toxic water
     }
 
     const toxicTarget = Math.floor(Math.min(c.toxicMax, (c.toxicBase + c.toxicPerLevel * since) * area * toxicMul));

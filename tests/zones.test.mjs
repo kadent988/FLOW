@@ -96,14 +96,14 @@ test('currents run in streams: still water in most places, never faster than the
   }
 });
 
-test('owner rules (2026-12-04): light = lots of prey, very few hunters; dark = the most prey and hunters; toxic = little prey, fewer hunters than dark', () => {
+test('owner rules (2026-12-04, entries 100 and 104): light = lots of prey, very few hunters; dark = lots of prey and hunters; toxic = lots of prey and lots of smaller hunters', () => {
   const light = simAt(find('light')).enemyTargets();
   const dark = simAt(find('dark')).enemyTargets();
   const toxic = simAt(find('toxic')).enemyTargets();
   assert.ok(dark.hunters > light.hunters * 8, `hunters light ${light.hunters} vs dark ${dark.hunters}`);
-  assert.ok(toxic.hunters < dark.hunters && toxic.hunters > light.hunters, `hunters toxic ${toxic.hunters} vs dark ${dark.hunters}`);
+  assert.ok(toxic.hunters >= dark.hunters * 0.9, `hunters toxic ${toxic.hunters} vs dark ${dark.hunters}`);
   assert.ok(light.prey > dark.prey * 0.7, `prey light ${light.prey} vs dark ${dark.prey}`);
-  assert.ok(dark.prey >= light.prey && toxic.prey < light.prey * 0.2, `prey ${light.prey}/${dark.prey}/${toxic.prey}`);
+  assert.ok(dark.prey >= light.prey && toxic.prey >= dark.prey, `prey ${light.prey}/${dark.prey}/${toxic.prey}`);
   const off = simAt(find('dark'), { zonesOn: false }).enemyTargets();
   assert.ok(off.hunters > dark.hunters, 'dark zones now hold fewer hunters than the no-zone default');
 });
@@ -241,4 +241,34 @@ test('a strong current pushes duplicates out of formation and sweeps some away, 
   const inFormation = group.filter((c) => c.state === 'follow');
   for (let i = 0; i < 30; i++) h.step(1 / 60, main);
   assert.ok(inFormation.length >= 4 && inFormation.every((c) => c.state === 'follow'));
+});
+
+// Owner 2026-12-04 (entry 104): prey never kill; big prey are surrounded; light zones safe; toxic zones infect.
+test('big prey: the duplicates surround it, wear it down together and eat it; nobody dies when there are enough', () => {
+  const p = find('light');
+  const s = simAt(p, { currentsOn: false, zonesOn: false, hungerRates: [0], enemyStartLevel: 99, hunterStartLevel: 99, nutrientDensity: 0 });
+  for (let i = 0; i < 8; i++) s.spawnExtra(p.x + 30 * Math.cos(i), p.y + 30 * Math.sin(i));
+  const prey = s.spawnEnemy('prey', p.x + 120 * s.scale, p.y, s.main.radius * 2.5);
+  let killed = false;
+  for (let i = 0; i < 60 * 40 && !killed; i++) {
+    s.step(1 / 60, { x: prey.x - 60 * s.scale, y: prey.y, ...STILL });
+    for (const e of s.drainEvents()) if (e.type === 'eatEnemy') killed = true;
+  }
+  assert.ok(killed, 'the big prey was eaten');
+  assert.ok(s.cells.filter((c) => !c.isMain && c.state !== 'dying').length >= 8, 'no duplicate died');
+});
+
+test('light zones stay clean; toxic zones: healthy duplicates soon catch a toxin', () => {
+  const rate = (kind) => {
+    const p = find(kind);
+    const s = simAt(p, { currentsOn: false, enemyStartLevel: 99, hunterStartLevel: 99, carrierBase: 0, carrierMax: 0 });
+    for (let i = 0; i < 10; i++) s.spawnExtra(p.x + 20 * i, p.y);
+    for (let i = 0; i < 60 * 30; i++) s.step(1 / 60, { x: p.x, y: p.y, ...STILL });
+    const dup = s.cells.filter((c) => !c.isMain && c.state !== 'dying');
+    return { toxic: dup.filter((c) => c.mutation?.toxic).length / Math.max(1, dup.length) };
+  };
+  const light = rate('light');
+  const toxic = rate('toxic');
+  assert.equal(light.toxic, 0);
+  assert.ok(toxic.toxic > 0.7, `infected share after 30 s in toxic water: ${toxic.toxic}`);
 });

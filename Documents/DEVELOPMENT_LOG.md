@@ -2585,3 +2585,42 @@ The owner asked for housekeeping first, then a quiet per-run log so playtests gi
 **Tested:** `npm test` 391 pass; rendered in headless Chrome, no errors, peaks 0.27–0.43 (as before). Preview `build/song-previews/mire.wav`.
 
 **Not tested:** whether it sounds industrial enough to the owner.
+
+### 104. Third logged playtest: prey never kill, big prey are surrounded, safe light zones, infectious toxic zones (2026-12-04, branch `origin-runlog`)
+
+**The owner's run** (FLOW.exe `d5c8bbd`, 100 fps): quit after 8:23 at level 5, 11.9x the start size, 0 duplicates; 5 reorganizations; 53 lost (22 hunter, 22 prey, 9 hunger); light 6:57 (39 lost), dark 1:21 (13), toxic 0:04. Owner: "definitely easier", still could not get far.
+
+**Owner decided:**
+- Prey can't kill you, even if they're bigger than you. If a prey is bigger than you, your duplicates surround it the way they surround a carrier.
+- In a light zone it should be very hard for any duplicate to die. The exceptions are a loose predator, or surrounding a prey with too few duplicates so they wither before killing it.
+- Dark zones are fine: they are where you get mutations once the light zone has built up your group.
+- Toxic zones are almost a choice: very easy to grow in (lots of prey, lots of smaller enemies), but almost impossible to enter without catching a toxin.
+- The menu revamp (auto fullscreen, settings, handling cursor) is running in its own session on its own branch.
+
+**Implemented (rules as decided; numbers proposals):**
+- **Prey never eat a duplicate or hurt the main cell.**
+- **Big prey** (prey the main cell can't eat) are engaged like a carrier when the main cell comes near: the duplicates surround it.
+  - Health: `bigPreyHpPerSize` 1.2 x size².
+  - It wears the duplicates down at the carrier rate, so too few of them wither. That loss is logged as `prey`.
+  - While surrounded it can barely move (`bigPreyHeld` 0.2).
+  - When it dies, the duplicates on it eat it: the meter fills, their hunger resets, and they grow toward dividing.
+- **Light zones:** hunger runs at 15% (`zoneHunger` 0.15/1/1, by where the main cell is).
+- **Toxic zones:**
+  - Prey 0.15 → 1.8 (more than dark).
+  - Hunters 0.7 → 0.95, but at 55% of the size (`zoneHunterSize`), so many are food.
+  - Toxic water: each healthy duplicate catches a toxin at `toxicWaterInfect` 0.07/s times the zone's weight (immunity and Purifier still protect).
+  - Still no food and no antidotes. Antidote carriers are now ruled out wherever the water is mostly toxic, not just scaled down.
+
+**Tested**
+- `npm test` 394 pass. New tests:
+  - Prey never eat a duplicate.
+  - Withering on a surrounded big prey is logged as prey.
+  - Eight duplicates surround and eat a big prey without losing one.
+  - After 30 s in toxic water over 70% of duplicates are infected, and none in light.
+- Two zone tests now follow the new toxic rules.
+- **Balance bot** (4 seeds x 10 min, same bot as entry 99), before vs after:
+  - Losses per 10 min: 126 → 86.
+  - Losses by cause: prey 56 → 0, hunger 108 → 75, hunters 331 → 246, toxic 1 → 17 (it wanders into toxic water).
+  - Reorganizations 22 → 25.
+
+**Not tested:** how surrounding big prey feels and reads on screen (it has no special look; the prey pulses while worn down); whether toxic zones now feel like a real choice.

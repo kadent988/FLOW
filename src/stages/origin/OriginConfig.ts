@@ -140,6 +140,16 @@ export interface OriginConfig {
   zoneHunters: ZoneMix;
   zoneCarriers: ZoneMix;
   zoneToxic: ZoneMix;
+  /** Owner 2026-12-04 (entry 104): hunger rate per zone (light zones are safe), hunter size per zone
+   * (toxic zones have smaller enemies), and how fast a healthy duplicate catches toxin from a toxic
+   * zone's water (per second, times the zone's weight). */
+  zoneHunger: ZoneMix;
+  zoneHunterSize: ZoneMix;
+  toxicWaterInfect: number;
+  /** Big prey (the main cell cannot eat them) are surrounded like carriers: health per size squared. */
+  bigPreyHpPerSize: number;
+  /** How much a surrounded big prey is slowed (its speed is multiplied by this). */
+  bigPreyHeld: number;
   /** Multiplier on antidoteChance per zone (where the carrier appears). */
   zoneAntidote: ZoneMix;
   /** Points tried when placing an enemy; the one whose zone suits it best wins. */
@@ -629,8 +639,14 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   // toxic = the most carriers, slightly fewer enemies than dark, no food, very little prey, no antidotes.
   // Were food 1.65/0.375/0.75, prey 0.075/1.2/0.6, hunters 0.09/1.125/0.975, carriers 0.075/0.45/1.2, antidotes 20% everywhere.
   zoneFood: { light: 2.2, dark: 0.375, toxic: 0 },
-  zonePrey: { light: 1.4, dark: 1.6, toxic: 0.15 },
-  zoneHunters: { light: 0.06, dark: 0.85, toxic: 0.7 },
+  // Entry 104 (owner): toxic zones easy to grow in: lots of prey (was 0.15) and lots of smaller hunters (was 0.7).
+  zonePrey: { light: 1.4, dark: 1.6, toxic: 1.8 },
+  zoneHunters: { light: 0.06, dark: 0.85, toxic: 0.95 },
+  zoneHunger: { light: 0.15, dark: 1, toxic: 1 },
+  zoneHunterSize: { light: 1, dark: 1, toxic: 0.55 },
+  toxicWaterInfect: 0.07,
+  bigPreyHpPerSize: 1.2,
+  bigPreyHeld: 0.2,
   zoneCarriers: { light: 0.35, dark: 0.8, toxic: 1.5 },
   zoneToxic: { light: 0, dark: 0.1125, toxic: 1.5 },
   zoneAntidote: { light: 3.5, dark: 1, toxic: 0 }, // x antidoteChance 0.2: 70% / 20% / none

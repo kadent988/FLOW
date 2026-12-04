@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 5.3** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 5.4** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -80,6 +80,8 @@ This is the plan for the next round of ORIGIN work. Each milestone is a separate
 | **Toxic** | Varies | Lots | Varies | **The most** | **Lots** |
 
 **Owner revision (2026-12-04, log entry 100; numbers proposals):** light = abundant food and prey, very few enemies and carriers, more antidote carriers; dark = slightly fewer enemies (hunters most), more carriers, lots of prey; toxic = the most carriers, slightly fewer enemies than dark, no food, very little prey, no antidotes.
+
+**Owner revision 2 (2026-12-04, log entry 104):** prey never kill; prey bigger than you are surrounded like carriers; light zones: duplicates very hard to kill (only loose predators or a failed surround); dark zones: where you win mutations once the light zone has built your group; toxic zones: a choice, very easy growth (lots of prey, lots of smaller enemies) but almost impossible not to catch a toxin.
 
 - **Currents:** slow streams that push everything along: shortcuts, hazards, and a reason to read the environment.
 
@@ -323,6 +325,7 @@ Redo the sizing of everything around **mass**. **Built together with the liquid 
 - **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.
 - **2.4** (2026-12-03): infected mutations fuse into the DNA like healthy ones (one slot each); names Bloom and Symbiote proposed; DNA and hybrids built (log entry 66).
 - **2.5** (2026-12-03): milestone 5 (reorganize payoff, kill motes) built.
+- **5.4** (2026-12-04): third logged playtest (log entry 104): prey never kill, big prey surrounded, light zones safe, toxic zones easy growth but infectious water.
 - **5.3** (2026-12-04): the Mire slower and industrial (log entry 103).
 - **5.2** (2026-12-04): boss songs round 3 (log entry 102): the melodic song moves to the Bulwark; a new kick-and-bass Mire.
 - **5.1** (2026-12-04): boss songs round 2 (log entry 101): calmer start, synth melodies, pocket operator "tonic" style, no crunch.
