@@ -14,7 +14,7 @@ npm install      # first time only
 npm run dev      # compiles on save and serves http://localhost:5173
 ```
 
-Open http://localhost:5173. It opens the title menu (Play, Settings, Lab; Quit in the desktop program), drawn on the canvas and steered with a small cell; the browser goes fullscreen on the first click (Settings can turn that off). Test modes: `?stage=lab` the lab, `?stage=hunt` HUNT, `?stage=sandbox` the handling test bed, `?stage=painter` the fish designer, `?stage=cells` the cell designer. In a browser, graphics acceleration must be on or ORIGIN runs far slower. After editing a file under `src/`, wait for the compiler line
+Open http://localhost:5173. It opens the title menu (Play, Settings, Lab; Quit in the desktop program), drawn on the canvas; the browser goes fullscreen on the first click (Settings can turn that off). Test modes: `?stage=lab` the lab, `?stage=hunt` HUNT, `?stage=sandbox` the handling test bed, `?stage=painter` the fish designer, `?stage=cells` the cell designer. In a browser, graphics acceleration must be on or ORIGIN runs far slower. After editing a file under `src/`, wait for the compiler line
 "Found 0 errors", then refresh the browser.
 
 ## ORIGIN prototype (Phase 2, in progress)
@@ -28,11 +28,11 @@ Move the mouse to steer your cell through an endless world. Cells eat nutrients 
 
 ### The Lab (all developer tools)
 
-Choose **Lab** in the menu, or open `?stage=lab`. The panel on the right has three tabs; `Tab` hides it.
+Choose **Lab** in the menu, or open `?stage=lab`. The panel on the right has three tabs; `Tab` hides it. A right click pauses the game and frees the mouse for the panels; right click again, or click on the game, to play on. **Play → Movement** switches between the old, previous and new movement (the real game uses the choice too).
 
 - **Play**: give duplicates any mutation, fill the group, DNA and hybrids, spawn anything, the bosses, world settings.
 - **Info**: frame rate, the group, the world, DNA, living mutants, infections and hybrids.
-- **Tools**: the cell look (`P`), optics (`O`), pointer mark (`K`), liquid sliders (`L`), handling and camera sliders (`H`), and jumps to ORIGIN (`1`), ORIGIN's ending (`2`), HUNT (`3`) and HUNT's ending (`4`).
+- **Tools**: the cell look (`P`), optics (`O`), pointer mark (`K`), liquid sliders (`L`), movement and camera sliders (`H`), and jumps to ORIGIN (`1`), ORIGIN's ending (`2`), HUNT (`3`) and HUNT's ending (`4`).
 
 **Run log:** every ORIGIN run (not the lab) is quietly saved as a JSON file in a `runs` folder next to `FLOW.exe` or `FLOW-ORIGIN.exe`; a browser keeps the last 10 in its storage. Lab → Tools → **Last run** / **Copy last run** shows a summary.
 

@@ -13,6 +13,7 @@ import { isToxic } from './OriginSim.js';
 import { BOSS_NAMES } from './OriginConfig.js';
 import { opticsOn, setOptics } from './PaintedOrigin.js';
 import { lastRunSummary } from './RunStore.js';
+import { MOVEMENT_STYLES, MOVEMENTS, type MovementStyle } from '../../core/handling/Movement.js';
 import { SONG_TITLES, SONGS, songForBoss } from '../../core/audio/PocketSongs.js';
 import { MAX_LAYERS } from '../../core/audio/MusicLayers.js';
 
@@ -50,6 +51,8 @@ export interface LabHost {
   readonly stats: FrameStats;
   /** Show or hide the handling and camera sliders; returns whether they are showing now. */
   tuneHandling(show?: boolean): boolean;
+  /** Change how you move (kept for the whole game). */
+  setMovement(style: MovementStyle): void;
   jump(to: 'origin' | 'origin-end' | 'hunt' | 'hunt-end'): void;
 }
 
@@ -63,6 +66,8 @@ const REFRESH_MS = 250;
 const CSS = `
 .flow-lab { position: fixed; right: 10px; top: 10px; bottom: 10px; width: 310px; z-index: 30; display: flex; flex-direction: column;
   font: 12px/1.35 system-ui, sans-serif; color: #dff4ef; background: rgba(8,16,22,0.88); border: 1px solid rgba(${TEAL},0.3); border-radius: 8px; }
+.flow-lab-paused { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 29; padding: 8px 16px; pointer-events: none; text-align: center;
+  font: 13px/1.4 system-ui, sans-serif; color: #eafffa; background: rgba(8,16,22,0.85); border: 1px solid rgba(${TEAL},0.4); border-radius: 8px; }
 .flow-lab header { padding: 10px 10px 0; }
 .flow-lab .status { margin: 2px 0 8px; opacity: .8; font-variant-numeric: tabular-nums; }
 .flow-lab nav { display: flex; gap: 4px; border-bottom: 1px solid rgba(${TEAL},0.25); }
@@ -102,6 +107,8 @@ export class MutationLab {
   private readonly status = document.createElement('div');
   private readonly pages = {} as Record<Tab, HTMLElement>;
   private readonly tabs = {} as Record<Tab, HTMLButtonElement>;
+  private readonly pausedNote = document.createElement('div');
+  private readonly moveNote = document.createElement('p');
   private readonly card = document.createElement('div');
   private readonly dnaInfo = document.createElement('div');
   private readonly keys = new Map<string, () => void>();
@@ -148,7 +155,7 @@ export class MutationLab {
     this.el.className = 'flow-lab';
     for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click', 'wheel'] as const) this.el.addEventListener(type, (e) => e.stopPropagation());
     const head = document.createElement('header');
-    head.innerHTML = '<b style="font-size:14px">Lab</b> <span class="dim">Tab hides this panel</span>';
+    head.innerHTML = '<b style="font-size:14px">Lab</b> <span class="dim">Right click: pause and use the mouse here · Tab hides this panel</span>';
     this.status.className = 'status';
     const nav = document.createElement('nav');
     head.append(this.status, nav);
@@ -169,7 +176,10 @@ export class MutationLab {
     this.buildPlay(this.pages.Play);
     this.buildTools(this.pages.Tools);
     this.keys.set('tab', () => (this.el.style.display = this.el.style.display === 'none' ? 'flex' : 'none'));
-    document.body.appendChild(this.el);
+    this.pausedNote.className = 'flow-lab-paused';
+    this.pausedNote.innerHTML = '<b>Paused</b> · the mouse is free for the panels<br><span style="opacity:.75">Right click, or click on the game, to play</span>';
+    this.pausedNote.hidden = true;
+    document.body.append(this.el, this.pausedNote);
     window.addEventListener('keydown', this.onKey);
     this.timer = window.setInterval(() => this.refresh(), REFRESH_MS);
     this.refresh();
@@ -184,7 +194,30 @@ export class MutationLab {
     this.stage.audio.songOverride = null;
     this.stage.audio.layerOverride = null;
     this.el.remove();
+    this.pausedNote.remove();
     this.style.remove();
+  }
+
+  /** Is the panel showing (Tab)? */
+  get open(): boolean {
+    return this.el.style.display !== 'none';
+  }
+
+  /** Is the liquid panel open, on the left? */
+  get leftPanel(): boolean {
+    return this.stage.liquidPanel.open;
+  }
+
+  showPaused(on: boolean): void {
+    this.pausedNote.hidden = !on;
+  }
+
+  /** Out of sight while the title screen is up; `middle`: where the game's picture has its middle. */
+  arrange(away: boolean, middle: number): void {
+    const left = `${Math.round(middle)}px`;
+    if (this.pausedNote.style.left !== left) this.pausedNote.style.left = left;
+    const v = away ? 'hidden' : '';
+    if (this.el.style.visibility !== v) this.el.style.visibility = this.pausedNote.style.visibility = v;
   }
 
   /** A titled row of buttons. */
@@ -220,6 +253,15 @@ export class MutationLab {
 
   private buildPlay(page: HTMLElement): void {
     const sim = this.stage.sim;
+    const { handling } = this.stage;
+    this.group(page, 'Movement (the real game uses it too)', MOVEMENT_STYLES.map((style) => ({
+      label: () => `${MOVEMENTS[style].label}${handling.style === style ? ' ✓' : ''}`,
+      tone: GOLD,
+      run: () => this.host.setMovement(style),
+    })));
+    this.moveNote.className = 'dim';
+    this.moveNote.style.margin = '4px 0 0';
+    page.append(this.moveNote);
     const pickers = (title: string, kinds: readonly MutationKind[], tone: string): void => {
       const buttons = this.group(page, title, kinds.map((k) => ({ label: k, tone, run: () => (this.selected = k) })));
       buttons.forEach((b, i) => (b.dataset.kind = kinds[i]));
@@ -327,7 +369,7 @@ export class MutationLab {
         this.host.tuneHandling(false);
         s.liquidPanel.toggle();
       } },
-      { label: 'Handling and camera', key: 'h', run: () => {
+      { label: 'Movement and camera', key: 'h', run: () => {
         s.liquidPanel.close();
         this.host.tuneHandling();
       } },
@@ -457,6 +499,8 @@ export class MutationLab {
     for (const { b, c } of this.live) this.label(b, c);
     if (this.tab === 'Info') this.pages.Info.innerHTML = this.infoHtml();
     if (this.tab !== 'Play') return;
+    const about = MOVEMENTS[this.stage.handling.style].about;
+    if (this.moveNote.textContent !== about) this.moveNote.textContent = about;
     const m = mutationOfKind(this.selected);
     const card =
       `<div style="font-weight:bold;font-size:13px;color:${m.toxic ? '#ffb9a6' : '#bff5e6'}">${this.selected}${m.toxic ? ' (toxic)' : ''}</div>` +

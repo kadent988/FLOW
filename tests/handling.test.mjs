@@ -1,9 +1,22 @@
 // Deterministic tests for the shared handling model. Run with `npm test` (builds first).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HandlingModel, DEFAULT_HANDLING } from '../dist/core/handling/HandlingModel.js';
+import { DEFAULT_HANDLING, HandlingModel as AnyModel } from '../dist/core/handling/HandlingModel.js';
+import { MOVEMENT_STYLES, MOVEMENTS } from '../dist/core/handling/Movement.js';
+import { FlowMotion } from '../dist/core/handling/FlowMotion.js';
+import { GlideCamera } from '../dist/core/camera/GlideCamera.js';
 import { FollowCamera } from '../dist/core/camera/FollowCamera.js';
 import { MouseInput } from '../dist/core/input/MouseInput.js';
+
+/** The tests above the smooth model's own were written for it and the classic one; `each` runs a test for every movement. */
+class HandlingModel extends AnyModel {
+  constructor(x, y, params, style = 'smooth') {
+    super(x, y, params, style);
+  }
+}
+const each = (name, check) => {
+  for (const style of MOVEMENT_STYLES) test(`${style}: ${name}`, () => check((x, y, params) => new AnyModel(x, y, params, style), MOVEMENTS[style]));
+};
 
 /** Run the model for `seconds` at a fixed frame rate toward a fixed or scripted target. */
 function run(model, seconds, fps, target) {
@@ -15,16 +28,16 @@ function run(model, seconds, fps, target) {
   }
 }
 
-test('settles on a stationary target and stops', () => {
-  const m = new HandlingModel(0, 0);
+each('settles on a stationary target and stops', (make, movement) => {
+  const m = make(0, 0);
   run(m, 6, 60, { x: 600, y: 300 });
   assert.ok(Math.hypot(m.state.x - 600, m.state.y - 300) < 2, 'ends at the target');
   assert.ok(m.state.speed < 5, 'ends at rest');
 });
 
-test('never exceeds top speed', () => {
-  const m = new HandlingModel(0, 0);
-  const maxV = DEFAULT_HANDLING.maxSpeed * m.scale;
+each('never exceeds top speed', (make, movement) => {
+  const m = make(0, 0);
+  const maxV = movement.params.maxSpeed * m.scale;
   let peak = 0;
   for (let i = 0; i < 600; i++) {
     m.update(1 / 60, i % 120 < 60 ? 5000 : -3000, i % 90 < 45 ? 2000 : -2000);
@@ -34,10 +47,10 @@ test('never exceeds top speed', () => {
   assert.ok(peak > maxV * 0.5, 'actually reached a high speed in the test');
 });
 
-test('does not react instantly: velocity builds up gradually', () => {
-  const m = new HandlingModel(0, 0);
+each('does not react instantly: velocity builds up gradually', (make, movement) => {
+  const m = make(0, 0);
   m.update(1 / 60, 2000, 0);
-  const maxV = DEFAULT_HANDLING.maxSpeed * m.scale;
+  const maxV = movement.params.maxSpeed * m.scale;
   assert.ok(m.state.speed > 0, 'starts moving');
   assert.ok(m.state.speed < maxV * 0.5, 'but not at full speed after one frame');
 });
@@ -50,7 +63,7 @@ test('fast motion cannot reverse direction instantly (turn limit)', () => {
   m.update(1 / 60, -40000, 0); // pointer jumps directly behind
   const heading1 = Math.atan2(m.state.vy, m.state.vx);
   const turned = Math.abs(Math.atan2(Math.sin(heading1 - heading0), Math.cos(heading1 - heading0)));
-  assert.ok(turned <= DEFAULT_HANDLING.turnRate / 60 + 1e-6, `turned ${turned} rad in one frame`);
+  assert.ok(turned <= m.params.turnRate / 60 + 1e-6, `turned ${turned} rad in one frame`);
   assert.ok(m.state.vx > 0, 'still carrying forward momentum');
 });
 
@@ -65,11 +78,11 @@ test('lower turn rate gives a wider arc', () => {
   assert.ok(sharp.state.vy > wide.state.vy, 'higher turn rate turns more');
 });
 
-test('frame rate barely changes the result (60 vs 144 vs 30 fps)', () => {
+each('frame rate barely changes the result (60 vs 144 vs 30 fps)', (make, movement) => {
   const path = (t) => ({ x: 500 + 300 * Math.cos(t * 2), y: 400 + 200 * Math.sin(t * 3) });
   const end = {};
   for (const fps of [30, 60, 144]) {
-    const m = new HandlingModel(500, 400);
+    const m = make(500, 400);
     run(m, 3, fps, path);
     end[fps] = { x: m.state.x, y: m.state.y };
   }
@@ -79,9 +92,9 @@ test('frame rate barely changes the result (60 vs 144 vs 30 fps)', () => {
   assert.ok(d30_144 < 30, `30 vs 144 fps differ by ${d30_144.toFixed(2)} px`);
 });
 
-test('same inputs give identical results (deterministic)', () => {
-  const a = new HandlingModel(10, 10);
-  const b = new HandlingModel(10, 10);
+each('same inputs give identical results (deterministic)', (make, movement) => {
+  const a = make(10, 10);
+  const b = make(10, 10);
   const path = (t) => ({ x: 300 + 200 * Math.sin(t * 4), y: 300 + 100 * Math.cos(t * 5) });
   run(a, 2, 60, path);
   run(b, 2, 60, path);
@@ -89,10 +102,10 @@ test('same inputs give identical results (deterministic)', () => {
   assert.equal(a.state.y, b.state.y);
 });
 
-test('handling scales with screen size (same feel on a bigger screen)', () => {
-  const small = new HandlingModel(0, 0);
+each('handling scales with screen size (same feel on a bigger screen)', (make, movement) => {
+  const small = make(0, 0);
   small.scale = 1;
-  const big = new HandlingModel(0, 0);
+  const big = make(0, 0);
   big.scale = 2;
   run(small, 2, 60, { x: 500, y: 250 });
   run(big, 2, 60, { x: 1000, y: 500 }); // same target, doubled
@@ -100,8 +113,8 @@ test('handling scales with screen size (same feel on a bigger screen)', () => {
   assert.ok(Math.abs(big.state.y - small.state.y * 2) < 0.5);
 });
 
-test('ignores zero or negative time steps', () => {
-  const m = new HandlingModel(5, 5);
+each('ignores zero or negative time steps', (make, movement) => {
+  const m = make(5, 5);
   m.update(0, 100, 100);
   m.update(-1, 100, 100);
   assert.equal(m.state.x, 5);
@@ -257,6 +270,109 @@ test('the camera rests near the middle, follows at full speed with the cell well
   }
 });
 
+// --- The movement made from scratch (log entry 112) ------------------------------------------
+
+const hand = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * u * (10 - 15 * u + 6 * u * u));
+/** Play hand movements [start, seconds, dx, dy] through a captured mouse. */
+function flow(moves, seconds, fps = 100, params = {}) {
+  const m = new AnyModel(0, 0, params);
+  const log = [];
+  let px = 0, py = 0;
+  for (let i = 1; i <= seconds * fps; i++) {
+    let x = 0, y = 0;
+    for (const [at, dur, dx, dy] of moves) {
+      const u = hand((i / fps - at) / dur);
+      x += dx * u;
+      y += dy * u;
+    }
+    const aim = m.moveAim(x - px, y - py);
+    px = x;
+    py = y;
+    m.update(1 / fps, aim.x, aim.y, true);
+    log.push({ t: i / fps, ...m.state });
+  }
+  return log;
+}
+
+test('flow is the movement the game plays', () => {
+  assert.equal(new AnyModel().style, 'flow');
+  assert.deepEqual(DEFAULT_HANDLING, MOVEMENTS.flow.params);
+});
+
+test('flow: a small hand movement is an exact step', () => {
+  for (const d of [5, 20, 60, 120]) {
+    const log = flow([[0, 0.18, d, 0]], 1.5);
+    assert.ok(Math.abs(log.at(-1).x - d) < 1 + 0.02 * d, `${d} lands at ${log.at(-1).x.toFixed(1)}`);
+    assert.ok(Math.max(...log.map((s) => s.x)) < d + 1 + 0.02 * d, 'without swinging past');
+  }
+});
+
+test('flow: a harder flick throws you further than the hand went; a held push cruises', () => {
+  const far = flow([[0, 0.25, 250, 0]], 4).at(-1);
+  assert.ok(far.x > 275 && far.speed < 1, `thrown to ${far.x.toFixed(0)}`);
+  const held = flow([[0, 0.25, 400, 0]], 6).at(-1);
+  assert.ok(held.speedNorm > 0.95, 'still at full speed');
+});
+
+test('flow: pulling back brakes to a stop quickly, without springing back', () => {
+  const log = flow([[0, 0.2, 330, 0], [2, 0.18, -200, 0]], 4);
+  const stop = log.find((s) => s.t > 2 && s.vx < 80);
+  assert.ok(stop && stop.t < 2.35, `stopped after ${(stop?.t - 2).toFixed(2)} s`);
+  assert.ok(Math.min(...log.map((s) => s.vx)) > -60);
+});
+
+test('flow: turning carves and keeps its speed', () => {
+  const log = flow([[0, 0.2, 330, 0], [2, 0.2, -230, 280]], 3.5).filter((s) => s.t > 2);
+  assert.ok(Math.min(...log.map((s) => s.speedNorm)) > 0.6);
+});
+
+test('flow: what the hand does gives the same at any frame rate', () => {
+  const moves = [[0, 0.2, 180, 40], [0.5, 0.2, -90, 160], [1, 0.3, 200, -250]];
+  const ends = [30, 60, 144].map((fps) => flow(moves, 2, fps).at(-1));
+  for (const e of ends) assert.ok(Math.hypot(e.x - ends[2].x, e.y - ends[2].y) < 40, `${e.x.toFixed(0)},${e.y.toFixed(0)}`);
+});
+
+test('flow: no slider setting makes a captured mouse ring', () => {
+  for (const meta of MOVEMENTS.flow.meta) for (const v of [meta.min, meta.max]) {
+    const log = flow([[0, 0.2, 100, 0]], 8, 60, { [meta.key]: v });
+    let turns = 0;
+    for (let i = 1; i < log.length; i++) if (Math.abs(log[i].vx) > 15 && Math.abs(log[i - 1].vx) > 0 && log[i].vx * log[i - 1].vx < 0) turns++;
+    assert.ok(turns <= 1 && Number.isFinite(log.at(-1).x), `${meta.key} ${v}`);
+  }
+});
+
+test('flow: the aim waits while something else steers, and wanted speed only grows with distance', () => {
+  const m = new AnyModel(0, 0);
+  m.moveAim(60, 0);
+  m.update(1 / 60, 0, 400);
+  assert.ok(Math.abs(m.aim.x - m.state.x - 60) < 1e-9);
+  let last = 0;
+  for (let d = 10; d <= 320; d += 10) {
+    const v = FlowMotion.wanted(d, m.params);
+    assert.ok(v > last);
+    last = v;
+  }
+  assert.ok(Math.abs(last - m.params.maxSpeed) < 5);
+});
+
+test('the gliding camera keeps you near the middle, starts softly and looks ahead at speed', () => {
+  const cam = new GlideCamera();
+  let cx = 0, cy = 0, x = 0, v = 0, far = 0, jolt = 0, was = 0;
+  for (let i = 0; i < 900; i++) {
+    const want = i < 300 ? 1060 : i < 600 ? -1060 : 0;
+    v += (want - v) * (1 - Math.exp(-1 / 7));
+    x += v / 100;
+    [cx, cy] = cam.step(1 / 100, cx, cy, x, 0);
+    far = Math.max(far, Math.abs(x - cx));
+    jolt = Math.max(jolt, Math.abs(cam.vx - was));
+    was = cam.vx;
+    if (i === 299) assert.ok(cx > x + 20, 'ahead of you at speed');
+  }
+  assert.ok(far < 300, 'largest distance ' + far.toFixed(0));
+  assert.ok(jolt < 200, 'largest change in a frame ' + jolt.toFixed(0));
+  assert.ok(Math.abs(x - cx) < 1 && Math.abs(cam.vx) < 5, 'comes to rest on you');
+});
+
 test('the captured pointer stays on its leash, and sensitivity scales it', () => {
   const on = {};
   const saved = { window: globalThis.window, document: globalThis.document };
@@ -268,6 +384,8 @@ test('the captured pointer stays on its leash, and sensitivity scales it', () =>
     input.sensitivity = 2;
     on.pointermove({ movementX: 10, movementY: 0 });
     assert.equal(input.x, 520);
+    assert.deepEqual(input.takeDelta(), [20, 0]);
+    assert.deepEqual(input.takeDelta(), [0, 0], 'only once');
     on.pointermove({ movementX: 9000, movementY: 0 });
     assert.equal(input.x, 999, 'without a leash the window holds it');
     input.leash(900, 400, 300);

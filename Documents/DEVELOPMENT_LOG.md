@@ -2765,3 +2765,34 @@ Owner asked: restarting during the intro spawned nothing, "restart should always
 - Headless Chrome: restart from the zoom and from the opening both fill the world; settings screen; steering with a simulated captured mouse; median frame 10 ms.
 
 **Not tested:** how it feels in the hand (the whole point), HUNT played with the new handling and camera.
+
+### 112. Movement from scratch, lab room and pause, normal menu cursor (2026-12-04, branch `movement`)
+
+Owner, on entry 111: "its not good enough, i need you to do a full movement revamp. do it from scratch." Also: the lab's play area must not overlap the settings, right click in the lab pauses and frees the mouse for its menus, the old, the current and the new movement as choices in the lab, and a normal cursor in the menu.
+
+**What was wrong with both older ones (my reading):** the pointer was an invisible spot on the screen while the camera sometimes rested and sometimes scrolled. The same hand position meant "stop there" one moment and "keep going" the next, and the scrolling itself changed the steering.
+
+**New movement** (`FlowMotion.ts`; the idea and all numbers are proposals):
+- The captured mouse moves an aim that lives in the world around you, up to 320 units away; the camera cannot change it.
+- Within 130 units the aim stays put: a small hand movement is an exact step. From there to 256 units it is carried along more and more: a flick throws you onward. Beyond that it travels with you: a steady cruise until the hand brings it back.
+- Pulling back counts up to 60% more, and when you glide past the aim it comes with you, so you slide to a stop and never spring back.
+- Turning is quicker than speeding up (it carves and keeps its speed), braking is quickest. Small moves answer quicker than big ones.
+- Camera (`GlideCamera.ts`): always gliding with you, looks a little ahead at speed, no edge where it starts or stops. The opening keeps its still camera.
+- A small soft light shows the aim while the mouse is captured; it fades out as you stop. **Proposal, an addition to the world: easy to remove.**
+- Duplicates in formation take along 75% of your speed.
+- HUNT uses all of it too; a fish travelling on a held aim is not "idle".
+- Without a captured mouse (a browser that refuses) it steers to the cursor with the same motion.
+
+**Structure:** `HandlingModel` is still the one shared model and reads the same for every stage; how it moves is one of three styles in `Movement.ts` (`classic` = the owner-tuned one from before entry 111, `smooth` = entry 111, `flow` = new), each with its own numbers, sliders, camera and group feel. `Pilot.ts` joins mouse, handling and camera for ORIGIN and HUNT. Camera settings moved to `core/camera/CameraSettings.ts`, with "The movement's own" as default. Saved sliders start afresh, per style.
+
+**Lab:** Play → Movement: Old / Previous / New; the choice is remembered **and used in the real game too**. The ORIGIN-only edition always plays New. The game's picture now keeps clear of the panel on the right and of the slider panels on the left while one is open; `Tab` gives the space back. The mouse is captured in the lab as in the game. Right click pauses, shows a note and frees the mouse; right click again or a click on the game plays on (that click does nothing else). Opened by its address, the lab waits paused. The lab's panel is hidden behind the title screen.
+
+**Menu:** the normal mouse cursor (a hand over a choice); the cell cursor is gone.
+
+**Tested:**
+- `npm test` 438 pass (new: the general handling tests run on all three movements; exact steps, throws, cruise, braking without springing back, carving, frame rates, slider extremes, the aim waiting during a dive, the gliding camera).
+- Model with scripted hand movements: 10–100 units land within 1 unit; 250 lands at 335; a held push cruises at 99% of top speed; pulling back 200 units stops in about 0.26 s; a right-angle turn never drops under 73% speed. A full reversal swings you at most about 245 units from the middle.
+- Simple bot, 6 seeds of 10 minutes: 19 duplicates lost per 10 min (classic 27, smooth 25), 2.2 reorganizations (2.5, 3.2).
+- Headless Chrome with a simulated captured mouse: lab pause, resume, all three movements, both slider panels, Tab; title cursor; the opening, a run, braking; HUNT cruising, leaping and diving. No page errors.
+
+**Not tested:** how it feels in the hand (the owner's call), and long play with it.

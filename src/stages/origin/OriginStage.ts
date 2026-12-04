@@ -36,7 +36,9 @@ import { DEFAULT_LIQUID, type LiquidSettings } from './liquid/LiquidConfig.js';
 import type { LiquidFrame } from './liquid/LiquidLayer.js';
 import { GROUP, LiquidMotion, type LiquidBody } from './liquid/LiquidMotion.js';
 import { FORM } from './liquid/LiquidPack.js';
-import { FollowCamera } from '../../core/camera/FollowCamera.js';
+import { loadCameraSettings, type CameraSettings } from '../../core/camera/CameraSettings.js';
+import { Pilot, type View } from '../../core/handling/Pilot.js';
+import { MOVEMENTS, type MovementStyle } from '../../core/handling/Movement.js';
 import { HoldPrompt } from './HoldPrompt.js';
 import { Microscope } from './Microscope.js';
 import { paintedCell, paintedDrop, paintedElectron, paintedEndingCell, paintedEnemy, paintedNutrient, paintedOriginBackground, backdropLayers, backdropVeil, paintedRing, paintedStreak, paintedTether, paintedWake } from './PaintedOrigin.js';
@@ -111,9 +113,6 @@ function hash2(ix: number, iy: number, k: number): number {
  * the world. Everything below is drawn in world coordinates unless noted.
  * Keys: M pointer marker, G debug text, R restart.
  */
-/** How far the captured pointer may be from your cell (screen units; full speed needs about 300). Proposal, entry 111. */
-const POINTER_LEASH = 340;
-/** Camera follow (proposals): a gentle constant drift, plus a pull that grows toward the edge. */
 /** Camera zoom: it zooms out as the main cell grows so the cell looks only a little bigger on screen. */
 const MIN_ZOOM = 0.25;
 const ZOOM_RATE = 0.8; // per second, how quickly the zoom eases toward its target
@@ -125,51 +124,6 @@ const BOSS_BEAT_FROM = 20;
 const PARALLAX_PER_LEVEL = 0.88;
 const PARALLAX_FLOOR = 0.35;
 const ELECTRONS = 8; // electrons shown around the main cell when the reorganize meter is full
-const CAMERA_BASE_RATE = 0.8; // per second, when the cell is near the centre
-const CAMERA_EDGE_RATE = 14; // extra per second at offset = CAMERA_EDGE_REACH
-const CAMERA_EDGE_REACH = 0.7; // fraction of half the shorter screen side that counts as "at the edge"
-
-export type CameraMode = 'locked' | 'edge' | 'drift';
-export const CAMERA_MODES: { value: CameraMode; label: string }[] = [
-  { value: 'edge', label: 'Still until near the edge' },
-  { value: 'locked', label: 'Locked on cell' },
-  { value: 'drift', label: 'Always drifting, stronger at edge' },
-];
-
-/** Camera options, editable from the tuning panel and saved in the browser (proposals). */
-export interface CameraSettings {
-  mode: CameraMode;
-  /** 'edge' mode: how close to the screen edge (fraction of half-screen) before the camera moves. */
-  edgeZone: number;
-  /** How quickly the camera catches up (per second). Low = loose and lagging, high = tight. */
-  catchUp: number;
-  /** Steering target stays fixed in the world while the camera scrolls; it only updates when the mouse moves. */
-  steeringIgnoresCamera: boolean;
-}
-export const DEFAULT_CAMERA: CameraSettings = { mode: 'edge', edgeZone: 0.45, catchUp: 5, steeringIgnoresCamera: false };
-const CAMERA_STORAGE_KEY = 'flow.camera.v3';
-
-export function loadCameraSettings(): CameraSettings {
-  const out = { ...DEFAULT_CAMERA };
-  try {
-    const saved = JSON.parse(localStorage.getItem(CAMERA_STORAGE_KEY) ?? '{}') as Partial<CameraSettings>;
-    if (CAMERA_MODES.some((m) => m.value === saved.mode)) out.mode = saved.mode as CameraMode;
-    if (typeof saved.edgeZone === 'number' && saved.edgeZone >= 0.05 && saved.edgeZone <= 0.8) out.edgeZone = saved.edgeZone;
-    if (typeof saved.catchUp === 'number' && saved.catchUp >= 0.5 && saved.catchUp <= 20) out.catchUp = saved.catchUp;
-    if (typeof saved.steeringIgnoresCamera === 'boolean') out.steeringIgnoresCamera = saved.steeringIgnoresCamera;
-  } catch {
-    // Storage unavailable or corrupt: use the defaults.
-  }
-  return out;
-}
-
-export function saveCameraSettings(settings: CameraSettings): void {
-  try {
-    localStorage.setItem(CAMERA_STORAGE_KEY, JSON.stringify(settings));
-  } catch {
-    // Not critical.
-  }
-}
 
 export class OriginStage implements PlayableStage {
   /** How the camera follows the main cell (edited from the tuning panel). */
@@ -177,8 +131,6 @@ export class OriginStage implements PlayableStage {
   /** Set to 'hunt' when the player clicks after the ending. */
   nextStage: StageId | null = null;
   private removeClick: () => void;
-  private lastPointerX = NaN;
-  private lastPointerY = NaN;
   private steerX = 0;
   private steerY = 0;
   readonly handling: HandlingModel;
@@ -223,7 +175,7 @@ export class OriginStage implements PlayableStage {
   opening: Opening | null = null;
   /** The microscope zoom before the opening (entry 108); null once over or skipped. */
   microscope: Microscope | null = null;
-  private readonly follow = new FollowCamera();
+  private readonly pilot: Pilot;
   /** The opening's "hold the left button" sign (entry 110). */
   private readonly holdPrompt = new HoldPrompt();
   private openingStep = '';
@@ -290,12 +242,14 @@ export class OriginStage implements PlayableStage {
     height: number,
     params: HandlingParams,
     camera?: CameraSettings,
+    movement?: MovementStyle,
   ) {
     this.camera = camera ?? loadCameraSettings();
     this.width = width;
     this.height = height;
     // The world starts at (0, 0) and has no edges.
-    this.handling = new HandlingModel(0, 0, params);
+    this.handling = new HandlingModel(0, 0, params, movement);
+    this.pilot = new Pilot(input, this.handling, this.camera);
     this.handling.reset(0, 0);
     this.sim = new OriginSim(0, 0, Math.floor(Math.random() * 1e9));
     this.zoom = this.sim.config.cameraCloser;
@@ -365,12 +319,18 @@ export class OriginStage implements PlayableStage {
     this.sim.resize(width, height, scale);
   }
 
+  /** Nothing moves this frame, not even the liquid (the lab's pause). */
+  hold(): void {
+    this.frameDt = 1e-5; // not 0: speeds are measured over it
+  }
+
   update(dt: number): void {
     this.frameDt = dt;
     if (this.microscope) {
       // The microscope zoom (entry 108): the world waits under it; a click hurries it along.
       const m = this.microscope;
       m.button(this.input.isDown(0));
+      this.input.takeDelta(); // the mouse steers nothing yet
       m.update(dt);
       if (!m.done) return;
       this.microscope = null;
@@ -406,33 +366,25 @@ export class OriginStage implements PlayableStage {
     this.speedZoom += (wantSpeedZoom - this.speedZoom) * (1 - Math.exp(-1.6 * dt));
     this.kick *= Math.exp(-3.2 * dt);
     this.shake = Math.max(0, this.shake - dt * 2.5);
-    // The pointer is a screen position; steer toward the world point under it.
-    // Normally the target is the world point under the pointer. With steeringIgnoresCamera it is
-    // only re-read when the mouse moves, so camera scrolling alone never changes the steering.
-    // The divide/reorganize kick is left out: a camera effect must not tug at the steering.
-    const aim = this.zoom * this.speedZoom;
-    const hand = this.handling.state;
-    this.input.leash(this.width / 2 + (hand.x - this.camX) * aim, this.height / 2 + (hand.y - this.camY) * aim, POINTER_LEASH * scale);
-    const pointerMoved = this.input.x !== this.lastPointerX || this.input.y !== this.lastPointerY;
-    if (pointerMoved || !this.camera.steeringIgnoresCamera) {
-      this.steerX = this.camX + (this.input.x - this.width / 2) / aim;
-      this.steerY = this.camY + (this.input.y - this.height / 2) / aim;
-      this.lastPointerX = this.input.x;
-      this.lastPointerY = this.input.y;
-    }
+    // Where the mouse wants you to go. The camera effects are left out: they must not tug at the steering
+    // (the old movement did read the pointer through the divide/reorganize kick).
+    const steer = this.pilot.target(this.sight(this.handling.style === 'classic' ? this.view : this.zoom * this.speedZoom));
     if (this.opening?.running) {
       // The cell can only move within the screen while the camera is still.
       const kx = (this.width / 2 / this.view) * 0.92;
       const ky = (this.height / 2 / this.view) * 0.92;
-      this.steerX = Math.max(this.camX - kx, Math.min(this.camX + kx, this.steerX));
-      this.steerY = Math.max(this.camY - ky, Math.min(this.camY + ky, this.steerY));
+      steer.x = Math.max(this.camX - kx, Math.min(this.camX + kx, steer.x));
+      steer.y = Math.max(this.camY - ky, Math.min(this.camY + ky, steer.y));
     }
     if (this.ending) {
       // The final cell stays where it is while it turns into the fish.
-      this.steerX = this.handling.state.x;
-      this.steerY = this.handling.state.y;
+      steer.x = this.handling.state.x;
+      steer.y = this.handling.state.y;
     }
-    this.handling.update(dt, this.steerX, this.steerY);
+    this.steerX = steer.x;
+    this.steerY = steer.y;
+    this.sim.config.followCarry = MOVEMENTS[this.handling.style].groupCarry;
+    this.handling.update(dt, steer.x, steer.y, steer.ride);
     if (!this.opening?.running && !this.ending) {
       const hs = this.handling.state;
       const cur = this.sim.currentAt(hs.x, hs.y);
@@ -500,9 +452,6 @@ export class OriginStage implements PlayableStage {
     this.stepBossClock(dt);
     this.flash = Math.max(0, this.flash - dt * 1.6);
     this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2.2);
-    // The camera always drifts gently toward the main cell, and pulls harder the nearer the cell
-    // is to the screen edge (follow rate grows with the square of the offset), so it never lets
-    // the cell leave the screen.
     const dx = s.x - this.camX;
     const dy = s.y - this.camY;
     if (this.opening?.running) {
@@ -514,22 +463,7 @@ export class OriginStage implements PlayableStage {
       const k = 1 - Math.exp(-2 * dt);
       this.camX += dx * k;
       this.camY += dy * k;
-    } else if (this.camera.mode === 'locked') {
-      // Cell always centred: the pointer is purely relative to the cell, so the camera never
-      // changes where the cell is steering.
-      this.camX = s.x;
-      this.camY = s.y;
-    } else if (this.camera.mode === 'edge') {
-      // At rest while the cell is near the middle, drawn along smoothly further out.
-      [this.camX, this.camY] = this.follow.step(dt, this.camX, this.camY, s.x, s.y, this.width / 2 / this.zoom, this.height / 2 / this.zoom, this.camera.edgeZone, this.camera.catchUp);
-    } else {
-      const half = Math.min(this.width, this.height) / 2 / this.zoom;
-      const n = Math.min(1.5, Math.hypot(dx, dy) / (half * CAMERA_EDGE_REACH));
-      const rate = CAMERA_BASE_RATE + CAMERA_EDGE_RATE * n * n;
-      const follow = 1 - Math.exp(-rate * dt);
-      this.camX += dx * follow;
-      this.camY += dy * follow;
-    }
+    } else [this.camX, this.camY] = this.pilot.follow(dt, this.sight(this.zoom), s.x, s.y);
 
     // Air particles are pushed aside by everything that moves; cells leave wakes.
     const bodies: Body[] = [];
@@ -1322,9 +1256,10 @@ export class OriginStage implements PlayableStage {
       ctx.strokeStyle = 'rgba(220, 245, 240, 0.35)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(this.input.x, this.input.y, 7 * scale, 0, Math.PI * 2);
+      ctx.arc(width / 2 + (this.steerX - this.camX) * this.view, height / 2 + (this.steerY - this.camY) * this.view, 7 * scale, 0, Math.PI * 2);
       ctx.stroke();
     }
+    if (!this.ending) this.pilot.drawAim(ctx, this.frameDt, this.sight(this.view), me.radius * this.view, scale);
 
     this.drawDangerAhead(ctx, width, height);
 
@@ -1350,6 +1285,10 @@ export class OriginStage implements PlayableStage {
   /** The zoom things are shown at: the camera zoom with the camera effects on top. */
   private get view(): number {
     return this.zoom * (1 + this.kick) * this.speedZoom;
+  }
+
+  private sight(zoom: number): View {
+    return { camX: this.camX, camY: this.camY, zoom, width: this.width, height: this.height };
   }
 
   /** Is a world point inside (or near) the visible area? Used so off-screen events stay silent. */
@@ -1949,7 +1888,7 @@ export class OriginStage implements PlayableStage {
     this.microscope = null;
     const s = this.handling.state;
     this.handling.reset(s.x, s.y);
-    this.follow.reset();
+    this.pilot.reset();
     this.sim.reset(s.x, s.y);
     // Always the game as it is right after the intro, also when restarted in the middle of it (the intro
     // keeps the world calm: nothing spawned; owner 2026-12-04).

@@ -1,6 +1,6 @@
 /**
- * Mouse tracking. Positions are in CSS pixels, which match the canvas coordinate space because
- * the canvas fills the window. The last known position is kept if the pointer leaves the window.
+ * Mouse tracking. Positions are in CSS pixels of the canvas (it fills the window, except in the lab, where
+ * the panels have their own space beside it). The last known position is kept if the pointer leaves the window.
  *
  * Cursor lock (owner, 2026-12-02: "make it so that your cursor doesn't leave the window when
  * playing"): with `lockPointer` on, a click inside the game captures the mouse (the browser's pointer
@@ -9,6 +9,8 @@
  *
  * Leash (log entry 111): a stage may keep the captured pointer within reach of the player (`leash`). It can
  * then never wander off to a far edge of the screen, so turning round answers at once.
+ *
+ * takeDelta (log entry 112): the captured mouse's bare movement, for the movement that has no pointer on screen.
  */
 export class MouseInput {
   x: number;
@@ -26,31 +28,39 @@ export class MouseInput {
   constructor(private canvas: HTMLCanvasElement) {
     this.x = window.innerWidth / 2;
     this.y = window.innerHeight / 2;
+    this.cursorX = this.x;
+    this.cursorY = this.y;
 
     window.addEventListener('pointermove', (e) => {
       if (this.locked) {
         // Locked: the mouse reports only how far it moved; keep the game's pointer inside the window.
-        this.x += e.movementX * this.sensitivity;
-        this.y += e.movementY * this.sensitivity;
+        const dx = e.movementX * this.sensitivity;
+        const dy = e.movementY * this.sensitivity;
+        this.x += dx;
+        this.y += dy;
+        this.deltaX += dx;
+        this.deltaY += dy;
         if (this.leashed) this.pullIn();
         else this.keepInside();
       } else {
-        this.x = e.clientX;
-        this.y = e.clientY;
+        this.place(e);
       }
       this.hasMoved = true;
     });
     window.addEventListener('pointerdown', (e) => {
-      if (!this.locked) {
-        this.x = e.clientX;
-        this.y = e.clientY;
-      }
+      if (!this.locked) this.place(e);
       this.buttons = e.buttons;
     });
     canvas.addEventListener('pointerdown', () => this.capture());
     document.addEventListener('pointerlockchange', () => {
       this.leashed = null;
-      this.keepInside();
+      this.deltaX = this.deltaY = 0;
+      if (this.locked) this.keepInside();
+      else {
+        // The real cursor comes back where it was captured.
+        this.x = this.cursorX;
+        this.y = this.cursorY;
+      }
     });
     window.addEventListener('pointerup', (e) => {
       this.buttons = e.buttons;
@@ -61,6 +71,23 @@ export class MouseInput {
     });
     // Right-click will become a game button later, so suppress the browser menu on the canvas.
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  private deltaX = 0;
+  private deltaY = 0;
+  private cursorX = 0;
+  private cursorY = 0;
+
+  private place(e: PointerEvent): void {
+    this.x = this.cursorX = e.clientX - (this.canvas.offsetLeft || 0);
+    this.y = this.cursorY = e.clientY - (this.canvas.offsetTop || 0);
+  }
+
+  /** How far the captured mouse moved since the last call (sensitivity counted), in pixels. */
+  takeDelta(): [number, number] {
+    const out: [number, number] = [this.deltaX, this.deltaY];
+    this.deltaX = this.deltaY = 0;
+    return out;
   }
 
   private leashed: { x: number; y: number; reach: number } | null = null;
@@ -90,6 +117,13 @@ export class MouseInput {
     this.pullIn();
   }
 
+  /** Let the pointer roam the whole screen again. */
+  unleash(): void {
+    if (!this.leashed) return;
+    this.leashed = null;
+    this.keepInside();
+  }
+
   private pullIn(): void {
     const l = this.leashed;
     if (!l) return;
@@ -102,8 +136,8 @@ export class MouseInput {
   }
 
   private keepInside(): void {
-    this.x = Math.min(window.innerWidth - 1, Math.max(0, this.x));
-    this.y = Math.min(window.innerHeight - 1, Math.max(0, this.y));
+    this.x = Math.min((this.canvas.clientWidth || window.innerWidth) - 1, Math.max(0, this.x));
+    this.y = Math.min((this.canvas.clientHeight || window.innerHeight) - 1, Math.max(0, this.y));
   }
 
   /** True while the mouse is captured by the game. */
