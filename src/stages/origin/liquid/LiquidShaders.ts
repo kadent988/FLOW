@@ -181,7 +181,7 @@ vec3 bodyColour(vec2 p, float d, float f) {
   vec4 skin = row(3);
   vec4 body = row(4);
   float r = a.z;
-  float soft = 1.2 * uPx / r; // one brush-soft pixel, in radii
+  float soft = 0.7 * uPx / r; // under a pixel of softness, in radii (crisp; was 1.2)
   vec2 q = local(p);
   float l = length(q);
   float ang = atan(q.y, q.x);
@@ -191,7 +191,7 @@ vec3 bodyColour(vec2 p, float d, float f) {
   vec2 c0 = (p - a.xy) / r;
   vec2 qc = vec2(dot(c0, hb), dot(c0, vec2(-hb.y, hb.x)));
   float core = row(10).z;
-  float blur = min(0.03, 2.5 * uPx / r); // edges inside stay brush-soft, but never blurry on giants
+  float blur = min(0.02, 1.2 * uPx / r); // edges inside stay brush-soft, but never blurry on giants
   // Slow swirls inside the paint bend every edge a little.
   vec2 warp = vec2(vnoise(q * 2.6 + seed), vnoise(q * 2.6 + seed + 31.0)) - 0.5;
   vec2 w = qc; // inside the core nothing is warped
@@ -272,7 +272,10 @@ vec3 bodyColour(vec2 p, float d, float f) {
     float m = vnoise(q * 4.0 + seed + row(1).w * 0.3) * 0.6 + vnoise(q * 9.0 - seed) * 0.4;
     col = mix(col, col * vec3(0.45, 0.5, 0.3), murk * smoothstep(0.35, 0.75, m));
   }
+  // A little more colour and contrast, so the cells pop off the background (owner 2026-12-04: less hazy).
   float g = dot(col, vec3(0.3, 0.59, 0.11));
+  col = clamp(mix(vec3(g), col, 1.15) * 1.04 - 0.02, 0.0, 1.0);
+  g = dot(col, vec3(0.3, 0.59, 0.11));
   col = mix(col, vec3(g) * 0.85 + 0.05, 0.75 * look.z);
   return col;
 }

@@ -180,6 +180,16 @@ export class WakeTrails {
     for (const id of [...this.trails.keys()]) if (!alive.has(id)) this.trails.delete(id);
   }
 
+  /** The world shrank by f about (cx, cy) (mass growth): shrink the trails with it. */
+  rescale(f: number, cx: number, cy: number): void {
+    for (const pts of this.trails.values()) {
+      for (const p of pts) {
+        p.x = cx + (p.x - cx) * f;
+        p.y = cy + (p.y - cy) * f;
+      }
+    }
+  }
+
   /** The recorded points behind one cell, oldest first. */
   points(id: number): readonly { x: number; y: number }[] {
     return this.trails.get(id) ?? [];

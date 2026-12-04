@@ -11,6 +11,8 @@ const MAIN = { x: 500, y: 500, vx: 0, vy: 0, speedNorm: 0, heading: 0 };
  */
 const QUIET = { nutrientDensity: 0, nutrientsPerLevel: 0, autoFirstFuse: false, autoFuseDelay: 1e9, wanderTurn: 0, duplicateScale: 1, antidoteChance: 0, enemyStartLevel: 99, hunterStartLevel: 99, duplicateSizeVariety: 0, zonesOn: false, currentsOn: false }; // zones and currents are tested in zones.test.mjs
 
+/** Tests of the old size steps per level (before "Mass and endless growth"), still behind the massGrowth switch. */
+const OLD_SIZES = { massGrowth: false };
 function makeSim(config = {}, seed = 1) {
   const s = new OriginSim(1000, 1000, seed, { ...QUIET, ...config });
   s.resize(1000, 1000, 1);
@@ -29,7 +31,7 @@ const fillMeter = (s) => {
 };
 
 test('the main cell starts small, at a size between a fresh daughter and a full cell', () => {
-  const s = makeSim();
+  const s = makeSim(OLD_SIZES);
   assert.ok(Math.abs(s.main.radius - 11.7) < 0.01, `radius ${s.main.radius}`);
 });
 
@@ -44,7 +46,7 @@ test('a cell absorbs a nutrient it touches and grows', () => {
 });
 
 test('a full cell divides, and both cells end up half size', () => {
-  const s = makeSim();
+  const s = makeSim(OLD_SIZES);
   s.main.growth = 0.5;
   for (let i = 0; i < 3; i++) nutrientAt(s, 500, 500); // 0.5 growth + 3/6 = full
   const fullRadius = 18;
@@ -60,7 +62,7 @@ test('a full cell divides, and both cells end up half size', () => {
 });
 
 test('a cell grows back to full size as it eats', () => {
-  const s = makeSim();
+  const s = makeSim(OLD_SIZES);
   s.main.growth = 0;
   run(s, 1);
   const small = s.main.radius;
@@ -233,7 +235,7 @@ test('only nutrients absorbed by duplicate cells fill the reorganize meter', () 
 });
 
 test('once the meter is full the group is ready and clicking reorganizes it into one bigger cell', () => {
-  const s = makeSim();
+  const s = makeSim(OLD_SIZES);
   for (let i = 0; i < 5; i++) s.spawnExtra(480 + i * 10, 520);
   fillMeter(s);
   s.drainEvents();
@@ -520,7 +522,7 @@ test('enemy numbers can be switched off by setting a later start level', () => {
 });
 
 test('the main cell eats a smaller prey it touches', () => {
-  const s = makeSim({ ...QUIET, enemyStartLevel: 99 });
+  const s = makeSim({ ...OLD_SIZES,  ...QUIET, enemyStartLevel: 99 });
   const prey = s.spawnEnemy('prey', 500, 500, s.main.radius * 0.5);
   s.main.growth = 0;
   s.step(1 / 60, MAIN);
@@ -656,7 +658,7 @@ test('chunks that load as you travel are beyond the screen, so new nutrients nev
 });
 
 test('the player grows a lot per reorganization', () => {
-  const s = makeSim();
+  const s = makeSim(OLD_SIZES);
   const mainBase = s.mainUnits;
   s.level = 3;
   s.main.growth = 0.5;
@@ -900,7 +902,7 @@ test('a far-away dividing enemy does not shoot anything', () => {
 });
 
 test('every second reorganization a larger nutrient size becomes available, in step with the zoom', () => {
-  const s = makeSim();
+  const s = makeSim(OLD_SIZES);
   assert.equal(s.nutrientMaxSize(), 1);
   s.level = 1;
   assert.equal(s.nutrientMaxSize(), 1);
@@ -919,7 +921,7 @@ test('every second reorganization a larger nutrient size becomes available, in s
 });
 
 test('small nutrients keep spawning as you grow, and bigger ones are worth more', () => {
-  const s = makeSim();
+  const s = makeSim(OLD_SIZES);
   s.level = 6;
   assert.equal(s.nutrientSize(0), 1, 'the smallest size still spawns');
   assert.equal(s.nutrientSize(0.999), s.nutrientMaxSize(), 'the largest size spawns too');
@@ -943,7 +945,7 @@ test('eating a big nutrient gives more growth and meter than a small one', () =>
 });
 
 test('enemies also spawn bigger every second reorganization, alongside the small ones', () => {
-  const s = makeSim({ ...WITH_ENEMIES, preyBase: 60, preyMax: 80, hunterBase: 0, hunterMax: 0, enemySpawnInterval: 0.05, enemyDivideInterval: [1e9, 1e9], clumpChance: 0, despawnDistance: 1e9 }, 11);
+  const s = makeSim({ ...OLD_SIZES,  ...WITH_ENEMIES, preyBase: 60, preyMax: 80, hunterBase: 0, hunterMax: 0, enemySpawnInterval: 0.05, enemyDivideInterval: [1e9, 1e9], clumpChance: 0, despawnDistance: 1e9 }, 11);
   s.level = 4;
   run(s, 20);
   const stages = new Set(s.enemies.map((e) => e.stage));
@@ -1032,9 +1034,9 @@ test('prey are the most valuable things to eat', () => {
 });
 
 test('larger nutrients are spawned with their size and are easier to reach', () => {
-  const s = makeSim({ nutrientDensity: 6 });
+  const s = makeSim({ ...OLD_SIZES,  nutrientDensity: 6 });
   s.level = 4;
-  const fresh = makeSim({ nutrientDensity: 6 }, 4);
+  const fresh = makeSim({ ...OLD_SIZES,  nutrientDensity: 6 }, 4);
   fresh.level = 4;
   fresh.viewZoom = 0.3;
   for (let i = 0; i < 60; i++) fresh.step(1 / 60, { ...MAIN, x: 5000, y: 5000 });
@@ -1050,7 +1052,7 @@ test('larger nutrients are spawned with their size and are easier to reach', () 
 });
 
 test('giants still spawn at later levels, and they are giant relative to the camera zoom', () => {
-  const s = makeSim({ ...WITH_ENEMIES, giantChance: 1, hunterBase: 30, hunterMax: 40, preyBase: 0, preyMax: 0, enemySpawnInterval: 0.05, enemyDivideInterval: [1e9, 1e9], clumpChance: 0 }, 15);
+  const s = makeSim({ ...OLD_SIZES,  ...WITH_ENEMIES, giantChance: 1, hunterBase: 30, hunterMax: 40, preyBase: 0, preyMax: 0, enemySpawnInterval: 0.05, enemyDivideInterval: [1e9, 1e9], clumpChance: 0 }, 15);
   s.level = 6;
   s.enemies = []; // drop any spawned at level 0 before the level was set
   run(s, 10);
@@ -1080,7 +1082,7 @@ test('endless ORIGIN (the shareable edition): an infinite goal never completes, 
 });
 
 test('balance: after reorganizing there are more hunters around, enough to fill the zoomed-out view', () => {
-  const s = makeSim(WITH_ENEMIES);
+  const s = makeSim({ ...OLD_SIZES, ...WITH_ENEMIES });
   const t0 = s.enemyTargets();
   s.level = 2;
   const t2 = s.enemyTargets();

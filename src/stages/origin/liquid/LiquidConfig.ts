@@ -97,8 +97,9 @@ export const DEFAULT_LIQUID: LiquidSettings = {
   retract: 0.35,
   bridgesPerCell: 3,
   birth: 0.5,
-  edge: 1.6,
-  rag: 0.22,
+  // Crisper (owner 2026-12-04: everything felt a bit hazy, out of focus): was 1.6 and 0.22.
+  edge: 0.7,
+  rag: 0.12,
   shade: 0.6,
   brush: 0.16,
   grain: 0.07,

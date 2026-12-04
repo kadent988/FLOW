@@ -1899,3 +1899,73 @@ The lag did not reproduce, so nothing was changed for it. Open: ask the owner wh
 **Not tested:** the frame rate and spikes on the owner's machine, how the bubbles feel in play, and the ORIGIN .exe (it needs `npm run build:origin` to pick up any of this).
 
 **0.7 build steps 1–5 are done** (step 3 changed to drifting baked pours). **Next:** the mass and endless-growth redo.
+
+### 80. ORIGIN 0.7: less haze, more pop (2026-12-04)
+
+**Owner feedback:** the game feels a little hazy, as if everything were slightly out of focus. Make it pop more.
+
+**Changes (all proposals):**
+- **Liquid cell edges are sharper:**
+  - the anti-aliased edge is 0.7 px instead of 1.6 (`edge`);
+  - the ragged edge is 0.12 instead of 0.22 (`rag`);
+  - the shade pass's softening and blur are about half as wide (`LiquidShaders`).
+- **Colour:** saturation is up 15% and contrast slightly up before the grey look is applied (`LiquidShaders`).
+- **Veil:** the calming veil over the background is a darkened copy of the zone colour instead of a lighter one, so it no longer washes the scene out (`PaintedOrigin`).
+
+**Tested:**
+- `npm test` passes.
+- Before and after headless screenshots, zoomed in: edges and colours are visibly crisper, and the background stays behind the cells.
+
+**Not tested:** how it looks on the owner's screen.
+
+### 81. ORIGIN 0.7: mass and endless growth, first slice (2026-12-04)
+
+**Owner:** continue to the next step, the "Mass and endless growth" plan (`ORIGIN_ROADMAP.md`), built in 0.7.
+
+**Built (behind `massGrowth` in `OriginConfig`, on by default; numbers are proposals):**
+- **Mass adds up.**
+  - A reorganize sums the mass (area, radius²) of every living cell.
+  - The new main cell is normal size again. The world shrinks around it by `f = your radius / sqrt(group mass)`.
+  - Shrinking means positions move toward you, and sizes of enemies, traps, food, spores, blooms and the boss scale by f.
+  - Speeds stay as they are (they are relative), so the handling never changes (owner rule).
+  - New event `rescale`; the stage rescales the camera, rings, specks, glows, motes, streaks, particles and wakes the same way.
+- **No size steps any more.**
+  - `sizeTier` is 0, so the main cell, food and enemy spawns no longer grow per level. New things spawn at the usual sizes around you, so endless growth needs no cap.
+  - A fresh daughter is half its parent's mass (`minFrac` = 1/√2).
+- **The zoom lags behind growth (owner):**
+  - right after a reorganize the camera is as close as the growth was large, so you fill much more of the screen;
+  - it eases back to normal (`GROW_ZOOM_RATE` 0.25 per second, about 10 s for a big group).
+- **What you outgrew (owner):**
+  - Prey and hunters smaller than `outgrownBelow` (0.3 of a base cell) count as outgrown. They no longer count toward the enemies around you, so fresh ones spawn.
+  - They drift toward each other (`clumpRange`, `clumpPull`) and merge into one clump of their summed mass. A clump is harmless prey.
+  - Below `fadeBelow` (0.08) enemies fade, and food below `foodFadeBelow` (0.3 of its size) is removed.
+
+**Opening test (fix in the test only):**
+- The test bot drove straight into the carrier and pushed it across the map at full speed, so the duplicate never caught it.
+- With the bigger main cell under mass growth this happened every time. The bot now stops beside the carrier, as a player would.
+
+**Tests:**
+- The 12 tests that pin the old size steps per level run with `massGrowth: false`. That mode is kept behind the switch.
+- New `tests/mass.test.mjs` (5 tests):
+  - the main cell keeps its size from one reorganize to the next;
+  - the world shrinks by the mass gained;
+  - enemies and food move in and get smaller;
+  - outgrown enemies merge into one harmless clump of their mass;
+  - tiny ones fade.
+- `npm test`: 332 pass.
+- Headless lab run with 17 duplicates (screenshots):
+  - zoom 1.12 before, 2.65 just after the fuse, 1.36 seven seconds later;
+  - the prey and food became small specks around a normal-sized main cell;
+  - no page errors.
+
+**Not built yet (proposals from the plan):**
+- the parallax slowing as you grow;
+- hunger and eating scaling with mass;
+- a floating origin for very long runs.
+
+**Open (owner):**
+- Duplicates are 0.75× size (owner-confirmed earlier), while a strict half of the mass would be 0.71×. Keep 0.75?
+- The boss is rescaled with the world, and zones are not (they stay their size around you). Is that right?
+- What ends ORIGIN now that the 1000-point goal is gone.
+
+**Not tested:** how growing feels in play (the zoom lag, the specks), and balance over several reorganizes.

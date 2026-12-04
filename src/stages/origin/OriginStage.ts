@@ -111,6 +111,8 @@ function hash2(ix: number, iy: number, k: number): number {
 /** Camera zoom: it zooms out as the main cell grows so the cell looks only a little bigger on screen. */
 const MIN_ZOOM = 0.25;
 const ZOOM_RATE = 0.8; // per second, how quickly the zoom eases toward its target
+/** Mass growth: how quickly the camera pulls back out after you grow (per second; about 12 s to settle). Proposal. */
+const GROW_ZOOM_RATE = 0.25;
 const ELECTRONS = 8; // electrons shown around the main cell when the reorganize meter is full
 const CAMERA_BASE_RATE = 0.8; // per second, when the cell is near the centre
 const CAMERA_EDGE_RATE = 14; // extra per second at offset = CAMERA_EDGE_REACH
@@ -351,10 +353,11 @@ export class OriginStage implements PlayableStage {
     // Zoom out as the main cell grows (the cell gets much bigger in the world, a little bigger on screen).
     const c = this.sim.config;
     // The zoom only changes when you reorganize (growth between reorganizations does not move it).
-    const targetZoom = c.cameraCloser * Math.min(1, Math.max(MIN_ZOOM, Math.pow(1 / (1 + c.levelGrowth * this.sim.tier), c.zoomExponent)));
+    const targetZoom = c.cameraCloser * Math.min(1, Math.max(MIN_ZOOM, Math.pow(1 / (1 + c.levelGrowth * this.sim.sizeTier), c.zoomExponent)));
     // During the ending the camera pulls far out; otherwise it eases to the zoom for the current level.
     if (this.ending) this.zoom = Math.max(0.0005, this.endZoom * this.ending.zoomFactor());
-    else this.zoom += (targetZoom - this.zoom) * (1 - Math.exp(-ZOOM_RATE * dt));
+    // Pulling back out after growing is slow (about 12 s); other zoom changes ease at the usual rate.
+    else this.zoom += (targetZoom - this.zoom) * (1 - Math.exp(-(this.zoom > targetZoom * 1.01 && c.massGrowth ? GROW_ZOOM_RATE : ZOOM_RATE) * dt));
     this.sim.viewZoom = this.zoom;
     // Keep the handling feeling the same on screen: distances and speeds grow as the world gets bigger on screen.
     this.handling.scale = this.uiScale / Math.max(this.zoom, 0.05);
@@ -1134,6 +1137,39 @@ export class OriginStage implements PlayableStage {
   private onEvent(event: SimEvent, scale: number): void {
     const a = this.audio;
     switch (event.type) {
+      case 'rescale': {
+        // Mass growth: the world shrank about the main cell. Shrink everything drawn in world space the
+        // same way and zoom in to match, so nothing jumps; then the camera slowly pulls back out (owner:
+        // the zoom lags behind growth, so you fill the screen for a while and feel bigger).
+        const { x, y, f } = event;
+        const at = (p: { x: number; y: number }): void => {
+          p.x = x + (p.x - x) * f;
+          p.y = y + (p.y - y) * f;
+        };
+        this.camX = x + (this.camX - x) * f;
+        this.camY = y + (this.camY - y) * f;
+        this.zoom /= f;
+        for (const r of this.rings) {
+          at(r);
+          r.from *= f;
+          r.to *= f;
+          r.width *= f;
+        }
+        for (const s of this.specks) at(s);
+        for (const g of this.glows) {
+          at(g);
+          g.radius *= f;
+        }
+        for (const m of this.motes) at(m);
+        for (const s of this.streaks) {
+          at(s);
+          s.px = x + (s.px - x) * f;
+          s.py = y + (s.py - y) * f;
+        }
+        for (const p of this.air.particles) at(p);
+        this.wake.rescale(f, x, y);
+        break;
+      }
       case 'eat': {
         if (!this.visible(event.x, event.y)) break;
         this.splash(event.x, event.y, 4, 110, 2, this.cells.design('food').skin);

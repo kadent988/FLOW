@@ -196,7 +196,7 @@ export class Enemy {
   orbiting = false;
   constructor(
     readonly id: number,
-    readonly kind: EnemyKind,
+    public kind: EnemyKind,
     public x: number,
     public y: number,
     /** Radius in screen units (multiplied by the screen scale to get pixels). */
@@ -270,6 +270,7 @@ export type SimEvent =
   | { type: 'bloomKill'; x: number; y: number }
   | { type: 'dash'; x: number; y: number }
   | { type: 'symbiote'; x: number; y: number }
+  | { type: 'rescale'; x: number; y: number; f: number }
   | { type: 'fuse'; x: number; y: number; count: number; value: number; level: number; banked: number; final: boolean; genes: Mutation[]; hybrids: HybridKind[] };
 
 /** State of the main cell, from the shared handling model. */
@@ -442,12 +443,22 @@ export class OriginSim {
   /** Current size of the main cell in screen units, ignoring momentary swelling. */
   get mainUnits(): number {
     const c = this.config;
-    return c.baseRadius * (1 + c.levelGrowth * this.tier) * (c.minSizeFrac + (1 - c.minSizeFrac) * this.main.growth);
+    return c.baseRadius * (1 + c.levelGrowth * this.sizeTier) * (this.minFrac + (1 - this.minFrac) * this.main.growth);
   }
 
   /** Reorganizations that still change size, nutrient supply and enemies (capped by config.sizeLevelCap). */
   get tier(): number {
     return Math.min(this.level, this.config.sizeLevelCap);
+  }
+
+  /** The level that sets sizes: always 0 with mass growth (sizes are relative; the world shrinks instead). */
+  get sizeTier(): number {
+    return this.config.massGrowth ? 0 : this.tier;
+  }
+
+  /** Main cell size after dividing (fraction of full radius): half the mass with mass growth. */
+  private get minFrac(): number {
+    return this.config.massGrowth ? Math.SQRT1_2 : this.config.minSizeFrac;
   }
 
   /** Visual complexity, capped at the number of designed levels. */
@@ -650,6 +661,7 @@ export class OriginSim {
 
     this.updateNutrients(dt);
     this.stepEnemies(dt, this.phase === 'playing');
+    if (this.config.massGrowth) this.stepClumps(dt);
     this.applyCurrents(dt);
 
     if (this.phase === 'complete') {
@@ -745,8 +757,8 @@ export class OriginSim {
   /** Radius for a cell at this growth: half size right after dividing, full size when ready to divide again. */
   private targetRadius(growth: number): number {
     const c = this.config;
-    const full = c.baseRadius * (1 + c.levelGrowth * this.tier);
-    return full * (c.minSizeFrac + (1 - c.minSizeFrac) * growth) * this.scale;
+    const full = c.baseRadius * (1 + c.levelGrowth * this.sizeTier);
+    return full * (this.minFrac + (1 - this.minFrac) * growth) * this.scale;
   }
 
   private divisionCost(): number {
@@ -757,7 +769,7 @@ export class OriginSim {
 
   /** Highest size stage available: it goes up by one every second reorganization. */
   get maxStage(): number {
-    return Math.floor(this.tier / 2);
+    return Math.floor(this.sizeTier / 2);
   }
 
   /** Size multiplier of a stage: the same factor the camera zooms out by at that point, so things stay about as large on screen. */
@@ -1173,7 +1185,7 @@ export class OriginSim {
 
   /** Reference enemy size (screen units) at a size stage. Higher stages start spawning every second reorganization, alongside the smaller ones. */
   private enemyBaseUnits(stage: number): number {
-    return this.config.baseRadius * (1 + this.config.enemyLevelGrowth * this.tier) * this.stageSize(stage);
+    return this.config.baseRadius * (1 + this.config.enemyLevelGrowth * this.sizeTier) * this.stageSize(stage);
   }
 
   /** Bigger enemies are slower; higher levels are faster. */
@@ -1186,7 +1198,7 @@ export class OriginSim {
   /** How much more area the camera shows now than at level 0 (it zooms out as the cell grows). */
   get areaShown(): number {
     const c = this.config;
-    const zoomOut = Math.pow(1 + c.levelGrowth * this.tier, c.zoomExponent);
+    const zoomOut = Math.pow(1 + c.levelGrowth * this.sizeTier, c.zoomExponent);
     return zoomOut * zoomOut;
   }
 
@@ -1252,7 +1264,7 @@ export class OriginSim {
       // Only enemies near the player count, so wherever you travel the area around you fills up again.
       const target = this.enemyTargets();
       const activeR = this.spawnRadius() * c.enemyActiveRange;
-      const near = this.enemies.filter((e) => !e.dying && Math.hypot(e.x - m.x, e.y - m.y) < activeR);
+      const near = this.enemies.filter((e) => !e.dying && !this.outgrown(e) && Math.hypot(e.x - m.x, e.y - m.y) < activeR);
       let prey = near.filter((e) => e.kind === 'prey').length;
       let hunters = near.filter((e) => e.kind === 'hunter').length;
       const total = target.prey + target.hunters;
@@ -2911,6 +2923,88 @@ export class OriginSim {
     }
   }
 
+  /** Is this enemy one you have outgrown (mass growth): a speck that drifts, clumps and fades? */
+  outgrown(e: Enemy): boolean {
+    if (!this.config.massGrowth || e.dying) return false;
+    if (e.kind !== 'prey' && e.kind !== 'hunter') return false;
+    if (e.minion || e.shardGroup > 0) return false;
+    return e.home < this.config.outgrownBelow * this.config.baseRadius;
+  }
+
+  /**
+   * Shrink the world by f about (cx, cy) (mass growth, after a reorganize): positions, sizes of enemies,
+   * traps, food, spores and blooms. Speeds are kept (they are relative). Food and enemies that become
+   * too small fade; the food grid starts afresh at normal sizes.
+   */
+  rescaleWorld(f: number, cx: number, cy: number): void {
+    const c = this.config;
+    const at = (p: { x: number; y: number }): void => {
+      p.x = cx + (p.x - cx) * f;
+      p.y = cy + (p.y - cy) * f;
+    };
+    for (const e of this.enemies) {
+      at(e);
+      e.units *= f;
+      e.home *= f;
+      e.radius *= f;
+      if (e.kind !== 'boss' && !e.dying && e.home < c.fadeBelow * c.baseRadius) e.dying = true;
+    }
+    this.bossBase *= f;
+    for (const t of this.traps) {
+      at(t);
+      t.units *= f;
+      t.radius *= f;
+    }
+    this.nutrients = this.nutrients.filter((n) => {
+      n.size = (n.size ?? 1) * f;
+      at(n);
+      delete n.chunk;
+      return n.size >= c.foodFadeBelow;
+    });
+    this.chunks.clear();
+    this.fetching.clear();
+    for (const s of this.spores) at(s);
+    for (const b of this.blooms) at(b);
+  }
+
+  /** Outgrown enemies drift toward each other and merge into one clump of their summed mass. */
+  private stepClumps(dt: number): void {
+    const c = this.config;
+    const small = this.enemies.filter((e) => this.outgrown(e));
+    if (small.length === 0) return;
+    const range = c.clumpRange * this.scale;
+    const pull = c.clumpPull * this.scale * dt;
+    for (const a of small) {
+      if (a.dying) continue;
+      let best: Enemy | null = null;
+      let bestD = range;
+      for (const b of small) {
+        if (b === a || b.dying) continue;
+        const d = Math.hypot(b.x - a.x, b.y - a.y);
+        if (d < bestD) {
+          bestD = d;
+          best = b;
+        }
+      }
+      if (!best) continue;
+      if (bestD <= a.radius + best.radius) {
+        // Merge: the clump keeps the mass of both and becomes harmless prey.
+        const keep = a.units >= best.units ? a : best;
+        const gone = keep === a ? best : a;
+        keep.units = Math.hypot(keep.units, gone.units);
+        keep.home = Math.hypot(keep.home, gone.home);
+        if (keep.kind === 'hunter') keep.kind = 'prey';
+        gone.dying = true;
+        gone.alpha = 0;
+        keep.pulse = 1;
+        continue;
+      }
+      const step = Math.min(pull, bestD / 2);
+      a.x += ((best.x - a.x) / bestD) * step;
+      a.y += ((best.y - a.y) / bestD) * step;
+    }
+  }
+
   private startFuse(auto: boolean): void {
     this.phase = 'fusing';
     this.fuseTime = 0;
@@ -2967,9 +3061,23 @@ export class OriginSim {
     }
     const newHybrids = this.hybrids.filter((h) => !before.has(h));
     this.engaged = null;
+    // Mass adds up: the new main cell holds the area of every cell fused (pixels squared).
+    let mass = 0;
+    for (const cell of this.cells) if (cell.state !== 'dying') mass += cell.radius * cell.radius;
     this.cells = [mainCell];
     // The reorganized cell is a bigger, more complex cell (see targetRadius), already well grown.
     mainCell.growth = this.config.fuseGrowth;
+    if (this.config.massGrowth) {
+      // You keep your size on screen and in the rules; the world shrinks around you instead, by how much
+      // bigger the fused mass is than the cell you become. Nothing grows without bound.
+      const now = this.targetRadius(mainCell.growth);
+      const f = Math.min(1, now / Math.sqrt(Math.max(1e-9, mass)));
+      if (f < 0.999) {
+        this.rescaleWorld(f, mainCell.x, mainCell.y);
+        this.events.push({ type: 'rescale', x: mainCell.x, y: mainCell.y, f });
+      }
+      mainCell.radius = now;
+    }
     mainCell.pulse = 1.6;
     this.groupReady = false;
     this.readyTime = 0;

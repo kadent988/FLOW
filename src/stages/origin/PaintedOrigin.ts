@@ -327,7 +327,8 @@ export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number
   // A veil of the base colour: quieter, less vivid, so the cells and food stand out.
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = rgba(d.base, CALM);
+  // Darker rather than greyer: a grey-blue wash made the whole picture look hazy (owner 2026-12-04).
+  ctx.fillStyle = rgba(mix(d.base, [0, 0, 0], 0.5), CALM);
   ctx.fillRect(0, 0, Math.ceil(w * px), Math.ceil(h * px));
   ctx.restore();
 }

@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 2.8** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 2.9** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -221,7 +221,7 @@ Then: microscope glass, depth of field by layer, subtle ink plumes, and looks fo
 
 ---
 
-## Mass and endless growth (planned, not scheduled; owner 2026-12-03)
+## Mass and endless growth (first slice built in 0.7, log entry 81; owner 2026-12-03)
 
 Redo the sizing of everything around **mass**. **Built together with the liquid (metaball) cells of milestone 6 (owner).**
 
@@ -280,6 +280,7 @@ Redo the sizing of everything around **mass**. **Built together with the liquid 
 - **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.
 - **2.4** (2026-12-03): infected mutations fuse into the DNA like healthy ones (one slot each); names Bloom and Symbiote proposed; DNA and hybrids built (log entry 66).
 - **2.5** (2026-12-03): milestone 5 (reorganize payoff, kill motes) built.
+- **2.9** (2026-12-04): mass growth first slice built (fused mass shrinks the world around you, lagging zoom, outgrown enemies clump and fade; log entry 81). Parallax, mass-scaled hunger and a floating origin not built yet.
 - **2.8** (2026-12-03): milestone 6 started (merge done, presets removed).
 - **2.7** (2026-12-03): mass plan decisions: area, relative units, lagging zoom, outgrown things, parallax; world-look layers and heavier sound rejected; built with milestone 6.
 - **2.6** (2026-12-03): "Mass and endless growth" plan added (owner goals plus proposals); hybrid reach recorded (Purifier and Symbiote group-wide, the others their own duplicates, log entry 67).

@@ -210,6 +210,24 @@ export interface OriginConfig {
   goal: number;
   /** Size, nutrient and enemy growth stop rising after this many reorganizations (the score keeps counting). */
   sizeLevelCap: number;
+  /**
+   * Mass and endless growth (ORIGIN roadmap, owner 2026-12-03; built in 0.7). Mass is a cell's area. A
+   * reorganize makes a main cell holding the mass of every cell fused; you keep your size and the rest of
+   * the world shrinks around you by the same factor (everything is relative, so the handling never
+   * changes and nothing caps how often you can grow). A division splits mass in two (`minSizeFrac` is
+   * then sqrt 1/2). Off = the old sizes by level (older tests).
+   */
+  massGrowth: boolean;
+  /**
+   * Outgrown things (proposals): enemies smaller than `outgrownBelow` (x baseRadius) drift together within
+   * `clumpRange` (screen units) at `clumpPull` units/s and merge into one clump of their summed mass
+   * (a harmless prey); below `fadeBelow` they fade away. Food smaller than `foodFadeBelow` (size) goes.
+   */
+  outgrownBelow: number;
+  fadeBelow: number;
+  clumpRange: number;
+  clumpPull: number;
+  foodFadeBelow: number;
 
   deathDuration: number;
 
@@ -573,6 +591,12 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   fuseDuration: 0.35, // (was 0.9; the hold now draws the group in first, about 1.1 s in all; owner 2026-12-03)
   goal: Infinity, // owner 2026-12-03: no points ending any more (the boss is the stage's climax); tests may set one
   sizeLevelCap: 6,
+  massGrowth: true,
+  outgrownBelow: 0.3,
+  fadeBelow: 0.08,
+  clumpRange: 260,
+  clumpPull: 70,
+  foodFadeBelow: 0.3,
 
   deathDuration: 0.6,
 

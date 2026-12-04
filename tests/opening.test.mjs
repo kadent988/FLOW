@@ -22,7 +22,8 @@ function goal(sim, o) {
   if (o.step === 'food') return sim.nutrients[0] ?? null;
   if (o.step === 'prey') return sim.enemies.find((e) => !e.dying) ?? null;
   if (o.step === 'kill') return o.hunter;
-  if (o.step === 'carrier') return o.carrier;
+  // A player stops beside the carrier while the duplicate strips it (ramming it pushes it away).
+  if (o.step === 'carrier') return o.carrier && Math.hypot(o.carrier.x - sim.main.x, o.carrier.y - sim.main.y) > o.carrier.radius + sim.main.radius * 3 ? o.carrier : null;
   return null;
 }
 function play(sim, o, seconds = 90, until = 'done') {
