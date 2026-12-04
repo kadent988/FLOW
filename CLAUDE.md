@@ -2,7 +2,7 @@
 
 FLOW is a 2D, mouse-controlled, stage-based browser game about the progression of life, civilization, and creation. You are the project's designer-collaborator and implementer. Read this file first, then `Documents/GAME_DESIGN.md` (design source of truth), `Documents/ORIGIN_ROADMAP.md` (the versioned plan for ORIGIN's next milestones; bump its version and changelog when it changes), `Documents/DEVELOPMENT_ROADMAP.md` (plan), and `Documents/DEVELOPMENT_LOG.md` (what was built, tested, decided, and what is open). `Documents/CLAUDE.md` is the older project-instruction document; this file supersedes it and contains the same rules.
 
-Last updated: 2026-12-03. ORIGIN work now follows `Documents/ORIGIN_ROADMAP.md` milestone by milestone, one branch each; milestones 1–5 (ORIGIN 0.2 controls, 0.3 opening, 0.4 zones and currents, 0.5 mutations with DNA and hybrids, 0.6 reorganize payoff) are built on chained branches ending in `origin-0.6-payoff` (not yet merged into `main`); next is 0.7 (GPU visuals); a "Mass and endless growth" plan is recorded but not scheduled. State: Phase 0 and 1 done; Phase 2 ORIGIN done (owner playtested and approved 2026-12-02) and extended with mutations, antidotes and a boss (entries 35–50, merged into `main`); Phase 3 HUNT milestone 1 built and painted. Work is on `main`.
+Last updated: 2026-12-03. ORIGIN work now follows `Documents/ORIGIN_ROADMAP.md` milestone by milestone, one branch each; milestones 1–5 (ORIGIN 0.2 controls, 0.3 opening, 0.4 zones and currents, 0.5 mutations with DNA and hybrids, 0.6 reorganize payoff) are built on chained branches ending in `origin-0.6-payoff` (not yet merged into `main`); 0.7 (GPU visuals) has started on `origin-0.7-gpu` (`pixi-origin` merged, presets removed; next is build step 2), and the "Mass and endless growth" redo is built in 0.7 too. State: Phase 0 and 1 done; Phase 2 ORIGIN done (owner playtested and approved 2026-12-02) and extended with mutations, antidotes and a boss (entries 35–50, merged into `main`); Phase 3 HUNT milestone 1 built and painted. Work is on `main`.
 
 ---
 
@@ -103,6 +103,8 @@ src/stages/painter/CellDesigner.ts  ?stage=cells: reroll/lock ORIGIN's cell, pre
 src/stages/origin/Opening.ts    ORIGIN opening (pure step controller; the stage draws the fog of war)
 src/stages/origin/CellSeeds.ts  ORIGIN's locked cell seeds (DEFAULT_CELL_SEEDS), browser overrides, CellLibrary; mutant(seed), mutantIndividual, toxic() designs for mutations
 src/stages/origin/World.ts      ORIGIN zones (light/dark/toxic, soft Voronoi map) and currents (pure, seeded)
+src/stages/origin/OriginView.ts  PixiJS view: 2D canvas under, liquid cells (GPU), 2D canvas over, drawn into a texture then shown
+src/stages/origin/liquid/       LiquidConfig, LiquidMotion (bridges, melt), LiquidPack (data table for shaders), LiquidShaders, LiquidLayer
 src/stages/origin/Payoff.ts     ORIGIN 0.6: fusion payoff scaled by duplicates fused (fuseFx), kill motes that home into your cells (stepMote)
 src/stages/origin/Mutations.ts  procedural mutations (seed -> random bonuses/debuff), descriptions for the Y panel
 src/stages/hunt/PaintedFish.ts  HUNT's locked seeds (DEFAULT_SEEDS), browser overrides, texture cache
@@ -118,6 +120,7 @@ tests/origin.test.mjs           ORIGIN rules (incl. balance and mutations)
 tests/opening.test.mjs          ORIGIN opening: steps in order, calm world, fog, hunter, new duplicate, carrier, skip
 tests/zones.test.mjs            ORIGIN zones and currents: map, soft borders, streams, spawn rules per zone, pushing
 tests/mutations.test.mjs        ORIGIN 0.5 named mutations: one test per behaviour, toxic scaling
+tests/liquid.test.mjs           liquid cells: packing, bridges, melt
 tests/payoff.test.mjs           ORIGIN 0.6 fusion payoff scaling and kill motes
 tests/hybrids.test.mjs          ORIGIN 0.5 DNA (6 slots, toxic births) and the six hybrids
 tests/controls.test.mjs         ORIGIN controls: hold to reorganize, gather, hunters ignore small groups, idle foraging
