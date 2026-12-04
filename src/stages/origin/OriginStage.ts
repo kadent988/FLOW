@@ -217,8 +217,6 @@ export class OriginStage implements PlayableStage {
   /** Zone tints (milestone 3): a small picture of the zones on screen, stretched over it (one to darken, one to lighten). */
   private zoneShade: HTMLCanvasElement | null = null;
   private zoneGlow: HTMLCanvasElement | null = null;
-  private zoneMix: HTMLCanvasElement | null = null;
-  private zoneMixTimer = 0;
   private zoneTimer = 0;
   /** Faint streaks drifting along currents (world space). */
   private streaks: { x: number; y: number; px: number; py: number; life: number; max: number }[] = [];
@@ -641,12 +639,7 @@ export class OriginStage implements PlayableStage {
 
   /** The liquid look: what goes under the cells, what goes over them, and the cells for the GPU to draw. */
   renderLiquid(under: CanvasRenderingContext2D, over: CanvasRenderingContext2D, width: number, height: number, pixelRatio: number): LiquidFrame {
-    // The background is drawn on the GPU under this canvas (build step 3), so it starts see-through.
-    under.save();
-    under.setTransform(1, 0, 0, 1, 0, 0);
-    under.clearRect(0, 0, under.canvas.width, under.canvas.height);
-    under.restore();
-    this.drawUnder(under, width, height, true);
+    this.drawUnder(under, width, height);
     under.save();
     this.toWorld(under, width, height);
     for (const e of this.sim.enemies) if (e.kind === 'carrier' && this.visible(e.x, e.y, e.radius * 3)) carrierShell(under, e, this.time, this.carrierDesign(e));
@@ -675,18 +668,6 @@ export class OriginStage implements PlayableStage {
       pixelRatio,
       melt: this.motion.melt,
       shade: mix(this.cells.pour.base, [0, 0, 0], 0.45),
-      background: {
-        camX: this.camX,
-        camY: this.camY,
-        scale: this.uiScale,
-        pixelRatio,
-        width: width * pixelRatio,
-        height: height * pixelRatio,
-        time: this.time,
-        shrink: this.ending ? this.zoom / this.endZoom : 1,
-        pour: this.cells.pour,
-        zones: this.ending ? null : this.zoneMap(width, height),
-      },
     };
   }
 
@@ -820,12 +801,10 @@ export class OriginStage implements PlayableStage {
   }
 
   /** Background, specks, food, threads and traps: everything behind the cells. */
-  private drawUnder(ctx: CanvasRenderingContext2D, width: number, height: number, gpuBackground = false): void {
+  private drawUnder(ctx: CanvasRenderingContext2D, width: number, height: number): void {
     const scale = this.uiScale;
-    if (!gpuBackground) {
-      this.drawBackground(ctx, width, height);
-      if (!this.ending) this.drawZones(ctx, width, height);
-    }
+    this.drawBackground(ctx, width, height);
+    if (!this.ending) this.drawZones(ctx, width, height);
     ctx.save();
     this.toWorld(ctx, width, height);
     this.drawStreaks(ctx, scale);
@@ -1896,36 +1875,6 @@ export class OriginStage implements PlayableStage {
    * toxic zones murky green, light zones pale and bright. A coarse grid of the zones on screen is
    * painted into two small canvases, stretched smoothly over the screen (multiply, then screen).
    */
-  /** The zones round the camera for the GPU background: a small map, r = light, g = dark, b = toxic (1.1x the screen). */
-  private zoneMap(w: number, h: number): HTMLCanvasElement | null {
-    if (!this.sim.config.zonesOn) return null;
-    const gw = 40;
-    const gh = Math.max(8, Math.round((gw * h) / Math.max(1, w)));
-    if (!this.zoneMix || this.zoneMix.width !== gw || this.zoneMix.height !== gh) {
-      this.zoneMix = document.createElement('canvas');
-      this.zoneMix.width = gw;
-      this.zoneMix.height = gh;
-      this.zoneMixTimer = 0;
-    }
-    if (--this.zoneMixTimer <= 0) {
-      this.zoneMixTimer = 2;
-      const c = this.zoneMix.getContext('2d')!;
-      const img = c.createImageData(gw, gh);
-      for (let j = 0; j < gh; j++) {
-        for (let i = 0; i < gw; i++) {
-          const z = this.sim.zoneAt(this.camX + ((i + 0.5) / gw - 0.5) * (w / this.view) * 1.1, this.camY + ((j + 0.5) / gh - 0.5) * (h / this.view) * 1.1);
-          const k = (j * gw + i) * 4;
-          img.data[k] = Math.round((z?.light ?? 0) * 255);
-          img.data[k + 1] = Math.round((z?.dark ?? 0) * 255);
-          img.data[k + 2] = Math.round((z?.toxic ?? 0) * 255);
-          img.data[k + 3] = 255;
-        }
-      }
-      c.putImageData(img, 0, 0);
-    }
-    return this.zoneMix;
-  }
-
   private drawZones(ctx: CanvasRenderingContext2D, w: number, h: number): void {
     if (!this.sim.config.zonesOn) return;
     const gw = 40;
@@ -2029,7 +1978,7 @@ export class OriginStage implements PlayableStage {
   /** Screen-space background: a gradient plus out-of-focus specks on two parallax layers, generated endlessly from a grid. */
   private drawBackground(ctx: CanvasRenderingContext2D, w: number, h: number): void {
     if (this.painted) {
-      paintedOriginBackground(ctx, w, h, this.camX, this.camY, this.uiScale, this.cells.pour, this.ending ? this.zoom / this.endZoom : 1);
+      paintedOriginBackground(ctx, w, h, this.camX, this.camY, this.uiScale, this.cells.pour, this.ending ? this.zoom / this.endZoom : 1, this.time);
       return;
     }
     const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.hypot(w, h) * 0.6);

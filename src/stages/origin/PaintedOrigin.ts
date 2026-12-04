@@ -251,13 +251,24 @@ const LAYERS: readonly [number, number, number][] = [
   [1, 0.24, 0.95],
   [2, 0.4, 1.3],
 ];
+/**
+ * Owner 2026-12-04 (back to the original pours after the shader backgrounds): the layers drift slowly,
+ * each its own way (screen units per second), so the background is alive at no cost; and a veil of the
+ * base colour calms it so it stays behind the game. Proposals.
+ */
+const DRIFT: readonly [number, number][] = [
+  [4, -2.5],
+  [-6, 3.5],
+  [9, 5],
+];
+const CALM = 0.3;
 
 /**
  * The background in screen space: three tiles of pours, far to near, each with its own parallax.
  * `shrink` (1 = normal) makes the layers recede toward the screen centre, nearer ones faster: used by
  * the ending's pull-out, so the whole world falls away behind the fish.
  */
-export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number, h: number, camX: number, camY: number, scale: number, d: PourDesign, shrink = 1): void {
+export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number, h: number, camX: number, camY: number, scale: number, d: PourDesign, shrink = 1, time = 0): void {
   // Device pixels per CSS pixel right now (screen density times the automatic resolution).
   const px = Math.abs(ctx.getTransform().a) || 1;
   for (const [layer, parallax, size] of LAYERS) {
@@ -298,8 +309,9 @@ export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number
     // (stretched only above the largest tile, or while a new size is being painted).
     const k = side < MAX_TILE_PX && t.tex.canvas.width === side ? 1 : (units * scale * px) / t.tex.canvas.width;
     const f = shrink >= 1 ? 1 : Math.pow(Math.max(1e-3, shrink), 0.35 + 0.2 * layer);
-    const tx = Math.round(-camX * parallax * px);
-    const ty = Math.round(-camY * parallax * px);
+    const [dx, dy] = DRIFT[layer] ?? [0, 0];
+    const tx = Math.round((-camX * parallax + time * dx * scale) * px);
+    const ty = Math.round((-camY * parallax + time * dy * scale) * px);
     t.pattern.setTransform(new DOMMatrix([k * f, 0, 0, k * f, f * tx + (w * px * (1 - f)) / 2, f * ty + (h * px * (1 - f)) / 2]));
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -307,6 +319,12 @@ export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number
     ctx.fillRect(0, 0, Math.ceil(w * px), Math.ceil(h * px));
     ctx.restore();
   }
+  // A veil of the base colour: quieter, less vivid, so the cells and food stand out.
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = rgba(d.base, CALM);
+  ctx.fillRect(0, 0, Math.ceil(w * px), Math.ceil(h * px));
+  ctx.restore();
 }
 
 // --- Grain ----------------------------------------------------------------------------------------

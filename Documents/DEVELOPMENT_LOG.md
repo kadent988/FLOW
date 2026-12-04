@@ -1793,3 +1793,28 @@ Recorded in `ORIGIN_ROADMAP.md` 2.6 as a new unscheduled section, with proposals
 - Headless screenshots with the cell moved into deep light, dark and toxic zones: all three looks are distinct, and the near discs are no longer clipped into squares. No page errors.
 
 **Not tested:** performance on the owner's GPU (about 25 noise lookups and 2 cell-pattern passes per pixel), and how it feels in motion.
+
+### 77. ORIGIN 0.7: back to the original pours, drifting and calmer (2026-12-04)
+
+**Owner feedback** on entry 76:
+- too much, not enough in the background, takes away from the game, too vibrant;
+- the original backgrounds were stylistically better;
+- the shader backgrounds caused big frame-rate drops.
+
+**Decision (owner):** keep the original painted pours. Build step 3's shader background (entries 75–76) is dropped. `liquid/Background.ts` and the stage's zone map for it are removed.
+
+**Implemented** (proposals, in `PaintedOrigin.ts`):
+- The three baked pour layers drift slowly, each its own way (`DRIFT`, 4–10 screen units/s), so the background is alive at almost no cost.
+- A veil of the base colour (`CALM` 0.3) makes them quieter and less vivid, so cells and food stand out.
+- The zone tints are the original ones (the `drawZones` multiply and screen layers).
+- The cell designer's preview uses the same function. It gets no drift (it already scrolls) and does get the veil.
+
+**Tested:**
+- `npm test`: 323 pass.
+- Headless screenshots in light and toxic zones: original style, calmer, zone tints visible. No page errors.
+
+**Not tested:** frame rate on the owner's machine (expected back to before entry 75: the shader is gone and the drift costs nothing), and whether the drift speed feels right.
+
+**Open:**
+- If the zones should look more different from each other, that can be done within the pour style: each zone gets its own pour colours or layer of shapes, baked like the others.
+- The depth-of-field blur from step 3 is dropped with the shader.

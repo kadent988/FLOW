@@ -4,7 +4,6 @@ import type { Rgb } from '../../../core/painting/Palette.js';
 import type { LiquidSettings } from './LiquidConfig.js';
 import { GROUP, type Bridge, type LiquidBody } from './LiquidMotion.js';
 import { LiquidPack, MAX_ROWS, ROW, type View } from './LiquidPack.js';
-import type { BackgroundFrame } from './Background.js';
 import { CUT_FRAG, FIELD_FRAG, QUAD_VERT, SCREEN_VERT, SHADE_FRAG } from './LiquidShaders.js';
 
 export interface LiquidFrame {
@@ -17,8 +16,6 @@ export interface LiquidFrame {
   melt: number;
   /** Colour of the shade pooled round the cells. */
   shade: Rgb;
-  /** The living background (build step 3); absent = the 2D canvas draws its own. */
-  background?: BackgroundFrame;
 }
 
 type LiquidMesh = Mesh<Geometry, Shader>;
