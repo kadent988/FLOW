@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 2.9** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 3.0** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -280,6 +280,7 @@ Redo the sizing of everything around **mass**. **Built together with the liquid 
 - **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.
 - **2.4** (2026-12-03): infected mutations fuse into the DNA like healthy ones (one slot each); names Bloom and Symbiote proposed; DNA and hybrids built (log entry 66).
 - **2.5** (2026-12-03): milestone 5 (reorganize payoff, kill motes) built.
+- **3.0** (2026-12-04): owner: growth must clearly feel bigger; outgrown things clump only when much smaller; 25% fewer enemies. Parallax slowing and a background that grows with the lagging zoom built (log entry 83).
 - **2.9** (2026-12-04): mass growth first slice built (fused mass shrinks the world around you, lagging zoom, outgrown enemies clump and fade; log entry 81). Parallax, mass-scaled hunger and a floating origin not built yet.
 - **2.8** (2026-12-03): milestone 6 started (merge done, presets removed).
 - **2.7** (2026-12-03): mass plan decisions: area, relative units, lagging zoom, outgrown things, parallax; world-look layers and heavier sound rejected; built with milestone 6.

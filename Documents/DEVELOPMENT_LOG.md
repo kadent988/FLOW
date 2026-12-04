@@ -2003,3 +2003,33 @@ The lag did not reproduce, so nothing was changed for it. Open: ask the owner wh
 - Mac and Linux builds (only Windows x64 is built).
 
 **Proposals, not done:** an app icon; an installer or single-file build; leaving out developer tools in a release build; Steam integration later (`steamworks.js`).
+
+### 83. ORIGIN 0.7: growing feels bigger; 25% fewer enemies (2026-12-04)
+
+**Owner:**
+- It must definitely feel like you get larger.
+- Smaller things should conglomerate only once they are even smaller.
+- There are slightly too many enemies in the dark zones; lower the spawn rates of everything by about 25%.
+
+**Changes:**
+- **25% fewer enemies (owner):**
+  - The zone multipliers for prey, hunters, carriers and toxic cells and traps are cut by 25% in every zone.
+  - Food is unchanged. "Everything" was read as every kind of enemy; say if food should drop too.
+- **Clumping only for much smaller things (owner; numbers are proposals):**
+  - `outgrownBelow` goes from 0.3 to 0.12 of a base cell, and `fadeBelow` from 0.08 to 0.035.
+  - Things you outgrew stay real, edible prey and small hunters for about one more reorganize before they clump.
+- **Feeling bigger (proposals; parallax and lagging zoom are owner-decided):**
+  - **Slower pull-back:** the zoom eases out after a reorganize at 0.15/s instead of 0.25 (about 15 s).
+  - **The background takes part:** while the zoom lags it is drawn bigger by the same amount (near layers more than far ones), then recedes as the camera pulls out. Before, the cells grew on screen against a background that stayed the same.
+  - **Parallax slows as you grow:** the background scrolls at 0.88× per reorganize, down to 0.35×.
+  - The background keeps its own scroll position, so it no longer jumps when the world rescales.
+
+**Tested:**
+- `npm test`: 333 pass. There is one new mass test: things at 0.2 of a base cell do not clump, and at 0.1 they do.
+- Headless lab reorganize with 19 duplicates (screenshots):
+  - zoom 2.9 just after, 1.7 seven seconds later;
+  - the background is drawn large and then recedes;
+  - no page errors.
+- The desktop exe was rebuilt.
+
+**Not tested:** the feel in play, and whether 25% fewer enemies is the right amount (dark zones especially).

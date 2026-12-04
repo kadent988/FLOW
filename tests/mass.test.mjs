@@ -74,7 +74,7 @@ test('the world shrinks about the main cell: enemies and food move in and get sm
 
 test('outgrown enemies drift together and merge into one harmless clump of their mass', () => {
   const s = makeSim({ despawnDistance: 1e9 });
-  const tiny = 0.15 * s.config.baseRadius;
+  const tiny = 0.08 * s.config.baseRadius;
   const a = s.spawnEnemy('hunter', 450, 850, tiny);
   const b = s.spawnEnemy('prey', 550, 850, tiny);
   for (const e of [a, b]) e.home = tiny;
@@ -90,12 +90,21 @@ test('outgrown enemies drift together and merge into one harmless clump of their
 test('enemies shrunk below the fade size fade away; a normal one stays', () => {
   const s = makeSim({ despawnDistance: 1e9 });
   const base = s.config.baseRadius;
-  const small = s.spawnEnemy('prey', 700, 500, base * 0.12);
+  const small = s.spawnEnemy('prey', 700, 500, base * 0.06);
   const big = s.spawnEnemy('prey', 300, 500, base * 2);
-  small.home = base * 0.12;
+  small.home = base * 0.06;
   big.home = base * 2;
   s.rescaleWorld(0.5, 500, 500);
   assert.equal(small.dying, true);
   assert.equal(big.dying, false);
   assert.ok(Math.abs(big.x - 400) < 1e-6);
+});
+
+test('only things far smaller than you clump (owner: you meet what you outgrew for longer)', () => {
+  const s = makeSim({ despawnDistance: 1e9 });
+  const e = s.spawnEnemy('prey', 300, 800, 0.2 * s.config.baseRadius);
+  e.home = 0.2 * s.config.baseRadius;
+  assert.equal(s.outgrown(e), false);
+  e.home = 0.1 * s.config.baseRadius;
+  assert.equal(s.outgrown(e), true);
 });

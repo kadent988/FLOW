@@ -112,7 +112,10 @@ function hash2(ix: number, iy: number, k: number): number {
 const MIN_ZOOM = 0.25;
 const ZOOM_RATE = 0.8; // per second, how quickly the zoom eases toward its target
 /** Mass growth: how quickly the camera pulls back out after you grow (per second; about 12 s to settle). Proposal. */
-const GROW_ZOOM_RATE = 0.25;
+const GROW_ZOOM_RATE = 0.15;
+/** Mass growth: the background drifts past more slowly the bigger you have grown, per reorganize, down to a floor (owner plan, numbers proposals). */
+const PARALLAX_PER_LEVEL = 0.88;
+const PARALLAX_FLOOR = 0.35;
 const ELECTRONS = 8; // electrons shown around the main cell when the reorganize meter is full
 const CAMERA_BASE_RATE = 0.8; // per second, when the cell is near the centre
 const CAMERA_EDGE_RATE = 14; // extra per second at offset = CAMERA_EDGE_REACH
@@ -203,6 +206,13 @@ export class OriginStage implements PlayableStage {
   private flash = 0;
   /** Camera zoom (1 = normal, below 1 = zoomed out) and pixels per screen unit (without zoom). */
   private zoom = 1;
+  /** The zoom the camera is easing toward (mass growth: the background is drawn bigger while the zoom lags). */
+  private targetZoom = 1;
+  /** The background's own scroll position, so it slows as you grow and never jumps when the world rescales. */
+  private bgX = 0;
+  private bgY = 0;
+  private lastCamX = NaN;
+  private lastCamY = NaN;
   private uiScale = 1;
   private readonly air = new AirField();
   private readonly wake = new WakeTrails();
@@ -359,6 +369,7 @@ export class OriginStage implements PlayableStage {
     // Pulling back out after growing is slow (about 12 s); other zoom changes ease at the usual rate.
     else this.zoom += (targetZoom - this.zoom) * (1 - Math.exp(-(this.zoom > targetZoom * 1.01 && c.massGrowth ? GROW_ZOOM_RATE : ZOOM_RATE) * dt));
     this.sim.viewZoom = this.zoom;
+    this.targetZoom = targetZoom;
     // Keep the handling feeling the same on screen: distances and speeds grow as the world gets bigger on screen.
     this.handling.scale = this.uiScale / Math.max(this.zoom, 0.05);
     // Camera effects: a slight pull-out at speed, a faint breathing when the group is ready to fuse.
@@ -1149,6 +1160,8 @@ export class OriginStage implements PlayableStage {
         this.camX = x + (this.camX - x) * f;
         this.camY = y + (this.camY - y) * f;
         this.zoom /= f;
+        this.lastCamX = this.camX;
+        this.lastCamY = this.camY;
         for (const r of this.rings) {
           at(r);
           r.from *= f;
@@ -2058,7 +2071,18 @@ export class OriginStage implements PlayableStage {
   /** Screen-space background: a gradient plus out-of-focus specks on two parallax layers, generated endlessly from a grid. */
   private drawBackground(ctx: CanvasRenderingContext2D, w: number, h: number): void {
     if (this.painted) {
-      paintedOriginBackground(ctx, w, h, this.camX, this.camY, this.uiScale, this.cells.pour, this.ending ? this.zoom / this.endZoom : 1, this.time);
+      const c = this.sim.config;
+      // Mass growth: the background slides past more slowly as you grow (you are bigger than it now), and
+      // while the zoom lags after a reorganize it is drawn bigger too, then recedes as the camera pulls out.
+      const k = c.massGrowth ? Math.max(PARALLAX_FLOOR, Math.pow(PARALLAX_PER_LEVEL, this.sim.level)) : 1;
+      if (Number.isFinite(this.lastCamX)) {
+        this.bgX += (this.camX - this.lastCamX) * k;
+        this.bgY += (this.camY - this.lastCamY) * k;
+      }
+      this.lastCamX = this.camX;
+      this.lastCamY = this.camY;
+      const grow = c.massGrowth ? Math.max(1, this.zoom / this.targetZoom) : 1;
+      paintedOriginBackground(ctx, w, h, this.bgX, this.bgY, this.uiScale, this.cells.pour, this.ending ? this.zoom / this.endZoom : grow, this.time);
       return;
     }
     const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.hypot(w, h) * 0.6);

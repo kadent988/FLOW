@@ -535,10 +535,12 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   zoneBorder: 0.18,
   zoneOdds: { light: 0.3, dark: 0.45, toxic: 0.25 },
   zoneFood: { light: 2.2, dark: 0.5, toxic: 1 },
-  zonePrey: { light: 0.1, dark: 1.6, toxic: 0.8 },
-  zoneHunters: { light: 0.12, dark: 1.5, toxic: 1.3 },
-  zoneCarriers: { light: 0.1, dark: 0.6, toxic: 1.6 },
-  zoneToxic: { light: 0, dark: 0.15, toxic: 2 },
+  // Owner 2026-12-04: 25% fewer enemies of every kind (too many in dark zones). Were prey 0.1/1.6/0.8,
+  // hunters 0.12/1.5/1.3, carriers 0.1/0.6/1.6, toxic 0/0.15/2.
+  zonePrey: { light: 0.075, dark: 1.2, toxic: 0.6 },
+  zoneHunters: { light: 0.09, dark: 1.125, toxic: 0.975 },
+  zoneCarriers: { light: 0.075, dark: 0.45, toxic: 1.2 },
+  zoneToxic: { light: 0, dark: 0.1125, toxic: 1.5 },
   zoneSpawnTries: 3,
   currentsOn: true,
   currentSpeed: 320, // was 150; owner 2026-12-03: currents should be more powerful
@@ -592,8 +594,10 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   goal: Infinity, // owner 2026-12-03: no points ending any more (the boss is the stage's climax); tests may set one
   sizeLevelCap: 6,
   massGrowth: true,
-  outgrownBelow: 0.3,
-  fadeBelow: 0.08,
+  // Owner 2026-12-04: only things far smaller than you clump (was 0.3 and 0.08), so you meet and eat
+  // the things you outgrew for longer and feel bigger.
+  outgrownBelow: 0.12,
+  fadeBelow: 0.035,
   clumpRange: 260,
   clumpPull: 70,
   foodFadeBelow: 0.3,

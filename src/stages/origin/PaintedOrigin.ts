@@ -313,7 +313,8 @@ export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number
     // (stretched only above the largest tile, or while a new size is being painted).
     const want = units * scale * px;
     const k = Math.abs(want - t.tex.canvas.width) < 0.5 ? 1 : want / t.tex.canvas.width;
-    const f = shrink >= 1 ? 1 : Math.pow(Math.max(1e-3, shrink), 0.35 + 0.2 * layer);
+    // Below 1 the layers recede (the ending); above 1 they are drawn bigger (mass growth, while the zoom lags). Nearer layers change more.
+    const f = shrink === 1 ? 1 : Math.pow(Math.max(1e-3, shrink), 0.35 + 0.2 * layer);
     const [dx, dy] = DRIFT[layer] ?? [0, 0];
     const tx = Math.round((-camX * parallax + time * dx * scale) * px);
     const ty = Math.round((-camY * parallax + time * dy * scale) * px);
