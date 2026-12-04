@@ -1,7 +1,7 @@
 // ORIGIN's three boss songs (owner 2026-12-04, log entry 100): pure patterns and rules; the boss is known from the start.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SONG, SONGS, VOICE_LAYER, audibleLayers, hitsAt, songForBoss, stepOffset, stepSeconds, noteHz } from '../dist/core/audio/PocketSongs.js';
+import { SONG, SONGS, VOICE_LAYER, audibleLayers, hitHz, hitsAt, layerVolume, songForBoss, stepOffset, stepSeconds, noteHz } from '../dist/core/audio/PocketSongs.js';
 import { MAX_LAYERS } from '../dist/core/audio/MusicLayers.js';
 import { OriginSim } from '../dist/stages/origin/OriginSim.js';
 
@@ -21,7 +21,9 @@ test('each boss has its own song', () => {
 test('the characters: the Mire slow and heaviest in the bass, the Bulwark fastest, the Umbra in between and sparse', () => {
   const { mire, bulwark, umbra } = SONG;
   assert.ok(mire.bpm < umbra.bpm && umbra.bpm < bulwark.bpm, `${mire.bpm} / ${umbra.bpm} / ${bulwark.bpm}`);
-  assert.ok(mire.drive > bulwark.drive && mire.drive > umbra.drive, 'the Mire has the most driven bass');
+  assert.ok(mire.subWeight > bulwark.subWeight && mire.subWeight > umbra.subWeight, 'the Mire has the heaviest sub');
+  assert.ok(mire.pump > umbra.pump, 'the Mire thumps more than the Umbra');
+  assert.equal(umbra.lead, 'bell', 'the Umbra sings with a bell');
   assert.ok(mire.rootHz < 50, 'the Mire sits low');
   const kicks = (song) => {
     let n = 0;
@@ -62,8 +64,8 @@ test('patterns are fixed (the same bar sounds the same) and notes are sensible',
         for (const h of hitsAt(song, bar, step, MAX_LAYERS)) {
           assert.ok(h.vel > 0 && h.vel <= 1, `${name} ${h.voice} vel ${h.vel}`);
           if (h.note !== undefined) {
-            const hz = noteHz(song, h.note, h.voice === 'lead' ? 2 : 1);
-            assert.ok(hz > 20 && hz < 5000, `${name} ${h.voice} ${hz.toFixed(0)} Hz`);
+            const hz = hitHz(song, h);
+            assert.ok(hz > 25 && hz < 2000, `${name} ${h.voice} ${hz.toFixed(0)} Hz`);
           }
         }
       }
@@ -79,6 +81,23 @@ test('layers that are fading out stay heard until the fade ends (gaps in the lis
   assert.equal(audibleLayers(2, fade, 11), 2);
   assert.equal(audibleLayers(3, [], 0), 3);
   assert.ok(Number.isFinite(audibleLayers(0, fade, 0)));
+});
+
+test('the start is calm: layer 0 has no hats, claps or noise, only a soft kick and the pad; volume grows with layers', () => {
+  for (const name of SONGS) {
+    assert.deepEqual([...voicesIn(SONG[name], 0)].sort(), ['kick', 'pad'], name);
+    for (let bar = 0; bar < 8; bar++) for (let step = 0; step < 16; step++) for (const h of hitsAt(SONG[name], bar, step, 0)) if (h.voice === 'kick') assert.ok(h.vel <= 0.85);
+  }
+  for (let l = 1; l <= MAX_LAYERS; l++) assert.ok(layerVolume(l) > layerVolume(l - 1));
+  assert.ok(layerVolume(0) <= 0.6);
+});
+
+test('every song has a melody that comes in early (layer 2) and changes over the phrase', () => {
+  for (const name of SONGS) {
+    const notes = new Set();
+    for (let bar = 0; bar < 8; bar++) for (let step = 0; step < 16; step++) for (const h of hitsAt(SONG[name], bar, step, 2)) if (h.voice === 'lead') notes.add(h.note);
+    assert.ok(notes.size >= 5, name + ': ' + notes.size + ' melody notes');
+  }
 });
 
 test('swing pushes only every second step, and never past the next one', () => {

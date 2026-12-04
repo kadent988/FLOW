@@ -350,7 +350,7 @@ export class MutationLab {
     ]);
     const musicNote = document.createElement('p');
     musicNote.className = 'dim';
-    musicNote.textContent = 'Layers grow with the group: kick and drone, then bass (1 duplicate), hats (5), snare (15), lead (30), extras (50). "All" plays the whole song.';
+    musicNote.textContent = 'Layers grow with the group: soft kick and pad, then bass (1 duplicate), melody and hats (5), snare and percussion (15), arpeggio (30), extras (50). "All" plays the whole song.';
     page.append(musicNote);
 
     // The quiet run log: the last ORIGIN run played outside the lab.

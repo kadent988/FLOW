@@ -1,25 +1,30 @@
 /**
- * Plays one of ORIGIN's boss songs (PocketSongs.ts) as a little drum machine, all made live with Web
- * Audio: a 16-step sequencer with swing, synthesized kick, snare, clap, rim, hats, toms, crash, a driven
- * bass that ducks under the kick, a lead with an echo and a low drone, through a bit crusher for the
- * lo-fi pocket-operator sound (owner, 2026-12-04, log entry 100; every sound is a proposal).
+ * Plays one of ORIGIN's boss songs (PocketSongs.ts) as a little drum machine and synth, all made live
+ * with Web Audio (no samples). Owner round 2 (2026-12-04, log entry 101): in the manner of the pocket
+ * operator "tonic": clean, punchy, slightly tonal drums (a pitched body plus a little filtered noise),
+ * synth pad, bass, melody and plucked arpeggio, a soft room and a gentle compressor. No bit crusher and no
+ * distortion; noise is kept quiet and filtered so nothing sounds scratchy. Every sound is a proposal.
  * Same controls as SoftMusic: start, stop, setLayers (group size), resolve (a reorganize).
  */
 import { MAX_LAYERS } from './MusicLayers.js';
-import { audibleLayers, hitsAt, noteHz, stepOffset, stepSeconds, VOICE_LAYER, type Hit, type Song, type Voice } from './PocketSongs.js';
+import { audibleLayers, hitHz, hitsAt, layerVolume, noteHz, stepOffset, stepSeconds, VOICE_LAYER, type Hit, type Song, type Voice } from './PocketSongs.js';
 
 const LOOKAHEAD = 0.15;
 const TICK_MS = 25;
-const LAYER_FADE = 2;
+const LAYER_FADE = 2.5;
 
 export class PocketMusic {
   private readonly out: GainNode;
-  /** Drums, bass (through drive and the kick duck) and lead (with echo) go into the crusher. */
+  /** The whole song's volume by layers (calm at the start). */
+  private readonly body: GainNode;
   private readonly drums: GainNode;
-  private readonly bass: GainNode;
+  /** Bass and pad dip under the kick and swell back: the thump. */
   private readonly duck: GainNode;
-  private readonly lead: GainNode;
-  private readonly pad: GainNode;
+  private readonly synth: GainNode;
+  /** Melody and arpeggio go through the echo too. */
+  private readonly echoIn: GainNode;
+  /** The soft room (a short generated reverb). */
+  private readonly room: GainNode;
   /** One volume per voice, so a layer fades in and out instead of switching. */
   private readonly voiceGain = new Map<Voice, GainNode>();
   private readonly noise: AudioBuffer;
@@ -30,7 +35,6 @@ export class PocketMusic {
   private layers = 1;
   /** When each layer finished fading out (its notes are scheduled until then). */
   private readonly fadeUntil: number[] = [];
-  private drones: { osc: OscillatorNode[]; gain: GainNode; end: number }[] = [];
 
   constructor(
     private readonly ctx: AudioContext,
@@ -41,64 +45,74 @@ export class PocketMusic {
     this.out = ctx.createGain();
     this.out.gain.value = 0;
     this.out.connect(destination);
-    // Lo-fi: a bit crusher (mixed with the clean signal) and a gentle top cut.
+
+    // Master: a gentle compressor and a soft top cut, so nothing pokes out or hisses.
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -20;
+    comp.knee.value = 12;
+    comp.ratio.value = 3;
+    comp.attack.value = 0.01;
+    comp.release.value = 0.25;
     const top = ctx.createBiquadFilter();
     top.type = 'lowpass';
-    top.frequency.value = 9000;
-    top.connect(this.out);
-    const crush = ctx.createWaveShaper();
-    crush.curve = steps(song.crushBits);
-    const wet = ctx.createGain();
-    wet.gain.value = 0.55;
-    const dry = ctx.createGain();
-    dry.gain.value = 0.6;
-    crush.connect(wet).connect(top);
-    dry.connect(top);
-    const mix = ctx.createGain();
-    mix.connect(crush);
-    mix.connect(dry);
+    top.frequency.value = 10000;
+    top.Q.value = 0.5;
+    comp.connect(top).connect(this.out);
+
+    this.body = ctx.createGain();
+    this.body.gain.value = layerVolume(this.layers);
+    this.body.connect(comp);
+
+    const verb = ctx.createConvolver();
+    verb.buffer = roomImpulse(ctx, 2.2);
+    this.room = ctx.createGain();
+    const roomOut = ctx.createGain();
+    roomOut.gain.value = 0.22;
+    this.room.connect(verb).connect(roomOut).connect(this.body);
 
     this.drums = ctx.createGain();
-    this.drums.gain.value = 0.9;
-    this.drums.connect(mix);
+    this.drums.gain.value = 0.8;
+    this.drums.connect(this.body);
 
     this.duck = ctx.createGain();
-    this.duck.connect(mix);
-    const drive = ctx.createWaveShaper();
-    drive.curve = fuzz(song.drive);
-    const bassTone = ctx.createBiquadFilter();
-    bassTone.type = 'lowpass';
-    bassTone.frequency.value = song.bassCutoff * 2.5;
-    this.bass = ctx.createGain();
-    this.bass.gain.value = 0.55;
-    this.bass.connect(drive).connect(bassTone).connect(this.duck);
+    this.duck.connect(this.body);
+    this.synth = ctx.createGain();
+    this.synth.gain.value = 0.7;
+    this.synth.connect(this.body);
 
-    this.lead = ctx.createGain();
-    this.lead.gain.value = 0.22;
-    this.lead.connect(mix);
+    this.echoIn = ctx.createGain();
     const echo = ctx.createDelay(2);
     echo.delayTime.value = stepSeconds(song) * song.echoSteps;
     const fb = ctx.createGain();
     fb.gain.value = song.echoFeedback;
-    const dark = ctx.createBiquadFilter();
-    dark.type = 'lowpass';
-    dark.frequency.value = 2400;
-    this.lead.connect(echo);
-    echo.connect(dark).connect(fb).connect(echo);
-    dark.connect(mix);
-
-    this.pad = ctx.createGain();
-    this.pad.gain.value = 0.16;
-    this.pad.connect(mix);
+    const soft = ctx.createBiquadFilter();
+    soft.type = 'lowpass';
+    soft.frequency.value = 2200;
+    const echoOut = ctx.createGain();
+    echoOut.gain.value = 0.45;
+    this.echoIn.connect(echo);
+    echo.connect(soft).connect(fb).connect(echo);
+    soft.connect(echoOut).connect(this.body);
+    echoOut.connect(this.room);
 
     const into: Record<Voice, AudioNode> = {
-      kick: this.drums, snare: this.drums, clap: this.drums, rim: this.drums, hat: this.drums, openHat: this.drums, tom: this.drums, crash: this.drums,
-      bass: this.bass, lead: this.lead, drone: this.pad,
+      kick: this.drums, snare: this.drums, clap: this.drums, rim: this.drums, hat: this.drums, openHat: this.drums, tom: this.drums, perc: this.drums,
+      bass: this.duck, pad: this.duck, lead: this.synth, pluck: this.synth,
     };
+    // How much of each voice goes to the room and the echo.
+    const roomSend: Partial<Record<Voice, number>> = { snare: 0.3, clap: 0.35, rim: 0.4, perc: 0.5, tom: 0.3, pad: 0.6, lead: 0.5, pluck: 0.45, openHat: 0.2 };
+    const echoSend: Partial<Record<Voice, number>> = { lead: 0.5, pluck: 0.6, perc: song.name === 'umbra' ? 0.5 : 0.25 };
     for (const v of Object.keys(into) as Voice[]) {
       const g = ctx.createGain();
       g.gain.value = VOICE_LAYER[v] <= this.layers ? 1 : 0;
       g.connect(into[v]);
+      for (const [map, bus] of [[roomSend, this.room], [echoSend, this.echoIn]] as const) {
+        const amount = map[v];
+        if (!amount) continue;
+        const send = ctx.createGain();
+        send.gain.value = amount;
+        g.connect(send).connect(bus);
+      }
       this.voiceGain.set(v, g);
     }
 
@@ -117,12 +131,8 @@ export class PocketMusic {
     const now = this.ctx.currentTime;
     for (let l = n + 1; l <= this.layers; l++) this.fadeUntil[l] = now + LAYER_FADE;
     this.layers = n;
-    for (const [v, g] of this.voiceGain) {
-      const on = VOICE_LAYER[v] <= n ? 1 : 0;
-      g.gain.cancelScheduledValues(now);
-      g.gain.setValueAtTime(g.gain.value, now);
-      g.gain.linearRampToValueAtTime(on, now + LAYER_FADE);
-    }
+    for (const [v, g] of this.voiceGain) ramp(g.gain, now, VOICE_LAYER[v] <= n ? 1 : 0, LAYER_FADE);
+    ramp(this.body.gain, now, layerVolume(n), LAYER_FADE * 2);
   }
 
   start(): void {
@@ -130,7 +140,7 @@ export class PocketMusic {
     const now = this.ctx.currentTime;
     this.out.gain.cancelScheduledValues(now);
     this.out.gain.setValueAtTime(Math.max(0.0001, this.out.gain.value), now);
-    this.out.gain.linearRampToValueAtTime(this.level, now + 1.5);
+    this.out.gain.linearRampToValueAtTime(this.level, now + 2.5);
     this.nextTime = now + 0.1;
     this.bar = 0;
     this.step = 0;
@@ -142,21 +152,19 @@ export class PocketMusic {
     if (this.timer === null) return;
     window.clearInterval(this.timer);
     this.timer = null;
-    const now = this.ctx.currentTime;
-    this.out.gain.cancelScheduledValues(now);
-    this.out.gain.setValueAtTime(this.out.gain.value, now);
-    this.out.gain.linearRampToValueAtTime(0, now + 1.2);
-    for (const d of this.drones.splice(0)) this.release(d, now, 1.2);
+    ramp(this.out.gain, this.ctx.currentTime, 0, 1.5);
   }
 
-  /** A reorganize: a crash, a deep boom and a chord stab, bigger for bigger groups. */
+  /** A reorganize: a deep soft boom and a bell chord of the bar's chord, bigger for bigger groups. */
   resolve(fused: number): void {
     if (!this.playing) return;
     const t = this.ctx.currentTime + 0.03;
     const big = Math.min(1, 0.4 + Math.sqrt(Math.max(0, fused)) / 8);
-    this.crash(t, big, this.drums);
-    this.kick(t, 1, this.drums, 1.6);
-    for (const [i, n] of [0, 7, 12, 15].entries()) if (i < 2 + Math.round(big * 2)) this.tone(this.lead, this.song.leadWave, noteHz(this.song, n, 3), t, 0.9, 0.35 * big, 0.01);
+    const s = this.song;
+    this.kick(t, 0.8 * big, this.drums, 1.5);
+    const chord = s.chords[this.bar % s.chords.length]!;
+    const notes = chord.slice(0, 2 + Math.round(big * 2));
+    for (const [i, n] of notes.entries()) this.bell(this.synth, noteHz(s, n, 3), t + i * 0.06, 2.2, 0.12 * big, 2);
   }
 
   private schedule(): void {
@@ -165,8 +173,7 @@ export class PocketMusic {
     while (this.nextTime < this.ctx.currentTime + LOOKAHEAD) {
       // nextTime is the straight grid; swing pushes every second 16th late.
       const t = this.nextTime + stepOffset(s, this.step) - this.step * stepSeconds(s);
-      const now = this.ctx.currentTime;
-      const audible = audibleLayers(this.layers, this.fadeUntil, now);
+      const audible = audibleLayers(this.layers, this.fadeUntil, this.ctx.currentTime);
       for (const h of hitsAt(s, this.bar, this.step, audible)) this.play(h, t);
       this.step++;
       if (this.step === 16) {
@@ -181,137 +188,161 @@ export class PocketMusic {
     const s = this.song;
     const into = this.voiceGain.get(h.voice)!;
     const len = (h.len ?? 1) * stepSeconds(s);
+    const hz = hitHz(s, h);
     switch (h.voice) {
       case 'kick':
-        this.kick(t, h.vel, into, s.name === 'mire' ? 1.4 : s.name === 'umbra' ? 1.1 : 0.9);
-        this.pump(t, s.name === 'mire' ? 0.75 : s.name === 'bulwark' ? 0.45 : 0.25);
+        this.kick(t, h.vel, into, s.name === 'mire' ? 1.3 : 1);
+        this.pump(t);
         break;
       case 'snare':
-        this.noiseHit(t, h.vel * 0.7, into, 'bandpass', s.name === 'mire' ? 1300 : 1900, 0.7, s.name === 'mire' ? 0.28 : 0.16);
-        this.tone(into, 'triangle', s.name === 'mire' ? 150 : 190, t, 0.1, h.vel * 0.45, 0.002);
+        this.drum(into, t, 185, 0.5, 0.12, h.vel * 0.5);
+        this.noiseHit(t, h.vel * 0.16, into, 'bandpass', 2400, 0.9, 0.13);
         break;
       case 'clap':
-        for (let k = 0; k < 3; k++) this.noiseHit(t + k * 0.011, h.vel * 0.55, into, 'bandpass', 1200, 1.2, k < 2 ? 0.012 : 0.16);
+        for (let k = 0; k < 3; k++) this.noiseHit(t + k * 0.012, h.vel * (k < 2 ? 0.12 : 0.2), into, 'bandpass', 1400, 1.4, k < 2 ? 0.012 : 0.14);
+        this.drum(into, t, 420, 0.7, 0.05, h.vel * 0.12);
         break;
       case 'rim':
-        this.tone(into, 'square', 1700, t, 0.03, h.vel * 0.18, 0.001);
-        this.noiseHit(t, h.vel * 0.3, into, 'bandpass', 3200, 2, 0.025);
+        // A woody click: two short pitched partials.
+        this.drum(into, t, 820, 0.95, 0.045, h.vel * 0.22);
+        this.drum(into, t, 1640, 0.95, 0.025, h.vel * 0.08);
         break;
       case 'hat':
-        this.noiseHit(t, h.vel * 0.35, into, 'highpass', 7000, 0.7, 0.04);
+        this.noiseHit(t, h.vel * 0.07, into, 'highpass', 7500, 0.6, 0.035);
         break;
       case 'openHat':
-        this.noiseHit(t, h.vel * 0.3, into, 'highpass', 6500, 0.7, 0.26);
+        this.noiseHit(t, h.vel * 0.05, into, 'highpass', 7000, 0.6, 0.2);
         break;
-      case 'tom': {
-        const o = this.ctx.createOscillator();
-        const g = this.env(into, t, 0.003, 0.25, h.vel * 0.6);
-        o.frequency.setValueAtTime(200, t);
-        o.frequency.exponentialRampToValueAtTime(85, t + 0.22);
-        o.connect(g);
-        o.start(t);
-        o.stop(t + 0.3);
+      case 'tom':
+        this.drum(into, t, hz, 0.6, 0.28, h.vel * 0.45);
         break;
-      }
-      case 'crash':
-        this.crash(t, h.vel, into);
+      case 'perc':
+        this.bell(into, hz, t, 0.18, h.vel * 0.16, s.percRatio);
         break;
-      case 'bass': {
-        const f = noteHz(s, h.note ?? 0, 1);
-        this.tone(into, s.bassWave, f, t, len * 0.92, h.vel * 0.5, 0.004, s.bassCutoff);
-        // A sub an octave down for weight (heaviest in the Mire).
-        this.tone(into, 'sine', f / 2, t, len * 0.92, h.vel * (s.name === 'mire' ? 0.6 : 0.3), 0.004);
+      case 'bass':
+        this.synthNote(into, s.bassWave, hz, t, len * 0.9, h.vel * 0.32, 0.008, 0.08, s.bassCutoff, 2);
+        this.synthNote(into, 'sine', hz / 2, t, len * 0.9, h.vel * 0.4 * s.subWeight, 0.008, 0.08);
+        break;
+      case 'pad': {
+        const attack = Math.min(1.2, len * 0.3);
+        for (const detune of [-7, 7]) this.synthNote(into, 'sawtooth', hz, t, len, h.vel * 0.035, attack, 1.2, s.padCutoff, 0, detune);
         break;
       }
-      case 'lead': {
-        const f = noteHz(s, h.note ?? 0, 2);
-        const tail = s.name === 'umbra' ? len * 1.6 : len * 0.7;
-        this.tone(into, s.leadWave, f, t, tail, h.vel * 0.5, s.name === 'umbra' ? 0.04 : 0.003);
-        if (s.name === 'umbra') this.tone(into, 'sine', f * Math.pow(2, 14 / 1200), t, tail, h.vel * 0.3, 0.05);
+      case 'lead':
+        if (s.lead === 'bell') this.bell(into, hz, t, len * 1.5 + 0.4, h.vel * 0.13, 3.5, 0.9);
+        else {
+          this.synthNote(into, 'triangle', hz, t, len * 0.95, h.vel * 0.16, 0.02, 0.25, undefined, 0, 0, true);
+          this.synthNote(into, 'square', hz, t, len * 0.95, h.vel * 0.035, 0.02, 0.25, 1800, 0, 4, true);
+        }
         break;
-      }
-      case 'drone': {
-        const f = noteHz(s, h.note ?? 0, 1);
-        const gain = this.ctx.createGain();
-        gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.linearRampToValueAtTime(0.35 * h.vel, t + 2.5);
-        gain.connect(into);
-        const osc = [f, f * 1.5].map((hz, i) => {
-          const o = this.ctx.createOscillator();
-          o.type = 'triangle';
-          o.frequency.value = hz;
-          o.detune.value = i ? 4 : -4;
-          o.connect(gain);
-          o.start(t);
-          return o;
-        });
-        const d = { osc, gain, end: t + len };
-        this.drones = this.drones.filter((o) => o.end > this.ctx.currentTime);
-        this.drones.push(d);
-        this.release(d, t + len - 2, 2);
+      case 'pluck':
+        this.synthNote(into, 'sawtooth', hz, t, 0.03, h.vel * 0.06, 0.003, 0.3, 2600, 0, 0, false, 350);
         break;
-      }
     }
   }
 
-  private release(d: { osc: OscillatorNode[]; gain: GainNode }, t: number, seconds: number): void {
-    const at = Math.max(t, this.ctx.currentTime);
-    d.gain.gain.cancelScheduledValues(at);
-    d.gain.gain.setValueAtTime(Math.max(0.0001, d.gain.gain.value), at);
-    d.gain.gain.linearRampToValueAtTime(0.0001, at + seconds);
-    for (const o of d.osc) o.stop(at + seconds + 0.05);
-  }
-
-  /** An envelope: up in `attack`, down to silence by `length`. */
-  private env(into: AudioNode, t: number, attack: number, length: number, peak: number): GainNode {
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(Math.max(0.0002, peak), t + attack);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(attack + 0.01, length));
-    g.connect(into);
-    return g;
-  }
-
-  private tone(into: AudioNode, type: OscillatorType, hz: number, t: number, length: number, peak: number, attack: number, cutoff?: number): void {
-    const o = this.ctx.createOscillator();
+  /**
+   * A synth note: oscillator (optionally detuned, with delayed vibrato), through an optional lowpass,
+   * held for `length`, released over `release`. `sweepTo` makes the filter close quickly (a pluck).
+   */
+  private synthNote(
+    into: AudioNode, type: OscillatorType, hz: number, t: number, length: number, peak: number,
+    attack: number, release: number, cutoff?: number, q = 0, detune = 0, vibrato = false, sweepTo?: number,
+  ): void {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator();
     o.type = type;
     o.frequency.value = hz;
-    const g = this.env(into, t, attack, length, peak);
+    o.detune.value = detune;
+    const g = ctx.createGain();
+    const hold = Math.max(attack, length);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(peak, t + attack);
+    g.gain.setValueAtTime(peak, t + hold);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + hold + release);
+    g.connect(into);
+    let src: AudioNode = o;
     if (cutoff) {
-      const f = this.ctx.createBiquadFilter();
+      const f = ctx.createBiquadFilter();
       f.type = 'lowpass';
-      f.Q.value = 4;
-      f.frequency.setValueAtTime(cutoff * 3, t);
-      f.frequency.exponentialRampToValueAtTime(cutoff, t + Math.min(0.15, length));
-      o.connect(f).connect(g);
-    } else o.connect(g);
+      f.Q.value = q;
+      f.frequency.setValueAtTime(cutoff, t);
+      if (sweepTo) f.frequency.exponentialRampToValueAtTime(sweepTo, t + 0.25);
+      src.connect(f);
+      src = f;
+    }
+    src.connect(g);
+    if (vibrato && hold > 0.3) {
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = 5;
+      const depth = ctx.createGain();
+      depth.gain.setValueAtTime(0, t);
+      depth.gain.linearRampToValueAtTime(12, t + Math.min(0.8, hold));
+      lfo.connect(depth).connect(o.detune);
+      lfo.start(t);
+      lfo.stop(t + hold + release + 0.05);
+    }
+    o.start(t);
+    o.stop(t + hold + release + 0.05);
+  }
+
+  /** A two-operator FM bell or tonal blip: a sine whose tone is shaped by a sine at `ratio` times it. */
+  private bell(into: AudioNode, hz: number, t: number, length: number, peak: number, ratio: number, index = 1.5): void {
+    const ctx = this.ctx;
+    const car = ctx.createOscillator();
+    car.frequency.value = hz;
+    const mod = ctx.createOscillator();
+    mod.frequency.value = hz * ratio;
+    const amt = ctx.createGain();
+    amt.gain.setValueAtTime(hz * index, t);
+    amt.gain.exponentialRampToValueAtTime(hz * 0.05, t + length * 0.6);
+    mod.connect(amt).connect(car.frequency);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(peak, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + length);
+    car.connect(g).connect(into);
+    for (const o of [car, mod]) {
+      o.start(t);
+      o.stop(t + length + 0.05);
+    }
+  }
+
+  /** A pitched drum body (tonic style): a sine that drops from `hz` by `bend` (0..1) and decays. */
+  private drum(into: AudioNode, t: number, hz: number, bend: number, length: number, peak: number): void {
+    const o = this.ctx.createOscillator();
+    o.frequency.setValueAtTime(hz * 1.6, t);
+    o.frequency.exponentialRampToValueAtTime(hz * (1 - bend * 0.5), t + length * 0.5);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(peak, t + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + length);
+    o.connect(g).connect(into);
     o.start(t);
     o.stop(t + length + 0.05);
   }
 
   private kick(t: number, vel: number, into: AudioNode, weight: number): void {
     const o = this.ctx.createOscillator();
-    const g = this.env(into, t, 0.002, 0.28 * weight, vel);
-    o.frequency.setValueAtTime(110 + 60 / weight, t);
-    o.frequency.exponentialRampToValueAtTime(42, t + 0.1 * weight);
-    o.connect(g);
+    o.frequency.setValueAtTime(150, t);
+    o.frequency.exponentialRampToValueAtTime(48, t + 0.07 * weight);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vel * 0.9, t + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.38 * weight);
+    o.connect(g).connect(into);
     o.start(t);
-    o.stop(t + 0.35 * weight);
-    this.noiseHit(t, vel * 0.25, into, 'highpass', 3000, 0.7, 0.008);
+    o.stop(t + 0.4 * weight + 0.05);
+    // A soft click for definition (a short pitched tick, not noise).
+    this.drum(into, t, 900, 0.8, 0.012, vel * 0.08);
   }
 
-  /** The bass ducks under the kick and swells back: the thump. */
-  private pump(t: number, depth: number): void {
+  private pump(t: number): void {
     const g = this.duck.gain;
-    const back = stepSeconds(this.song) * 2.5;
+    const depth = this.song.pump;
     g.cancelScheduledValues(t);
     g.setValueAtTime(1 - depth, t);
-    g.linearRampToValueAtTime(1, t + back);
-  }
-
-  private crash(t: number, vel: number, into: AudioNode): void {
-    this.noiseHit(t, vel * 0.35, into, 'highpass', 4500, 0.5, 1.4);
-    this.noiseHit(t, vel * 0.2, into, 'bandpass', 8000, 3, 0.9);
+    g.linearRampToValueAtTime(1, t + stepSeconds(this.song) * 3);
   }
 
   private noiseHit(t: number, vel: number, into: AudioNode, type: BiquadFilterType, hz: number, q: number, length: number): void {
@@ -321,34 +352,38 @@ export class PocketMusic {
     f.type = type;
     f.frequency.value = hz;
     f.Q.value = q;
-    const g = this.env(into, t, 0.001, length, vel);
-    src.connect(f).connect(g);
-    const offset = Math.random() * 0.5;
-    src.start(t, offset);
+    // Tame the very top so hats shimmer instead of scratching.
+    const tame = this.ctx.createBiquadFilter();
+    tame.type = 'lowpass';
+    tame.frequency.value = 11000;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vel, t + 0.001);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + length);
+    src.connect(f).connect(tame).connect(g).connect(into);
+    src.start(t, Math.random() * 0.5);
     src.stop(t + length + 0.05);
   }
 }
 
-/** A staircase: `bits` of resolution, for the crunch. */
-function steps(bits: number): Float32Array<ArrayBuffer> {
-  const n = 1024;
-  const levels = 2 ** bits / 2;
-  const c = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const x = (i / (n - 1)) * 2 - 1;
-    c[i] = Math.round(x * levels) / levels;
-  }
-  return c;
+function ramp(p: AudioParam, now: number, to: number, seconds: number): void {
+  p.cancelScheduledValues(now);
+  p.setValueAtTime(p.value, now);
+  p.linearRampToValueAtTime(to, now + seconds);
 }
 
-/** Soft clipping, harder as `amount` goes to 1. */
-function fuzz(amount: number): Float32Array<ArrayBuffer> {
-  const n = 1024;
-  const k = 1 + amount * 12;
-  const c = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const x = (i / (n - 1)) * 2 - 1;
-    c[i] = Math.tanh(k * x) / Math.tanh(k);
+/** A soft room: decaying, darkening noise in stereo. */
+function roomImpulse(ctx: BaseAudioContext, seconds: number): AudioBuffer {
+  const n = Math.floor(ctx.sampleRate * seconds);
+  const buf = ctx.createBuffer(2, n, ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch);
+    let lp = 0;
+    for (let i = 0; i < n; i++) {
+      const x = i / n;
+      lp += (Math.random() * 2 - 1 - lp) * (0.5 - 0.4 * x);
+      d[i] = lp * Math.pow(1 - x, 3);
+    }
   }
-  return c;
+  return buf;
 }

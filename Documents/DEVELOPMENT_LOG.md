@@ -2552,3 +2552,16 @@ The owner asked for housekeeping first, then a quiet per-run log so playtests gi
 **Not tested:** whether the songs sound like what the owner has in mind (I can only measure levels, not taste); how the new zones play; the lab Music buttons in a real window (built, not clicked).
 
 **Open:** whether prey should be able to eat duplicates (asked in entry 99, unanswered).
+
+### 101. The boss songs, round 2: calmer, melodic, "tonic" style (2026-12-04, branch `origin-runlog`)
+
+**Owner (after listening to entry 100's songs):** they start too strong and should be calmer; they need to sound better; add melodies with synthesizers; sound more like the pocket operator "tonic"; no loud scratchy layers that ruin the song.
+
+**Implemented (all patterns, notes and sounds are proposals):**
+- **Sound engine rewritten** (`PocketMusic.ts`): the bit crusher and the bass distortion are gone. Drums are tonic-style: a pitched sine body with a pitch drop plus a little filtered noise (snare, clap) or none at all (kick click, rim, toms). Hats are much quieter and filtered. Tonal percussion is a two-operator FM blip (woody in the Bulwark, hollow in the Mire, metallic in the Umbra). Synths: a detuned saw pad, a clean bass with a round sub, a soft triangle melody with delayed vibrato (the Umbra's is an FM bell), and a plucked saw arpeggio. A soft generated room, an echo on melody and arpeggio, a gentle compressor and a top cut on the whole mix.
+- **Songs rewritten** (`PocketSongs.ts`) with chords and an 8-bar melody each: the Mire E minor (Em C G D), 84 bpm, half-time, the heaviest sub and kick pump; the Bulwark A major (A E F#m D), 124 bpm (was 138), four-on-the-floor, offbeat bass, busy arpeggio; the Umbra D phrygian (Dm Eb Bb A), 92 bpm, swung, rimshots, bell melody with long echoes.
+- **Calmer start:** layer 0 is only a soft kick and the pad; the whole song is quieter with few layers (`layerVolume`: 55% at none, full at 50 duplicates) and fades in over 2.5 s. Layers: 0 kick and pad, 1 bass, 2 melody and hats, 3 snare/clap/rim and percussion, 4 arpeggio, 5 open hats and tom fills. A reorganize resolves with a soft boom and a bell chord (no crash).
+
+**Tested:** `npm test` 391 pass (`songs.test.mjs` now 10: also the calm start and that each song has a melody of at least 5 notes by layer 2; notes between 25 Hz and 2 kHz). Rendered in headless Chrome at 44.1 kHz, about 5.5 s per layer: no page errors; layer 0 peaks 0.26 (was 0.46–0.59), full song peaks 0.35–0.42 (was 0.63–0.70). Previews in `build/song-previews/`.
+
+**Not tested:** whether it now sounds good and like "tonic" to the owner (I can measure levels, not taste).
