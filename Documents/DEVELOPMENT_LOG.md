@@ -2092,3 +2092,25 @@ The lag did not reproduce, so nothing was changed for it. Open: ask the owner wh
 - Desktop exe rebuilt.
 
 **Not tested:** whether it reads as "a microscope" or as haze on the owner's screen; whether the dust specks are visible or distracting.
+
+### 86. ORIGIN 0.7: optics stronger, game things pop more (2026-12-04)
+
+**Owner:** the optics were very, very subtle. It should be almost a vignette on the screen: more prominent without making anything hazy, and the game's own things should pop more.
+
+**Changes (proposals; all part of the optics, O switches them off):**
+- **Eyepiece vignette, much stronger:**
+  - clear in the middle (inside about a third of the short side);
+  - deep blue-black falling off to 0.16, 0.48, then 0.78 at the corners (was at most 0.32, starting far out).
+- **Background pushed down:** the calming veil is 0.42 with optics on (0.3 off), so cells, food and enemies stand out against it. It is darker, not greyer, so it adds no haze.
+- **Contact shadows:**
+  - a soft dark disc under every cell, enemy and bit of food, a little down and to the right (1.5× its radius), so things sit on top of the background;
+  - one baked sprite stamped per thing.
+- Depth of field and the faint reflection and dust from entry 85 are unchanged.
+
+**Tested:**
+- `npm test`: 335 pass.
+- Headless screenshots with O on and off: a round, darker field of view, the cells clearly lifted off a quieter background, nothing blurred.
+- 505 fps headless (uncapped) with the optics on.
+- Desktop exe rebuilt.
+
+**Not tested:** how it looks on the owner's screen; whether the corners are now too dark at the edges where hunters come from (the danger glow at the screen edge is drawn under the vignette).

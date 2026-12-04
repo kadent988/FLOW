@@ -665,10 +665,12 @@ export class OriginStage implements PlayableStage {
     const cy = h / 2;
     const diag = Math.hypot(w, h) / 2;
     // The eyepiece: clear in the middle, a gentle deep-blue falloff toward the corners.
-    const v = g2.createRadialGradient(cx, cy, diag * 0.55, cx, cy, diag);
-    v.addColorStop(0, 'rgba(4, 8, 20, 0)');
-    v.addColorStop(0.6, 'rgba(4, 8, 20, 0.1)');
-    v.addColorStop(1, 'rgba(4, 8, 20, 0.32)');
+    const v = g2.createRadialGradient(cx, cy, Math.min(w, h) * 0.32, cx, cy, diag);
+    // Owner 2026-12-04: much stronger, almost a vignette: the field of view reads as a round eyepiece.
+    v.addColorStop(0, 'rgba(3, 6, 16, 0)');
+    v.addColorStop(0.35, 'rgba(3, 6, 16, 0.16)');
+    v.addColorStop(0.7, 'rgba(3, 6, 16, 0.48)');
+    v.addColorStop(1, 'rgba(3, 6, 16, 0.78)');
     g2.fillStyle = v;
     g2.fillRect(0, 0, w, h);
     // A faint curved reflection across the upper left of the glass.
@@ -923,6 +925,7 @@ export class OriginStage implements PlayableStage {
     this.toWorld(ctx, width, height);
     this.drawStreaks(ctx, scale);
     this.air.draw(ctx, scale);
+    if (opticsOn()) this.drawShadows(ctx);
     this.drawNutrients(ctx, scale);
     this.drawTethers(ctx);
 
@@ -987,6 +990,43 @@ export class OriginStage implements PlayableStage {
       ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+
+  private shadowSprite: HTMLCanvasElement | null = null;
+
+  /**
+   * Soft contact shadows under every cell, enemy and bit of food (owner 2026-12-04: more pop for the
+   * game's own things). One baked soft disc, stamped a little down and right of each, so things sit on
+   * top of the background instead of in it. Numbers are proposals; part of the optics (O).
+   */
+  private drawShadows(ctx: CanvasRenderingContext2D): void {
+    let s = this.shadowSprite;
+    if (!s) {
+      s = document.createElement('canvas');
+      s.width = s.height = 64;
+      const g2 = s.getContext('2d');
+      if (g2) {
+        const g = g2.createRadialGradient(32, 32, 0, 32, 32, 32);
+        g.addColorStop(0, 'rgba(2, 4, 12, 0.55)');
+        g.addColorStop(0.55, 'rgba(2, 4, 12, 0.32)');
+        g.addColorStop(1, 'rgba(2, 4, 12, 0)');
+        g2.fillStyle = g;
+        g2.fillRect(0, 0, 64, 64);
+      }
+      this.shadowSprite = s;
+    }
+    const stamp = (x: number, y: number, r: number, a: number): void => {
+      if (r <= 0 || a <= 0.02 || !this.visible(x, y, r * 2)) return;
+      const R = r * 1.5;
+      ctx.globalAlpha = a;
+      ctx.drawImage(s, x + r * 0.14 - R, y + r * 0.2 - R, R * 2, R * 2);
+    };
+    const was = ctx.globalAlpha;
+    for (const c of this.sim.cells) if (c.state !== 'dying') stamp(c.x, c.y, c.radius, c.alpha);
+    for (const e of this.sim.enemies) if (e.kind !== 'boss') stamp(e.x, e.y, e.radius, e.alpha * (e.dying ? 0.5 : 1));
+    const base = this.sim.config.nutrientRadius * this.uiScale;
+    for (const n of this.sim.nutrients) stamp(n.x, n.y, base * (n.size ?? 1) * 1.2, 0.8);
+    ctx.globalAlpha = was;
   }
 
   private drawWakes(ctx: CanvasRenderingContext2D): void {

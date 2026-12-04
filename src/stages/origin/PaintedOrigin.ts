@@ -298,6 +298,8 @@ const DRIFT: readonly [number, number][] = [
   [9, 5],
 ];
 const CALM = 0.3;
+/** With the microscope optics on, the background is pushed further down so the cells and food stand out (owner 2026-12-04: more pop). */
+const CALM_OPTICS = 0.42;
 
 /**
  * The background in screen space: three tiles of pours, far to near, each with its own parallax.
@@ -365,7 +367,7 @@ export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   // Darker rather than greyer: a grey-blue wash made the whole picture look hazy (owner 2026-12-04).
-  ctx.fillStyle = rgba(mix(d.base, [0, 0, 0], 0.5), CALM);
+  ctx.fillStyle = rgba(mix(d.base, [0, 0, 0], 0.5), optics ? CALM_OPTICS : CALM);
   ctx.fillRect(0, 0, Math.ceil(w * px), Math.ceil(h * px));
   ctx.restore();
 }
