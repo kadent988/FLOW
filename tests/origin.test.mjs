@@ -41,7 +41,7 @@ test('a cell absorbs a nutrient it touches and grows', () => {
   s.drainEvents();
   s.step(1 / 60, MAIN);
   assert.equal(s.nutrients.length, 0);
-  assert.ok(Math.abs(s.main.growth - (0.3 + 1 / 6)) < 1e-9, `growth ${s.main.growth}`);
+  assert.ok(Math.abs(s.main.growth - (0.3 + 1 / s.config.divisionCostBase)) < 1e-9, `growth ${s.main.growth}`);
   assert.ok(s.drainEvents().some((e) => e.type === 'eat'));
 });
 
@@ -66,7 +66,8 @@ test('a cell grows back to full size as it eats', () => {
   s.main.growth = 0;
   run(s, 1);
   const small = s.main.radius;
-  for (let i = 0; i < 5; i++) nutrientAt(s, 500, 500);
+  // Most of the way to dividing, but not all (a division would halve it again).
+  for (let i = 0; i < s.config.divisionCostBase - 1; i++) nutrientAt(s, 500, 500);
   s.step(1 / 60, MAIN);
   run(s, 1);
   assert.ok(s.main.radius > small * 1.6, `${small.toFixed(1)} -> ${s.main.radius.toFixed(1)}`);
@@ -522,7 +523,7 @@ test('enemy numbers can be switched off by setting a later start level', () => {
 });
 
 test('the main cell eats a smaller prey it touches', () => {
-  const s = makeSim({ ...OLD_SIZES,  ...QUIET, enemyStartLevel: 99 });
+  const s = makeSim({ ...OLD_SIZES,  ...QUIET, enemyStartLevel: 99, divisionCostBase: 6 }); // one prey must not fill it to a division
   const prey = s.spawnEnemy('prey', 500, 500, s.main.radius * 0.5);
   s.main.growth = 0;
   s.step(1 / 60, MAIN);
@@ -881,8 +882,8 @@ test('enemies appear beyond the visible area at every zoom, so they never pop in
   }
 });
 
-test('a dividing hunter shoots its new half toward the player when one is nearby', () => {
-  const s = makeSim({ ...QUIET, enemyStartLevel: 99, enemyDivideInterval: [1e9, 1e9] });
+test('a dividing hunter that shoots sends its new half toward the player when one is nearby', () => {
+  const s = makeSim({ ...QUIET, enemyStartLevel: 99, enemyDivideInterval: [1e9, 1e9], divideShootChance: 1 });
   const prey = s.spawnEnemy('hunter', 900, 500, 40);
   prey.divideTimer = 0;
   s.step(1 / 60, MAIN);
@@ -890,6 +891,21 @@ test('a dividing hunter shoots its new half toward the player when one is nearby
   assert.ok(daughter, 'it divided');
   assert.ok(daughter.kickX < -300, `daughter kicked ${daughter.kickX.toFixed(0)} (should be toward the player at x=500)`);
   assert.ok(Math.abs(daughter.kickY) < Math.abs(daughter.kickX));
+});
+
+test('most divisions near the player are ordinary: only about one in ten shoots (owner 2026-12-04)', () => {
+  let shot = 0;
+  const n = 300;
+  for (let i = 0; i < n; i++) {
+    const s = makeSim({ ...QUIET, enemyStartLevel: 99, enemyDivideInterval: [1e9, 1e9] }, 100 + i);
+    const h = s.spawnEnemy('hunter', 900, 500, 40);
+    h.divideTimer = 0;
+    s.step(1 / 60, MAIN);
+    const d = s.enemies.find((e) => e !== h);
+    assert.ok(d, 'it divided');
+    if (Math.hypot(d.kickX, d.kickY) > 0) shot++;
+  }
+  assert.ok(shot > n * 0.04 && shot < n * 0.18, `${shot} of ${n} shot`);
 });
 
 test('a far-away dividing enemy does not shoot anything', () => {

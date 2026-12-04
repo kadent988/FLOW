@@ -270,6 +270,8 @@ export interface OriginConfig {
   clumpSpread: number;
   /** An enemy that divides while a player cell is within about one screen shoots its new half toward it at this speed (units per second). */
   divideShootSpeed: number;
+  /** The chance that such a division shoots at all (otherwise the new half pops out at random like any other). */
+  divideShootChance: number;
   /** How strongly the camera zooms out as the cell grows (1 = cell stays the same size on screen, 0 = no zoom). Nutrients grow with it. */
   zoomExponent: number;
   /** The camera's base closeness: above 1 is closer (everything bigger on screen). Owner: very slightly closer. */
@@ -575,8 +577,8 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   chunkSize: 600,
   nutrientDrift: 8,
 
-  divisionCostBase: 6,
-  divisionCostPerLevel: 3,
+  divisionCostBase: 5, // was 6; owner 2026-12-04 (entry 99): a little easier to duplicate yourself
+  divisionCostPerLevel: 2.5, // was 3; same
   maxCells: 101, // includes the main cell: 100 duplicates at most (owner 2026-12-04; was 51, before that 21)
 
   followSpring: 70,
@@ -704,8 +706,8 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   hunterBase: 32,
   hunterPerLevel: 4, // was 1 (+0.5 hunters a level); now +2
   hunterMax: 110,
-  hunterSize: [0.9, 3.0],
-  giantChance: 0.12,
+  hunterSize: [0.9, 2.5], // was [0.9, 3.0]; owner 2026-12-04 (entry 99): very large enemies rarer
+  giantChance: 0.04, // was 0.12; same
   giantSize: [3.5, 6],
   clumpChance: 0.45,
   clumpMax: 5,
@@ -715,11 +717,12 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   enemyMaxGenerations: 2, // owner 2026-12-04: a maximum of enemy divisions (number a proposal)
   preyCap: 300,
   divideShootSpeed: 900,
+  divideShootChance: 0.1, // owner 2026-12-04 (playtest, entry 99): "90% of the time just a normal duplication"; was always
   zoomExponent: 0.8,
   cameraCloser: 1.12,
   hunterWanderSpeed: 70,
   hunterChaseSpeed: 310, // was 360
-  hunterSight: 420,
+  hunterSight: 360, // was 420; owner 2026-12-04 (entry 99): slightly less range
   hunterDivideAfter: 2, // breeders
   duplicateScale: 0.75,
   antidoteChance: 0.2,

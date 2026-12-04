@@ -6,7 +6,10 @@
  */
 import type { LossCause, SimEvent } from './OriginSim.js';
 
-export const RUN_FORMAT = 'flow-origin-run/1';
+export const RUN_FORMAT = 'flow-origin-run/2';
+
+export type ZoneName = 'light' | 'dark' | 'toxic';
+const ZONES: readonly ZoneName[] = ['light', 'dark', 'toxic'];
 
 export type EndReason = 'quit' | 'restart' | 'ending' | 'closed';
 export type BossResult = 'win' | 'outOfTime';
@@ -31,6 +34,8 @@ export interface RunState {
   duplicates: number;
   bossType: string | null;
   bossName: string | null;
+  /** The zone the main cell is in (the strongest of the mix), or null while zones are off. */
+  zone: ZoneName | null;
 }
 
 export type LossTotals = Record<LossCause, number> & { total: number };
@@ -43,6 +48,8 @@ export interface Reorganization {
   /** How many times bigger you are than at the start (the world shrinks around you on each reorganize). */
   growth: number;
   banked: number;
+  /** The zone you reorganized in. */
+  zone: ZoneName | null;
   /** Running totals of duplicates lost, at this moment. */
   lost: LossTotals;
 }
@@ -87,14 +94,16 @@ export interface RunData {
   growth: number;
   reorganizations: Reorganization[];
   lost: LossTotals;
+  /** Seconds spent in each zone (where the main cell was), and duplicates lost while there. */
+  zones: Record<ZoneName, { seconds: number; lost: number }>;
   gained: Gain[];
   boss: { type: string | null; name: string | null; attempts: BossAttempt[]; wins: number };
 }
 
-const CAUSES: readonly LossCause[] = ['hunter', 'toxic', 'boss', 'hunger', 'carrier', 'other'];
+const CAUSES: readonly LossCause[] = ['hunter', 'prey', 'toxic', 'boss', 'hunger', 'carrier', 'other'];
 
 function noLosses(): LossTotals {
-  return { hunter: 0, toxic: 0, boss: 0, hunger: 0, carrier: 0, other: 0, total: 0 };
+  return { hunter: 0, prey: 0, toxic: 0, boss: 0, hunger: 0, carrier: 0, other: 0, total: 0 };
 }
 
 const round = (v: number, places = 1): number => Math.round(v * 10 ** places) / 10 ** places;
@@ -141,6 +150,7 @@ export class RunLog {
       growth: 1,
       reorganizations: [],
       lost: noLosses(),
+      zones: { light: { seconds: 0, lost: 0 }, dark: { seconds: 0, lost: 0 }, toxic: { seconds: 0, lost: 0 } },
       gained: [],
       boss: { type: null, name: null, attempts: [], wins: 0 },
     };
@@ -167,18 +177,21 @@ export class RunLog {
     this.played += dt;
     d.playTime = round(this.played, 2);
     const t = round(this.played);
+    const zone = state.zone ? d.zones[state.zone] : null;
+    if (zone) zone.seconds = round(zone.seconds + dt, 1);
     for (const e of events) {
       switch (e.type) {
         case 'lost':
           d.lost[e.cause in d.lost ? e.cause : 'other']++;
           d.lost.total++;
+          if (zone) zone.lost++;
           break;
         case 'rescale':
           if (e.f > 0) d.growth /= e.f;
           break;
         case 'fuse':
           // A reorganize also rescales the world in the same step, so growth is read after this loop.
-          d.reorganizations.push({ t, fused: e.count, level: e.level, growth: 0, banked: e.banked, lost: { ...d.lost } });
+          d.reorganizations.push({ t, fused: e.count, level: e.level, growth: 0, banked: e.banked, zone: state.zone, lost: { ...d.lost } });
           for (const g of e.genes) d.gained.push({ t, what: 'dna', name: cap(g.kind), toxic: g.toxic });
           for (const h of e.hybrids) d.gained.push({ t, what: 'hybrid', name: HYBRID_NAMES[h] ?? cap(h) });
           this.dirty = true;
@@ -268,8 +281,10 @@ export function runSummary(d: RunData): string {
   lines.push(`Now: level ${d.level}, ${d.duplicates} duplicates, ${d.growth.toFixed(1)}x the start size.`);
   const l = d.lost;
   lines.push(`Lost ${l.total} duplicates: ${CAUSES.filter((c) => l[c] > 0).map((c) => `${l[c]} ${c}`).join(', ') || 'none'}.`);
+  const z = d.zones;
+  if (z) lines.push(`Zones: ${ZONES.map((k) => `${k} ${clock(z[k].seconds)} (lost ${z[k].lost})`).join(', ')}.`);
   lines.push(`Reorganizations (${d.reorganizations.length}):`);
-  for (const r of d.reorganizations) lines.push(`  ${clock(r.t)}  fused ${r.fused}, level ${r.level}, ${r.growth}x, lost so far ${r.lost.total}`);
+  for (const r of d.reorganizations) lines.push(`  ${clock(r.t)}  fused ${r.fused}, level ${r.level}, ${r.growth}x, lost so far ${r.lost.total}${r.zone ? `, in ${r.zone}` : ''}`);
   if (d.gained.length) {
     lines.push(`Gained (${d.gained.length}):`);
     for (const g of d.gained) lines.push(`  ${clock(g.t)}  ${g.what} ${g.name}${g.toxic ? ' (toxic)' : ''}`);

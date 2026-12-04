@@ -2500,3 +2500,27 @@ The owner asked for housekeeping first, then a quiet per-run log so playtests gi
 **Proposals:** the file format and every field name (`flow-origin-run/1`); `growth` as "times the start size"; the loss causes and that the Mire's arena counts as `boss`; saving every 30 s; keeping 10 runs in the browser; lab runs never logged.
 
 **Next:** owner playtests a whole run in `FLOW.exe` and sends the run file (or Lab → Tools → Copy last run).
+
+### 99. First logged playtest: zones in the log, enemy nerfs, easier dividing (2026-12-04, branch `origin-runlog`)
+
+**The owner's run** (FLOW.exe, build `2a84fd8`, 2560x1353 at 1.25x, 100 fps throughout): quit after 11:35 at level 4 with 0 duplicates, 10x the start size; 4 reorganizations (0:27, 2:30, 3:46, 7:45; 3 to 8 duplicates fused); 44 duplicates lost: 37 to hunters, 2 hunger, 2 carrier, 3 "other"; two Flagella and one Glow mutant, Flagella and Glow in the DNA; the boss never came. Owner: too hard; kept getting stuck at 0 duplicates.
+
+**Owner asked for (decided; the numbers are mine, proposals):**
+- The log should show zones, to tell the harder zones apart.
+- Very large enemies rarer: `giantChance` 0.12 → 0.04, `hunterSize` [0.9, 3.0] → [0.9, 2.5] (breeders stay 1.6x).
+- Enemy divisions: about 90% ordinary, only rarely shot at you: new `divideShootChance` 0.1 (it was every hunter division within about a screen of you).
+- Hunters slightly less range: `hunterSight` 420 → 360.
+- A little easier to duplicate yourself: `divisionCostBase` 6 → 5, `divisionCostPerLevel` 3 → 2.5.
+- **Parked (owner: "leave that for now"):** each duplicate could block a few hits before dying (ORIGIN_ROADMAP parking lot).
+
+**Implemented:** the four balance changes above (OriginConfig, one line in OriginSim's division). Run log format `flow-origin-run/2`: `zones` (seconds and duplicates lost while the main cell was in each zone, by its strongest zone), `zone` on each reorganization, a "Zones:" line in the summary; a new loss cause `prey`. Older run files still show in the lab.
+
+**Finding:** the three "other" losses in the owner's run were almost certainly prey: any enemy at least `eatRatio` times a duplicate's size eats it, prey included (an old rule, not changed). They are now logged as `prey`. The bot below lost about 15 duplicates per 10 minutes to prey.
+
+**Tested**
+- `npm test`: 378 pass. New: about one in ten divisions near the player shoots (300 seeded divisions), zones in the log, prey as a cause. Three old tests pinned the old division cost of 6 (growth per nutrient, growing back, eating prey without dividing); they now follow the config or pin 6 where a division would spoil what they test.
+- **Balance bot** (food-chasing, hunter-dodging, reorganizes at 6 duplicates; 4 seeds x 10 minutes; not a human, it defends its group badly). Old balance vs new: reorganizations 3/5/5/3 vs 3/5/4/4; average duplicates alive 3.5/6.5/2.1/4.1 vs 4.6/5.1/2.4/5.9; lost to hunters 507 vs 609 in total, to hunger 85 vs 71, to prey 64 vs 57. It divides more, so it also loses more; hunters remain by far the biggest cause. The change is modest for the bot; the owner's playtest decides.
+
+**Not tested:** how it feels; whether it is now easy enough to keep a group; zones in a real run file.
+
+**Open (next playtest):** if hunters still take most duplicates, the next levers are fewer hunters near you, slower chasing, or the parked duplicate shields; whether prey should be able to eat duplicates at all.

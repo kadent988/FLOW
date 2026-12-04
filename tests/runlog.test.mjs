@@ -5,7 +5,7 @@ import { OriginSim } from '../dist/stages/origin/OriginSim.js';
 import { RunLog, runSummary, RUN_FORMAT } from '../dist/stages/origin/RunLog.js';
 
 const META = { id: 'run-test', startedAt: '2026-12-04T10:00:00.000Z', version: '0.0.2', commit: 'abc1234', edition: 'full', width: 2560, height: 1440, pixelRatio: 1 };
-const STATE = { level: 0, duplicates: 3, bossType: null, bossName: null };
+const STATE = { level: 0, duplicates: 3, bossType: null, bossName: null, zone: null };
 const lost = (cause) => ({ type: 'lost', cause });
 
 test('a new run log is plain, empty and says it is not finished', () => {
@@ -24,7 +24,7 @@ test('losses are counted by cause and sampled at each reorganization', () => {
   log.step(5, [lost('toxic'), { type: 'rescale', x: 0, y: 0, f: 0.5 }, { type: 'fuse', x: 0, y: 0, count: 6, value: 36, level: 1, banked: 36, final: false, genes: [], hybrids: [] }], { ...STATE, level: 1 });
   log.step(5, [lost('boss'), lost('carrier'), lost('nonsense')], STATE);
   const d = log.data;
-  assert.deepEqual(d.lost, { hunter: 2, toxic: 1, boss: 1, hunger: 1, carrier: 1, other: 1, total: 7 });
+  assert.deepEqual(d.lost, { hunter: 2, prey: 0, toxic: 1, boss: 1, hunger: 1, carrier: 1, other: 1, total: 7 });
   assert.equal(d.reorganizations.length, 1);
   const r = d.reorganizations[0];
   assert.equal(r.t, 15);
@@ -33,6 +33,21 @@ test('losses are counted by cause and sampled at each reorganization', () => {
   assert.equal(r.growth, 2, 'the world shrank by half, so you are twice the start size');
   assert.equal(r.lost.total, 4, 'losses up to that moment, not later ones');
   assert.equal(r.lost.hunter, 2);
+});
+
+test('zones: time spent and duplicates lost in each, and where each reorganization happened', () => {
+  const log = new RunLog(META);
+  log.step(30, [], { ...STATE, zone: 'light' });
+  log.step(20, [lost('hunter'), lost('hunter')], { ...STATE, zone: 'dark' });
+  log.step(10, [lost('prey'), { type: 'fuse', x: 0, y: 0, count: 3, value: 9, level: 1, banked: 9, final: false, genes: [], hybrids: [] }], { ...STATE, zone: 'toxic' });
+  log.step(5, [lost('hunger')], STATE);
+  const d = log.data;
+  assert.deepEqual(d.zones, { light: { seconds: 30, lost: 0 }, dark: { seconds: 20, lost: 2 }, toxic: { seconds: 10, lost: 1 } });
+  assert.equal(d.lost.total, 4, 'a loss with zones off still counts in the totals');
+  assert.equal(d.lost.prey, 1);
+  assert.equal(d.reorganizations[0].zone, 'toxic');
+  assert.ok(runSummary(d).includes('Zones: light 0:30 (lost 0), dark 0:20 (lost 2), toxic 0:10 (lost 1).'));
+  assert.match(runSummary(d), /fused 3, level 1, .*, in toxic/);
 });
 
 test('mutants, DNA and hybrids are listed by name and time', () => {
@@ -160,6 +175,15 @@ test('sim: a hunter eating a duplicate is a hunter loss; the boss body is a boss
   t.drainEvents();
   t['bossContacts'](b, [e]);
   assert.deepEqual(causes(t.drainEvents()), ['boss']);
+});
+
+test('sim: prey big enough to eat a duplicate is logged as prey', () => {
+  const s = makeSim();
+  const d = s.spawnExtra(500, 560);
+  const p = s.spawnEnemy('prey', d.x, d.y, 40);
+  p.radius = d.radius * 3;
+  s['enemyContacts'](p, [d], 1 / 60);
+  assert.deepEqual(causes(s.drainEvents()), ['prey']);
 });
 
 test('sim: an infected duplicate that withers is a toxic loss', () => {

@@ -8,7 +8,7 @@
  */
 import { BOSS_NAMES } from './OriginConfig.js';
 import type { OriginSim, SimEvent } from './OriginSim.js';
-import { RunLog, runSummary, type EndReason, type RunData } from './RunLog.js';
+import { RunLog, runSummary, type EndReason, type RunData, type ZoneName } from './RunLog.js';
 
 const KEY = 'flow.runs';
 const KEEP = 10;
@@ -63,6 +63,13 @@ export function lastRunSummary(): string | null {
   const list = readAll();
   const last = list[list.length - 1];
   return last ? runSummary(last) : null;
+}
+
+/** The strongest zone where the main cell is, or null while zones are off. */
+function zoneOf(sim: OriginSim): ZoneName | null {
+  const mix = sim.zoneAt(sim.main.x, sim.main.y);
+  if (!mix) return null;
+  return mix.dark >= mix.light && mix.dark >= mix.toxic ? 'dark' : mix.toxic >= mix.light ? 'toxic' : 'light';
 }
 
 function stamp(d: Date): string {
@@ -120,7 +127,7 @@ export class RunRecorder {
   step(dt: number, events: readonly SimEvent[], sim: OriginSim): void {
     if (this.ended) return;
     const type = sim.bossType;
-    this.log.step(dt, events, { level: sim.level, duplicates: sim.duplicateCount, bossType: type, bossName: type ? BOSS_NAMES[type] : null });
+    this.log.step(dt, events, { level: sim.level, duplicates: sim.duplicateCount, bossType: type, bossName: type ? BOSS_NAMES[type] : null, zone: zoneOf(sim) });
     if (this.log.takeDirty()) this.save();
   }
 

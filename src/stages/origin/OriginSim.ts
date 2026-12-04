@@ -294,8 +294,8 @@ export type SimEvent =
   | { type: 'rescale'; x: number; y: number; f: number }
   | { type: 'fuse'; x: number; y: number; count: number; value: number; level: number; banked: number; final: boolean; genes: Mutation[]; hybrids: HybridKind[] };
 
-/** What a duplicate died of: a hunter, its toxin, the boss (its body, minions, arena or a lost fight), hunger, a carrier, or anything else. */
-export type LossCause = 'hunter' | 'toxic' | 'boss' | 'hunger' | 'carrier' | 'other';
+/** What a duplicate died of: a hunter, prey big enough to eat it, its toxin, the boss (its body, minions, arena or a lost fight), hunger, a carrier, or anything else. */
+export type LossCause = 'hunter' | 'prey' | 'toxic' | 'boss' | 'hunger' | 'carrier' | 'other';
 
 /** State of the main cell, from the shared handling model. */
 export interface MainInput {
@@ -1693,7 +1693,7 @@ export class OriginSim {
           e.pulse = 1;
           e.eaten++;
           this.events.push({ type: 'cellEaten', x: p.x, y: p.y });
-          this.onDeath(p, e.minion ? 'boss' : e.kind === 'hunter' ? 'hunter' : 'other');
+          this.onDeath(p, e.minion ? 'boss' : e.kind === 'hunter' ? 'hunter' : e.kind === 'prey' ? 'prey' : 'other');
           if (this.effects(p).spikes > 0) {
             // Spikes hurt whatever eats them: it shrinks and backs off instead of dividing.
             e.home *= c.spikedShrink;
@@ -3283,7 +3283,8 @@ export class OriginSim {
         nearest = p;
       }
     }
-    if (nearest && e.kind === 'hunter') {
+    // Owner 2026-12-04: most divisions are ordinary; only now and then is the new half shot at you.
+    if (nearest && e.kind === 'hunter' && this.rng() < this.config.divideShootChance) {
       a = Math.atan2(nearest.y - e.y, nearest.x - e.x) + (this.rng() - 0.5) * 0.5;
       shoot = true;
     }

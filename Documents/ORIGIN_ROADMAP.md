@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 4.8** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 4.9** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -296,10 +296,11 @@ Redo the sizing of everything around **mass**. **Built together with the liquid 
 
 ## Tools
 
-- **Quiet run log** (owner asked, 2026-12-04; built on `origin-runlog`, log entry 98). One small JSON file per ORIGIN run, nothing on screen: reorganizations (time, duplicates fused, level, growth), duplicates lost by cause, mutations and hybrids gained, boss arrivals and attempts, how and when the run ended, frame rate and resolution. FLOW.exe and the ORIGIN edition write `runs/` next to the program; a browser keeps the last 10 runs in its storage; the lab's Tools tab shows and copies the last run. **Proposal:** the file format (`flow-origin-run/1`).
+- **Quiet run log** (owner asked, 2026-12-04; built on `origin-runlog`, log entry 98). One small JSON file per ORIGIN run, nothing on screen: reorganizations (time, duplicates fused, level, growth), duplicates lost by cause, mutations and hybrids gained, boss arrivals and attempts, how and when the run ended, frame rate and resolution, and (owner, after the first logged run) time and losses per zone and the zone of each reorganization. FLOW.exe and the ORIGIN edition write `runs/` next to the program; a browser keeps the last 10 runs in its storage; the lab's Tools tab shows and copies the last run. **Proposal:** the file format (`flow-origin-run/2`).
 
 ## Parking lot (liked, not scheduled)
 
+- **Duplicates that can block a few hits before dying** (owner idea after the first logged playtest, 2026-12-04: "leave that for now").
 - Replacing UI with world cues. The Y panel stays a developer tool for now.
 - Toxic fog in the opening, and toxic fog as visible murk in general.
 - A group "pulse" that shows hunger (breathing faster as hunger rises).
@@ -318,6 +319,7 @@ Redo the sizing of everything around **mass**. **Built together with the liquid 
 - **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.
 - **2.4** (2026-12-03): infected mutations fuse into the DNA like healthy ones (one slot each); names Bloom and Symbiote proposed; DNA and hybrids built (log entry 66).
 - **2.5** (2026-12-03): milestone 5 (reorganize payoff, kill motes) built.
+- **4.9** (2026-12-04): first logged playtest (log entry 99): run log adds zones; enemy nerfs and easier dividing; duplicate shields parked.
 - **4.8** (2026-12-04): new Tools section: the quiet run log (owner asked; log entry 98).
 - **4.7** (2026-12-04): optimization pass (owner asked; log entry 97): effects drawn on the GPU, always full resolution, developer tools only in the lab.
 - **4.6** (2026-12-04): visual polish pass on its own branch (owner asked; log entry 96): lit GPU background, finish pass, cells with volume, smoother effects, title and pause menu, even frame steps.
