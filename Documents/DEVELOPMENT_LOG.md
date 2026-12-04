@@ -1379,3 +1379,22 @@ The saved camera and handling settings already matched the code defaults. The ex
 **Tested:** `npm test` 277 pass (new: a current sweeps duplicates away, but not during a hold). Headless Chrome: with the pointer still, the main cell drifted about 640 units in 3 s on a strong stream and 2 of 8 duplicates were swept off; no page errors.
 **Not tested:** feel. All numbers are proposals; the sweep itself is a proposal for "push your duplicates away".
 
+
+## 62. ORIGIN 0.5: named mutations (2026-12-03, branch `origin-0.5-mutations`)
+
+**Owner (roadmap milestone 4, decided in this session, one question at a time):** Leech = its kills feed every duplicate. Healthy list completed with shell, tendrils and a cleanser (anti-toxic, details left to me); toxic list completed with parasite and drifter. The proposed behaviour of all 15 (roadmap section 4 table) approved: build them, hybrids after.
+
+**Implemented**
+- `Mutations.ts`: a mutation is now one of 15 named kinds (`HEALTHY_KINDS`, `TOXIC_KINDS`) with fixed effects (`KIND_EFFECTS`). Each kind has one seed (`kindSeed`), so every carrier, duplicate and infected cell of a kind shares one look. The old random rolls are kept as `makeProceduralMutation` (reference only). The Y panel shows kind names.
+- New behaviours in `OriginSim` (numbers in `OriginConfig`, proposals): spikes (50% of hunter bites fail, the hunter recoils), flagella (+30% speed, fetches from twice as far, resists 60% of currents), glow (prey within 340 drift toward it), spores (a spore on death hatches a new duplicate after 5 s unless an enemy touches it), magnet (food within 320 pulled in), camouflage (hunters notice it from 35% as far), leech (its kills take 0.2 hunger off every duplicate), shell (takes one hit, regrows in 20 s; uses the spare-life rule), tendrils (resists 80% of currents, sweeping and trap lures), cleanser (never infected, cures neighbours in about 8 s). Toxic: frenzy (+25% speed, +70% hunger), bloat (50% bigger, drawn; 35% slower), rot (more hunger, starves sooner, spreads 3x), parasite (takes half of a neighbour's meal), drifter (wanders sooner and keeps slipping out of formation; food alone does not bring it back).
+- Toxic drawbacks scale with the share of the group infected: 0.5x with none, 1.5x with all (roadmap proposal).
+- Looks (proposals): each kind's species look plus a small body part (spikes, a waving tail, a warm halo, orbiting spores, magnet rings, a mouth, a shell rim that shows its regrowth, threads to neighbours, a white sparkle; toxic: red jitter ticks, swelling, dark spots, a clinging blob, a dashed drifting rim). Camouflaged cells are drawn faint. Rings and tones for thorns, leech feeding, spores and hatching.
+
+**Tested**
+- `npm test`: 293 pass. New `tests/mutations.test.mjs` (16): one test per behaviour plus toxic scaling. Older mutation tests updated where they pinned the procedural rules (random bonuses per seed, seed numbers, healthy-vs-toxic ranges now compared on `KIND_EFFECTS`; the spread test uses the parasite toxin because a drifter wanders out of contact).
+- Headless Chrome: all 15 kinds drawn side by side (each recognisable; small at level 0); 8 s in a toxic zone with the Y panel open: no page errors, carriers carry named kinds.
+
+**Not tested:** feel and balance of every mutation, whether the body parts read at real zoom, whether the toxic scaling is noticeable. Owner playtest needed.
+**Changed rules (owner decided the rework):** the procedural mutations (entries 35–43: random bonus sets, purify, erosion, growth, slow, freeze, attraction) no longer appear; their code stays in place but nothing creates them.
+**Open:** hybrid recipes (3 healthy genes; 1 healthy + 1 toxic), whether toxic hybrids are temporary, a limit on carried mutations, and a random subset per run.
+

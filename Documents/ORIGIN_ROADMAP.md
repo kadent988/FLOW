@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 1.9** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 2.1** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -92,20 +92,50 @@ This is the plan for the next round of ORIGIN work. Each milestone is a separate
 
 ## 4. Mutation system rework (ORIGIN 0.5)
 
+**Status:** the 15 mutations are built on branch `origin-0.5-mutations` (log entry 62); not yet playtested. Hybrids are next, once their recipes are decided.
+
 Replaces the current procedural stat-boost mutations.
 
 **Decided**
 - Fewer, more distinct mutations. Long-term target: **about 20 healthy and 10 toxic**. **First pass: about 10 healthy and 5 toxic.**
 - Mutations should change how the group plays, not just add small stat boosts.
-- **Healthy mutations (first list):** spikes, flagella, glow, spores, magnet, camouflage, leech.
-- **Toxic mutations (first list):** frenzy, bloat, rot.
+- **Healthy mutations (first list, complete, owner 2026-12-03):** spikes, flagella, glow, spores, magnet, camouflage, leech, **shell**, **tendrils**, **cleanser**.
+- **Toxic mutations (first list, complete, owner 2026-12-03):** frenzy, bloat, rot, **parasite**, **drifter**.
+- **Leech (owner 2026-12-03):** when a leech duplicate kills an enemy, it feeds every duplicate (their hunger drops).
+- **Shell:** a hard coat that takes one hit, cracks, and regrows after a while. **Tendrils:** duplicates link to their neighbours with sticky threads, so the group holds together. **Cleanser:** an anti-toxic mutation (how it works is a proposal below). **Parasite:** infected cells steal part of their neighbours' meals. **Drifter:** infected cells lose their grip on the formation and keep drifting off.
 - Toxicity stays something to avoid: it spreads between duplicates, and antidotes cure it.
 - **Hybrids:**
   - **Fully healthy hybrids require 3 specific healthy mutations.**
   - **Healthy + toxic hybrids require 2 mutations** (one healthy, one toxic).
 - The player builds their own DNA over a run to help beat the boss.
 
-**Proposal**
+**Proposal: what each mutation does** (on the duplicates that carry it; each has its own body part or look)
+
+| Healthy | Behaviour |
+|---|---|
+| Spikes | Enemies that touch it are hurt; a hunter biting it has a good chance to fail and recoil |
+| Flagella | A tail: keeps up at full speed, fetches food from twice as far, and resists currents |
+| Glow | Lights up; nearby prey drift toward the light (a hunting lure) |
+| Spores | When it dies it leaves a spore that hatches a new duplicate a few seconds later (if nothing eats it) |
+| Magnet | Pulls nearby food toward the group |
+| Camouflage | Hunters only notice it from close by; a mostly camouflaged group is hard to find |
+| Leech | (decided) its kills feed every duplicate |
+| Shell | (decided) takes one hit, cracks, regrows after about 20 s |
+| Tendrils | (decided) linked to neighbours: the group resists currents, traps' lure and being swept apart |
+| Cleanser | Never infected; slowly cures infected duplicates it touches and slows the spread around it |
+
+| Toxic | Drawback (worse the more of the group is infected) |
+|---|---|
+| Frenzy | Faster and jittery, but starves much faster |
+| Bloat | Swells big and slow, lags behind, easy for hunters to catch |
+| Rot | Slowly wastes away and dies; spreads by touch more readily |
+| Parasite | (decided) steals part of its neighbours' meals |
+| Drifter | (decided) keeps drifting out of formation to wander |
+
+- How you get them stays as now: kill a carrier to get a mutant duplicate, reorganize to fuse its gene into the main cell, which then gives it to some newborn duplicates. Toxic cells and traps infect; antidotes cure.
+- Build order: the 15 mutations first (replacing the procedural stat mutations), hybrids second once their recipes are decided.
+
+**Proposal (earlier)**
 - Each mutation is a visible behaviour with its own body part or look, so the group's appearance shows its DNA (no panel needed).
 - Toxic cells work normally but with a small debuff; the cost grows with how widespread the infection is (a few infected cells is fine, most of the group is a disaster).
 - Healthy + toxic hybrids exist only on infected cells and last until those cells are cured or die (temporary outbreaks), rather than being written permanently into the DNA.
@@ -113,8 +143,6 @@ Replaces the current procedural stat-boost mutations.
 - Example hybrids from the discussion: Spikes + Rot = thorn cysts (spikes infect enemies, who spread it among themselves); Flagella + Frenzy = stronger turning bursts with faster starving.
 
 **Open (discuss when this milestone starts, one question at a time)**
-- Leech: heal from damage, or **killing an enemy feeds all duplicates**? (The owner leans toward the second.)
-- The remaining healthy and toxic mutations to reach 10 and 5.
 - Recipes for the 3-gene healthy hybrids and the 2-gene toxic hybrids.
 - Is there a limit on how many mutations you carry (slots), or does the 3-gene recipe requirement do that job?
 - Are toxic hybrids temporary (proposal above) or permanent?
@@ -190,6 +218,10 @@ Then: microscope glass, depth of field by layer, subtle ink plumes, and looks fo
 - Fossil echoes of lost cells drifting in the background; faint fish shadows late in the stage, foreshadowing HUNT.
 
 ## Changelog
+
+- **2.1** (2026-12-03): the 15 named mutations built (behaviour table approved by the owner); toxic drawbacks scale with the infected share.
+
+- **2.0** (2026-12-03): milestone 4 started. Owner decided Leech (kills feed the group) and completed the lists (healthy + shell, tendrils, cleanser; toxic + parasite, drifter). Proposed behaviour for every mutation.
 
 - **1.9** (2026-12-03): owner first look at 0.4: currents made stronger; they push duplicates away and can sweep them off. Owner moved on to milestone 4.
 

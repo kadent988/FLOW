@@ -1,5 +1,10 @@
 /**
- * ORIGIN's mutations (owner, 2026-12-02): procedural, not a fixed list. A mutation is made from a
+ * ORIGIN's mutations. Since ORIGIN 0.5 (roadmap milestone 4, owner 2026-12-03) a mutation is one of
+ * a short list of named kinds (10 healthy, 5 toxic), each a fixed set of behaviours (KIND_EFFECTS;
+ * what each does is an owner-approved proposal, the numbers are proposals). Each kind has one seed
+ * (kindSeed), so every carrier, duplicate and infected cell of a kind looks the same.
+ *
+ * Before 0.5 (owner, 2026-12-02) mutations were procedural, not a fixed list. A mutation is made from a
  * seed: the same seed gives the same mutation (its bonuses here, its look in CellDesign's 'mutant'
  * species), so a carrier, the duplicates born with its mutation and their toxic versions all match.
  *
@@ -42,12 +47,78 @@ export type MutationStat =
   /** Toxic: now and then freezes in place for a few seconds (freezes per second). */
   | 'freeze'
   /** Toxic (owner, round 4): very slowly wears away a permanent buff (chance a second to remove one fused copy). */
-  | 'erosion';
+  | 'erosion'
+  // ORIGIN 0.5 behaviours (proposals):
+  /** Spikes: chance a hunter's bite fails and it recoils. */
+  | 'thorns'
+  /** Flagella: fetches food from further away (fraction added to the range). */
+  | 'fetch'
+  /** Flagella: resists currents (fraction of the push removed). */
+  | 'anchor'
+  /** Glow: draws prey near it toward it (strength). */
+  | 'lure'
+  /** Spores: leaves a spore when it dies, which hatches a new duplicate. */
+  | 'spore'
+  /** Magnet: pulls food near it toward it (strength). */
+  | 'magnet'
+  /** Camouflage: hunters notice it only from this much closer (fraction of their sight removed). */
+  | 'camo'
+  /** Leech: its kills feed every duplicate (hunger removed from each). */
+  | 'leech'
+  /** Tendrils: holds the formation against currents, sweeping and traps (fraction resisted). */
+  | 'tendril'
+  /** Bloat (toxic): swells (fraction bigger, drawn) and lags. */
+  | 'bloat'
+  /** Parasite (toxic): takes this share of the meals of duplicates next to it. */
+  | 'parasite'
+  /** Drifter (toxic): drifts out of formation to wander (chance per second). */
+  | 'loose';
 export type Effects = Record<MutationStat, number>;
+
+/** The named mutations (owner, 2026-12-03). */
+export const HEALTHY_KINDS = ['spikes', 'flagella', 'glow', 'spores', 'magnet', 'camouflage', 'leech', 'shell', 'tendrils', 'cleanser'] as const;
+export const TOXIC_KINDS = ['frenzy', 'bloat', 'rot', 'parasite', 'drifter'] as const;
+export type HealthyKind = (typeof HEALTHY_KINDS)[number];
+export type ToxicKind = (typeof TOXIC_KINDS)[number];
+export type MutationKind = HealthyKind | ToxicKind;
+
+/** What each kind does (proposals approved by the owner 2026-12-03; numbers are proposals). */
+export const KIND_EFFECTS: Record<MutationKind, Partial<Effects>> = {
+  spikes: { spikes: 0.15, thorns: 0.5 },
+  flagella: { speed: 0.3, fetch: 1, anchor: 0.6 },
+  glow: { lure: 1 },
+  spores: { spore: 1 },
+  magnet: { magnet: 1 },
+  camouflage: { camo: 0.65 },
+  leech: { leech: 0.2 },
+  shell: { extraLife: 1 / 20 },
+  tendrils: { tendril: 0.8 },
+  cleanser: { immunity: 1, cleanse: 1 / 8 },
+  frenzy: { speed: 0.25, hunger: 0.7 },
+  bloat: { bloat: 0.5, speed: -0.35 },
+  rot: { hunger: 0.4, frailty: 0.25, contagion: 2 },
+  parasite: { parasite: 0.5 },
+  drifter: { drift: -0.15, loose: 0.08 },
+};
+
+/** The one seed of each kind (its look). */
+export function kindSeed(kind: MutationKind): number {
+  const all: readonly MutationKind[] = [...HEALTHY_KINDS, ...TOXIC_KINDS];
+  return 0x51ed0 + all.indexOf(kind) * 7919;
+}
+
+/** The kind a seed stands for: a kind's own seed, or (any other seed) one picked from it. */
+export function kindOf(seed: number, toxic: boolean): MutationKind {
+  const list: readonly MutationKind[] = toxic ? TOXIC_KINDS : HEALTHY_KINDS;
+  for (const k of list) if (kindSeed(k) === seed) return k;
+  return list[Math.floor(rng(seed ^ 0x2545f491)() * list.length)] as MutationKind;
+}
 
 export interface Mutation {
   seed: number;
   toxic: boolean;
+  /** Which named mutation it is (ORIGIN 0.5). */
+  kind: MutationKind;
   effects: Partial<Effects>;
 }
 
@@ -92,7 +163,7 @@ export const DEFAULT_RANGES: MutationRanges = {
 };
 
 export function noEffects(): Effects {
-  return { speed: 0, hunger: 0, drift: 0, reach: 0, appetite: 0, spikes: 0, armour: 0, immunity: 0, extraLife: 0, cleanse: 0, slow: 0, growth: 0, purify: 0, frailty: 0, contagion: 0, attraction: 0, freeze: 0, erosion: 0 };
+  return { speed: 0, hunger: 0, drift: 0, reach: 0, appetite: 0, spikes: 0, armour: 0, immunity: 0, extraLife: 0, cleanse: 0, slow: 0, growth: 0, purify: 0, frailty: 0, contagion: 0, attraction: 0, freeze: 0, erosion: 0, thorns: 0, fetch: 0, anchor: 0, lure: 0, spore: 0, magnet: 0, camo: 0, leech: 0, tendril: 0, bloat: 0, parasite: 0, loose: 0 };
 }
 
 /**
@@ -107,7 +178,7 @@ export const EFFECT_LIMITS: Record<MutationStat, [number, number]> = {
   appetite: [-0.5, 0.8],
   spikes: [0, 0.2],
   armour: [0, 0.7],
-  immunity: [0, 0.85],
+  immunity: [0, 1],
   extraLife: [0, 1 / 15],
   cleanse: [0, 0.2],
   slow: [0, 0.5],
@@ -118,6 +189,18 @@ export const EFFECT_LIMITS: Record<MutationStat, [number, number]> = {
   attraction: [0, 0.6],
   freeze: [0, 0.1],
   erosion: [0, 1 / 30],
+  thorns: [0, 0.7],
+  fetch: [0, 1.5],
+  anchor: [0, 0.8],
+  lure: [0, 1.5],
+  spore: [0, 1],
+  magnet: [0, 1.5],
+  camo: [0, 0.8],
+  leech: [0, 0.3],
+  tendril: [0, 0.9],
+  bloat: [0, 0.8],
+  parasite: [0, 0.7],
+  loose: [0, 0.15],
 };
 
 /** Clamp every effect into its limits. */
@@ -140,8 +223,20 @@ function rng(seed: number): () => number {
   };
 }
 
-/** The mutation for a seed: always the same for the same seed. */
-export function makeMutation(seed: number, toxic: boolean, ranges: MutationRanges = DEFAULT_RANGES): Mutation {
+/** The mutation for a seed: one of the named kinds (ORIGIN 0.5). Always the same for the same seed. */
+export function makeMutation(seed: number, toxic: boolean): Mutation {
+  const kind = kindOf(seed, toxic);
+  return { seed, toxic, kind, effects: { ...KIND_EFFECTS[kind] } };
+}
+
+/** A mutation of one named kind (with that kind's seed and look). */
+export function mutationOfKind(kind: MutationKind): Mutation {
+  const toxic = (TOXIC_KINDS as readonly string[]).includes(kind);
+  return makeMutation(kindSeed(kind), toxic);
+}
+
+/** The old procedural mutation (before ORIGIN 0.5): random bonuses from ranges. Kept for reference and tests. */
+export function makeProceduralMutation(seed: number, toxic: boolean, ranges: MutationRanges = DEFAULT_RANGES): Mutation {
   const r = rng(seed ^ (toxic ? 0x5bd1e995 : 0x1b873593));
   const table = toxic ? ranges.toxic : ranges.healthy;
   const pool = Object.keys(table) as MutationStat[];
@@ -154,7 +249,7 @@ export function makeMutation(seed: number, toxic: boolean, ranges: MutationRange
     const [a, b] = table[stat] as [number, number];
     effects[stat] = Math.round((a + (b - a) * r()) * 10000) / 10000;
   }
-  return { seed, toxic, effects };
+  return { seed, toxic, kind: kindOf(seed, toxic), effects };
 }
 
 /** Add `m`'s effects times `times` into `into`. */
@@ -163,9 +258,9 @@ export function addEffects(into: Effects, m: Mutation, times = 1): Effects {
   return into;
 }
 
-/** A short name for a mutation, from its seed (for the developer panel). */
+/** A mutation's name (for the developer panel). */
 export function mutationName(m: Mutation): string {
-  return (m.toxic ? 'T-' : 'M-') + (m.seed >>> 0).toString(36).toUpperCase().slice(-4).padStart(4, '0');
+  return m.kind.charAt(0).toUpperCase() + m.kind.slice(1);
 }
 
 /** Plain words for each effect, e.g. "+18% swim speed". */
@@ -208,6 +303,30 @@ export function describeEffect(stat: MutationStat, v: number): string {
       return `drawn toward toxicity and enemies`;
     case 'freeze':
       return `sometimes freezes in place (about every ${Math.round(1 / v)} s)`;
+    case 'thorns':
+      return `${Math.round(v * 100)}% of hunter bites fail and the hunter recoils`;
+    case 'fetch':
+      return `fetches food from ${pct(v)} further`;
+    case 'anchor':
+      return `resists ${Math.round(v * 100)}% of a current's push`;
+    case 'lure':
+      return 'glows: draws nearby prey toward it';
+    case 'spore':
+      return 'leaves a spore when it dies, which hatches a new duplicate';
+    case 'magnet':
+      return 'pulls nearby food toward it';
+    case 'camo':
+      return `hunters notice it only from ${Math.round((1 - v) * 100)}% as far`;
+    case 'leech':
+      return `its kills feed every duplicate (−${Math.round(v * 100)}% hunger each)`;
+    case 'tendril':
+      return `holds the formation: resists ${Math.round(v * 100)}% of currents, sweeping and trap lures`;
+    case 'bloat':
+      return `swells ${Math.round(v * 100)}% bigger and lags behind`;
+    case 'parasite':
+      return `takes ${Math.round(v * 100)}% of the meals of duplicates next to it`;
+    case 'loose':
+      return 'keeps drifting out of formation';
   }
 }
 

@@ -33,6 +33,18 @@ const ICONS: Record<MutationStat, string> = {
   attraction: '⊙',
   freeze: '❄',
   erosion: '⌫',
+  thorns: '✷',
+  fetch: '↯',
+  anchor: '⚓',
+  lure: '✺',
+  spore: '❀',
+  magnet: '⋒',
+  camo: '◌',
+  leech: '♁',
+  tendril: '⌇',
+  bloat: '◯',
+  parasite: '⊛',
+  loose: '⇢',
 };
 import { CellLibrary, loadCellSeeds } from './CellSeeds.js';
 import { paintedCarrier, paintedFixedGenes, paintedTrap, stutter } from './PaintedOrigin.js';
@@ -628,14 +640,23 @@ export class OriginStage implements PlayableStage {
       const look = { level: this.sim.visualLevel, time: this.time, scale, heading, stretch, readyPulse };
       const sick = isToxic(cell.mutation);
       // Mutant and infected duplicates have their own models in both looks.
+      // Named mutations (ORIGIN 0.5): bloat swells, camouflage fades, and each kind gets a small body part.
+      const kind = cell.isMain ? null : cell.mutation?.kind ?? null;
+      const swell = kind === 'bloat' ? 1 + this.sim.effects(cell).bloat : 1;
+      if (kind === 'glow') this.drawGlow(ctx, cell);
+      ctx.save();
+      if (kind === 'camouflage') ctx.globalAlpha = 0.45;
       if (this.painted || cell.lookSeed !== null || sick) {
-        const drawn = sick ? { ...cell, radius: cell.radius * (1 + 0.1 * stutter(cell.id, this.time)), hunger: cell.hunger } : cell;
+        const drawn = sick || swell !== 1 ? { ...cell, radius: cell.radius * swell * (sick ? 1 + 0.1 * stutter(cell.id, this.time) : 1), hunger: cell.hunger } : cell;
         paintedCell(ctx, drawn, look, this.cellDesign(cell));
       } else drawCell(ctx, cell, look);
+      ctx.restore();
+      if (kind) this.drawParts(ctx, cell, kind, heading, swell, scale);
       if (cell.isMain && this.sim.genes.length > 0) paintedFixedGenes(ctx, cell, this.fixedGeneLooks(), this.time);
     }
 
     this.drawEffects(ctx);
+    this.drawSpores(ctx, scale);
     this.drawElectrons(ctx, scale);
     this.drawGraceRing(ctx, scale);
     if (boss) this.drawSpecial(ctx, boss, scale);
@@ -985,6 +1006,27 @@ export class OriginStage implements PlayableStage {
         a.playTone({ freq: 520, endFreq: 880, duration: 0.3, gain: 0.08 });
         break;
       }
+      case 'thorns': {
+        if (!this.visible(event.x, event.y, 200)) break;
+        this.addRing(event.x, event.y, 0.35, 6 * scale, 45 * scale, 0.9, 2.5 * scale, '255,240,200');
+        a.playTone({ freq: 980, endFreq: 620, duration: 0.1, gain: 0.05, type: 'square' });
+        break;
+      }
+      case 'leech': {
+        if (!this.visible(event.x, event.y, 200)) break;
+        this.addRing(event.x, event.y, 0.8, 10 * scale, 160 * scale, 0.6, 2 * scale, '255,140,150');
+        a.playTone({ freq: 330, endFreq: 440, duration: 0.3, gain: 0.05 });
+        break;
+      }
+      case 'spore': {
+        this.addRing(event.x, event.y, 0.5, 4 * scale, 30 * scale, 0.7, 2 * scale, '210,255,170');
+        break;
+      }
+      case 'hatch': {
+        this.addRing(event.x, event.y, 0.6, 6 * scale, 60 * scale, 0.9, 2.5 * scale, '210,255,170');
+        a.playTone({ freq: 600, endFreq: 900, duration: 0.2, gain: 0.05 });
+        break;
+      }
       case 'resist': {
         if (!this.visible(event.x, event.y, 200)) break;
         this.addRing(event.x, event.y, 0.4, 6 * scale, 40 * scale, 0.7, 2 * scale, '200,255,220');
@@ -1207,6 +1249,190 @@ export class OriginStage implements PlayableStage {
   }
 
   // --- Drawing ---------------------------------------------------------------------------
+
+  /** Glow: a warm halo under the cell (it lures prey). */
+  private drawGlow(ctx: CanvasRenderingContext2D, cell: Cell): void {
+    const r = cell.radius * (3.2 + 0.3 * Math.sin(this.time * 3 + cell.id));
+    const g = ctx.createRadialGradient(cell.x, cell.y, cell.radius * 0.5, cell.x, cell.y, r);
+    g.addColorStop(0, 'rgba(255, 230, 140, 0.35)');
+    g.addColorStop(1, 'rgba(255, 230, 140, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cell.x, cell.y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  /** Spores waiting to hatch: small pale seeds that swell and throb faster as they get close. */
+  private drawSpores(ctx: CanvasRenderingContext2D, scale: number): void {
+    const hatch = this.sim.config.sporeHatch;
+    for (const sp of this.sim.spores) {
+      const k = Math.min(1, sp.t / hatch);
+      const r = (3 + 4 * k) * scale * (1 + 0.15 * Math.sin(this.time * (4 + 10 * k)));
+      ctx.fillStyle = 'rgba(215, 255, 175, 0.85)';
+      ctx.strokeStyle = 'rgba(90, 140, 60, 0.9)';
+      ctx.lineWidth = 1.2 * scale;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  /** A small body part for each named mutation, so the group shows its DNA (ORIGIN 0.5; looks are proposals). */
+  private drawParts(ctx: CanvasRenderingContext2D, cell: Cell, kind: string, heading: number, swell: number, scale: number): void {
+    const r = cell.radius * swell;
+    const x = cell.x;
+    const y = cell.y;
+    const t = this.time + cell.id * 0.37;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    switch (kind) {
+      case 'spikes': {
+        ctx.fillStyle = 'rgba(250, 240, 215, 0.95)';
+        for (let i = 0; i < 9; i++) {
+          const a = (i / 9) * Math.PI * 2 + t * 0.3;
+          ctx.beginPath();
+          ctx.moveTo(x + Math.cos(a - 0.16) * r * 0.92, y + Math.sin(a - 0.16) * r * 0.92);
+          ctx.lineTo(x + Math.cos(a) * r * 1.45, y + Math.sin(a) * r * 1.45);
+          ctx.lineTo(x + Math.cos(a + 0.16) * r * 0.92, y + Math.sin(a + 0.16) * r * 0.92);
+          ctx.fill();
+        }
+        break;
+      }
+      case 'flagella': {
+        ctx.strokeStyle = 'rgba(230, 250, 255, 0.85)';
+        ctx.lineWidth = Math.max(1, r * 0.18);
+        const back = heading + Math.PI;
+        ctx.beginPath();
+        for (let i = 0; i <= 12; i++) {
+          const d = r * (0.9 + i * 0.22);
+          const wave = Math.sin(t * 14 - i * 0.9) * r * 0.25 * (i / 12);
+          const px = x + Math.cos(back) * d + Math.cos(back + Math.PI / 2) * wave;
+          const py = y + Math.sin(back) * d + Math.sin(back + Math.PI / 2) * wave;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        break;
+      }
+      case 'spores': {
+        ctx.fillStyle = 'rgba(215, 255, 175, 0.95)';
+        for (let i = 0; i < 4; i++) {
+          const a = t * 0.8 + (i / 4) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.arc(x + Math.cos(a) * r * 0.85, y + Math.sin(a) * r * 0.85, Math.max(1.2, r * 0.16), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      }
+      case 'magnet': {
+        ctx.strokeStyle = 'rgba(170, 200, 255, 0.8)';
+        ctx.lineWidth = Math.max(1, r * 0.12);
+        for (let i = 0; i < 2; i++) {
+          const rr = r * (1.35 + 0.35 * ((t * 0.9 + i * 0.5) % 1));
+          ctx.globalAlpha = 1 - ((t * 0.9 + i * 0.5) % 1);
+          ctx.beginPath();
+          ctx.arc(x, y, rr, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'leech': {
+        ctx.fillStyle = 'rgba(150, 20, 40, 0.9)';
+        ctx.beginPath();
+        ctx.arc(x + Math.cos(heading) * r * 0.75, y + Math.sin(heading) * r * 0.75, Math.max(1.5, r * 0.28), 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      case 'shell': {
+        const whole = cell.lifeCharge >= 1;
+        ctx.strokeStyle = whole ? 'rgba(235, 225, 200, 0.95)' : 'rgba(235, 225, 200, 0.35)';
+        ctx.lineWidth = Math.max(1.5, r * 0.22);
+        ctx.setLineDash(whole ? [] : [r * 0.3, r * 0.4]);
+        ctx.beginPath();
+        ctx.arc(x, y, r * 1.12, 0, Math.PI * 2 * (whole ? 1 : Math.max(0.05, cell.lifeCharge)));
+        ctx.stroke();
+        break;
+      }
+      case 'tendrils': {
+        ctx.strokeStyle = 'rgba(200, 255, 230, 0.45)';
+        ctx.lineWidth = Math.max(1, 1.4 * scale);
+        let n = 0;
+        for (const o of this.sim.cells) {
+          if (o === cell || o.isMain || o.state === 'dying' || n >= 2) continue;
+          const d = Math.hypot(o.x - x, o.y - y);
+          if (d > 140 * scale) continue;
+          n++;
+          const mx = (x + o.x) / 2 + Math.sin(t * 2 + n) * 6 * scale;
+          const my = (y + o.y) / 2 + Math.cos(t * 2 + n) * 6 * scale;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.quadraticCurveTo(mx, my, o.x, o.y);
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'cleanser': {
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+        ctx.lineWidth = Math.max(1, r * 0.1);
+        for (let i = 0; i < 4; i++) {
+          const a = t * 1.5 + (i / 4) * Math.PI * 2;
+          const px = x + Math.cos(a) * r * 1.3;
+          const py = y + Math.sin(a) * r * 1.3;
+          const k = r * 0.22;
+          ctx.beginPath();
+          ctx.moveTo(px - k, py);
+          ctx.lineTo(px + k, py);
+          ctx.moveTo(px, py - k);
+          ctx.lineTo(px, py + k);
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'frenzy': {
+        ctx.strokeStyle = 'rgba(255, 90, 60, 0.85)';
+        ctx.lineWidth = Math.max(1, r * 0.12);
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2 + Math.sin(t * 30 + i) * 0.4;
+          ctx.beginPath();
+          ctx.moveTo(x + Math.cos(a) * r * 1.05, y + Math.sin(a) * r * 1.05);
+          ctx.lineTo(x + Math.cos(a) * r * 1.35, y + Math.sin(a) * r * 1.35);
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'rot': {
+        ctx.fillStyle = 'rgba(60, 45, 20, 0.7)';
+        for (let i = 0; i < 4; i++) {
+          const a = i * 2.4 + cell.id;
+          ctx.beginPath();
+          ctx.arc(x + Math.cos(a) * r * 0.45, y + Math.sin(a) * r * 0.45, r * (0.14 + 0.05 * i), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      }
+      case 'parasite': {
+        const a = t * 0.5;
+        ctx.fillStyle = 'rgba(190, 210, 80, 0.95)';
+        ctx.beginPath();
+        ctx.arc(x + Math.cos(a) * r * 1.05, y + Math.sin(a) * r * 1.05, Math.max(1.5, r * 0.3), 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      case 'drifter': {
+        ctx.strokeStyle = 'rgba(200, 220, 160, 0.6)';
+        ctx.lineWidth = Math.max(1, r * 0.1);
+        ctx.setLineDash([r * 0.25, r * 0.35]);
+        ctx.lineDashOffset = -t * r;
+        ctx.beginPath();
+        ctx.arc(x, y, r * 1.3, 0, Math.PI * 2);
+        ctx.stroke();
+        break;
+      }
+    }
+    ctx.restore();
+  }
 
   private zoneLabel(): string {
     const z = this.sim.zoneAt(this.sim.main.x, this.sim.main.y);

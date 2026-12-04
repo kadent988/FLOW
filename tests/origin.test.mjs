@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { OriginSim, isToxic } from '../dist/stages/origin/OriginSim.js';
-import { makeMutation, DEFAULT_RANGES, EFFECT_LIMITS } from '../dist/stages/origin/Mutations.js';
+import { makeMutation, makeProceduralMutation, DEFAULT_RANGES, EFFECT_LIMITS, HEALTHY_KINDS, TOXIC_KINDS, KIND_EFFECTS, kindSeed, mutationOfKind } from '../dist/stages/origin/Mutations.js';
 
 const MAIN = { x: 500, y: 500, vx: 0, vy: 0, speedNorm: 0, heading: 0 };
 /**
@@ -1153,31 +1153,41 @@ test('mutations: killing a carrier gives one mutant duplicate; only reorganizing
   assert.deepEqual(s.unlocked.map((m) => m.seed), [seed], "fused: the main cell may now birth it");
   // Divisions of the (unmutated) main cell sometimes make duplicates of that mutation.
   const t = mutationSim(0, { maxCells: 22, mutantChance: 0.5 });
-  t.unlocked = [t.mutationFor(777, false)];
+  const born777 = t.mutationFor(777, false);
+  t.unlocked = [born777];
   for (let i = 0; i < 20; i++) {
     t.main.growth = 1;
     t.step(1 / 60, MAIN);
   }
   const born = extras(t);
-  assert.ok(born.some((c) => c.lookSeed === 777 && c.mutation.seed === 777) && born.some((c) => c.mutation === null), born.map((c) => c.lookSeed).join(','));
+  assert.ok(born.some((c) => c.lookSeed === born777.seed && c.mutation.seed === born777.seed) && born.some((c) => c.mutation === null), born.map((c) => c.lookSeed).join(','));
   // A mutant duplicate's daughters are the same mutation.
   const u = mutationSim(1);
   const parent = extras(u)[0];
   parent.mutation = u.mutationFor(4242, false);
-  parent.lookSeed = 4242;
+  parent.lookSeed = parent.mutation.seed;
   parent.growth = 1;
   u.step(1 / 60, MAIN);
-  assert.ok(extras(u).filter((c) => c.lookSeed === 4242).length === 2);
+  assert.ok(extras(u).filter((c) => c.lookSeed === parent.mutation.seed).length === 2);
 });
 
-test('mutations: mutations are procedural: each seed gives its own random bonuses, the same seed the same ones', () => {
-  const sets = new Set();
-  for (let seed = 1; seed <= 200; seed++) sets.add(JSON.stringify(makeMutation(seed, false).effects));
-  assert.ok(sets.size > 150, `${sets.size} different mutations from 200 seeds`);
+test('mutations (ORIGIN 0.5): a seed stands for one of the named kinds, 10 healthy and 5 toxic', () => {
+  const healthy = new Set();
+  const toxic = new Set();
+  for (let seed = 1; seed <= 400; seed++) {
+    healthy.add(makeMutation(seed, false).kind);
+    toxic.add(makeMutation(seed, true).kind);
+  }
+  assert.deepEqual([...healthy].sort(), [...HEALTHY_KINDS].sort());
+  assert.deepEqual([...toxic].sort(), [...TOXIC_KINDS].sort());
   assert.deepEqual(makeMutation(99, false), makeMutation(99, false));
-  const stats = new Set();
-  for (let seed = 1; seed <= 200; seed++) for (const k of Object.keys(makeMutation(seed, false).effects)) stats.add(k);
-  assert.ok(stats.size >= 6, `bonuses seen: ${[...stats]}`);
+  // Every mutation of a kind made in the game has that kind's seed (one look per kind).
+  const s = makeSim();
+  for (let seed = 1; seed <= 50; seed++) {
+    const m = s.mutationFor(seed, false);
+    assert.equal(m.seed, kindSeed(m.kind));
+    assert.deepEqual(m.effects, KIND_EFFECTS[m.kind]);
+  }
 });
 
 test('mutations: carriers only ever hold healthy mutations, and healthy mutations only help', () => {
@@ -1189,7 +1199,7 @@ test('mutations: carriers only ever hold healthy mutations, and healthy mutation
     for (const e of s.enemies) if (e.kind === 'carrier' && !e.dying) seen.push(e.mutation);
   }
   assert.ok(new Set(seen.map((m) => m.seed)).size >= 5, 'many different carriers');
-  const good = { purify: 1, growth: 1, speed: 1, hunger: -1, drift: 1, reach: 1, appetite: 1, spikes: 1, armour: 1, immunity: 1, extraLife: 1, cleanse: 1, slow: 1 };
+  const good = { purify: 1, growth: 1, speed: 1, hunger: -1, drift: 1, reach: 1, appetite: 1, spikes: 1, armour: 1, immunity: 1, extraLife: 1, cleanse: 1, slow: 1, thorns: 1, fetch: 1, anchor: 1, lure: 1, spore: 1, magnet: 1, camo: 1, leech: 1, tendril: 1 };
   for (const m of seen) {
     assert.equal(m.toxic, false);
     for (const [k, v] of Object.entries(m.effects)) assert.ok(good[k] !== undefined && Math.sign(v) === good[k], `healthy ${k} ${v}`);
@@ -1326,11 +1336,16 @@ test('mutations: reorganizing with mutants gives every later duplicate a weaker 
 });
 
 test('mutations: healthy mutations are stronger than toxic ones', () => {
-  // Every kind of effect both can have is drawn from a clearly stronger range when healthy.
+  // ORIGIN 0.5: where a healthy and a toxic kind share an effect, the healthy one is bigger (at the base toxic strength).
+  for (const h of HEALTHY_KINDS) for (const t of TOXIC_KINDS) for (const [k, v] of Object.entries(KIND_EFFECTS[h])) {
+    const tv = KIND_EFFECTS[t][k];
+    if (tv !== undefined && Math.sign(tv) === Math.sign(v)) assert.ok(Math.abs(v) > Math.abs(tv), `${h} vs ${t}: ${k}`);
+  }
+  // The old procedural ranges (kept for reference) were also stronger when healthy.
   const mean = (seeds, toxic, stat) => {
     const v = [];
     for (let seed = 1; seed <= seeds; seed++) {
-      const e = makeMutation(seed, toxic).effects[stat];
+      const e = makeProceduralMutation(seed, toxic).effects[stat];
       if (e !== undefined) v.push(Math.abs(e));
     }
     return v.reduce((x, y) => x + y, 0) / v.length;
@@ -1454,7 +1469,7 @@ test('duplicates: up to 50 of them (owner, 2026-12-02)', () => {
 test('mutations: toxic duplicates slowly spread their toxin to healthy duplicates touching them', () => {
   const s = mutationSim(2);
   const [a, b] = extras(s);
-  const toxin = s.mutationFor(77, true);
+  const toxin = mutationOfKind('parasite'); // a toxin that does not move its cell around (drifter wanders off)
   a.mutation = toxin;
   a.toxicLife = 1e6;
   b.x = a.x + 5; b.y = a.y;
@@ -1465,7 +1480,7 @@ test('mutations: toxic duplicates slowly spread their toxin to healthy duplicate
   }
   assert.ok(isToxic(b.mutation), 'spread within a minute');
   assert.ok(t > 30, `not instantly (${(t / 60).toFixed(1)} s)`);
-  assert.equal(b.mutation.seed, 77, 'the same toxin');
+  assert.equal(b.mutation.seed, toxin.seed, 'the same toxin');
   // Far apart, nothing spreads.
   const u = mutationSim(2);
   const [c, d] = extras(u);

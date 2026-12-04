@@ -1,6 +1,6 @@
 import { DEFAULT_ORIGIN, type OriginConfig } from './OriginConfig.js';
 import { byZone, currentAt, zoneAt, type WorldSettings, type ZoneMix } from './World.js';
-import { addEffects, capEffects, EFFECT_LIMITS, makeMutation, noEffects, type Effects, type Mutation } from './Mutations.js';
+import { addEffects, capEffects, EFFECT_LIMITS, kindOf, kindSeed, makeMutation, noEffects, type Effects, type Mutation } from './Mutations.js';
 
 /**
  * ORIGIN's rules, with no drawing code so they can be tested. The main cell is steered by the
@@ -249,6 +249,10 @@ export type SimEvent =
   | { type: 'toxicPopped'; x: number; y: number }
   | { type: 'fuseStart'; auto: boolean }
   | { type: 'gather'; x: number; y: number; count: number }
+  | { type: 'thorns'; x: number; y: number }
+  | { type: 'leech'; x: number; y: number; fed: number }
+  | { type: 'spore'; x: number; y: number }
+  | { type: 'hatch'; x: number; y: number }
   | { type: 'fuse'; x: number; y: number; count: number; value: number; level: number; banked: number; final: boolean; genes: Mutation[] };
 
 /** State of the main cell, from the shared handling model. */
@@ -360,6 +364,10 @@ export class OriginSim {
   /** Idle foraging this frame: which nutrient each duplicate is fetching. */
   private fetching = new Map<Cell, Nutrient>();
   traps: Trap[] = [];
+  /** Spores left by dead spore duplicates (ORIGIN 0.5): each hatches a new duplicate unless an enemy touches it. */
+  spores: { x: number; y: number; t: number }[] = [];
+  /** How hard toxic drawbacks hit right now: grows with the share of the group infected. */
+  toxicScale = 1;
 
   /** Pixels per screen unit. */
   scale = 1;
@@ -433,6 +441,7 @@ export class OriginSim {
     this.nutrients = [];
     this.enemies = [];
     this.traps = [];
+    this.spores = [];
     this.genes = [];
     this.unlocked = [];
     this.boss = null;
@@ -613,6 +622,8 @@ export class OriginSim {
     this.planFetching(followers);
 
     const hungerRate = c.hungerRates[Math.min(this.level, c.hungerRates.length - 1)] ?? 0;
+    const infected = followers.filter((x) => isToxic(x.mutation)).length;
+    this.toxicScale = c.toxicScaleBase + (followers.length > 0 ? infected / followers.length : 0) * c.toxicScaleShare;
 
     for (const cell of [...this.cells]) {
       if (cell.state === 'dying') {
@@ -628,6 +639,11 @@ export class OriginSim {
         const fx = this.effects(cell);
         if (fx.extraLife > 0) cell.lifeCharge = Math.min(1, cell.lifeCharge + fx.extraLife * dt);
         cell.frozen = Math.max(0, cell.frozen - dt);
+        if (fx.loose > 0 && cell.state === 'follow' && this.charge <= 0 && this.rng() < fx.loose * dt) {
+          // Drifter: it slips away, and food alone does not bring it back (a click or coming close does).
+          this.startWandering(cell);
+          cell.lured = true;
+        }
         if (fx.freeze > 0 && cell.frozen <= 0 && this.rng() < fx.freeze * dt) {
           cell.frozen = c.freezeTime;
           this.events.push({ type: 'freeze', x: cell.x, y: cell.y });
@@ -655,6 +671,8 @@ export class OriginSim {
     }
 
     this.trapContacts();
+    this.applyAttractors(dt);
+    this.stepSpores(dt);
     this.spreadToxin(dt);
     this.erodeGenes(dt);
     this.purifyGenes(dt);
@@ -901,6 +919,7 @@ export class OriginSim {
       cell.state = 'dying';
       cell.deathTime = 0;
       this.events.push({ type: 'starve', x: cell.x, y: cell.y });
+      this.onDeath(cell);
       return;
     }
     if (cell.state === 'follow') {
@@ -1070,7 +1089,11 @@ export class OriginSim {
         if (!cell.isMain) this.extraEaten += value;
         cell.growth = Math.min(1, cell.growth + (value * this.appetiteMul(cell)) / cost);
         cell.pulse = 1;
-        if (!cell.isMain) cell.hunger = Math.max(0, cell.hunger - Math.min(1, c.eatRelief * (1 + 0.1 * (value - 1))));
+        if (!cell.isMain) {
+          const relief = Math.min(1, c.eatRelief * (1 + 0.1 * (value - 1)));
+          cell.hunger = Math.max(0, cell.hunger - relief);
+          this.feedParasites(cell, relief);
+        }
         this.events.push({ type: 'eat', x: n.x, y: n.y, cellId: cell.id, value });
       }
     }
@@ -1348,7 +1371,8 @@ export class OriginSim {
       let bestD = c.hunterSight * this.scale;
       for (const p of this.ignoredBy(e) ? [] : players) {
         if (e.radius < p.radius * c.eatRatio) continue;
-        const d = Math.hypot(p.x - e.x, p.y - e.y);
+        // Camouflaged duplicates are only noticed from close by.
+        const d = Math.hypot(p.x - e.x, p.y - e.y) / (p.isMain ? 1 : Math.max(0.2, 1 - this.effects(p).camo));
         if (d < bestD) {
           bestD = d;
           best = p;
@@ -1423,7 +1447,20 @@ export class OriginSim {
         p.growth = Math.min(1, p.growth + (value * this.appetiteMul(p)) / this.divisionCost());
         if (!p.isMain) {
           this.extraEaten += value;
-          p.hunger = Math.max(0, p.hunger - Math.min(1, c.eatRelief * (1 + 0.1 * (value - 1))));
+          const relief = Math.min(1, c.eatRelief * (1 + 0.1 * (value - 1)));
+          p.hunger = Math.max(0, p.hunger - relief);
+          this.feedParasites(p, relief);
+          // Leech: its kills feed every duplicate.
+          const leech = this.effects(p).leech;
+          if (leech > 0 && (e.kind === 'prey' || e.kind === 'hunter')) {
+            let fed = 0;
+            for (const o of this.cells) {
+              if (o.isMain || isDying(o)) continue;
+              o.hunger = Math.max(0, o.hunger - leech);
+              fed++;
+            }
+            this.events.push({ type: 'leech', x: p.x, y: p.y, fed });
+          }
         }
         this.events.push({ type: 'eatEnemy', x: e.x, y: e.y, value });
         if (e.shardGroup > 0) this.shardDown(e.shardGroup, e.x, e.y);
@@ -1435,6 +1472,16 @@ export class OriginSim {
           e.backoff = c.hurtGrace;
           e.pulse = 1;
           this.events.push({ type: 'hurt', x: p.x, y: p.y });
+        } else if (e.backoff <= 0 && this.effects(p).thorns > 0 && this.rng() < this.effects(p).thorns) {
+          // Spikes: the bite fails, the hunter is pricked and recoils.
+          const a = Math.atan2(e.y - p.y, e.x - p.x);
+          e.x = p.x + Math.cos(a) * (e.radius + p.radius * 1.2);
+          e.y = p.y + Math.sin(a) * (e.radius + p.radius * 1.2);
+          e.vx = Math.cos(a) * 300 * this.scale;
+          e.vy = Math.sin(a) * 300 * this.scale;
+          e.backoff = c.hurtGrace;
+          e.pulse = 1;
+          this.events.push({ type: 'thorns', x: p.x, y: p.y });
         } else if (this.useExtraLife(p)) {
           // A spare life: it slips out and the hunter backs off.
           const a = Math.atan2(p.y - e.y, p.x - e.x);
@@ -1449,6 +1496,7 @@ export class OriginSim {
           e.pulse = 1;
           e.eaten++;
           this.events.push({ type: 'cellEaten', x: p.x, y: p.y });
+          this.onDeath(p);
           if (this.effects(p).spikes > 0) {
             // Spikes hurt whatever eats them: it shrinks and backs off instead of dividing.
             e.home *= c.spikedShrink;
@@ -1467,7 +1515,8 @@ export class OriginSim {
 
   /** Make a mutation from a seed with this stage's ranges. */
   mutationFor(seed: number, toxic: boolean): Mutation {
-    return makeMutation(seed, toxic, this.config.mutationRanges);
+    // Every mutation of a kind uses that kind's seed, so they all look the same (ORIGIN 0.5).
+    return makeMutation(kindSeed(kindOf(seed, toxic)), toxic);
   }
 
   /** Strength of a fixed mutation: always the same, however many copies were fused (genes do not stack). */
@@ -1869,7 +1918,7 @@ export class OriginSim {
     cell.fxGenes = this.genes;
     if (cell.isMain) return e;
     for (const g of this.genes) addEffects(e, g.mutation, this.fixedFactor(g));
-    if (cell.mutation) addEffects(e, cell.mutation);
+    if (cell.mutation) addEffects(e, cell.mutation, cell.mutation.toxic ? this.toxicScale : 1);
     return capEffects(e);
   }
 
@@ -1908,7 +1957,7 @@ export class OriginSim {
   private infect(cell: Cell, toxin?: Mutation | null): void {
     this.fxVersion++;
     if (cell.isMain || cell.state === 'dying' || isToxic(cell.mutation) || cell.resistTime > 0) return;
-    const immunity = Math.min(0.9, Math.max(0, this.effects(cell).immunity));
+    const immunity = Math.min(1, Math.max(0, this.effects(cell).immunity));
     if (immunity > 0 && this.rng() < immunity) {
       cell.resistTime = this.config.resistTime;
       cell.pulse = 1;
@@ -1968,6 +2017,86 @@ export class OriginSim {
     cell.state = 'dying';
     cell.deathTime = 0;
     this.events.push({ type, x: cell.x, y: cell.y });
+    this.onDeath(cell);
+  }
+
+  // --- Named mutation behaviours (ORIGIN 0.5) ----------------------------------------------
+
+  /** A duplicate just died: a spore duplicate leaves a spore. */
+  private onDeath(cell: Cell): void {
+    if (cell.isMain || this.effects(cell).spore <= 0) return;
+    this.spores.push({ x: cell.x, y: cell.y, t: 0 });
+    this.events.push({ type: 'spore', x: cell.x, y: cell.y });
+  }
+
+  /** Spores hatch into a new duplicate after a while; an enemy touching one destroys it. */
+  private stepSpores(dt: number): void {
+    if (this.spores.length === 0) return;
+    const c = this.config;
+    const keep: typeof this.spores = [];
+    for (const s of this.spores) {
+      s.t += dt;
+      const hit = this.enemies.some((e) => !e.dying && e.kind !== 'carrier' && Math.hypot(e.x - s.x, e.y - s.y) < e.radius + 6 * this.scale);
+      if (hit) continue;
+      if (s.t >= c.sporeHatch) {
+        if (this.aliveCount < c.maxCells) {
+          const cell = this.spawnExtra(s.x, s.y);
+          cell.pulse = 1.4;
+          this.events.push({ type: 'hatch', x: s.x, y: s.y });
+        }
+        continue;
+      }
+      keep.push(s);
+    }
+    this.spores = keep;
+  }
+
+  /** Glow draws prey toward it; magnet pulls food toward it. */
+  private applyAttractors(dt: number): void {
+    const c = this.config;
+    const glows: { x: number; y: number; v: number }[] = [];
+    const magnets: { x: number; y: number; v: number }[] = [];
+    for (const cell of this.cells) {
+      if (cell.isMain || isDying(cell)) continue;
+      const fx = this.effects(cell);
+      if (fx.lure > 0) glows.push({ x: cell.x, y: cell.y, v: fx.lure });
+      if (fx.magnet > 0) magnets.push({ x: cell.x, y: cell.y, v: fx.magnet });
+    }
+    const pull = (things: { x: number; y: number }[], from: typeof glows, range: number, speed: number): void => {
+      if (from.length === 0) return;
+      for (const t of things) {
+        let best: (typeof glows)[number] | null = null;
+        let bestD = range;
+        for (const g of from) {
+          const d = Math.hypot(g.x - t.x, g.y - t.y);
+          if (d < bestD) {
+            bestD = d;
+            best = g;
+          }
+        }
+        if (!best || bestD < 1) continue;
+        const step = Math.min(bestD, speed * best.v * (1 - (bestD / range) * 0.5) * dt);
+        t.x += ((best.x - t.x) / bestD) * step;
+        t.y += ((best.y - t.y) / bestD) * step;
+      }
+    };
+    pull(this.enemies.filter((e) => !e.dying && e.kind === 'prey'), glows, c.lureRange * this.scale, c.lureSpeed * this.scale);
+    pull(this.nutrients, magnets, c.magnetRange * this.scale, c.magnetSpeed * this.scale);
+  }
+
+  /** A parasite next to a duplicate that just ate takes its share of the meal. */
+  private feedParasites(eater: Cell, relief: number): void {
+    if (eater.isMain) return;
+    const range = this.config.parasiteRange * this.scale;
+    for (const p of this.cells) {
+      if (p === eater || p.isMain || isDying(p)) continue;
+      const share = this.effects(p).parasite;
+      if (share <= 0 || Math.hypot(p.x - eater.x, p.y - eater.y) > range) continue;
+      const taken = relief * share;
+      eater.hunger = Math.min(1, eater.hunger + taken);
+      p.hunger = Math.max(0, p.hunger - taken);
+      return;
+    }
   }
 
   /**
@@ -2074,7 +2203,8 @@ export class OriginSim {
     for (const t of this.traps) {
       const gap = Math.hypot(cell.x - t.x, cell.y - t.y) - t.radius;
       if (gap >= range) continue;
-      const w = Math.min(1, 1 - Math.max(0, gap) / range) * (1 - Math.min(0.9, Math.max(0, this.effects(cell).immunity)));
+      const fx = this.effects(cell);
+      const w = Math.min(1, 1 - Math.max(0, gap) / range) * (1 - Math.min(0.9, Math.max(0, fx.immunity))) * (1 - fx.tendril);
       if (!best || w > best.w) best = { x: t.x, y: t.y, w };
     }
     return best;
@@ -2164,10 +2294,13 @@ export class OriginSim {
       if (cell.isMain || cell.state === 'dying') continue;
       const cur = this.currentAt(cell.x, cell.y);
       if (cur.strength <= 0) continue;
-      const push = cell.state === 'follow' ? (pulling ? 0.3 : c.currentPushFollow) : 1;
+      // Flagella and tendrils hold against the current.
+      const fx = this.effects(cell);
+      const hold = 1 - Math.max(fx.anchor, fx.tendril);
+      const push = (cell.state === 'follow' ? (pulling ? 0.3 : c.currentPushFollow) : 1) * hold;
       cell.x += cur.vx * k * push;
       cell.y += cur.vy * k * push;
-      if (cell.state === 'follow' && !pulling && cell.graceTime <= 0 && this.rng() < cur.strength * c.currentSweepRate * dt) {
+      if (cell.state === 'follow' && !pulling && cell.graceTime <= 0 && this.rng() < cur.strength * c.currentSweepRate * hold * dt) {
         this.startWandering(cell);
         cell.lured = true; // being fed does not bring it back; a click or coming close does
         cell.wanderAngle = Math.atan2(cur.vy, cur.vx);
@@ -2374,21 +2507,25 @@ export class OriginSim {
     if (this.idleTime < c.idleDelay || this.charge > 0) return;
     const m = this.main;
     const range = c.idleForageRange * this.scale;
-    const near = this.nutrients.filter((n) => Math.hypot(n.x - m.x, n.y - m.y) <= range);
+    // Flagella fetch from further away.
+    const reachOf = (cell: Cell): number => range * (1 + Math.max(0, this.effects(cell).fetch));
+    const farthest = Math.max(range, ...followers.map(reachOf));
+    const near = this.nutrients.filter((n) => Math.hypot(n.x - m.x, n.y - m.y) <= farthest);
     const taken = new Set<Nutrient>();
     for (const cell of followers) {
       if (cell.state !== 'follow' || cell.frozen > 0) continue;
       let best: Nutrient | null = null;
       let bestD = Infinity;
+      const reach = reachOf(cell);
       for (const n of near) {
-        if (taken.has(n)) continue;
+        if (taken.has(n) || Math.hypot(n.x - m.x, n.y - m.y) > reach) continue;
         const d = Math.hypot(n.x - cell.x, n.y - cell.y);
         if (d < bestD) {
           bestD = d;
           best = n;
         }
       }
-      if (!best) break;
+      if (!best) continue;
       taken.add(best);
       this.fetching.set(cell, best);
     }

@@ -150,6 +150,21 @@ export interface OriginConfig {
   /** Duplicates in formation are pushed harder (they are small), and a strong current may sweep one loose to wander (chance per second at full strength). */
   currentPushFollow: number;
   currentSweepRate: number;
+
+  // Named mutations (ORIGIN 0.5, roadmap milestone 4; behaviours owner-approved, numbers proposals).
+  /** Glow: prey within this range (screen units) drift toward a glowing duplicate at up to this speed. */
+  lureRange: number;
+  lureSpeed: number;
+  /** Magnet: food within this range is pulled toward a magnet duplicate at up to this speed. */
+  magnetRange: number;
+  magnetSpeed: number;
+  /** Spores: seconds until a spore hatches a new duplicate (if no enemy touches it first). */
+  sporeHatch: number;
+  /** Parasite: how close a neighbour's meal must be for a parasite to take its share. */
+  parasiteRange: number;
+  /** Toxic drawbacks scale with how much of the group is infected: base + share x this (0.5..1.5 by default). */
+  toxicScaleBase: number;
+  toxicScaleShare: number;
   /** The main cell counts as still below this speed (screen units/s), after this many seconds. */
   idleSpeed: number;
   idleDelay: number;
@@ -482,6 +497,15 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   currentPushOthers: 1,
   currentPushFollow: 1.4, // owner: currents should definitely push your duplicates away
   currentSweepRate: 0.5,
+
+  lureRange: 340,
+  lureSpeed: 120,
+  magnetRange: 320,
+  magnetSpeed: 170,
+  sporeHatch: 5,
+  parasiteRange: 140,
+  toxicScaleBase: 0.5,
+  toxicScaleShare: 1,
   idleSpeed: 40,
   idleDelay: 0.6,
   idleForageRange: 320,
