@@ -3,7 +3,7 @@
  * a side panel to give duplicates any of the named mutations (ORIGIN 0.5) and to spawn whatever shows
  * each one off (hunters, prey, food, traps, a current...). A developer playtest tool, not part of the game.
  */
-import { describeMutation, HEALTHY_KINDS, kindSeed, mutationOfKind, TOXIC_KINDS, type MutationKind } from './Mutations.js';
+import { describeMutation, HEALTHY_KINDS, HYBRIDS, kindSeed, mutationOfKind, TOXIC_KINDS, type MutationKind } from './Mutations.js';
 import type { OriginStage } from './OriginStage.js';
 
 /** What to try with each mutation to see it work. */
@@ -126,6 +126,22 @@ export class MutationLab {
       this.stage.sim.extraEaten = this.stage.sim.reorganizeNeed;
     });
 
+    const dna = section('DNA and hybrids');
+    button(dna, 'Add to DNA', () => {
+      this.stage.sim.addToDNA(mutationOfKind(this.selected));
+    }, '255,215,120');
+    button(dna, 'Clear DNA', () => this.stage.sim.clearDNA(), '255,215,120');
+    for (const h of HYBRIDS) {
+      button(dna, h.name, () => {
+        const s = this.stage.sim;
+        s.clearDNA();
+        for (const k of h.recipe) s.addToDNA(mutationOfKind(k));
+      }, '255,215,120').title = h.recipe.join(' + ') + ': ' + h.text;
+    }
+    this.dnaInfo = document.createElement('div');
+    this.dnaInfo.style.cssText = 'margin-top:4px;opacity:.85';
+    el.appendChild(this.dnaInfo);
+
     const spawn = section('Spawn');
     button(spawn, 'Hunter', () => {
       const s = this.stage.sim;
@@ -182,6 +198,7 @@ export class MutationLab {
   }
 
   private currentButton: HTMLButtonElement | null = null;
+  private dnaInfo: HTMLDivElement | null = null;
   private hungerButton: HTMLButtonElement | null = null;
 
   private refresh(): void {
@@ -193,6 +210,13 @@ export class MutationLab {
       `<div style="margin-top:6px;opacity:.85"><b>Try:</b> ${TRY[this.selected]}</div>`;
     for (const b of this.el.querySelectorAll<HTMLButtonElement>('button[data-kind]')) b.style.outline = b.dataset.kind === this.selected ? '2px solid #fff' : 'none';
     if (this.currentButton) this.currentButton.textContent = `Current: ${this.stage.sim.forcedCurrent ? 'on' : 'off'}`;
+    if (this.dnaInfo) {
+      const s = this.stage.sim;
+      const active = HYBRIDS.filter((h) => s.hasHybrid(h.kind));
+      this.dnaInfo.innerHTML =
+        `DNA ${s.genes.length}/${s.config.dnaMax}: ${s.genes.map((g) => g.mutation.kind).join(', ') || 'empty'}<br>` +
+        (active.length ? active.map((h) => `<b style="color:#ffe3a0">${h.name}</b>: ${h.text}`).join('<br>') : 'No hybrid active. A hybrid button sets the DNA to its recipe; the main cell then births those mutations (or use the duplicate buttons).');
+    }
     if (this.hungerButton) this.hungerButton.textContent = `Hunger: ${this.hungerOff ? 'off' : 'on'}`;
   }
 

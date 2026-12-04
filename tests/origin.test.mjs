@@ -1300,39 +1300,25 @@ test('mutations: a mutation bonus acts only on the duplicates that carry it', ()
   assert.equal(s.speedMul(b), 1, 'losing the mutant loses the bonus');
 });
 
-test('mutations: reorganizing with mutants gives every later duplicate a weaker version, and genes do not stack', () => {
+test('mutations: reorganizing writes each mutation, healthy or toxic, into the DNA; no permanent buff (owner 2026-12-03)', () => {
   const s = mutationSim(3);
   const [a, b, c] = extras(s);
-  const fast = { seed: 11, toxic: false, effects: { speed: 0.3 } };
-  a.mutation = fast;
-  c.mutation = fast;
-  b.mutation = s.mutationFor(22, true);
-  b.toxicLife = 30;
+  s.setMutation(a, mutationOfKind('flagella'));
+  s.setMutation(c, mutationOfKind('flagella'));
+  s.setMutation(b, mutationOfKind('bloat'));
   fillMeter(s);
   s.step(1 / 60, MAIN);
   assert.equal(s.requestFuse(), true);
   run(s, 1.2);
   assert.equal(s.genes.length, 2);
-  assert.equal(s.genes.find((g) => g.mutation.seed === 11).count, 2, 'both copies count');
-  assert.ok(s.genes.some((g) => g.mutation.toxic));
+  assert.equal(s.genes.find((g) => g.mutation.kind === 'flagella').count, 2, 'both copies count');
+  assert.ok(s.unlocked.some((m) => m.kind === 'bloat'), 'a toxic one is born too');
   const fuse = s.drainEvents().find((e) => e.type === 'fuse');
   assert.equal(fuse.genes.length, 2);
-  // Every later duplicate, whatever it looks like, gets a weaker version.
-  s.genes = s.genes.filter((g) => !g.mutation.toxic);
+  // No weak copies: a plain later duplicate is not helped or hurt.
   const d = s.spawnExtra(520, 500);
-  const boost = s.speedMul(d) - 1;
-  assert.ok(boost > 0 && boost < 0.3, `permanent buff ${boost.toFixed(3)} is weaker than the mutant's 0.3`);
-  assert.equal(s.speedMul(s.main), 1, 'the main cell is never affected');
-  // One copy or two, once or again: the same permanent buff.
-  for (let i = 0; i < 3; i++) {
-    for (let k = 0; k < 2; k++) s.spawnExtra(500 + k * 25, 530).mutation = fast;
-    fillMeter(s);
-    s.step(1 / 60, MAIN);
-    s.requestFuse();
-    run(s, 1.2);
-  }
-  const e = s.spawnExtra(520, 500);
-  assert.ok(Math.abs(s.speedMul(e) - 1 - boost) < 1e-9, 'no stacking');
+  assert.equal(s.speedMul(d), 1);
+  assert.equal(s.hungerMul(d), 1);
 });
 
 test('mutations: healthy mutations are stronger than toxic ones', () => {
@@ -1563,7 +1549,7 @@ test('mutations: attraction draws a duplicate toward a nearby enemy or toxin', (
 test('mutations: every effect is capped, however many mutations add up', () => {
   const s = mutationSim(1);
   const d = extras(s)[0];
-  for (let i = 0; i < 30; i++) s.genes.push({ mutation: { seed: i, toxic: false, effects: { speed: 1, armour: 1, immunity: 1, slow: 1, cleanse: 1, extraLife: 1 } }, count: 1 });
+  d.mutation = { seed: 1, toxic: false, effects: { speed: 30, armour: 30, immunity: 30, slow: 30, cleanse: 30, extraLife: 30 } };
   const e = s.effects(d);
   for (const [k, [lo, hi]] of Object.entries(EFFECT_LIMITS)) assert.ok(e[k] >= lo && e[k] <= hi, `${k} ${e[k]}`);
   assert.equal(e.speed, EFFECT_LIMITS.speed[1]);
@@ -1597,10 +1583,12 @@ test('mutations: plain duplicates never birth unlocked mutants; only the main ce
 });
 
 test('mutations: growth makes newborn duplicates bigger; erosion wears away a permanent buff', () => {
-  const t = mutationSim(0, { maxCells: 40 });
+  const t = mutationSim(1, { maxCells: 40 });
   const grow = { seed: 1, toxic: false, effects: { growth: 0.2 } };
-  t.genes = [{ mutation: grow, count: 1 }];
-  assert.ok(Math.abs(t.growthFor(null) - 0.2 * t.config.fixedStrength) < 1e-9);
+  const parent = extras(t)[0];
+  parent.mutation = grow;
+  assert.ok(Math.abs(t.growthFor(parent) - 0.2) < 1e-9);
+  assert.equal(t.growthFor(null), 0, 'no weak copies from the DNA');
   const s = mutationSim(1);
   const buff = { seed: 2, toxic: false, effects: { speed: 0.2 } };
   s.genes = [{ mutation: buff, count: 2 }];
@@ -1613,7 +1601,7 @@ test('mutations: growth makes newborn duplicates bigger; erosion wears away a pe
   assert.equal(s.unlocked.length, 0);
 });
 
-test('antidote: killing one bursts into shards; eating them all cures toxic duplicates and removes a toxic gene copy', () => {
+test('antidote: killing one bursts into shards; eating them all cures toxic duplicates (the DNA is left alone)', () => {
   const s = mutationSim(3, { antidoteShards: 3 });
   const sick = extras(s)[0];
   s.infect(sick);
@@ -1636,7 +1624,7 @@ test('antidote: killing one bursts into shards; eating them all cures toxic dupl
   }
   assert.ok(shards.every((e) => e.dying), 'the main cell ate them');
   assert.ok(!sick.mutation?.toxic, 'cured');
-  assert.equal(s.genes.length, 0, 'toxic gene copy removed');
+  assert.equal(s.genes.length, 1, 'the DNA is a choice now: the antidote leaves it alone');
   assert.ok(s.drainEvents().some((e) => e.type === 'antidote'));
 });
 

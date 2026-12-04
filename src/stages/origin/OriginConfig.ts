@@ -177,6 +177,25 @@ export interface OriginConfig {
   tendrilLink: number;
   tendrilHungerPer: number;
   tendrilHungerMax: number;
+  /** DNA (owner 2026-12-03): how many mutations reorganizing can write into the cell (healthy and toxic alike). */
+  dnaMax: number;
+  /** Hybrid Predator: range of a dash (screen units, from the main cell), most dashing at once, hunger fed to all per kill. */
+  predatorRange: number;
+  predatorMax: number;
+  predatorFeed: number;
+  /** Hybrid Lantern swarm: lure range multiplier. */
+  lanternLure: number;
+  /** Hybrid Bloom: spores per dying duplicate, their life (s), lure range and speed (screen units), kills each. */
+  bloomSpores: number;
+  bloomLife: number;
+  bloomLure: number;
+  bloomLureSpeed: number;
+  bloomKills: number;
+  /** Hybrid Symbiote: seconds between budding/breeding, hunger factor per symbiote on a host (stacks), lowest factor, most symbiotes (share of duplicates). */
+  symbioteBreed: number;
+  symbioteHunger: number;
+  symbioteFloor: number;
+  symbioteShare: number;
   /** Toxic drawbacks scale with how much of the group is infected: base + share x this (0.5..1.5 by default). */
   toxicScaleBase: number;
   toxicScaleShare: number;
@@ -531,6 +550,20 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   tendrilLink: 140,
   tendrilHungerPer: 0.06,
   tendrilHungerMax: 0.6,
+  dnaMax: 6,
+  predatorRange: 500,
+  predatorMax: 3,
+  predatorFeed: 0.2,
+  lanternLure: 2.5,
+  bloomSpores: 3,
+  bloomLife: 20,
+  bloomLure: 300,
+  bloomLureSpeed: 140,
+  bloomKills: 2,
+  symbioteBreed: 18,
+  symbioteHunger: 0.7,
+  symbioteFloor: 0.3,
+  symbioteShare: 0.5,
   toxicScaleBase: 0.5,
   toxicScaleShare: 1,
   idleSpeed: 40,

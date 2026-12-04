@@ -1445,3 +1445,48 @@ The saved camera and handling settings already matched the code defaults. The ex
 
 **Not tested:** feel and balance, by the owner.
 
+
+
+### 66. ORIGIN 0.5: DNA and the six hybrids (2026-12-03)
+
+**Owner decisions:**
+- No weak copies: reorganizing only lets the main cell birth a fused mutation.
+- The DNA holds 6 mutations. Infected (toxic) mutations are written the same way and take a slot.
+- Hybrids act on every duplicate. Recipes: Purifier, Predator, Lantern swarm, Berserker, spores + bloat, contagion + cleanser.
+- "Come up with names": the two unnamed hybrids are now **Bloom** (spores + bloat) and **Symbiote** (contagion + cleanser). These names are proposals.
+
+**Implemented** (numbers in `OriginConfig` are proposals):
+- **DNA:** `sim.genes`, max `dnaMax` 6. `addToDNA`, `clearDNA` and `refreshDNA` keep `unlocked` and `hybrids` in step.
+  - A fuse writes every kind the group carried. A kind already in the DNA just counts again. When the DNA is full, new kinds are lost (proposal).
+  - The weak-copy loop in `effects()` and `growthFor()` is gone.
+  - The main cell births DNA entries at `mutantChance` 35%. A toxic entry is born infected. Under Purifier it is born plain instead (proposal: Purifier means nothing can be infected).
+- **Hybrids** (`HYBRIDS` and `hybridsFor` in `Mutations.ts`; `sim.hybrids`, `hasHybrid`):
+  - **Purifier:** every following duplicate within 140 units of another is linked. That gives the tendril rules: no temptation, current hold, and less hunger the more are linked. `infect()` always fails. Threads are drawn between neighbours.
+  - **Predator:** killable prey or hunters within 500 units of the main cell draw the nearest free duplicates out, up to 3 at a time. A duplicate comes back the moment its target is gone. Each dash kill feeds every duplicate (−0.2 hunger).
+  - **Lantern swarm:** hunters never target duplicates (the main cell can still be hunted). Every duplicate glows and lures prey from 2.5x the range.
+  - **Berserker:** every duplicate gets frenzy and its speed, so it has no hunger.
+  - **Bloom:** a dying duplicate bursts into 3 infected spores. Each spore lasts 20 s and pulls enemies within 300 units toward it at 140 u/s. An enemy that touches a spore dies, and each kill hatches a new plain duplicate. Each spore kills at most 2 (proposal, to stop runaway growth).
+  - **Symbiote:** after 18 s, one tiny symbiote buds onto a duplicate. Each symbiote then breeds every 18 s; a new one picks its own host.
+    - Cap: half of the other duplicates.
+    - Symbiotes are never hungry and cannot be infected.
+    - Each one on a host multiplies its hunger by 0.7, stacking down to a floor of 0.3.
+    - Symbiotes count as duplicates for the score (proposal).
+- **Antidote:** no longer removes DNA, since a toxic entry is now a choice. It still cures infected duplicates. This is a proposal.
+- **Y panel:** shows DNA n/6 (toxic entries marked "born infected"), every hybrid with its recipe and what is missing, and the active ones in full. The icons no longer show weak copies.
+- **Fuse:** a fuse that completes a hybrid adds a golden ring and a higher chord.
+- **Lab:** a "DNA and hybrids" section with Add to DNA (the selected mutation), Clear DNA, one button per hybrid (sets the DNA to its recipe), and a line saying what is active.
+
+**Tested:**
+- `npm test`: 303 pass.
+- New `tests/hybrids.test.mjs` (8 tests): the recipes; DNA with 6 slots, toxic entries counting as slots, toxic births infected; one test per hybrid. The Lantern test includes a control in which the same hunter does chase.
+- Four old tests that pinned weak copies, or the antidote removing a gene, were rewritten for the new rules.
+- Headless lab, each hybrid button:
+  - every hybrid became active;
+  - Purifier linked 10 of 10;
+  - Predator had 2 dashing;
+  - Bloom left 3 spores;
+  - Symbiote budded after about 19 s;
+  - the panel listed DNA and hybrids;
+  - no page errors.
+
+**Not tested:** feel, balance and how legible each hybrid is in play. That needs the owner. In particular: whether Bloom and Symbiote snowball too fast, and whether Lantern makes duplicates too safe.

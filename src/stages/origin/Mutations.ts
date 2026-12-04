@@ -344,3 +344,36 @@ export function describeEffect(stat: MutationStat, v: number): string {
 export function describeMutation(m: Mutation, times = 1): string[] {
   return (Object.entries(m.effects) as [MutationStat, number][]).map(([k, v]) => describeEffect(k, v * times));
 }
+
+// --- Hybrids (ORIGIN 0.5, owner 2026-12-03) ------------------------------------------------
+// Reorganizing writes each mutation the group carried (healthy or toxic) into the cell's DNA, up to
+// `dnaMax` slots. When the DNA holds every part of a recipe, the hybrid is active and acts on every
+// duplicate. Recipes and behaviours: owner; names: proposals (Bloom, Symbiote new).
+
+export type HybridKind = 'purifier' | 'predator' | 'lantern' | 'berserker' | 'bloom' | 'symbiote';
+
+export interface Hybrid {
+  kind: HybridKind;
+  name: string;
+  recipe: readonly MutationKind[];
+  text: string;
+}
+
+export const HYBRIDS: readonly Hybrid[] = [
+  { kind: 'purifier', name: 'Purifier', recipe: ['cleanser', 'shell', 'tendrils'], text: 'duplicates close to each other are linked by tendrils; none can be infected' },
+  { kind: 'predator', name: 'Predator', recipe: ['spikes', 'flagella', 'leech'], text: 'duplicates dash out at killable enemies in range, kill and come back; every kill feeds all' },
+  { kind: 'lantern', name: 'Lantern swarm', recipe: ['glow', 'camouflage', 'flagella'], text: 'hunters never see duplicates; every duplicate lures prey from far away' },
+  { kind: 'berserker', name: 'Berserker', recipe: ['flagella', 'frenzy'], text: 'every duplicate is frenzied (attacks the closest thing) and can never starve' },
+  { kind: 'bloom', name: 'Bloom', recipe: ['spores', 'bloat'], text: 'a dying duplicate bursts into infected spores that lure enemies in and kill them; each kill is a new duplicate' },
+  { kind: 'symbiote', name: 'Symbiote', recipe: ['contagion', 'cleanser'], text: 'tiny symbiotes cling to duplicates and breed; each makes its host less hungry (stacks)' },
+];
+
+/** The hybrids a DNA (list of kinds) makes. */
+export function hybridsFor(kinds: Iterable<MutationKind>): HybridKind[] {
+  const have = new Set(kinds);
+  return HYBRIDS.filter((h) => h.recipe.every((k) => have.has(k))).map((h) => h.kind);
+}
+
+export function hybridInfo(kind: HybridKind): Hybrid {
+  return HYBRIDS.find((h) => h.kind === kind) as Hybrid;
+}

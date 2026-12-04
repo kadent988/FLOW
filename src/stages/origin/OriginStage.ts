@@ -7,7 +7,7 @@ import { drawCell } from './CellRenderer.js';
 import { drawEnemy } from './EnemyRenderer.js';
 import { FISH_DONE, FishTransition } from './FishTransition.js';
 import { OriginSim, isToxic, type Cell, type Enemy, type SimEvent } from './OriginSim.js';
-import { describeEffect, describeMutation, mutationName, type Mutation, type MutationStat } from './Mutations.js';
+import { describeEffect, describeMutation, HYBRIDS, mutationName, type Mutation, type MutationStat } from './Mutations.js';
 
 /** The antidote carrier's and the boss's species seeds (fixed, so they always look the same). */
 const ANTIDOTE_SEED = 0x0a11d07e;
@@ -658,11 +658,14 @@ export class OriginStage implements PlayableStage {
       } else drawCell(ctx, cell, look);
       ctx.restore();
       if (kind) this.drawParts(ctx, cell, kind, heading, swell, scale);
+      if (cell.symbiote) this.drawSymbiote(ctx, cell, scale);
       if (cell.isMain && this.sim.genes.length > 0) paintedFixedGenes(ctx, cell, this.fixedGeneLooks(), this.time);
     }
 
     this.drawEffects(ctx);
     this.drawSpores(ctx, scale);
+    this.drawBlooms(ctx, scale);
+    if (this.sim.hasHybrid('purifier')) this.drawPurifierLinks(ctx, scale);
     this.drawElectrons(ctx, scale);
     this.drawGraceRing(ctx, scale);
     if (boss) this.drawSpecial(ctx, boss, scale);
@@ -767,27 +770,20 @@ export class OriginStage implements PlayableStage {
     const sim = this.sim;
     const lines: { text: string; colour?: [number, number, number]; head?: boolean; dim?: boolean }[] = [];
     lines.push({ text: 'MUTATIONS (Y)', head: true });
-    const healthyFixed = sim.genes.filter((g) => !g.mutation.toxic);
-    const toxicFixed = sim.genes.filter((g) => g.mutation.toxic);
-    lines.push({ text: 'Permanent buffs from reorganizing (every duplicate gets these):', dim: true });
-    if (healthyFixed.length === 0) lines.push({ text: '  none' });
-    for (const g of healthyFixed) {
-      const f = sim.fixedFactor(g);
-      lines.push({ text: `  ${mutationName(g.mutation)} (${Math.round(f * 100)}% strength, does not stack): ${describeMutation(g.mutation, f).join(', ')}`, colour: this.mutationColour(g.mutation) });
+    lines.push({ text: `DNA ${sim.genes.length} / ${sim.config.dnaMax} (written by reorganizing; the main cell births ${Math.round(sim.config.mutantChance * 100)}% of its new duplicates as one):`, dim: true });
+    if (sim.genes.length === 0) lines.push({ text: '  empty' });
+    for (const g of sim.genes) {
+      const n = sim.cells.filter((c) => !c.isMain && c.state !== 'dying' && c.mutation?.kind === g.mutation.kind).length;
+      lines.push({ text: `  ${mutationName(g.mutation)}${g.mutation.toxic ? ' (toxic, born infected)' : ''}: ${describeMutation(g.mutation).join(', ')}  (${n} alive)`, colour: this.mutationColour(g.mutation) });
     }
-    lines.push({ text: `Fused by reorganizing (the main cell births ${Math.round(sim.config.mutantChance * 100)}% of its new duplicates as one):`, dim: true });
-    if (sim.unlocked.length === 0) lines.push({ text: '  none' });
-    for (const m of sim.unlocked) {
-      const n = sim.cells.filter((c) => !c.isMain && c.state !== 'dying' && c.mutation?.seed === m.seed && !c.mutation.toxic).length;
-      lines.push({ text: `  ${mutationName(m)}: ${describeMutation(m).join(', ')}  (${n} duplicates)`, colour: this.mutationColour(m) });
+    lines.push({ text: 'HYBRIDS (act on every duplicate)', head: true });
+    const dna = new Set(sim.genes.map((g) => g.mutation.kind));
+    for (const h of HYBRIDS) {
+      const on = sim.hasHybrid(h.kind);
+      const missing = h.recipe.filter((k) => !dna.has(k));
+      lines.push({ text: `  ${on ? '● ' : '○ '}${h.name} = ${h.recipe.join(' + ')}${on ? ': ' + h.text : missing.length < h.recipe.length ? '  (needs ' + missing.join(', ') + ')' : ''}`, dim: !on });
     }
     lines.push({ text: 'TOXIC', head: true });
-    lines.push({ text: 'Fixed into the cell:', dim: true });
-    if (toxicFixed.length === 0) lines.push({ text: '  none' });
-    for (const g of toxicFixed) {
-      const f = sim.fixedFactor(g);
-      lines.push({ text: `  ${mutationName(g.mutation)} (${Math.round(f * 100)}% strength): ${describeMutation(g.mutation, f).join(', ')}`, colour: this.mutationColour(g.mutation) });
-    }
     const infected = sim.cells.filter((c) => !c.isMain && c.state !== 'dying' && isToxic(c.mutation));
     lines.push({ text: `Infected duplicates now: ${infected.length}`, dim: true });
     for (const c of infected.slice(0, 8)) lines.push({ text: `  ${mutationName(c.mutation as Mutation)}: ${describeMutation(c.mutation as Mutation).join(', ')}  (${Math.ceil(c.toxicLife)} s left)`, colour: this.mutationColour(c.mutation as Mutation) });
@@ -850,7 +846,6 @@ export class OriginStage implements PlayableStage {
         } else counts.set(key, { stat, toxic: m.toxic, n: 1, best: value });
       }
     };
-    for (const g of this.sim.genes) add(g.mutation, this.sim.fixedFactor(g));
     for (const c of this.sim.cells) if (!c.isMain && c.state !== 'dying' && c.mutation) add(c.mutation, 1);
     const items = [...counts.values()].sort((a, b) => Number(a.toxic) - Number(b.toxic) || a.stat.localeCompare(b.stat));
     this.iconsEl.innerHTML = items
@@ -1028,6 +1023,28 @@ export class OriginStage implements PlayableStage {
         this.addRing(event.x, event.y, 0.5, 4 * scale, 30 * scale, 0.7, 2 * scale, '210,255,170');
         break;
       }
+      case 'bloom': {
+        this.addRing(event.x, event.y, 0.7, 6 * scale, 70 * scale, 0.8, 2.5 * scale, '170,200,90');
+        a.playTone({ freq: 260, endFreq: 180, duration: 0.3, gain: 0.05 });
+        break;
+      }
+      case 'bloomKill': {
+        if (!this.visible(event.x, event.y, 200)) break;
+        this.addRing(event.x, event.y, 0.5, 4 * scale, 50 * scale, 0.9, 2 * scale, '200,230,110');
+        a.playTone({ freq: 420, endFreq: 300, duration: 0.15, gain: 0.05, type: 'square' });
+        break;
+      }
+      case 'dash': {
+        if (!this.visible(event.x, event.y, 200)) break;
+        this.addRing(event.x, event.y, 0.3, 4 * scale, 30 * scale, 0.7, 1.5 * scale, '255,210,180');
+        a.playTone({ freq: 520, endFreq: 880, duration: 0.08, gain: 0.04 });
+        break;
+      }
+      case 'symbiote': {
+        this.addRing(event.x, event.y, 0.5, 3 * scale, 26 * scale, 0.8, 1.5 * scale, '150,240,255');
+        a.playTone({ freq: 880, endFreq: 1100, duration: 0.12, gain: 0.04 });
+        break;
+      }
       case 'hatch': {
         this.addRing(event.x, event.y, 0.6, 6 * scale, 60 * scale, 0.9, 2.5 * scale, '210,255,170');
         a.playTone({ freq: 600, endFreq: 900, duration: 0.2, gain: 0.05 });
@@ -1102,6 +1119,11 @@ export class OriginStage implements PlayableStage {
         this.addRing(event.x, event.y, 1.1, 20 * scale, 380 * scale, 0.9, 4 * scale, '220,255,245');
         this.addRing(event.x, event.y, 1.6, 10 * scale, 260 * scale, 0.5, 2 * scale, '255,235,170');
         for (const [i, f] of [523, 659, 784, 1047].entries()) a.playTone({ freq: f, duration: event.final ? 2.2 : 1.0, gain: 0.1, delay: i * 0.05 });
+        if (event.hybrids.length > 0) {
+          // A new hybrid: a golden ring and a higher chord after the fuse.
+          this.addRing(event.x, event.y, 2, 30 * scale, 520 * scale, 0.9, 5 * scale, '255,215,120');
+          for (const [i, f] of [784, 988, 1175, 1568].entries()) a.playTone({ freq: f, duration: 1.4, gain: 0.07, delay: 0.45 + i * 0.09 });
+        }
         break;
       }
     }
@@ -1266,6 +1288,84 @@ export class OriginStage implements PlayableStage {
     ctx.beginPath();
     ctx.arc(cell.x, cell.y, r, 0, Math.PI * 2);
     ctx.fill();
+  }
+
+  /** Hybrid Bloom: infected spores, spiky and throbbing, with a faint lure halo. */
+  private drawBlooms(ctx: CanvasRenderingContext2D, scale: number): void {
+    const c = this.sim.config;
+    for (const b of this.sim.blooms) {
+      const fade = Math.min(1, (c.bloomLife - b.t) / 2);
+      const r = 6 * scale * (1 + 0.2 * Math.sin(this.time * 7 + b.x));
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, fade);
+      ctx.strokeStyle = 'rgba(180, 210, 90, 0.18)';
+      ctx.lineWidth = 2 * scale;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, c.bloomLure * this.sim.scale * (0.6 + 0.4 * ((this.time * 0.7) % 1)), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(120, 140, 40, 0.95)';
+      ctx.lineWidth = 1.5 * scale;
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 7) * Math.PI * 2 + this.time;
+        ctx.beginPath();
+        ctx.moveTo(b.x + Math.cos(a) * r, b.y + Math.sin(a) * r);
+        ctx.lineTo(b.x + Math.cos(a) * r * 1.9, b.y + Math.sin(a) * r * 1.9);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(165, 190, 70, 0.95)';
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  /** Hybrid Purifier: soft threads between linked duplicates (each to its nearest linked neighbour). */
+  private drawPurifierLinks(ctx: CanvasRenderingContext2D, scale: number): void {
+    const list = [...this.sim.tethered];
+    ctx.save();
+    ctx.strokeStyle = 'rgba(220, 255, 240, 0.4)';
+    ctx.lineWidth = Math.max(1, 1.3 * scale);
+    for (const a of list) {
+      let best = null;
+      let bestD = Infinity;
+      for (const b of list) {
+        if (b === a) continue;
+        const d = Math.hypot(b.x - a.x, b.y - a.y);
+        if (d < bestD) {
+          bestD = d;
+          best = b;
+        }
+      }
+      if (!best) continue;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.quadraticCurveTo((a.x + best.x) / 2 + Math.sin(this.time * 2 + a.id) * 5 * scale, (a.y + best.y) / 2 + Math.cos(this.time * 2 + a.id) * 5 * scale, best.x, best.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** Hybrid Symbiote: a tiny bright cell with a bright solid rim and feelers into its host. */
+  private drawSymbiote(ctx: CanvasRenderingContext2D, cell: Cell, scale: number): void {
+    const r = cell.radius;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(160, 245, 255, 0.95)';
+    ctx.lineWidth = Math.max(1, 1.5 * scale);
+    ctx.beginPath();
+    ctx.arc(cell.x, cell.y, r * 1.25, 0, Math.PI * 2);
+    ctx.stroke();
+    const h = cell.host;
+    if (h && h.state !== 'dying') {
+      const a = Math.atan2(h.y - cell.y, h.x - cell.x);
+      for (const k of [-0.4, 0.4]) {
+        ctx.beginPath();
+        ctx.moveTo(cell.x + Math.cos(a + k) * r, cell.y + Math.sin(a + k) * r);
+        ctx.lineTo(cell.x + Math.cos(a + k * 0.5) * r * 2.2, cell.y + Math.sin(a + k * 0.5) * r * 2.2);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
   }
 
   /** Spores waiting to hatch: small pale seeds that swell and throb faster as they get close. */
