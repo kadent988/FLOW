@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 3.5** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 3.6** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -217,7 +217,7 @@ Then: microscope glass, depth of field by layer, subtle ink plumes, and looks fo
 
 **Decided:** the boss becomes a **set-piece event** when it appears, not just a stronger enemy. **The design needs discussion before any work starts.**
 
-**Decided (owner 2026-12-04):** the boss's arrival is marked by the **screen darkening** (chosen over the currents shifting as the mood-setter).
+**Decided (owner 2026-12-04):** the boss's arrival is marked by the **screen darkening** (chosen over the currents shifting as the mood-setter). It **always sees you** (owner 2026-12-04: no hiding by keeping still; the stillness idea is dropped).
 
 **Ideas to discuss (proposals):** the screen darkens and the currents shift when it arrives; it hunts by sensing movement, so stillness hides you; each run's boss has a random trait that different DNA builds counter.
 
@@ -282,6 +282,7 @@ Redo the sizing of everything around **mass**. **Built together with the liquid 
 - **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.
 - **2.4** (2026-12-03): infected mutations fuse into the DNA like healthy ones (one slot each); names Bloom and Symbiote proposed; DNA and hybrids built (log entry 66).
 - **2.5** (2026-12-03): milestone 5 (reorganize payoff, kill motes) built.
+- **3.6** (2026-12-04): boss event: it always sees you; hiding by stillness dropped (owner).
 - **3.5** (2026-12-04): boss event: the screen darkens when it arrives (owner). Discussion continues one question at a time.
 - **3.4** (2026-12-04): scope removed (darker veil kept), stronger depth of field, duplicate cap 100 (owner), liquid sped up for it (log entry 89). 0.9 (boss event) waits for design discussion.
 - **3.3** (2026-12-04): 0.7 complete (scope optics, entry 87). 0.8 started on `origin-0.8-music`: placeholder music in five layers by duplicates (1, 5, 15, 30, 50), smoothed; a reorganize resolves into a chord; a slot for the owner's layer files (entry 88).
