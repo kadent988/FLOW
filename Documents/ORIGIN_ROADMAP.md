@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 2.2** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 2.3** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -109,6 +109,18 @@ Replaces the current procedural stat-boost mutations.
   - **Fully healthy hybrids require 3 specific healthy mutations.**
   - **Healthy + toxic hybrids require 2 mutations** (one healthy, one toxic).
 - The player builds their own DNA over a run to help beat the boss.
+
+**Decided (owner 2026-12-03): DNA and hybrids**
+- Reorganizing no longer gives every duplicate a weak permanent copy of a fused mutation; it only lets the main cell birth that mutation.
+- The DNA holds at most **6** fused mutations (may change); hybrids are made from DNA.
+- Hybrids act on **all duplicates**. First list:
+  - **Purifier** (cleanser + shell + tendrils): tendrils link every duplicate that is close; none can be infected.
+  - **Predator** (spikes + flagella + leech): when a killable enemy is in range, duplicates dash out, kill it and come back; the kill feeds everyone.
+  - **Lantern swarm** (glow + camouflage + flagella): completely hidden from hunters; lures prey from much further away.
+  - **Berserker** (flagella + frenzy): frenzy that can never starve.
+  - **Spore + bloat** (name open): dying cells burst into infected spores that lure enemies in and kill them; every kill gives a new duplicate.
+  - **Contagion + cleanser** (name open): spreads and clings like a parasite, but as a buff instead of a drain.
+- Not taken from the draft: Hive, Fortress, Thorn cysts, Spore plague, Brood parasite, Glowing rot.
 
 **Proposal: what each mutation does** (on the duplicates that carry it; each has its own body part or look)
 
@@ -219,6 +231,8 @@ Then: microscope glass, depth of field by layer, subtle ink plumes, and looks fo
 - Fossil echoes of lost cells drifting in the background; faint fish shadows late in the stage, foreshadowing HUNT.
 
 ## Changelog
+
+- **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.
 
 - **2.2** (2026-12-03): owner revisions to frenzy, bloat, parasite, tendrils; rot renamed contagion; plague added; drifter removed.
 
