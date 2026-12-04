@@ -1732,3 +1732,37 @@ Recorded in `ORIGIN_ROADMAP.md` 2.6 as a new unscheduled section, with proposals
   - mid-fusion, the group is one star-shaped pool with streams and no separate nuclei.
 
 **Not tested:** the feel in motion on the owner's machine; whether the numbers are too strong or too weak at normal zoom.
+
+### 75. ORIGIN 0.7: soft-body rims with collisions, and the living background (build step 3) (2026-12-04)
+
+**Owner feedback:** better, but not fully real. There is no proper collision, and after shaking the cell it reassembles the same form. Keep going with the phase.
+
+**Implemented** (numbers are proposals in `LiquidConfig.ts`):
+- **Soft-body rim** (`LiquidMotion.stepRing`): every cell's rim is now a ring of 48 springs, stored by world angle so turning does not spin the shape.
+  - Each point is pulled to a resting shape (`ringStiff` 28) and pulled level by its neighbours, so a push runs round as a wave (`ringTension` 260, `ringDamp` 5).
+  - Changes of speed throw the points (`ringKick` 0.05), on top of the bulk slosh spring (`inertia` now 0.07).
+  - The ring keeps its area, so a dent on one side bulges the other. No dent passes the soft core (`ringFloor` 0.62).
+  - **Never the same form:** the resting shape keeps only 45% of the design's outline (`ringDesign`), plus slow waves whose sizes and phases drift (`wander` 0.16, `wanderRate` 0.35).
+- **Collisions** (`LiquidMotion.collide`): your cells and enemies are soft bodies that flatten against each other. Rim points that would reach into the other body stop at its edge, and the squeezed liquid pushes out on the far side. Your own cells still merge through their bridges. Enemies do not dent each other (cost).
+- **Living background (build step 3, `liquid/Background.ts`):** a GPU shader replaces the baked pour tiles in the liquid look.
+  - Three parallax layers (0.12 / 0.24 / 0.4, as before) of poured paint that slowly flows and folds over itself, in the background design's blues, with lace veins on the near layer and grain.
+  - Zones tint it from a small light/dark/toxic map the stage draws (`zoneMap`), with the same tints as the 2D look.
+  - It shrinks with the ending's pull-out.
+  - The 2D under canvas is now cleared to transparent in the liquid look. The painted and old looks (P) still use the baked tiles.
+- **Not done from step 3:** the depth-of-field blur.
+
+**Tested:**
+- `npm test`: 323 pass. 3 new tests:
+  - a rim flattens against an enemy, bulges on the far side, keeps its area and stays outside the core;
+  - at rest, the shape keeps changing;
+  - a sudden stop throws the front of the rim out.
+- Headless screenshots:
+  - after shaking, the cell's shape differs over time;
+  - the background flows, with no seams, at normal zoom and while travelling. No page errors.
+
+**Not tested:**
+- performance on the owner's GPU (the background is a full-screen shader with about 30 noise lookups per pixel);
+- how collisions look in play;
+- the zone tints in the GPU background (the lab run sat outside the zones).
+
+**Next:** build step 4 (brush stamping), then 5 (designer settings), then the mass and endless-growth redo.

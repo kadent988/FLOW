@@ -209,3 +209,46 @@ test('reorganizing: the cells dissolve and pour in along streams, churning the m
   assert.equal(p.data[10 * 4 + 2], 0);
   assert.ok(last.bodies.slice(1).every((b) => b.r < 12));
 });
+
+test('soft-body rim: it flattens against an enemy, bulges on the far side, and keeps its area', () => {
+  const m = new LiquidMotion(S);
+  const mine = () => body(0, 0, 20, { id: 1001, main: true });
+  const foe = () => body(34, 0, 20, { id: 1002, group: GROUP.hunter });
+  let bodies = [];
+  for (let i = 0; i < 90; i++) {
+    bodies = [mine(), foe()];
+    m.step(DT, bodies, false, 0.9);
+  }
+  const ring = bodies[0].ring;
+  assert.ok(ring && ring.length === 48);
+  // Sample 0 points at the enemy (angle 0), sample 24 away from it.
+  assert.ok(ring[0] < 0.8, `flattened ${ring[0].toFixed(2)}`);
+  assert.ok(ring[24] > ring[0] + 0.2, `far side ${ring[24].toFixed(2)}`);
+  // Never into the hard core, and the same amount of liquid.
+  assert.ok(Math.min(...ring) >= S.ringFloor - 1e-6);
+  const area = ring.reduce((t, h) => t + h * h, 0) / 48;
+  assert.ok(area > 0.85 && area < 1.25, `area ${area.toFixed(2)}`);
+});
+
+test('soft-body rim: at rest it never settles back into one fixed form', () => {
+  const m = new LiquidMotion(S);
+  const snap = [];
+  for (let i = 0; i < 60 * 12; i++) {
+    const b = body(0, 0, 20, { id: 1003, t: i * DT });
+    m.step(DT, [b], false, 0.9);
+    if (i % 240 === 239) snap.push(Array.from(b.ring));
+  }
+  const diff = (p, q) => Math.max(...p.map((v, i) => Math.abs(v - q[i])));
+  assert.ok(diff(snap[0], snap[1]) > 0.03 && diff(snap[1], snap[2]) > 0.03, `shapes drift: ${diff(snap[0], snap[1]).toFixed(3)}, ${diff(snap[1], snap[2]).toFixed(3)}`);
+});
+
+test('soft-body rim: a sudden stop throws the front of the rim out', () => {
+  const m = new LiquidMotion(S);
+  let x = 0;
+  let b;
+  for (let i = 0; i < 120; i++) { x += 600 * DT; b = body(x, 0, 20, { id: 1004 }); m.step(DT, [b], false, 0.9); }
+  const before = b.ring[0] - b.ring[24];
+  let most = -Infinity;
+  for (let i = 0; i < 30; i++) { b = body(x, 0, 20, { id: 1004 }); m.step(DT, [b], false, 0.9); most = Math.max(most, b.ring[0] - b.ring[24]); }
+  assert.ok(most > before + 0.1, `front vs back ${before.toFixed(2)} -> ${most.toFixed(2)}`);
+});

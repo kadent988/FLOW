@@ -7,6 +7,7 @@
  */
 import { CanvasSource, Container, RenderTexture, Sprite, Texture, WebGLRenderer } from 'pixi.js';
 import type { LiquidSettings } from './liquid/LiquidConfig.js';
+import { BackgroundLayer } from './liquid/Background.js';
 import { LiquidLayer, type LiquidFrame } from './liquid/LiquidLayer.js';
 
 /** A 2D canvas shown as part of the picture, uploaded again every frame. */
@@ -37,6 +38,7 @@ export class OriginView {
   private readonly overLayer: CanvasLayer;
   private readonly scene = new Container();
   private readonly liquid: LiquidLayer;
+  private readonly background = new BackgroundLayer();
   /**
    * The scene is drawn into this texture first, then shown: the liquid shaders read screen positions the
    * way a texture has them (drawn straight to the screen, their shading came out flipped upside down).
@@ -77,7 +79,7 @@ export class OriginView {
     this.underLayer = new CanvasLayer(source);
     this.overLayer = new CanvasLayer(overCanvas);
     this.liquid = new LiquidLayer(width, height);
-    this.scene.addChild(this.underLayer.sprite, this.liquid.view, this.overLayer.sprite);
+    this.scene.addChild(this.background.view, this.underLayer.sprite, this.liquid.view, this.overLayer.sprite);
     // dynamic: the sprite showing it must follow when the automatic resolution or the window resizes it,
     // or the picture is shown enlarged from its top left corner (log entry 52's fix).
     this.picture = RenderTexture.create({ width, height, resolution: 1, dynamic: true, scaleMode: 'linear', antialias: false });
@@ -119,6 +121,8 @@ export class OriginView {
     }
     this.underLayer.upload();
     this.overLayer.sprite.visible = this.liquid.view.visible = frame !== null;
+    this.background.view.visible = !!frame?.background;
+    if (frame?.background) this.background.update(frame.background);
     if (frame) {
       this.overLayer.upload();
       this.liquid.prepare(this.renderer, frame, settings);

@@ -3,7 +3,7 @@
  * their parent when they divide, and the group melting together in a reorganization. Expression only:
  * it reads where the simulation put things and never moves them. Pure (no DOM), so it can be tested.
  */
-import type { CellDesign } from '../../../core/painting/CellDesign.js';
+import { rimProfile, type CellDesign } from '../../../core/painting/CellDesign.js';
 import type { LiquidSettings } from './LiquidConfig.js';
 
 /** Bodies of one group flow into each other; different groups never do. */
@@ -43,7 +43,12 @@ export interface LiquidBody {
   churn?: number;
   /** Filled in by LiquidMotion: 0..1 how far this cell has dissolved into liquid (its core and nucleus fade). */
   dissolve?: number;
+  /** Filled in by LiquidMotion: the soft-body rim, RING samples by WORLD angle (sample i at i/RING turns), in radii. */
+  ring?: Float32Array;
 }
+
+/** Points on a soft-body rim. */
+export const RING = 48;
 
 export interface Bridge {
   a: string;
@@ -98,6 +103,11 @@ interface Slosh {
   churn: number;
   /** How much of this cell the main one has drunk so far (reorganizing). */
   drunk: number;
+  /** Soft-body rim: each point's reach (radii) and its speed, by world angle. */
+  h: Float32Array;
+  hv: Float32Array;
+  /** The wandering resting shape: low waves whose sizes and phases drift. */
+  seed: number;
 }
 
 const ease = (u: number): number => u * u * (3 - 2 * u);
@@ -269,7 +279,7 @@ export class LiquidMotion {
       now.add(b.key);
       let st = this.slosh.get(b.key);
       if (!st) {
-        st = { x: b.x, y: b.y, vx: 0, vy: 0, ox: 0, oy: 0, wx: 0, wy: 0, churn: 0, drunk: 0 };
+        st = { x: b.x, y: b.y, vx: 0, vy: 0, ox: 0, oy: 0, wx: 0, wy: 0, churn: 0, drunk: 0, h: new Float32Array(RING).fill(-1), hv: new Float32Array(RING), seed: (b.id * 2654435761) % 1000 };
         this.slosh.set(b.key, st);
       }
       if (dt > 0 && b.r > 0) {
@@ -279,11 +289,14 @@ export class LiquidMotion {
         const jumped = Math.hypot(dx, dy) > b.r * 4 + 60;
         const vx = jumped ? 0 : dx / dt;
         const vy = jumped ? 0 : dy / dt;
+        const ax = jumped ? 0 : vx - st.vx;
+        const ay = jumped ? 0 : vy - st.vy;
         if (!jumped) {
           // The liquid keeps going when the cell changes speed: thrown against the change.
-          st.wx -= ((vx - st.vx) / b.r) * s.inertia;
-          st.wy -= ((vy - st.vy) / b.r) * s.inertia;
+          st.wx -= (ax / b.r) * s.inertia;
+          st.wy -= (ay / b.r) * s.inertia;
         }
+        this.stepRing(st, b, dt, ax / b.r, ay / b.r);
         st.vx = vx;
         st.vy = vy;
         // The spring, in small steps so a long frame stays stable.
@@ -315,6 +328,120 @@ export class LiquidMotion {
       b.churn = Math.min(1, st.churn);
     }
     for (const k of this.slosh.keys()) if (!now.has(k)) this.slosh.delete(k);
+    this.collide(bodies);
+    for (const b of bodies) {
+      const st = this.slosh.get(b.key);
+      if (st && st.h[0]! >= 0) b.ring = st.h;
+    }
+  }
+
+  private profile = new Float32Array(RING);
+  private target = new Float32Array(RING);
+
+  /**
+   * The soft-body rim: every point is a spring toward a resting shape that keeps wandering, pulled level
+   * by its neighbours (so a push runs round as a wave), thrown by changes of speed, and the ring keeps its
+   * area. `kx, ky` = this frame's change of velocity, in radii per second.
+   */
+  private stepRing(st: Slosh, b: LiquidBody, dt: number, kx: number, ky: number): void {
+    const s = this.settings;
+    // The resting shape: some of the design's own outline, plus slow waves that never repeat.
+    rimProfile(b.design, b.t, this.profile);
+    const T = b.t * s.wanderRate;
+    const sd = st.seed;
+    let rest2 = 0;
+    for (let i = 0; i < RING; i++) {
+      const a = (i / RING) * Math.PI * 2;
+      // The design is drawn along the heading; look it up in the body's own frame.
+      let la = (a - b.heading) / (Math.PI * 2);
+      la = ((la % 1) + 1) % 1;
+      const p = this.profile[Math.floor(la * RING) % RING]!;
+      const wv =
+        Math.sin(2 * a + sd + 1.3 * Math.sin(T * 0.7 + sd)) * (0.5 + 0.5 * Math.sin(T * 0.53 + sd * 2)) +
+        Math.sin(3 * a - sd * 1.7 + 1.1 * Math.sin(T * 0.41 + sd * 3)) * (0.5 + 0.5 * Math.sin(T * 0.37 + sd)) * 0.7 +
+        Math.sin(5 * a + sd * 0.3 + T * 0.9) * 0.25;
+      const t = 1 + (p - 1) * s.shape * s.ringDesign + wv * s.wander * 0.5;
+      this.target[i] = t;
+      rest2 += t * t;
+    }
+    if (st.h[0]! < 0) {
+      st.h.set(this.target);
+      return;
+    }
+    const n = Math.max(1, Math.ceil(dt / (1 / 120)));
+    const step = dt / n;
+    for (let k = 0; k < n; k++) {
+      for (let i = 0; i < RING; i++) {
+        const a = (i / RING) * Math.PI * 2;
+        const h = st.h[i]!;
+        const left = st.h[(i + RING - 1) % RING]!;
+        const right = st.h[(i + 1) % RING]!;
+        // A change of speed throws the liquid against it: the side it is thrown toward reaches out.
+        const throwIn = n > 0 && k === 0 ? -(kx * Math.cos(a) + ky * Math.sin(a)) * s.ringKick / step : 0;
+        const acc = s.ringStiff * (this.target[i]! - h) + s.ringTension * (left + right - 2 * h) - s.ringDamp * st.hv[i]!;
+        st.hv[i] = st.hv[i]! + (acc + throwIn) * step;
+      }
+      let area = 0;
+      for (let i = 0; i < RING; i++) {
+        st.h[i] = Math.max(s.ringFloor, st.h[i]! + st.hv[i]! * step);
+        area += st.h[i]! * st.h[i]!;
+      }
+      // Liquid does not appear or vanish: keep the area of the resting shape.
+      const fix = Math.sqrt(rest2 / Math.max(1e-6, area));
+      for (let i = 0; i < RING; i++) st.h[i] = Math.max(s.ringFloor, st.h[i]! * fix);
+    }
+  }
+
+  /**
+   * Cells of different kinds (and your cells with enemies) are soft bodies that cannot pass through each
+   * other: each rim point that would reach into the other flattens against it, and the ring's area
+   * pushes the liquid out sideways.
+   */
+  private collide(bodies: LiquidBody[]): void {
+    const s = this.settings;
+    const press = (a: LiquidBody, st: Slosh, b: LiquidBody): void => {
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const D = Math.hypot(dx, dy);
+      const R = b.r * 0.92;
+      if (D < 1e-6 || D > a.r * 1.6 + R) return;
+      let squashed = 0;
+      for (let i = 0; i < RING; i++) {
+        const ang = (i / RING) * Math.PI * 2;
+        const ux = Math.cos(ang);
+        const uy = Math.sin(ang);
+        const proj = ux * dx + uy * dy;
+        if (proj <= 0) continue;
+        const perp2 = D * D - proj * proj;
+        if (perp2 >= R * R) continue;
+        const enter = (proj - Math.sqrt(R * R - perp2)) / a.r;
+        if (st.h[i]! > enter) {
+          const was = st.h[i]!;
+          st.h[i] = Math.max(s.ringFloor, enter);
+          squashed += was - st.h[i]!;
+          if (st.hv[i]! > 0) st.hv[i] = 0;
+        }
+      }
+      if (squashed <= 0) return;
+      // The squeezed liquid goes somewhere: the far side bulges.
+      const spread = squashed / RING;
+      for (let i = 0; i < RING; i++) {
+        const ang = (i / RING) * Math.PI * 2;
+        const away = -(Math.cos(ang) * dx + Math.sin(ang) * dy) / D;
+        st.hv[i] = st.hv[i]! + spread * 40 * (0.6 + Math.max(0, away));
+      }
+    };
+    const players = bodies.filter((b) => b.group === GROUP.player && b.r > 0.5);
+    const others = bodies.filter((b) => b.group !== GROUP.player && b.r > 0.5);
+    for (const a of players) {
+      const sa = this.slosh.get(a.key);
+      for (const b of others) {
+        const sb = this.slosh.get(b.key);
+        if (Math.abs(a.x - b.x) > (a.r + b.r) * 1.6 || Math.abs(a.y - b.y) > (a.r + b.r) * 1.6) continue;
+        if (sa && sa.h[0]! >= 0) press(a, sa, b);
+        if (sb && sb.h[0]! >= 0) press(b, sb, a);
+      }
+    }
   }
 
   /** Spot enemies that just split off another, and start them inside it. */

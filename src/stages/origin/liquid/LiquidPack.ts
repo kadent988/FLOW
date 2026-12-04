@@ -92,7 +92,15 @@ export class LiquidPack {
     let most = 1;
     for (let i = 0; i < RIM; i++) {
       const a = (i / RIM) * Math.PI * 2;
-      let w = 1 + ((this.rim[i] as number) - 1) * s.shape;
+      let w: number;
+      if (b.ring) {
+        // The soft-body rim, stored by world angle: turn this direction into the world's.
+        let u = ((a + b.heading) / (Math.PI * 2)) * b.ring.length;
+        u = ((u % b.ring.length) + b.ring.length) % b.ring.length;
+        const j = Math.floor(u);
+        const f = u - j;
+        w = (b.ring[j] as number) * (1 - f) + (b.ring[(j + 1) % b.ring.length] as number) * f;
+      } else w = 1 + ((this.rim[i] as number) - 1) * s.shape;
       if (b.shiver > 0) w += b.shiver * Math.sin(b.t * 13 + a * 5);
       // Slosh: two waves running round the rim, stronger with speed (pure function of time and the body's id).
       const ph = (b.id % 97) * 0.71;

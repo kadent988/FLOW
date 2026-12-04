@@ -65,6 +65,23 @@ export interface LiquidSettings {
   pour: number;
   pourPush: number;
   churn: number;
+  /**
+   * Soft-body rim (owner 2026-12-04: it should feel real; it bumps into things and never snaps back to
+   * the same form). Each cell's rim is a ring of springs: how hard each point is pulled to its resting
+   * shape, how strongly neighbours pull each other level (waves run round), how fast motion dies, how
+   * hard changes of speed throw the points, how much of the design's own outline the resting shape keeps,
+   * how far the resting shape wanders (fraction of the radius) and how fast (per second). Area is kept,
+   * so a dent on one side bulges the other. Cells of different kinds flatten against each other.
+   */
+  ringStiff: number;
+  ringTension: number;
+  ringDamp: number;
+  ringKick: number;
+  ringDesign: number;
+  wander: number;
+  wanderRate: number;
+  /** The soft core no dent can push past (fraction of the radius). */
+  ringFloor: number;
 }
 
 export const DEFAULT_LIQUID: LiquidSettings = {
@@ -92,11 +109,19 @@ export const DEFAULT_LIQUID: LiquidSettings = {
   skinBlend: 0.8,
   drifters: 5,
   murk: 0.55,
-  inertia: 0.09,
+  inertia: 0.07,
   sloshHz: 1.5,
   sloshDamp: 0.22,
   sloshMax: 0.4,
   pour: 0.9,
   pourPush: 1.6,
   churn: 0.2,
+  ringStiff: 28,
+  ringTension: 260,
+  ringDamp: 5,
+  ringKick: 0.05,
+  ringDesign: 0.45,
+  wander: 0.16,
+  wanderRate: 0.35,
+  ringFloor: 0.62,
 };
