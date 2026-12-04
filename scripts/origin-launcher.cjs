@@ -24,8 +24,43 @@ const MIME = {
 let lastSeen = Date.now();
 let everSeen = false;
 
+// The quiet run log (log entry 98): the page PUTs each ORIGIN run to /runs/<id>.json. Saved in a "runs"
+// folder next to this program; if that cannot be written, in %APPDATA%FLOW-ORIGINuns (or the home folder).
+const RUN_NAME = /^run-[0-9A-Za-z_-]{1,80}.json$/;
+const runDirs = [
+  path.join(path.dirname(process.execPath), 'runs'),
+  path.join(process.env.APPDATA || require('node:os').homedir(), 'FLOW-ORIGIN', 'runs'),
+];
+function saveRun(name, req, res) {
+  if (!RUN_NAME.test(name)) return res.writeHead(400).end();
+  const parts = [];
+  let size = 0;
+  req.on('data', (c) => {
+    size += c.length;
+    if (size <= 4_000_000) parts.push(c);
+  });
+  req.on('end', () => {
+    if (size > 4_000_000) return res.writeHead(413).end();
+    for (const dir of runDirs) {
+      try {
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, name), Buffer.concat(parts));
+        return res.writeHead(204).end();
+      } catch {
+        // Try the next folder.
+      }
+    }
+    res.writeHead(500).end();
+  });
+}
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url || '/', 'http://localhost');
+  if (req.method === 'PUT' && url.pathname.startsWith('/runs/')) {
+    lastSeen = Date.now();
+    saveRun(url.pathname.slice(6), req, res);
+    return;
+  }
   if (url.pathname === '/alive') {
     lastSeen = Date.now();
     everSeen = true;

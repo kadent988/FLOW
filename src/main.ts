@@ -6,6 +6,7 @@ import { HuntStage } from './stages/hunt/HuntStage.js';
 import { FrameClock } from './core/rendering/FrameClock.js';
 import { MutationLab, type FrameStats, type LabHost } from './stages/origin/MutationLab.js';
 import { OriginStage, loadCameraSettings } from './stages/origin/OriginStage.js';
+import { RunWatch } from './stages/origin/RunStore.js';
 import { OriginView } from './stages/origin/OriginView.js';
 import { CellDesigner } from './stages/painter/CellDesigner.js';
 import { FishDesigner } from './stages/painter/FishDesigner.js';
@@ -54,6 +55,14 @@ function start(): void {
     },
   };
   let panel: TuningPanel | null = null;
+  // The quiet run log (log entry 98): one per ORIGIN run picked from the menu (or opened by ?stage=origin);
+  // never the title screen's showcase, the lab or a lab jump. Files are written only by FLOW's desktop program.
+  const runs = new RunWatch({
+    edition: 'full',
+    files: window.location.protocol === 'app:',
+    size: () => ({ width: canvas.width, height: canvas.height, pixelRatio: renderer.pixelRatio }),
+  });
+  let logNext = startId === 'origin' && new URLSearchParams(window.location.search).has('stage');
   const makeStage = (id: string): PlayableStage => {
     const params = loadSavedParams();
     if (id === 'sandbox') return new HandlingSandbox(input, renderer.width, renderer.height, params);
@@ -70,6 +79,8 @@ function start(): void {
   };
   const helpFor = (s: PlayableStage): string[] => (s instanceof HuntStage ? HuntStage.help : s instanceof FishDesigner ? FishDesigner.help : s instanceof CellDesigner ? CellDesigner.help : s instanceof HandlingSandbox ? HandlingSandbox.help : OriginStage.help);
   let stage = makeStage(startId);
+  if (logNext && stage instanceof OriginStage) runs.begin(stage);
+  logNext = false;
   renderer.onResize((w, h) => stage.resize(w, h));
 
   panel = new TuningPanel({
@@ -114,8 +125,11 @@ function start(): void {
       snap.getContext('2d')?.drawImage(canvas, 0, 0);
     }
     fade = { image: snap, t: 0 };
+    if (runs.isWatching(stage)) void runs.stop(stage.nextStage === 'hunt' ? 'ending' : 'quit');
     stage.dispose?.();
     stage = makeStage(id);
+    if (logNext && id === 'origin' && stage instanceof OriginStage) runs.begin(stage);
+    logNext = false;
     sliders.setSide(id === 'lab' ? 'left' : 'right');
     afterCreate?.(stage);
     sliders.setStage(stage.handling.params, helpFor(stage));
@@ -130,6 +144,7 @@ function start(): void {
     hideMenu();
     devHunt = false;
     input.lockPointer = id !== 'lab';
+    logNext = id === 'origin';
     switchTo(id);
   };
   const menu = new Menu(
@@ -141,7 +156,12 @@ function start(): void {
       { label: 'Restart', when: () => !attract && (stage instanceof OriginStage || stage instanceof HuntStage), pick: () => {
         // The lab restarts as the lab; a stage starts again without its opening.
         if (stage instanceof OriginStage && stage.attached.length > 0) pick('lab');
-        else (stage as OriginStage | HuntStage).restart();
+        else {
+          const logged = runs.isWatching(stage);
+          if (logged) void runs.stop('restart');
+          (stage as OriginStage | HuntStage).restart();
+          if (logged && stage instanceof OriginStage) runs.begin(stage);
+        }
         hideMenu();
       } },
       { label: 'ORIGIN', pick: () => pick('origin') },
@@ -191,6 +211,7 @@ function start(): void {
   const frame = (now: number) => {
     if (!running) return;
     const dt = clock.step((now - last) / 1000);
+    if (!menu.open) runs.frame((now - last) / 1000);
     worst = Math.max(worst, now - last);
     last = now;
     frames++;

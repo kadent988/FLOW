@@ -4,13 +4,15 @@
  *   Play   give duplicates any named mutation, set the DNA, spawn what shows it off, the bosses, the world
  *   Info   everything the game knows, live: frame time, the group, DNA, hybrids, infections (it replaces
  *          the old Y icons, Y panel, G text, score number and frame rate counter)
- *   Tools  looks, liquid and handling sliders, jumps to other stages, with their keys
+ *   Tools  looks, liquid and handling sliders, jumps to other stages, with their keys, and the last
+ *          logged run (the quiet run log, log entry 98; the lab's own play is never logged)
  */
 import { describeMutation, HEALTHY_KINDS, HYBRIDS, kindSeed, mutationName, mutationOfKind, TOXIC_KINDS, type Mutation, type MutationKind } from './Mutations.js';
 import type { OriginStage } from './OriginStage.js';
 import { isToxic } from './OriginSim.js';
 import { BOSS_NAMES } from './OriginConfig.js';
 import { opticsOn, setOptics } from './PaintedOrigin.js';
+import { lastRunSummary } from './RunStore.js';
 
 /** What to try with each mutation to see it work. */
 const TRY: Record<MutationKind, string> = {
@@ -77,6 +79,8 @@ const CSS = `
 .flow-lab dt { opacity: .6; } .flow-lab dd { margin: 0; font-variant-numeric: tabular-nums; }
 .flow-lab i { display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 50%; }
 .flow-lab .dim { opacity: .6; }
+.flow-lab pre { margin: 6px 0 0; padding: 6px; max-height: 260px; overflow: auto; white-space: pre-wrap; font: 11px/1.35 ui-monospace, Consolas, monospace;
+  background: rgba(255,255,255,0.06); border-radius: 5px; user-select: text; }
 `;
 
 /** A button or key of the lab. */
@@ -329,6 +333,32 @@ export class MutationLab {
       { label: 'HUNT', key: '3', run: () => this.host.jump('hunt') },
       { label: "HUNT's ending", key: '4', run: () => this.host.jump('hunt-end') },
     ]);
+    // The quiet run log: the last ORIGIN run played outside the lab.
+    const runText = document.createElement('pre');
+    runText.hidden = true;
+    const runNote = document.createElement('p');
+    runNote.className = 'dim';
+    const showRun = (): string | null => {
+      const text = lastRunSummary();
+      runText.textContent = text ?? 'No run logged yet. Play ORIGIN from the menu (not the lab); each run is saved as it goes.';
+      runText.hidden = false;
+      return text;
+    };
+    this.group(page, 'Runs', [
+      { label: 'Last run', run: () => void showRun() },
+      { label: 'Copy last run', run: () => {
+        const text = showRun();
+        if (!text) return;
+        navigator.clipboard.writeText(text).then(
+          () => (runNote.textContent = 'Copied.'),
+          () => (runNote.textContent = 'Could not copy: select the text above and press Ctrl+C.'),
+        );
+      } },
+    ]);
+    runNote.textContent = window.location.protocol === 'app:'
+      ? 'Each run is also a JSON file in the runs folder next to FLOW.exe.'
+      : 'In a browser the last 10 runs stay in its storage only; FLOW.exe writes JSON files.';
+    page.append(runText, runNote);
     const note = document.createElement('p');
     note.className = 'dim';
     note.textContent = 'In HUNT opened from here: G shows its debug text, K the pointer, P the old fish. Esc, then Lab, comes back.';

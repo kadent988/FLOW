@@ -277,7 +277,9 @@ export type SimEvent =
   | { type: 'freeze'; x: number; y: number }
   | { type: 'disengage'; x: number; y: number }
   | { type: 'wither'; x: number; y: number }
-  | { type: 'carrierKilled'; x: number; y: number; seed: number }
+  | { type: 'carrierKilled'; x: number; y: number; seed: number; kind: string }
+  /** A duplicate died, and what killed it (for the run log; changes nothing in play). */
+  | { type: 'lost'; cause: LossCause }
   | { type: 'toxicPopped'; x: number; y: number }
   | { type: 'fuseStart'; auto: boolean }
   | { type: 'gather'; x: number; y: number; count: number }
@@ -291,6 +293,9 @@ export type SimEvent =
   | { type: 'symbiote'; x: number; y: number }
   | { type: 'rescale'; x: number; y: number; f: number }
   | { type: 'fuse'; x: number; y: number; count: number; value: number; level: number; banked: number; final: boolean; genes: Mutation[]; hybrids: HybridKind[] };
+
+/** What a duplicate died of: a hunter, its toxin, the boss (its body, minions, arena or a lost fight), hunger, a carrier, or anything else. */
+export type LossCause = 'hunter' | 'toxic' | 'boss' | 'hunger' | 'carrier' | 'other';
 
 /** State of the main cell, from the shared handling model. */
 export interface MainInput {
@@ -798,7 +803,7 @@ export class OriginSim {
               cell.toxicLife = 0;
               cell.before = null;
             } else {
-              this.kill(cell, 'wither');
+              this.kill(cell, 'wither', 'toxic');
               continue;
             }
           }
@@ -1060,7 +1065,7 @@ export class OriginSim {
       cell.state = 'dying';
       cell.deathTime = 0;
       this.events.push({ type: 'starve', x: cell.x, y: cell.y });
-      this.onDeath(cell);
+      this.onDeath(cell, 'hunger');
       return;
     }
     if (cell.state === 'follow') {
@@ -1688,7 +1693,7 @@ export class OriginSim {
           e.pulse = 1;
           e.eaten++;
           this.events.push({ type: 'cellEaten', x: p.x, y: p.y });
-          this.onDeath(p);
+          this.onDeath(p, e.minion ? 'boss' : e.kind === 'hunter' ? 'hunter' : 'other');
           if (this.effects(p).spikes > 0) {
             // Spikes hurt whatever eats them: it shrinks and backs off instead of dividing.
             e.home *= c.spikedShrink;
@@ -1878,7 +1883,7 @@ export class OriginSim {
       if (e.venom && !isToxic(p.mutation)) this.infect(p);
       p.harm += c.minionHarm * Math.max(0.2, 1 - Math.max(0, this.effects(p).armour)) * dt;
       if (p.harm >= 1 && this.useExtraLife(p)) p.harm = 0;
-      if (p.harm >= 1) this.kill(p, 'cellEaten');
+      if (p.harm >= 1) this.kill(p, 'cellEaten', 'boss');
     }
     e.attackers = n;
     if (n === 0) return;
@@ -1946,7 +1951,7 @@ export class OriginSim {
       // Every mutation goes, toxic infections too (owner).
       if (cell.mutation) this.setMutation(cell, null);
       cell.before = null;
-      if (c.bossFailLoseGroup) this.kill(cell, 'wither');
+      if (c.bossFailLoseGroup) this.kill(cell, 'wither', 'boss');
     }
     this.fxVersion++;
     this.level = Math.max(0, this.level - 1);
@@ -2062,7 +2067,7 @@ export class OriginSim {
       }
       if (cell.doom >= 0) {
         cell.doom -= dt;
-        if (cell.doom <= 0) this.kill(cell, 'wither');
+        if (cell.doom <= 0) this.kill(cell, 'wither', 'boss');
       }
     }
   }
@@ -2458,7 +2463,7 @@ export class OriginSim {
         continue;
       }
       if (this.useExtraLife(p)) continue;
-      this.kill(p, 'cellEaten');
+      this.kill(p, 'cellEaten', 'boss');
       kills++;
     }
     if (kills === 0) return;
@@ -2681,18 +2686,19 @@ export class OriginSim {
     this.engaged = e;
   }
 
-  private kill(cell: Cell, type: 'wither' | 'cellEaten'): void {
+  private kill(cell: Cell, type: 'wither' | 'cellEaten', cause: LossCause): void {
     cell.state = 'dying';
     cell.deathTime = 0;
     this.events.push({ type, x: cell.x, y: cell.y });
-    this.onDeath(cell);
+    this.onDeath(cell, cause);
   }
 
   // --- Named mutation behaviours (ORIGIN 0.5) ----------------------------------------------
 
   /** A duplicate just died: a spore duplicate leaves a spore. */
-  private onDeath(cell: Cell): void {
+  private onDeath(cell: Cell, cause: LossCause): void {
     if (cell.isMain) return;
+    this.events.push({ type: 'lost', cause });
     if (cell.hybrid === 'bloom') {
       // Bloom: it bursts into infected spores.
       const n = this.config.bloomSpores;
@@ -3015,7 +3021,7 @@ export class OriginSim {
       p.harm += c.carrierHarm * Math.max(0.2, 1 - Math.max(0, this.effects(p).armour)) * dt;
       p.hunger = Math.max(0, p.hunger - c.carrierFeed * dt); // feeding on it
       if (p.harm >= 1 && this.useExtraLife(p)) p.harm = 0;
-      if (p.harm >= 1) this.kill(p, 'cellEaten');
+      if (p.harm >= 1) this.kill(p, 'cellEaten', 'carrier');
     }
     e.attackers = n;
     if (n === 0) return;
@@ -3039,7 +3045,7 @@ export class OriginSim {
     }
     for (const p of touching) p.pulse = 1;
     this.extraEaten += Math.round(e.maxHp * c.carrierMeterPerHp);
-    this.events.push({ type: 'carrierKilled', x: e.x, y: e.y, seed: mutation.seed });
+    this.events.push({ type: 'carrierKilled', x: e.x, y: e.y, seed: mutation.seed, kind: mutation.kind });
   }
 
   /** A toxic cell infects the first healthy duplicate it touches and is used up; the main cell simply pops it. */

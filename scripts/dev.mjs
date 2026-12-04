@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const require = createRequire(import.meta.url);
+const { writeBuildInfo } = await import('./build-info.mjs');
+writeBuildInfo();
 
 let tscBin;
 try {

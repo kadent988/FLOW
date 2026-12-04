@@ -10,6 +10,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeBuildInfo } from './build-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'build', 'origin');
@@ -17,6 +18,7 @@ const exe = path.join(root, 'build', 'FLOW-ORIGIN.exe');
 
 console.log('[origin] compiling…');
 execFileSync(process.execPath, [path.join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', 'tsconfig.json'], { cwd: root, stdio: 'inherit' });
+writeBuildInfo();
 
 // Follow static imports from the edition's entry point. Dynamic import() is not followed on purpose:
 // ORIGIN loads HUNT's fish painter that way only for its ending, which the endless edition never reaches.
@@ -36,6 +38,8 @@ while (queue.length) {
 }
 // PixiJS: one ready-made file, found through the page's import map.
 files.add('node_modules/pixi.js/dist/pixi.min.mjs');
+// Which build this is, for the run log (fetched, not imported).
+files.add('dist/build-info.json');
 const banned = [...files].filter((f) => /stages\/(hunt|breathe|painter|sandbox)\//.test(f));
 if (banned.length) throw new Error('The ORIGIN edition would include other stages: ' + banned.join(', '));
 

@@ -12,6 +12,7 @@ import { FrameClock } from '../core/rendering/FrameClock.js';
 import { DEFAULT_HANDLING } from '../core/handling/HandlingModel.js';
 import { OriginStage } from '../stages/origin/OriginStage.js';
 import { OriginView } from '../stages/origin/OriginView.js';
+import { RunWatch } from '../stages/origin/RunStore.js';
 import { Menu } from '../ui/Menu.js';
 
 const MAX_FRAME_SECONDS = 0.1;
@@ -30,6 +31,13 @@ function start(): void {
   const stage = new OriginStage(input, audio, renderer.width, renderer.height, { ...DEFAULT_HANDLING });
   stage.makeEndless();
   renderer.onResize((w, h) => stage.resize(w, h));
+  // The quiet run log (log entry 98): the launcher writes each run to a runs folder next to the program.
+  const runs = new RunWatch({
+    edition: 'origin',
+    files: window.location.hostname === '127.0.0.1',
+    size: () => ({ width: canvas.width, height: canvas.height, pixelRatio: renderer.pixelRatio }),
+  });
+  runs.begin(stage);
 
   window.addEventListener('pointerdown', () => audio.unlock().catch((err) => reportError(err, 'Audio')), { once: true });
   // M switches the background music on or off.
@@ -49,7 +57,9 @@ function start(): void {
         close();
       } },
       { label: 'Restart', pick: () => {
+        void runs.stop('restart');
         stage.restart();
+        runs.begin(stage);
         close();
       } },
     ],
@@ -81,6 +91,7 @@ function start(): void {
   const frame = (now: number): void => {
     if (!running) return;
     const dt = clock.step((now - last) / 1000);
+    if (!menu.open) runs.frame((now - last) / 1000);
     last = now;
     try {
       if (!menu.open) stage.update(dt);

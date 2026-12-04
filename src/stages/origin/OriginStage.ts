@@ -323,6 +323,8 @@ export class OriginStage implements PlayableStage {
 
   /** Things attached to this stage (the mutation lab) that go away with it. */
   readonly attached: { dispose(): void }[] = [];
+  /** Hears every sim step and its events (the quiet run log, log entry 98). Changes nothing in play. */
+  stepListener: ((dt: number, events: readonly SimEvent[]) => void) | null = null;
 
   dispose(): void {
     for (const a of this.attached) a.dispose();
@@ -415,6 +417,7 @@ export class OriginStage implements PlayableStage {
     const s = this.handling.state;
     this.sim.step(dt, { x: s.x, y: s.y, vx: s.vx, vy: s.vy, speedNorm: s.speedNorm, heading: s.heading });
     const events = this.sim.drainEvents();
+    this.stepListener?.(dt, events);
     for (const event of events) this.onEvent(event, scale);
     this.updateStreaks(dt);
     if (this.opening) this.updateOpening(dt, events, scale);

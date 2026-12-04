@@ -4,15 +4,41 @@
 const { app, BrowserWindow, protocol, net, Menu } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const fs = require('node:fs');
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
 // The game's files: the app folder when packaged, the repository when run with `npm run desktop`.
 const root = app.isPackaged ? path.join(__dirname, 'game') : path.join(__dirname, '..');
 
+// The quiet run log (log entry 98): the page PUTs each ORIGIN run to /runs/<id>.json. Saved in a "runs"
+// folder next to FLOW.exe (or the repository's runs folder with `npm run desktop`); if that folder cannot
+// be written (for example under Program Files), in the user data folder instead.
+const RUN_NAME = /^run-[0-9A-Za-z_-]{1,80}.json$/;
+const runDirs = [
+  app.isPackaged ? path.join(path.dirname(process.execPath), 'runs') : path.join(__dirname, '..', 'runs'),
+  path.join(app.getPath('userData'), 'runs'),
+];
+async function saveRun(name, req) {
+  if (!RUN_NAME.test(name)) return new Response('Bad name', { status: 400 });
+  const body = await req.text();
+  if (body.length > 4_000_000) return new Response('Too big', { status: 413 });
+  for (const dir of runDirs) {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, name), body);
+      return new Response(null, { status: 204 });
+    } catch {
+      // Try the next folder.
+    }
+  }
+  return new Response('Could not save', { status: 500 });
+}
+
 app.whenReady().then(() => {
   protocol.handle('app', (req) => {
     const url = new URL(req.url);
+    if (req.method === 'PUT' && url.pathname.startsWith('/runs/')) return saveRun(url.pathname.slice(6), req);
     let rel = decodeURIComponent(url.pathname);
     if (rel === '/' || rel === '') rel = '/index.html';
     const file = path.normalize(path.join(root, rel));
@@ -37,6 +63,16 @@ app.whenReady().then(() => {
       win.setFullScreen(!win.isFullScreen());
       e.preventDefault();
     }
+  });
+  // Closing: let the page save the run it is logging first (at most 1.5 s), then close.
+  let closing = false;
+  win.on('close', (e) => {
+    if (closing) return;
+    closing = true;
+    e.preventDefault();
+    const give = new Promise((r) => setTimeout(r, 1500));
+    const saved = win.webContents.executeJavaScript('window.flowBeforeClose ? window.flowBeforeClose() : null', true).catch(() => null);
+    Promise.race([saved, give]).finally(() => win.destroy());
   });
   win.loadURL('app://flow/index.html');
 });
