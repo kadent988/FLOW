@@ -132,27 +132,30 @@ export class AirField {
     return p;
   }
 
-  /** Draw faint motes; disturbed ones stretch into streaks along their motion. */
-  draw(ctx: CanvasRenderingContext2D, scale: number): void {
-    ctx.lineCap = 'round';
+  /** Draw faint motes; disturbed ones stretch into streaks along their motion (`streak` draws one, given its head and its length). */
+  draw(ctx: CanvasRenderingContext2D, scale: number, streak?: (x: number, y: number, dx: number, dy: number, width: number, alpha: number) => void): void {
     for (const p of this.particles) {
       const speed = Math.hypot(p.vx, p.vy);
-      const a = 0.12 + 0.5 * p.energy;
-      ctx.strokeStyle = `rgba(190, 235, 235, ${a})`;
-      ctx.fillStyle = ctx.strokeStyle;
       if (speed > 25 * scale) {
+        if (streak) {
+          streak(p.x, p.y, p.vx * 0.16, p.vy * 0.16, p.size * (2 + p.energy), 0.2 + 0.45 * p.energy);
+          continue;
+        }
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = `rgba(190, 235, 235, ${0.12 + 0.5 * p.energy})`;
         ctx.lineWidth = p.size * (0.8 + 0.6 * p.energy);
         ctx.beginPath();
         ctx.moveTo(p.x, p.y);
         ctx.lineTo(p.x - p.vx * 0.07, p.y - p.vy * 0.07);
         ctx.stroke();
+        ctx.lineCap = 'butt';
       } else {
+        ctx.fillStyle = `rgba(190, 235, 235, ${0.12 + 0.4 * p.energy})`;
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.size * 0.8, 0, Math.PI * 2);
         ctx.fill();
       }
     }
-    ctx.lineCap = 'butt';
   }
 }
 

@@ -11,7 +11,6 @@ import { cellOutline, drift, liquidBlob, rimAt, type CellDesign, type PourDesign
 import type { Pt } from '../../core/painting/FishDesign.js';
 import { GRAIN, blob, grainTile, grit, makeTexture, smoothPath, type Texture } from '../../core/painting/Painter.js';
 import { ribbon } from '../../core/painting/PaintTrail.js';
-import { dab, stroke } from '../../core/painting/Brush.js';
 import { PAINT, desaturate, mix, rgba, type PaintName, type Rgb } from '../../core/painting/Palette.js';
 import { Rng, mixSeed, noise1 } from '../../core/painting/Random.js';
 
@@ -304,18 +303,30 @@ const CALM = 0.3;
 /** With the microscope optics on, the background is pushed further down so the cells and food stand out (owner 2026-12-04: more pop). */
 const CALM_OPTICS = 0.48; // owner 2026-12-04: liked the darker look; a little more now the scope's dark edge is gone
 
+/** One layer of the background: a repeating tile, where its corner is and how big it is on screen (device pixels). */
+export interface BackdropLayer {
+  canvas: HTMLCanvasElement;
+  x: number;
+  y: number;
+  size: number;
+}
+
+/** The veil laid over the background, so it stays behind the game. */
+export function backdropVeil(d: PourDesign): { colour: Rgb; amount: number } {
+  // Darker rather than greyer: a grey-blue wash made the whole picture look hazy (owner 2026-12-04).
+  return { colour: mix(d.base, [0, 0, 0], 0.5), amount: optics ? CALM_OPTICS : CALM };
+}
+
 /**
- * The background in screen space: three tiles of pours, far to near, each with its own parallax.
- * `shrink` (1 = normal) makes the layers recede toward the screen centre, nearer ones faster: used by
- * the ending's pull-out, so the whole world falls away behind the fish.
+ * The background's three tiles of pours, far to near, each with its own parallax, painting them when needed.
+ * `px` = device pixels per CSS pixel. `shrink` (1 = normal) makes the layers recede toward the screen
+ * centre, nearer ones faster: used by the ending's pull-out, so the whole world falls away behind the fish.
  */
-export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number, h: number, camX: number, camY: number, scale: number, d: PourDesign, shrink = 1, time = 0): void {
-  // Device pixels per CSS pixel right now (screen density times the automatic resolution).
-  const px = Math.abs(ctx.getTransform().a) || 1;
+export function backdropLayers(w: number, h: number, px: number, camX: number, camY: number, scale: number, d: PourDesign, shrink = 1, time = 0): BackdropLayer[] {
   // Tiles are painted once, for full resolution, and scaled when the automatic resolution steps down:
   // painting a new size took 40-70 ms each time, which showed as lag spikes while it settled.
   const full = typeof window === 'undefined' ? px : Math.max(px, Math.min(2, window.devicePixelRatio || 1));
-  for (const [layer, parallax, size] of LAYERS) {
+  return LAYERS.map(([layer, parallax, size]) => {
     const units = (TILES[layer] ?? 1200) * size;
     // Painted at exactly the size it is shown, so the pattern is copied, not stretched.
     const side = Math.max(64, Math.min(MAX_TILE_PX, Math.round(units * scale * full)));
@@ -330,7 +341,7 @@ export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number
       const bake = (): Tile => {
         const tex = pourTile(layer, side / (TILES[layer] ?? 1200), d);
         if (optics) blurTile(tex.canvas, LAYER_BLUR[layer] ?? 0);
-        const made = { tex, pattern: ctx.createPattern(tex.canvas, 'repeat') };
+        const made: Tile = { tex, pattern: null };
         kept.set(key, made);
         if (kept.size > KEEP_SIZES) kept.delete(kept.keys().next().value as string);
         return made;
@@ -349,28 +360,33 @@ export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number
         }
       } else t = bake();
     }
-    if (!t.pattern) continue;
-    // Drawn in raw device pixels with whole-pixel shifts, so it is a straight copy at any resolution
-    // (stretched only above the largest tile, or while a new size is being painted).
-    const want = units * scale * px;
-    const k = Math.abs(want - t.tex.canvas.width) < 0.5 ? 1 : want / t.tex.canvas.width;
     // Below 1 the layers recede (the ending); above 1 they are drawn bigger (mass growth, while the zoom lags). Nearer layers change more.
     const f = shrink === 1 ? 1 : Math.pow(Math.max(1e-3, shrink), 0.35 + 0.2 * layer);
     const [dx, dy] = DRIFT[layer] ?? [0, 0];
-    const tx = Math.round((-camX * parallax + time * dx * scale) * px);
-    const ty = Math.round((-camY * parallax + time * dy * scale) * px);
-    t.pattern.setTransform(new DOMMatrix([k * f, 0, 0, k * f, f * tx + (w * px * (1 - f)) / 2, f * ty + (h * px * (1 - f)) / 2]));
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = t.pattern;
-    ctx.fillRect(0, 0, Math.ceil(w * px), Math.ceil(h * px));
-    ctx.restore();
-  }
-  // A veil of the base colour: quieter, less vivid, so the cells and food stand out.
+    const tx = (-camX * parallax + time * dx * scale) * px;
+    const ty = (-camY * parallax + time * dy * scale) * px;
+    return { canvas: t.tex.canvas, x: f * tx + (w * px * (1 - f)) / 2, y: f * ty + (h * px * (1 - f)) / 2, size: units * scale * px * f };
+  });
+}
+
+/** The background on a 2D canvas (the painted look, the cell designer, no WebGL). */
+export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number, h: number, camX: number, camY: number, scale: number, d: PourDesign, shrink = 1, time = 0): void {
+  // Device pixels per CSS pixel right now (screen density times the automatic resolution).
+  const px = Math.abs(ctx.getTransform().a) || 1;
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  // Darker rather than greyer: a grey-blue wash made the whole picture look hazy (owner 2026-12-04).
-  ctx.fillStyle = rgba(mix(d.base, [0, 0, 0], 0.5), optics ? CALM_OPTICS : CALM);
+  for (const [i, l] of backdropLayers(w, h, px, camX, camY, scale, d, shrink, time).entries()) {
+    const tile = [...(tiles[i]?.values() ?? [])].find((t) => t.tex.canvas === l.canvas);
+    const pattern = tile ? (tile.pattern ??= ctx.createPattern(l.canvas, 'repeat')) : null;
+    if (!pattern) continue;
+    // Whole-pixel shifts, so it is a straight copy (stretched only above the largest tile, or while a new size is being painted).
+    const k = Math.abs(l.size - l.canvas.width) < 0.5 ? 1 : l.size / l.canvas.width;
+    pattern.setTransform(new DOMMatrix([k, 0, 0, k, Math.round(l.x), Math.round(l.y)]));
+    ctx.fillStyle = pattern;
+    ctx.fillRect(0, 0, Math.ceil(w * px), Math.ceil(h * px));
+  }
+  const veil = backdropVeil(d);
+  ctx.fillStyle = rgba(veil.colour, veil.amount);
   ctx.fillRect(0, 0, Math.ceil(w * px), Math.ceil(h * px));
   ctx.restore();
 }
@@ -542,13 +558,24 @@ function insides(ctx: CanvasRenderingContext2D, d: CellDesign, cell: CellLike, r
 
 // --- Wakes -----------------------------------------------------------------------------------------
 
-/** Behind a moving cell: a short tapering ribbon of poured paint that thins away (it does not fade). */
+/** Behind a moving cell: a short tapering ribbon of its own paint, thinning into the water. */
 export function paintedWake(ctx: CanvasRenderingContext2D, pts: readonly { x: number; y: number }[], radius: number, isMain: boolean, id: number, d: CellDesign, base: Rgb): void {
   if (pts.length < 3) return;
   const n = pts.length - 1;
-  const half = (i: number): number => radius * (isMain ? 0.42 : 0.3) * Math.pow(i / n, 1.6) * (1 + 0.35 * noise1(id * 13, i * 0.6));
-  // Brush-stamped (build step 4): bristle dabs along the path.
-  stroke(ctx, pts, (i) => half(i) * 2, mix(d.body, base, isMain ? 0.3 : 0.5), id, 0.9);
+  const a = pts[0]!;
+  const b = pts[n]!;
+  if (Math.hypot(b.x - a.x, b.y - a.y) < radius * 0.4) return;
+  const c = mix(d.body, base, 0.25);
+  const g = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+  g.addColorStop(0, rgba(c, 0));
+  g.addColorStop(1, rgba(c, isMain ? 0.34 : 0.26));
+  ctx.fillStyle = g;
+  // Two soft ribbons, one inside the other (visual polish: stamped bristles broke into dots at this size).
+  for (const wide of [0.78, 0.36]) {
+    ctx.beginPath();
+    smoothPath(ctx, ribbon(pts as Pt[], (i) => radius * wide * Math.pow(i / n, 1.3) * (1 + 0.2 * noise1(id * 13, i * 0.5))));
+    ctx.fill();
+  }
 }
 
 // --- Enemies ---------------------------------------------------------------------------------------
@@ -614,9 +641,11 @@ export function paintedEnemy(ctx: CanvasRenderingContext2D, e: EnemyLike, time: 
 export function paintedNutrient(ctx: CanvasRenderingContext2D, n: { x: number; y: number; phase: number }, r: number, time: number, id: number, d: CellDesign): void {
   const s = r * 1.5 * (1 + 0.12 * Math.sin(n.phase * 3));
   const t = time + id * 3.7;
-  fill(ctx, liquidBlob(n.x, n.y, s * 1.3, s * 1.25, id, t, 0.2, 7), P('navy'), 0.6);
+  fill(ctx, liquidBlob(n.x + s * 0.08, n.y + s * 0.12, s * 1.16, s * 1.12, id, t, 0.2, 7), P('navy'), 0.45);
   fill(ctx, cellOutline(d, d.lobes, { x: n.x, y: n.y, r: s, heading: 0, stretch: 0, t, points: 10 }), d.skin);
-  fill(ctx, liquidBlob(n.x + s * LIGHT_X * 0.45, n.y + s * LIGHT_Y * 0.45, s * 0.42, s * 0.3, id + 2, t, 0.35, 6, -0.7), d.body, 0.9);
+  // Matte light from the top left: a paler body set toward it, so the far side reads as shade, and one soft dab.
+  fill(ctx, liquidBlob(n.x + s * LIGHT_X * 0.3, n.y + s * LIGHT_Y * 0.3, s * 0.68, s * 0.64, id + 1, t, 0.25, 8), mix(d.skin, d.body, 0.5), 0.85);
+  fill(ctx, liquidBlob(n.x + s * LIGHT_X * 0.65, n.y + s * LIGHT_Y * 0.65, s * 0.36, s * 0.24, id + 2, t, 0.35, 6, -0.7), mix(d.body, [255, 255, 255], 0.35), 0.9);
 }
 
 // --- Effects ---------------------------------------------------------------------------------------
@@ -628,7 +657,7 @@ export function paintedNutrient(ctx: CanvasRenderingContext2D, n: { x: number; y
 export function paintedRing(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, width: number, t: number, c: Rgb, seed: number): void {
   if (t >= 1 || radius <= 0) return;
   const m = ctx.getTransform();
-  const n = Math.max(12, Math.min(56, Math.round(radius * Math.hypot(m.a, m.b) * 0.35)));
+  const n = Math.max(24, Math.min(96, Math.round(radius * Math.hypot(m.a, m.b) * 0.6)));
   const line: Pt[] = [];
   for (let i = 0; i <= n; i++) {
     const a = (i / n) * Math.PI * 2;
@@ -636,8 +665,13 @@ export function paintedRing(ctx: CanvasRenderingContext2D, x: number, y: number,
     line.push({ x: x + Math.cos(a) * rr, y: y + Math.sin(a) * rr });
   }
   const thin = Math.pow(1 - t, 1.3);
-  // Where the noise is low the stroke runs out: the ring breaks into arcs as it thins. Brush-stamped.
-  stroke(ctx, line, (i) => 2 * Math.max(0, width * thin * (0.55 + 0.9 * noise1(seed + 5, (i % n) * 0.45)) - width * 0.35 * t), c, seed);
+  // Where the noise is low the stroke runs out: the ring breaks into arcs as it thins. One smooth shape
+  // (visual polish: stamped bristles looked scratchy when the stroke got thin); the finish gives it its glow.
+  const half = (i: number): number => Math.max(0, width * thin * (0.6 + 0.8 * noise1(seed + 5, (i % n) * 0.45)) - width * 0.3 * t);
+  ctx.fillStyle = rgba(c, 0.95 - 0.35 * t);
+  ctx.beginPath();
+  for (const p of ribbon(line, (k) => half(k) * 0.8)) ctx.lineTo(p.x, p.y);
+  ctx.fill();
 }
 
 /** A flying drop of paint, drawn out along its motion like a splash. */
@@ -645,8 +679,17 @@ export function paintedDrop(ctx: CanvasRenderingContext2D, x: number, y: number,
   if (size <= 0) return;
   const speed = Math.hypot(vx, vy);
   const pull = Math.min(2.2, speed / (size * 18 + 1e-6));
-  // A dab of the brush, drawn out along its flight; its tip wobbles a little as it flies.
-  dab(ctx, x - vx * 0.012, y - vy * 0.012, Math.atan2(vy, vx) + 0.08 * Math.sin(time * 9 + seed), size * 2 * (1 + pull), size * 2, c, seed);
+  // A teardrop: round in front, drawn out to a tail along its flight, which wobbles a little.
+  const a = Math.atan2(vy, vx) + 0.08 * Math.sin(time * 9 + seed);
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  const tail = size * (1 + 1.5 * pull);
+  ctx.fillStyle = rgba(c, 1);
+  ctx.beginPath();
+  ctx.arc(x, y, size, a - Math.PI / 2, a + Math.PI / 2);
+  ctx.quadraticCurveTo(x - sin * size * 0.8 - cos * tail * 0.4, y + cos * size * 0.8 - sin * tail * 0.4, x - cos * tail, y - sin * tail);
+  ctx.quadraticCurveTo(x + sin * size * 0.8 - cos * tail * 0.4, y - cos * size * 0.8 - sin * tail * 0.4, x + sin * size, y - cos * size);
+  ctx.fill();
 }
 
 /** An electron of the reorganize meter: a small dab of paint on a dark rim. */
@@ -655,20 +698,26 @@ const electronSprites = new Map<string, HTMLCanvasElement>();
 const ELECTRON_PX = 12;
 const ELECTRON_SHAPES = 4;
 
-export function paintedElectron(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, c: Rgb, alpha: number, seed: number): void {
+export function paintedElectron(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, c0: Rgb, alpha: number, seed: number): void {
   if (alpha <= 0.01 || size <= 0) return;
   const q = (v: number): number => Math.max(0, Math.min(255, Math.round(v / 12) * 12));
   const shape = ((seed % ELECTRON_SHAPES) + ELECTRON_SHAPES) % ELECTRON_SHAPES;
-  const key = `${q(c[0])},${q(c[1])},${q(c[2])}:${shape}`;
+  const key = `${q(c0[0])},${q(c0[1])},${q(c0[2])}:${shape}`;
   let sprite = electronSprites.get(key);
   if (!sprite) {
-    // Painted at ELECTRON_PX per size unit, with room for the dark halo.
-    const half = Math.ceil(ELECTRON_PX * 1.7);
+    // A bright round bead in a soft halo of its own light (visual polish: hard specks read as noise).
+    const half = Math.ceil(ELECTRON_PX * 3.2);
     sprite = document.createElement('canvas');
     sprite.width = sprite.height = half * 2;
     const g = sprite.getContext('2d')!;
-    fill(g, blob(half, half, ELECTRON_PX * 1.45, ELECTRON_PX * 1.35, shape, 0.25, 7), P('navy'), 0.6);
-    fill(g, blob(half, half, ELECTRON_PX, ELECTRON_PX * 0.9, shape + 1, 0.3, 7), [q(c[0]), q(c[1]), q(c[2])]);
+    const c: Rgb = [q(c0[0]), q(c0[1]), q(c0[2])];
+    const halo = g.createRadialGradient(half, half, ELECTRON_PX * 0.6, half, half, half);
+    halo.addColorStop(0, rgba(c, 0.4));
+    halo.addColorStop(0.4, rgba(c, 0.12));
+    halo.addColorStop(1, rgba(c, 0));
+    g.fillStyle = halo;
+    g.fillRect(0, 0, half * 2, half * 2);
+    fill(g, blob(half, half, ELECTRON_PX, ELECTRON_PX * 0.92, shape + 1, 0.12, 8), mix(c, [255, 255, 255], 0.35));
     electronSprites.set(key, sprite);
     if (electronSprites.size > 200) electronSprites.delete(electronSprites.keys().next().value as string);
   }
@@ -680,27 +729,59 @@ export function paintedElectron(ctx: CanvasRenderingContext2D, x: number, y: num
   ctx.globalAlpha = was;
 }
 
-/** The thread to a foraging cell: dabs of paint along the line, thinning and spacing out as it gets hungry. */
+/** The thread to a foraging cell: round beads along a gently waving line, thinning and spacing out as it gets hungry. */
 export function paintedTether(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, strength: number, size: number, c: Rgb, seed: number, time: number): void {
   const len = Math.hypot(x1 - x0, y1 - y0);
-  const gap = size * (5 + 6 * (1 - strength));
-  const n = Math.min(80, Math.floor(len / gap));
-  const nx = -(y1 - y0) / (len || 1);
-  const ny = (x1 - x0) / (len || 1);
-  // Brush-stamped dabs along a gently waving line (build step 4).
-  const pts: Pt[] = [];
-  for (let i = 1; i < n; i++) {
-    const f = i / n;
-    const wave = Math.sin(f * 9 + time * 2 + seed) * size * 1.5;
-    pts.push({ x: x0 + (x1 - x0) * f + nx * wave, y: y0 + (y1 - y0) * f + ny * wave });
+  if (len < size) return;
+  const nx = -(y1 - y0) / len;
+  const ny = (x1 - x0) / len;
+  const steps = Math.max(4, Math.min(24, Math.round(len / (size * 10))));
+  ctx.save();
+  ctx.beginPath();
+  for (let i = 0; i <= steps; i++) {
+    const f = i / steps;
+    const wave = Math.sin(f * 9 + time * 2 + seed) * size * 1.5 * Math.sin(f * Math.PI);
+    ctx.lineTo(x0 + (x1 - x0) * f + nx * wave, y0 + (y1 - y0) * f + ny * wave);
   }
-  const alpha = 0.35 + 0.5 * strength;
-  for (const [i, p] of pts.entries()) {
-    const s = size * (0.5 + strength) * (0.7 + 0.3 * noise1(seed, i + 1));
-    const a = pts[Math.max(0, i - 1)]!;
-    const b = pts[Math.min(pts.length - 1, i + 1)]!;
-    dab(ctx, p.x, p.y, Math.atan2(b.y - a.y, b.x - a.x), s * 2.4, s * 1.6, c, seed + i, alpha);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.strokeStyle = rgba(c, 0.3 + 0.5 * strength);
+  ctx.lineWidth = size * (0.7 + 0.7 * strength);
+  ctx.setLineDash([0, size * (3.5 + 5 * (1 - strength))]);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** A soft streak, thin at the tail and bright at the head: currents and disturbed water. Baked once, stamped turned and stretched. */
+let streakSprite: HTMLCanvasElement | null = null;
+export function paintedStreak(ctx: CanvasRenderingContext2D, x: number, y: number, dx: number, dy: number, width: number, alpha: number): void {
+  if (!streakSprite) {
+    streakSprite = document.createElement('canvas');
+    streakSprite.width = 128;
+    streakSprite.height = 16;
+    const g = streakSprite.getContext('2d')!;
+    const image = g.createImageData(128, 16);
+    for (let j = 0; j < 16; j++) {
+      for (let i = 0; i < 128; i++) {
+        const u = (i + 0.5) / 128; // 0 tail .. 1 head
+        const v = Math.abs((j + 0.5) / 8 - 1);
+        const half = Math.max(0.02, 0.95 * Math.pow(u, 0.7) * Math.sqrt(Math.max(0, 1 - Math.pow(u, 14))));
+        const a = Math.pow(u, 1.5) * Math.max(0, 1 - (v / half) ** 2);
+        const k = (j * 128 + i) * 4;
+        image.data.set([186, 232, 245, Math.round(255 * a)], k);
+      }
+    }
+    g.putImageData(image, 0, 0);
   }
+  const len = Math.hypot(dx, dy);
+  if (len <= 0 || alpha <= 0.01) return;
+  const was = ctx.globalAlpha;
+  ctx.globalAlpha = was * alpha;
+  ctx.save();
+  // (x, y) is the head; (dx, dy) points from the tail to it.
+  ctx.transform(dx / len, dy / len, -dy / len, dx / len, x, y);
+  ctx.drawImage(streakSprite, -len, -width / 2, len, width);
+  ctx.restore();
+  ctx.globalAlpha = was;
 }
 
 /** One cell of the ending as a small blob of paint; `eye` is the fish's tiny black dot eye (as in HUNT). */

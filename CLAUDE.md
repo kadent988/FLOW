@@ -2,7 +2,7 @@
 
 FLOW is a 2D, mouse-controlled, stage-based browser game about the progression of life, civilization, and creation. You are the project's designer-collaborator and implementer. Read this file first, then `Documents/GAME_DESIGN.md` (design source of truth), `Documents/ORIGIN_ROADMAP.md` (the versioned plan for ORIGIN's next milestones; bump its version and changelog when it changes), `Documents/DEVELOPMENT_ROADMAP.md` (plan), and `Documents/DEVELOPMENT_LOG.md` (what was built, tested, decided, and what is open). `Documents/CLAUDE.md` is the older project-instruction document; this file supersedes it and contains the same rules.
 
-Last updated: 2026-12-03. ORIGIN work now follows `Documents/ORIGIN_ROADMAP.md` milestone by milestone, one branch each; milestones 1–5 (ORIGIN 0.2 controls, 0.3 opening, 0.4 zones and currents, 0.5 mutations with DNA and hybrids, 0.6 reorganize payoff) are built on chained branches ending in `origin-0.6-payoff` (not yet merged into `main`); 0.7 (GPU visuals, mass growth, scope optics) is complete on `origin-0.7-gpu`, 0.8 (music driven by group size) is built on `origin-0.8-music`, and 0.9 (the boss as an event: three boss types) is built on `origin-0.9-boss` (made from it; log entry 90). State: Phase 0 and 1 done; Phase 2 ORIGIN done (owner playtested and approved 2026-12-02) and extended with mutations, antidotes and a boss (entries 35–50, merged into `main`); Phase 3 HUNT milestone 1 built and painted. Work is on `main`.
+Last updated: 2026-12-03. ORIGIN work now follows `Documents/ORIGIN_ROADMAP.md` milestone by milestone, one branch each; milestones 1–5 (ORIGIN 0.2 controls, 0.3 opening, 0.4 zones and currents, 0.5 mutations with DNA and hybrids, 0.6 reorganize payoff) are built on chained branches ending in `origin-0.6-payoff` (not yet merged into `main`); 0.7 (GPU visuals, mass growth, scope optics) is complete on `origin-0.7-gpu`, 0.8 (music driven by group size) is built on `origin-0.8-music`, and 0.9 (the boss as an event: three boss types) is built on `origin-0.9-boss` (made from it; log entry 90). `origin-visual-polish` (made from that; log entry 96) is a visual polish pass. State: Phase 0 and 1 done; Phase 2 ORIGIN done (owner playtested and approved 2026-12-02) and extended with mutations, antidotes and a boss (entries 35–50, merged into `main`); Phase 3 HUNT milestone 1 built and painted. Work is on `main`.
 
 ---
 
@@ -70,7 +70,7 @@ BREATHE + CIVILIZATION form one "Earth chapter" (BREATHE is the prologue; its ve
 | `npm run build:desktop` | The full game as a Windows desktop program: `build/FLOW-win32-x64/FLOW.exe` (ship the whole folder; Electron, log entry 82) |
 | `npm run build:origin` | Shareable ORIGIN-only, endless test build: `build/FLOW-ORIGIN.exe` (Node 25.5+ `--build-sea`, no dependencies; see log entry 33) |
 
-The page opens a quick menu (ORIGIN or Mutation lab; Escape brings it back). `?stage=hunt` opens HUNT directly; `?stage=sandbox` opens the handling test bed; `?stage=painter` opens the fish designer and `?stage=cells` the cell designer (procedural painter test modes); `?stage=lab` opens the mutation lab (ORIGIN with a panel to give duplicates any mutation and spawn hunters, prey, food, traps, toxic cells, carriers, a current, each boss type). ORIGIN's ending moves into HUNT on a click. Dev keys: `1` ORIGIN, `2` ORIGIN's ending, `3` HUNT, `4` HUNT's ending (stages cross-fade). `H` toggles the tuning panel (hidden by default in ORIGIN). `M` music on/off (remembered), `K` pointer marker, `P` liquid (GPU) / painted / old cells (ORIGIN). ORIGIN (also in the exe): `Y` cycles mutation icons → icons + panel, hold `Tab` to label icons, `B` spawns the boss (random type; again = next type), `L` liquid settings panel (saved in the browser), `O` microscope optics (depth of field, darker veil, contact shadows) on/off.
+The page opens a quick menu (ORIGIN or Mutation lab; Escape brings it back). `?stage=hunt` opens HUNT directly; `?stage=sandbox` opens the handling test bed; `?stage=painter` opens the fish designer and `?stage=cells` the cell designer (procedural painter test modes); `?stage=lab` opens the mutation lab (ORIGIN with a panel to give duplicates any mutation and spawn hunters, prey, food, traps, toxic cells, carriers, a current, each boss type). ORIGIN's ending moves into HUNT on a click. Dev keys: `1` ORIGIN, `2` ORIGIN's ending, `3` HUNT, `4` HUNT's ending (stages cross-fade). `H` toggles the tuning panel (hidden by default in ORIGIN). `M` music on/off (remembered), `K` pointer marker, `P` liquid (GPU) / painted / old cells (ORIGIN). ORIGIN (also in the exe): `Y` cycles mutation icons → icons + panel, hold `Tab` to label icons, `B` spawns the boss (random type; again = next type), `L` liquid settings panel (saved in the browser), `O` microscope optics (depth of field, darker veil, contact shadows, glow and contrast) on/off. `F` shows the frame rate (hidden at first).
 
 ## 4. File structure (actual)
 
@@ -107,6 +107,11 @@ src/stages/origin/CellSeeds.ts  ORIGIN's locked cell seeds (DEFAULT_CELL_SEEDS),
 src/stages/origin/World.ts      ORIGIN zones (light/dark/toxic, soft Voronoi map) and currents (pure, seeded)
 src/stages/origin/OriginView.ts  PixiJS view: 2D canvas under, liquid cells (GPU), 2D canvas over, drawn into a texture then shown
 src/stages/origin/liquid/       LiquidConfig, LiquidMotion (bridges, melt), LiquidPack (data table for shaders), LiquidShaders, LiquidLayer
+src/stages/origin/LookConfig.ts  numbers of the finished look (zone colours, light, glow, contrast)
+src/stages/origin/Backdrop.ts    the background on the GPU: PaintedOrigin's tiles, sub-pixel, lit, zone colours
+src/stages/origin/Finish.ts      last pass: tight glow, contrast, darker edges, dither (O switches it off)
+src/core/rendering/FrameClock.ts even time steps for the game loop (pure)
+src/ui/Menu.ts                  title screen / pause menu (Escape pauses)
 src/stages/origin/liquid/GeneBubbles.ts  DNA bubbles with physics in the main cell's liquid layer (pure)
 src/stages/origin/liquid/LiquidPanel.ts  L: live liquid settings sliders, saved in the browser
 src/stages/origin/Payoff.ts     ORIGIN 0.6: fusion payoff scaled by duplicates fused (fuseFx), kill motes that home into your cells (stepMote)
@@ -132,6 +137,7 @@ tests/mass.test.mjs             ORIGIN 0.7 mass growth: world rescale, clumps, f
 tests/hybrids.test.mjs          ORIGIN 0.5 DNA (6 slots, toxic births) and the six hybrids
 tests/controls.test.mjs         ORIGIN controls: hold to reorganize, gather, hunters ignore small groups, idle foraging
 tests/fish.test.mjs             ORIGIN ending (cell-to-fish) timing and shape
+tests/clock.test.mjs            even frame steps without drift
 tests/hunt.test.mjs             HUNT rules
 tests/hunt-motion.test.mjs      HUNT side view: water band, leaps, idle, fish body, ending timing, seabed, crabs, waves
 tests/ripples.test.mjs          HUNT surface ripples and swaying plants

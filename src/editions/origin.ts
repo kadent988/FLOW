@@ -8,6 +8,7 @@ import { AudioManager } from '../core/audio/AudioManager.js';
 import { installErrorHandling, reportError } from '../core/errors/ErrorHandler.js';
 import { MouseInput } from '../core/input/MouseInput.js';
 import { Renderer } from '../core/rendering/Renderer.js';
+import { FrameClock } from '../core/rendering/FrameClock.js';
 import { ResolutionGovernor } from '../core/rendering/ResolutionGovernor.js';
 import { DEFAULT_HANDLING } from '../core/handling/HandlingModel.js';
 import { OriginStage } from '../stages/origin/OriginStage.js';
@@ -56,13 +57,14 @@ function start(): void {
   const governor = new ResolutionGovernor();
   window.addEventListener('resize', () => governor.reset());
   document.addEventListener('visibilitychange', () => governor.reset());
+  const clock = new FrameClock(MAX_FRAME_SECONDS);
   let last = performance.now();
   let frames = 0;
   let fpsStart = last;
   let running = true;
   const frame = (now: number): void => {
     if (!running) return;
-    const dt = Math.min(MAX_FRAME_SECONDS, (now - last) / 1000);
+    const dt = clock.step((now - last) / 1000);
     const scale = governor.frame((now - last) / 1000);
     if (scale !== null) renderer.setResolutionScale(scale);
     last = now;

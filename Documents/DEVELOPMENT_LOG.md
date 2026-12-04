@@ -2423,3 +2423,23 @@ The lag did not reproduce, so nothing was changed for it. Open: ask the owner wh
 **Not tested:** feel.
 
 **Still open:** whether a careful player can beat the Umbra in time without it ever lunging (only killing its wave minions shrinks it then).
+
+### 96. ORIGIN: visual polish (2026-12-04, branch `origin-visual-polish`)
+
+The owner asked for another visual upgrade: the game should feel polished, play smoothly and look good. The direction and every number are **proposals** (`LookConfig.ts`, `LiquidConfig.ts`). No rules and no handling changed.
+
+**Implemented**
+- **Background on the GPU** (`Backdrop.ts`): the same poured-paint tiles as before, but moved by fractions of a pixel (they moved in whole pixels, which judders), lit from the top left, darker toward the lower right, with soft shadows between the three layers. Zone colours are now proper light: clear lit blue, deep violet-blue, murky green. The old light zones got a pale wash, which was the greyish look. The zone map is pinned to the world, so borders no longer lag behind the camera.
+- **Finish** (`Finish.ts`): a tight glow round bright things only (the background is too dark to glow, so no haze), contrast, a little more colour, darker edges, dither against banding. `O` switches it off with the rest of the optics.
+- **Cells have volume**: matte light from the top left, shade on the far side, a soft lit edge. New `volume` and `rimLight` settings (L panel).
+- **Effects**: currents and disturbed water are soft tapered streaks; wakes are smooth ribbons; electrons are small glowing beads; rings and drops are smooth shapes instead of stamped bristles; threads are round beads; food has a lit side. Necks between cells are in the cells' own paint.
+- **Fixed (older bugs)**: dark cracks through hunters between their thorns; black dotted hairlines where a neck between cells was very thin or had snapped.
+- **Menu** (`src/ui/Menu.ts`): a proper title screen with cells swimming behind it. Escape now **pauses** the game (it ran on before) and offers Continue.
+- **Developer UI out of the way**: the "Tune handling" button only shows in the test modes (H still works), the frame rate is hidden until F (remembered), the points number is hidden at 0.
+- **Even time steps** (`FrameClock.ts`): small jitter in the browser's frame times is averaged out without game time drifting; real hitches pass through.
+
+**Tested:** `npm test`: 363 pass (3 new for the frame clock). Headless Chromium screenshots of the title, opening, light/dark/toxic zones, a current, giants, 125 duplicates, all three bosses, the ending, and the painted look; no page errors. Menu: pick, pause, Continue checked by script. Frame rate in the same headless scene with about 125 duplicates and 35 enemies: 72 fps before, 91–100 after (the headless screen runs at 100). Light scene: unchanged (median about 10 ms).
+
+**Not tested:** how it feels and looks in motion on the owner's screen, sound, the desktop window beyond building it.
+
+**Known:** the painted 2D look (P, or no WebGL) keeps its old background colours. HUNT is untouched, so the two stages now differ more in finish.

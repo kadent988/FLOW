@@ -1,11 +1,13 @@
 /**
  * Puts ORIGIN on screen with PixiJS (WebGL). A frame is, from back to front:
- *   the game's 2D canvas (background, food, threads)  ->  liquid cells (GPU)  ->  a second, see-through
- *   2D canvas (rings, drops, electrons, text). (The post-processing presets were removed, owner 2026-12-03.)
+ *   the background (GPU, Backdrop)  ->  the game's 2D canvas (food, threads)  ->  liquid cells (GPU)  ->
+ *   a second, see-through 2D canvas (rings, drops, electrons, text)  ->  the finish (glow, contrast: Finish).
  * The game's own canvas stays in the page, invisible, so mouse input is unchanged. Without WebGL 2 the
  * game simply shows its 2D canvas with the painted cells.
  */
 import { CanvasSource, Container, RenderTexture, Sprite, Texture, WebGLRenderer } from 'pixi.js';
+import { BackdropLayerView } from './Backdrop.js';
+import { Finish } from './Finish.js';
 import type { LiquidSettings } from './liquid/LiquidConfig.js';
 import { LiquidLayer, type LiquidFrame } from './liquid/LiquidLayer.js';
 
@@ -42,7 +44,8 @@ export class OriginView {
    * way a texture has them (drawn straight to the screen, their shading came out flipped upside down).
    */
   private readonly picture: RenderTexture;
-  private readonly output = new Sprite();
+  private readonly backdrop = new BackdropLayerView();
+  private readonly finish: Finish;
   private active = false;
   /** Draws the last frame again (for `snapshot`). */
   private again: (() => void) | null = null;
@@ -77,11 +80,11 @@ export class OriginView {
     this.underLayer = new CanvasLayer(source);
     this.overLayer = new CanvasLayer(overCanvas);
     this.liquid = new LiquidLayer(width, height);
-    this.scene.addChild(this.underLayer.sprite, this.liquid.view, this.overLayer.sprite);
+    this.scene.addChild(this.backdrop.mesh, this.underLayer.sprite, this.liquid.view, this.overLayer.sprite);
     // dynamic: the sprite showing it must follow when the automatic resolution or the window resizes it,
     // or the picture is shown enlarged from its top left corner (log entry 52's fix).
     this.picture = RenderTexture.create({ width, height, resolution: 1, dynamic: true, scaleMode: 'linear', antialias: false });
-    this.output.texture = this.picture;
+    this.finish = new Finish(this.picture, width, height);
   }
 
   /** The see-through canvas for this frame, cleared, drawing in CSS pixels like the game's own. */
@@ -116,16 +119,20 @@ export class OriginView {
       this.renderer.resize(width, height, 1);
       this.picture.resize(width, height, 1);
       this.liquid.resize(width, height);
+      this.finish.resize(width, height);
     }
     this.underLayer.upload();
     this.overLayer.sprite.visible = this.liquid.view.visible = frame !== null;
+    this.backdrop.mesh.visible = frame !== null;
+    this.finish.prepare(frame !== null && frame.finish);
     if (frame) {
+      this.backdrop.prepare(frame.backdrop, frame.view, frame.pixelRatio);
       this.overLayer.upload();
       this.liquid.prepare(this.renderer, frame, settings);
     }
     this.again = () => {
       this.renderer.render({ container: this.scene, target: this.picture, clear: true });
-      this.renderer.render({ container: this.output, clear: true });
+      this.finish.render(this.renderer);
     };
     this.again();
   }

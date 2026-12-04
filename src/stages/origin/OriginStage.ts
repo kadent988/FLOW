@@ -57,10 +57,12 @@ import { carrierHealth, carrierRadius, carrierShell, paintedCarrier, paintedFixe
 import { blankCell, mixDesign, type CellDesign } from '../../core/painting/CellDesign.js';
 import { Opening } from './Opening.js';
 import { OPENING } from './OriginConfig.js';
+import type { BackdropFrame, ZoneGrid } from './Backdrop.js';
+import { LOOK } from './LookConfig.js';
 import { DEFAULT_LIQUID, type LiquidSettings } from './liquid/LiquidConfig.js';
 import type { LiquidFrame } from './liquid/LiquidLayer.js';
 import { GROUP, LiquidMotion, type LiquidBody } from './liquid/LiquidMotion.js';
-import { paintedCell, paintedDrop, paintedElectron, paintedEndingCell, paintedEnemy, paintedNutrient, paintedOriginBackground, paintedRing, paintedTether, paintedWake } from './PaintedOrigin.js';
+import { paintedCell, paintedDrop, paintedElectron, paintedEndingCell, paintedEnemy, paintedNutrient, paintedOriginBackground, backdropLayers, backdropVeil, paintedRing, paintedStreak, paintedTether, paintedWake } from './PaintedOrigin.js';
 import { drawBent, simpleSpine } from '../../core/painting/Painter.js';
 import { mix, rgba, type Rgb } from '../../core/painting/Palette.js';
 import { noise1 } from '../../core/painting/Random.js';
@@ -263,6 +265,7 @@ export class OriginStage implements PlayableStage {
   private chargeStep = 0;
   private vignetteCanvas: HTMLCanvasElement | null = null;
   /** Zone tints (milestone 3): a small picture of the zones on screen, stretched over it (one to darken, one to lighten). */
+  private zones: ZoneGrid | null = null;
   private zoneShade: HTMLCanvasElement | null = null;
   private zoneGlow: HTMLCanvasElement | null = null;
   private readonly geneBubbles = new GeneBubbles();
@@ -354,6 +357,18 @@ export class OriginStage implements PlayableStage {
   }
 
   /** Development shortcut: jump straight to ORIGIN's ending (the cells forming the fish), as if the goal had been reached. */
+  /** Behind the title: a small well-fed group in open water, nothing hunting it. */
+  showcase(): void {
+    this.opening?.skip();
+    const c = this.sim.config;
+    c.hunterStartLevel = c.mutationStartLevel = 99;
+    c.hungerRates = [0];
+    c.autoFuseDelay = c.goal = 1e9;
+    this.showing = true;
+    for (let i = 0; i < 12; i++) this.sim.spawnExtra(this.sim.main.x + Math.cos(i * 2.4) * (50 + i * 8), this.sim.main.y + Math.sin(i * 2.4) * (50 + i * 8));
+  }
+  private showing = false;
+
   skipToEnding(): void {
     if (this.sim.phase === 'complete') return;
     this.opening?.skip();
@@ -705,7 +720,9 @@ export class OriginStage implements PlayableStage {
 
   /** The liquid look: what goes under the cells, what goes over them, and the cells for the GPU to draw. */
   renderLiquid(under: CanvasRenderingContext2D, over: CanvasRenderingContext2D, width: number, height: number, pixelRatio: number): LiquidFrame {
-    this.drawUnder(under, width, height);
+    // The background is drawn by the GPU (Backdrop): this canvas holds only what lies on it.
+    under.clearRect(0, 0, width, height);
+    this.drawUnder(under, width, height, false);
     under.save();
     this.toWorld(under, width, height);
     for (const e of this.sim.enemies) if (e.kind === 'carrier' && this.visible(e.x, e.y, e.radius * 3)) carrierShell(under, e, this.time, this.carrierDesign(e));
@@ -735,6 +752,8 @@ export class OriginStage implements PlayableStage {
     } else this.geneBubbles.setSizes([]);
     const [sx, sy] = this.sway();
     return {
+      backdrop: this.backdropFrame(width, height, pixelRatio),
+      finish: opticsOn(),
       bodies,
       bridges,
       view: { camX: this.camX, camY: this.camY, zoom: this.view * pixelRatio, cx: (width / 2 + sx) * pixelRatio, cy: (height / 2 + sy) * pixelRatio, width: width * pixelRatio, height: height * pixelRatio },
@@ -876,14 +895,16 @@ export class OriginStage implements PlayableStage {
   }
 
   /** Background, specks, food, threads and traps: everything behind the cells. */
-  private drawUnder(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+  private drawUnder(ctx: CanvasRenderingContext2D, width: number, height: number, background = true): void {
     const scale = this.uiScale;
-    this.drawBackground(ctx, width, height);
-    if (!this.ending) this.drawZones(ctx, width, height);
+    if (background) {
+      this.drawBackground(ctx, width, height);
+      if (!this.ending) this.drawZones(ctx, width, height);
+    }
     ctx.save();
     this.toWorld(ctx, width, height);
     this.drawStreaks(ctx, scale);
-    this.air.draw(ctx, scale);
+    this.air.draw(ctx, scale, (x, y, dx, dy, width, alpha) => paintedStreak(ctx, x, y, dx, dy, width, alpha));
     if (opticsOn()) this.drawShadows(ctx);
     this.drawNutrients(ctx, scale);
     this.drawTethers(ctx);
@@ -1437,6 +1458,7 @@ export class OriginStage implements PlayableStage {
     const a = this.audio;
     switch (event.type) {
       case 'rescale': {
+        this.zoneTimer = 0;
         // Mass growth: the world shrank about the main cell. Shrink everything drawn in world space the
         // same way and zoom in to match, so nothing jumps; then the camera slowly pulls back out (owner:
         // the zoom lags behind growth, so you fill the screen for a while and feel bigger).
@@ -2399,38 +2421,82 @@ export class OriginStage implements PlayableStage {
   }
 
   private drawStreaks(ctx: CanvasRenderingContext2D, scale: number): void {
-    if (this.streaks.length === 0) return;
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = 'rgb(200, 230, 240)';
-    ctx.lineWidth = 2.2 * scale;
     for (const p of this.streaks) {
       const cur = this.sim.currentAt(p.x, p.y);
       const fade = Math.min(1, p.life / 0.5, (p.max - p.life) / 0.5);
-      ctx.globalAlpha = Math.max(0, 0.3 * fade * Math.min(1, cur.strength * 1.5));
-      ctx.beginPath();
-      ctx.moveTo(p.x, p.y);
-      ctx.lineTo(p.x - cur.vx * 0.5, p.y - cur.vy * 0.5);
-      ctx.stroke();
+      paintedStreak(ctx, p.x, p.y, cur.vx * 0.6, cur.vy * 0.6, 7 * scale, Math.max(0, 0.42 * fade * Math.min(1, cur.strength * 1.5)));
     }
-    ctx.restore();
+  }
+
+  /** Where the background has slid to (once per frame), and how much bigger or smaller than normal it is drawn. */
+  private moveBackground(): { x: number; y: number; shrink: number } {
+    const c = this.sim.config;
+    // Mass growth: the background slides past more slowly as you grow (you are bigger than it now), and
+    // while the zoom lags after a reorganize it is drawn bigger too, then recedes as the camera pulls out.
+    const k = c.massGrowth ? Math.max(PARALLAX_FLOOR, Math.pow(PARALLAX_PER_LEVEL, this.sim.level)) : 1;
+    if (Number.isFinite(this.lastCamX)) {
+      this.bgX += (this.camX - this.lastCamX) * k;
+      this.bgY += (this.camY - this.lastCamY) * k;
+    }
+    this.lastCamX = this.camX;
+    this.lastCamY = this.camY;
+    const grow = c.massGrowth ? Math.max(1, this.zoom / this.targetZoom) : 1;
+    return { x: this.bgX, y: this.bgY, shrink: this.ending ? this.zoom / this.endZoom : grow };
+  }
+
+  /** The background for the GPU: the painted tiles, the veil and the zones. */
+  private backdropFrame(w: number, h: number, pixelRatio: number): BackdropFrame {
+    const { x, y, shrink } = this.moveBackground();
+    const veil = backdropVeil(this.cells.pour);
+    return {
+      layers: backdropLayers(w, h, pixelRatio, x, y, this.uiScale, this.cells.pour, shrink, this.time),
+      veil: veil.colour,
+      veilAmount: veil.amount,
+      zones: this.ending ? null : this.zoneGrid(w, h),
+    };
+  }
+
+  /**
+   * The zones round the camera on a coarse grid pinned to the world, refreshed a few times a second: it
+   * covers more than the view, and the GPU slides it with the camera, so zone borders never lag or jump.
+   */
+  private zoneGrid(w: number, h: number): ZoneGrid | null {
+    if (!this.sim.config.zonesOn) return null;
+    const gw = 48;
+    const gh = Math.max(8, Math.round((gw * h) / Math.max(1, w)));
+    const z = (this.zones ??= { data: new Uint8Array(gw * gh * 4), width: gw, height: gh, x: 0, y: 0, w: 0, h: 0 });
+    if (z.height !== gh) {
+      z.data = new Uint8Array(gw * gh * 4);
+      z.height = gh;
+      z.w = 0;
+    }
+    const vw = w / this.view;
+    const vh = h / this.view;
+    const inside = this.camX - vw / 2 > z.x && this.camX + vw / 2 < z.x + z.w && this.camY - vh / 2 > z.y && this.camY + vh / 2 < z.y + z.h;
+    if (--this.zoneTimer > 0 && inside) return z;
+    this.zoneTimer = LOOK.zoneEvery;
+    z.w = vw * 1.4;
+    z.h = vh * 1.4;
+    z.x = this.camX - z.w / 2;
+    z.y = this.camY - z.h / 2;
+    for (let j = 0; j < gh; j++) {
+      for (let i = 0; i < gw; i++) {
+        const zone = this.sim.zoneAt(z.x + ((i + 0.5) / gw) * z.w, z.y + ((j + 0.5) / gh) * z.h);
+        const k = (j * gw + i) * 4;
+        z.data[k] = zone ? Math.round(zone.light * 255) : 0;
+        z.data[k + 1] = zone ? Math.round(zone.dark * 255) : 0;
+        z.data[k + 2] = zone ? Math.round(zone.toxic * 255) : 0;
+        z.data[k + 3] = 255;
+      }
+    }
+    return z;
   }
 
   /** Screen-space background: a gradient plus out-of-focus specks on two parallax layers, generated endlessly from a grid. */
   private drawBackground(ctx: CanvasRenderingContext2D, w: number, h: number): void {
     if (this.painted) {
-      const c = this.sim.config;
-      // Mass growth: the background slides past more slowly as you grow (you are bigger than it now), and
-      // while the zoom lags after a reorganize it is drawn bigger too, then recedes as the camera pulls out.
-      const k = c.massGrowth ? Math.max(PARALLAX_FLOOR, Math.pow(PARALLAX_PER_LEVEL, this.sim.level)) : 1;
-      if (Number.isFinite(this.lastCamX)) {
-        this.bgX += (this.camX - this.lastCamX) * k;
-        this.bgY += (this.camY - this.lastCamY) * k;
-      }
-      this.lastCamX = this.camX;
-      this.lastCamY = this.camY;
-      const grow = c.massGrowth ? Math.max(1, this.zoom / this.targetZoom) : 1;
-      paintedOriginBackground(ctx, w, h, this.bgX, this.bgY, this.uiScale, this.cells.pour, this.ending ? this.zoom / this.endZoom : grow, this.time);
+      const { x, y, shrink } = this.moveBackground();
+      paintedOriginBackground(ctx, w, h, x, y, this.uiScale, this.cells.pour, shrink, this.time);
       return;
     }
     const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.hypot(w, h) * 0.6);
@@ -2564,6 +2630,7 @@ export class OriginStage implements PlayableStage {
 
   /** TEMPORARY (development): the score at the bottom of the screen. The finished game should not show it. */
   private drawPoints(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+    if (this.sim.banked <= 0 || this.showing) return;
     ctx.save();
     ctx.font = `${Math.round(13 * this.uiScale)}px system-ui, sans-serif`;
     ctx.textAlign = 'center';

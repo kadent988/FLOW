@@ -4,7 +4,7 @@
  * Pure (no DOM), so it can be tested. Positions and lengths are in screen (device) pixels.
  */
 import { drift, rimProfile } from '../../../core/painting/CellDesign.js';
-import type { Rgb } from '../../../core/painting/Palette.js';
+import { mix, type Rgb } from '../../../core/painting/Palette.js';
 import { mixSeed, noise1 } from '../../../core/painting/Random.js';
 import type { LiquidSettings } from './LiquidConfig.js';
 import { GROUP, type Bridge, type LiquidBody } from './LiquidMotion.js';
@@ -14,6 +14,8 @@ export const ROW = 40;
 export const MAX_ROWS = 512; // 100 duplicates (owner 2026-12-04) plus enemies and bridges
 /** Rim samples, from texel RIM_AT on (4 per texel). */
 export const RIM = 48;
+/** Thinnest a neck between cells is drawn (half its width, device pixels). */
+const NECK_MIN_PX = 1.5;
 export const RIM_AT = 28;
 /** Marks inside a cell: spots, parts and granules, two texels each, from texel MARK_AT on. */
 export const MAX_MARKS = 7;
@@ -180,8 +182,9 @@ export class LiquidPack {
     const ay = py(a.y + (dy / len) * a.r * 0.7);
     const bx = px(b.x - (dx / len) * b.r * 0.7);
     const by = py(b.y - (dy / len) * b.r * 0.7);
-    const w = l.width * v.zoom;
-    if (w < 0.25) return;
+    if (l.width * v.zoom < 0.4) return;
+    // Never thinner than a line the screen can show whole, or only its dark edge is left: a black dotted hair.
+    const w = Math.max(l.width * v.zoom, NECK_MIN_PX);
     const k = Math.max(0.6, w * 0.3);
     const extent = Math.hypot(bx - ax, by - ay) / 2 + w + k * 4.5 + 2;
     const mx = (ax + bx) / 2;
@@ -189,9 +192,10 @@ export class LiquidPack {
     if (mx + extent < 0 || my + extent < 0 || mx - extent > v.width || my - extent > v.height) return;
     this.set(0, mx, my, w, 1);
     this.set(1, ax, ay, bx, by);
-    this.set(2, k, extent, (a.grey + b.grey) / 2, 1 - (1 - s.waist) * l.pull);
-    this.colour(3, a.design.skin, l.hold);
-    this.colour(4, b.design.skin, 0);
+    this.set(2, k, extent, (a.grey + b.grey) / 2, Math.max(1 - (1 - s.waist) * l.pull, NECK_MIN_PX / w));
+    // Mostly the cells' own paint: pale skin-coloured necks flashed white between small cells.
+    this.colour(3, mix(a.design.skin, a.design.body, 0.7), l.hold);
+    this.colour(4, mix(b.design.skin, b.design.body, 0.7), 0);
     this.set(10, 0, 0, 0, 0);
     this.rows++;
   }

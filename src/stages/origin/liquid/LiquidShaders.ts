@@ -76,7 +76,11 @@ float rimDistance(vec2 p) {
     float end = 2.0 * min(h, 1.0 - h);
     float mid = 1.0 - (2.0 * h - 1.0) * (2.0 * h - 1.0);
     float width = a.z * mix(1.0, row(2).w, mid);
-    if (hold < 0.999) width *= smoothstep(hold * 0.9, hold * 0.9 - 0.35, end);
+    if (hold < 0.999) {
+      // Where it has drawn back there is nothing at all (a width of 0 still left a dark hairline).
+      float s = smoothstep(hold * 0.9, hold * 0.9 - 0.35, end);
+      width = width * s - (1.0 - s) * 6.0 * row(2).x;
+    }
     return length(p - e.xy - ab * h) - width;
   }
   vec2 q = local(p);
@@ -91,7 +95,8 @@ float rimDistance(vec2 p) {
     float dth = -9.0 * pow(c, 8.0) * 0.5 * sin(ang * floor(sp.x + 0.5)) * floor(sp.x + 0.5) * sp.y;
     rim += vec2(th, dth);
   }
-  float slope = rim.y / max(l, 0.35);
+  // (Only near the rim: deep inside, the steep flanks of the thorns cut dark cracks through the body.)
+  float slope = rim.y / max(l, 0.35) * smoothstep(0.35, 0.85, l / max(rim.x, 0.1));
   return (l - rim.x) * a.z / sqrt(1.0 + slope * slope) / sqrt(row(1).z);
 }
 
@@ -168,7 +173,7 @@ uniform sampler2D uData;
 uniform sampler2D uField;
 uniform vec4 uChannel;
 uniform vec2 uWorld;
-uniform float uEdge, uRag, uPx, uMelt, uBrush, uGrain;
+uniform float uEdge, uRag, uPx, uMelt, uBrush, uGrain, uVolume, uRimLight;
 in vec2 vPos;
 flat in int vRow;
 out vec4 outColour;
@@ -273,6 +278,17 @@ vec3 bodyColour(vec2 p, float d, float f) {
     col = mix(col, col * vec3(0.45, 0.5, 0.3), murk * smoothstep(0.35, 0.75, m));
   }
   // A little more colour and contrast, so the cells pop off the background (owner 2026-12-04: less hazy).
+  // Volume (visual polish): matte light from the top left. The body turns away from it toward the lower
+  // right, where a little light comes back through the jelly; the lit edge catches a soft crescent.
+  vec2 toLight = vec2(-0.62, -0.78);
+  float lit = dot(c0 / max(1.0, length(c0)), toLight); // (a stretched cell reaches past 1)
+  float bulge = smoothstep(0.0, 0.75, depth); // 0 at the rim .. 1 deep inside
+  col *= 1.0 + uVolume * (0.55 * lit - 0.3 * (1.0 - bulge) * (1.0 - smoothstep(-0.2, 0.6, lit)));
+  float small = smoothstep(3.0, 10.0, r / uPx);
+  float crescent = smoothstep(0.3, 0.04, depth) * smoothstep(0.1, 0.85, lit);
+  col += uRimLight * small * crescent * (0.5 * liquid + vec3(0.1, 0.16, 0.2));
+  float through = smoothstep(0.34, 0.1, depth) * smoothstep(0.03, 0.1, depth) * smoothstep(0.15, 0.9, -lit);
+  col += uRimLight * 0.4 * small * through * liquid;
   float g = dot(col, vec3(0.3, 0.59, 0.11));
   col = clamp(mix(vec3(g), col, 1.15) * 1.04 - 0.02, 0.0, 1.0);
   g = dot(col, vec3(0.3, 0.59, 0.11));

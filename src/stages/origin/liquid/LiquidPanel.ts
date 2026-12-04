@@ -50,6 +50,8 @@ const GROUPS: [string, [Key, string, number, number, number][]][] = [
     ['edge', 'edge softness (px)', 0.3, 4, 0.1],
     ['rag', 'ragged edge', 0, 0.8, 0.02],
     ['shade', 'shade round cells', 0, 1.2, 0.05],
+    ['volume', 'light and shade on the body', 0, 1.5, 0.05],
+    ['rimLight', 'light on the edge', 0, 2, 0.05],
     ['brush', 'brush marks', 0, 0.5, 0.01],
     ['grain', 'grain', 0, 0.2, 0.01],
     ['murk', 'toxic murk', 0, 1, 0.05],

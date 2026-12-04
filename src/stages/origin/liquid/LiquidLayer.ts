@@ -1,12 +1,16 @@
 /** ORIGIN's liquid cells as PixiJS meshes: feeds the table (LiquidPack) to the shaders (LiquidShaders). */
 import { BufferImageSource, Container, Geometry, GlProgram, Mesh, RenderTexture, Shader, type WebGLRenderer } from 'pixi.js';
 import type { Rgb } from '../../../core/painting/Palette.js';
+import type { BackdropFrame } from '../Backdrop.js';
 import type { LiquidSettings } from './LiquidConfig.js';
 import { GROUP, type Bridge, type LiquidBody } from './LiquidMotion.js';
 import { LiquidPack, MAX_ROWS, ROW, type View } from './LiquidPack.js';
 import { CUT_FRAG, FIELD_FRAG, QUAD_VERT, SCREEN_VERT, SHADE_FRAG } from './LiquidShaders.js';
 
 export interface LiquidFrame {
+  backdrop: BackdropFrame;
+  /** Glow, contrast and darker edges on the finished picture (O switches it off). */
+  finish: boolean;
   bodies: readonly LiquidBody[];
   bridges: readonly Bridge[];
   /** In device pixels. */
@@ -60,7 +64,7 @@ export class LiquidLayer {
       });
       const shade = new Mesh({
         geometry: quad(),
-        shader: new Shader({ glProgram: shadeProgram, resources: { uData: this.table, uField: this.field.source, u: { ...surface, uFirst: f32(0), uMelt: f32(0), uBrush: f32(0), uGrain: f32(0) } } }),
+        shader: new Shader({ glProgram: shadeProgram, resources: { uData: this.table, uField: this.field.source, u: { ...surface, uFirst: f32(0), uMelt: f32(0), uBrush: f32(0), uGrain: f32(0), uVolume: f32(0), uRimLight: f32(0) } } }),
       });
       field.blendMode = 'add';
       shade.blendMode = 'add';
@@ -112,6 +116,8 @@ export class LiquidLayer {
           u.uMelt = g === GROUP.player ? f.melt : 0;
           u.uBrush = s.brush;
           u.uGrain = s.grain;
+          u.uVolume = s.volume;
+          u.uRimLight = s.rimLight;
         }
       }
     }

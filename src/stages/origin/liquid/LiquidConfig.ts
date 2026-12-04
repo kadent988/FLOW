@@ -31,6 +31,9 @@ export interface LiquidSettings {
   shade: number;
   /** Brush marks inside the paint, and its grain. */
   brush: number;
+  /** Volume: how strongly light from the top left models the body, and the soft light caught on its edge. */
+  volume: number;
+  rimLight: number;
   grain: number;
   /** Slosh (0.7): waves running round every rim, stronger when the cell moves fast; and how much a moving cell stretches into a drop. */
   slosh: number;
@@ -98,9 +101,11 @@ export const DEFAULT_LIQUID: LiquidSettings = {
   bridgesPerCell: 3,
   birth: 0.5,
   // Crisper (owner 2026-12-04: everything felt a bit hazy, out of focus): was 1.6 and 0.22.
-  edge: 0.7,
+  edge: 0.9,
   rag: 0.12,
   shade: 0.6,
+  volume: 0.75,
+  rimLight: 0.8,
   brush: 0.16,
   grain: 0.07,
   slosh: 0.09,
