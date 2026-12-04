@@ -96,13 +96,54 @@ test('currents run in streams: still water in most places, never faster than the
   }
 });
 
-test('dark zones are crowded with prey and hunters, light zones nearly empty', () => {
+test('owner rules (2026-12-04): light = lots of prey, very few hunters; dark = the most prey and hunters; toxic = little prey, fewer hunters than dark', () => {
   const light = simAt(find('light')).enemyTargets();
   const dark = simAt(find('dark')).enemyTargets();
-  assert.ok(dark.hunters > light.hunters * 4, `hunters ${light.hunters} vs ${dark.hunters}`);
-  assert.ok(dark.prey > light.prey * 8, `prey ${light.prey} vs ${dark.prey}`);
+  const toxic = simAt(find('toxic')).enemyTargets();
+  assert.ok(dark.hunters > light.hunters * 8, `hunters light ${light.hunters} vs dark ${dark.hunters}`);
+  assert.ok(toxic.hunters < dark.hunters && toxic.hunters > light.hunters, `hunters toxic ${toxic.hunters} vs dark ${dark.hunters}`);
+  assert.ok(light.prey > dark.prey * 0.7, `prey light ${light.prey} vs dark ${dark.prey}`);
+  assert.ok(dark.prey >= light.prey && toxic.prey < light.prey * 0.2, `prey ${light.prey}/${dark.prey}/${toxic.prey}`);
   const off = simAt(find('dark'), { zonesOn: false }).enemyTargets();
-  assert.ok(off.hunters < dark.hunters && off.hunters > light.hunters);
+  assert.ok(off.hunters > dark.hunters, 'dark zones now hold fewer hunters than the no-zone default');
+});
+
+test('antidote carriers: often in light zones, sometimes in dark, never in toxic', () => {
+  const share = (kind) => {
+    let anti = 0;
+    let all = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const p = find(kind, seed);
+      const s = simAt(p, { currentsOn: false, zoneCarriers: { light: 4, dark: 4, toxic: 4 } }, seed);
+      for (let i = 0; i < 60 * 2; i++) s.step(1 / 60, { x: p.x, y: p.y, ...STILL });
+      // Count only carriers that are well inside the zone (some appear across a border).
+      for (const e of s.enemies) if (e.kind === 'carrier' && s.zoneAt(e.x, e.y)[kind] > 0.95) { all++; if (e.antidote) anti++; }
+    }
+    return { anti, all };
+  };
+  const light = share('light');
+  const dark = share('dark');
+  const toxic = share('toxic');
+  assert.ok(light.all > 5 && dark.all > 5 && toxic.all > 5, JSON.stringify({ light, dark, toxic }));
+  assert.equal(toxic.anti, 0);
+  assert.ok(light.anti / light.all > dark.anti / dark.all + 0.2, JSON.stringify({ light, dark }));
+});
+
+test('toxic zones have no food (beyond the starting cluster, which in play is always in a light zone)', () => {
+  let toxicFood = 0;
+  let checked = 0;
+  for (const seed of [1, 2, 3]) {
+    const p = find('toxic', seed);
+    const s = simAt(p, { currentsOn: false }, seed);
+    const start = s.config.chunkSize ?? 600;
+    for (const n of s.nutrients) {
+      if (Math.abs(n.x - p.x) < start * 1.5 && Math.abs(n.y - p.y) < start * 1.5) continue;
+      checked++;
+      if (s.zoneAt(n.x, n.y).toxic > 0.95) toxicFood++;
+    }
+  }
+  assert.ok(checked > 0, 'some food nearby in other zones');
+  assert.equal(toxicFood, 0);
 });
 
 test('light zones hold far more food than dark ones', () => {

@@ -1,5 +1,17 @@
 import type { StageId } from '../../stages/Stage.js';
 import { SoftMusic } from './SoftMusic.js';
+import { PocketMusic } from './PocketMusic.js';
+import { SONG, type SongName } from './PocketSongs.js';
+
+/** The generated music: the soft placeholder (HUNT, the menu) or one of ORIGIN's three boss songs. */
+export type MusicName = 'soft' | SongName;
+interface MusicEngine {
+  readonly playing: boolean;
+  start(): void;
+  stop(): void;
+  setLayers(n: number): void;
+  resolve(fused: number): void;
+}
 
 /** Where the music on/off choice is kept between visits. */
 const MUSIC_KEY = 'flow.music';
@@ -44,7 +56,15 @@ export class AudioManager {
   private musicTracks: Record<StageId, string | null> = { ...MUSIC_TRACKS };
   private currentMusic: { stage: StageId; element: HTMLAudioElement } | null = null;
   private sfx: AudioNode | null = null;
-  private soft: SoftMusic | null = null;
+  /** The music engine playing now, and every one made so far (made when first needed). */
+  private soft: MusicEngine | null = null;
+  private readonly engines = new Map<MusicName, MusicEngine>();
+  /** The generated music wanted now (setSong). */
+  private song: MusicName = 'soft';
+  /** The lab can pick a song for ORIGIN by hand; null = the run's boss decides. */
+  songOverride: SongName | null = null;
+  /** The lab can play every layer to hear a whole song; null = the group size decides. */
+  layerOverride: number | null = null;
   /** The playing layered track (owner's files), if any, with one volume per layer. */
   private layered: { stage: StageId; sources: AudioBufferSourceNode[]; gains: GainNode[] } | null = null;
   private layerCount = 1;
@@ -74,7 +94,7 @@ export class AudioManager {
       muffle.Q.value = 0.4;
       muffle.connect(sfxGain).connect(this.master);
       this.sfx = muffle;
-      this.soft = new SoftMusic(this.ctx, this.master);
+      this.soft = this.engineFor(this.song);
     }
     if (this.ctx.state === 'suspended') await this.ctx.resume();
     if (this.musicOn) {
@@ -89,6 +109,7 @@ export class AudioManager {
    * the owner's layer files when a stage has them.
    */
   setMusicLayers(n: number): void {
+    if (this.layerOverride !== null) n = this.layerOverride;
     if (n === this.layerCount) return;
     this.layerCount = n;
     this.soft?.setLayers(n);
@@ -100,6 +121,31 @@ export class AudioManager {
         g.gain.linearRampToValueAtTime(i <= n ? 0.6 : 0.0001, now + 2.5);
       });
     }
+  }
+
+  /** The generated music to play: 'soft', or a boss song. Crossfades if it changes while playing. */
+  setSong(name: MusicName): void {
+    if (name === this.song) return;
+    this.song = name;
+    if (!this.ctx) return;
+    const wasPlaying = this.soft?.playing ?? false;
+    this.soft?.stop();
+    this.soft = this.engineFor(name);
+    this.soft.setLayers(this.layerCount);
+    if (wasPlaying || (this.musicOn && this.unlocked && !this.layered)) this.soft.start();
+  }
+
+  get currentSong(): MusicName {
+    return this.song;
+  }
+
+  private engineFor(name: MusicName): MusicEngine {
+    let e = this.engines.get(name);
+    if (!e) {
+      e = name === 'soft' ? new SoftMusic(this.ctx!, this.master!) : new PocketMusic(this.ctx!, this.master!, SONG[name]);
+      this.engines.set(name, e);
+    }
+    return e;
   }
 
   /** A reorganize resolves the music into one chord (placeholder music only). */
@@ -242,7 +288,10 @@ export class AudioManager {
   playMusic(stage: StageId): void {
     this.stage = stage;
     // Group-size layers belong to ORIGIN; other stages hear the placeholder music as it always was.
-    if (stage !== 'origin') this.setMusicLayers(1);
+    if (stage !== 'origin') {
+      this.setMusicLayers(1);
+      this.setSong('soft');
+    }
     if (this.layered && this.layered.stage !== stage) {
       this.stopLayers();
       if (this.musicOn && this.unlocked) this.soft?.start();

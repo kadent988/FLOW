@@ -1,5 +1,6 @@
 import type { AudioManager } from '../../core/audio/AudioManager.js';
 import { LayerGate, layersFor } from '../../core/audio/MusicLayers.js';
+import { songForBoss } from '../../core/audio/PocketSongs.js';
 import { HandlingModel, type HandlingParams } from '../../core/handling/HandlingModel.js';
 import type { MouseInput } from '../../core/input/MouseInput.js';
 import type { PlayableStage, StageId } from '../Stage.js';
@@ -267,7 +268,7 @@ export class OriginStage implements PlayableStage {
 
   constructor(
     private input: MouseInput,
-    private audio: AudioManager,
+    readonly audio: AudioManager,
     width: number,
     height: number,
     params: HandlingParams,
@@ -304,6 +305,7 @@ export class OriginStage implements PlayableStage {
 
   /** Behind the title: a small well-fed group in open water, nothing hunting it. */
   showcase(): void {
+    this.isShowcase = true;
     this.opening?.skip();
     const c = this.sim.config;
     c.hunterStartLevel = c.mutationStartLevel = 99;
@@ -323,6 +325,8 @@ export class OriginStage implements PlayableStage {
 
   /** Things attached to this stage (the mutation lab) that go away with it. */
   readonly attached: { dispose(): void }[] = [];
+  /** The title screen's swimming cells (not a run). */
+  private isShowcase = false;
   /** Hears every sim step and its events (the quiet run log, log entry 98). Changes nothing in play. */
   stepListener: ((dt: number, events: readonly SimEvent[]) => void) | null = null;
 
@@ -358,6 +362,9 @@ export class OriginStage implements PlayableStage {
     this.sim.viewZoom = this.zoom;
     // ORIGIN 0.8 (owner): the number of duplicates changes the music, in stages.
     this.audio.setMusicLayers(this.musicGate.step(layersFor(this.sim.duplicateCount), dt));
+    // Owner 2026-12-04 (entry 100): the song of the boss this run will face (the lab can pick one); the
+    // title screen's showcase keeps the soft music.
+    this.audio.setSong(this.isShowcase ? 'soft' : (this.audio.songOverride ?? songForBoss(this.sim.upcomingBoss)));
     this.targetZoom = targetZoom;
     this.sim.viewTargetZoom = this.ending ? this.zoom : targetZoom;
     this.sim.viewX = this.camX;

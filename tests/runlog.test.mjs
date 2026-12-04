@@ -50,6 +50,13 @@ test('zones: time spent and duplicates lost in each, and where each reorganizati
   assert.match(runSummary(d), /fused 3, level 1, .*, in toxic/);
 });
 
+test('zone time adds up over many small frame steps (it once rounded each step away)', () => {
+  const log = new RunLog(META);
+  for (let i = 0; i < 6000; i++) log.step(1 / 100, [], { ...STATE, zone: i < 4000 ? 'dark' : 'light' });
+  assert.equal(log.data.zones.dark.seconds, 40);
+  assert.equal(log.data.zones.light.seconds, 20);
+});
+
 test('mutants, DNA and hybrids are listed by name and time', () => {
   const log = new RunLog(META);
   log.step(30, [{ type: 'carrierKilled', x: 0, y: 0, seed: 1, kind: 'spikes' }], STATE);

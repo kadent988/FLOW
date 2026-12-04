@@ -417,6 +417,12 @@ export class OriginSim {
   private stompPhase = 0;
   /** ORIGIN 0.9: which of the three bosses this run has (null until it appears). */
   bossType: BossType | null = null;
+  /**
+   * The boss this run will face, chosen when the run starts (owner 2026-12-04: each boss has its own song,
+   * which plays from the start). From its own random stream, so the rest of the run's randomness is unchanged.
+   */
+  nextBoss: BossType = 'toxic';
+  private runs = 0;
   /** Shielded boss: is the shield up, and how long until it changes. */
   shieldUp = false;
   shieldTimer = 0;
@@ -564,6 +570,12 @@ export class OriginSim {
     this.arena = null;
     this.growthSteps = [];
     this.bossType = null;
+    this.runs++;
+    {
+      const types = this.config.bossTypes.length > 0 ? this.config.bossTypes : (['toxic'] as BossType[]);
+      const pick = mulberry32(((this.seed | 0) ^ Math.imul(this.runs, 0x9e3779b1)) >>> 0)();
+      this.nextBoss = types[Math.floor(pick * types.length)] as BossType;
+    }
     this.shieldUp = false;
     this.shieldTimer = 0;
     this.darkness = 0;
@@ -906,7 +918,8 @@ export class OriginSim {
     const foodMul = this.zoneMul((cx + 0.5) * this.chunkPx, (cy + 0.5) * this.chunkPx, c.zoneFood);
     const isStartChunk = !!main && !this.startClusterDone && this.chunkExpected() > 0 && Math.floor(main.x / this.chunkPx) === cx && Math.floor(main.y / this.chunkPx) === cy;
     // Some chunks hold just one or two lone nutrients instead of a cluster.
-    if (!isStartChunk && this.chunkExpected() > 0 && rng() < c.sparseChunkChance) {
+    // Lone nutrients follow the zone too (none in toxic zones, owner 2026-12-04).
+    if (!isStartChunk && this.chunkExpected() > 0 && rng() < c.sparseChunkChance * Math.min(1, foodMul)) {
       const count = 1 + Math.floor(rng() * 2);
       for (let i = 0; i < count; i++) {
         this.nutrients.push({ x: (cx + rng()) * this.chunkPx, y: (cy + rng()) * this.chunkPx, vx: 0, vy: 0, phase: rng() * 6.28, chunk: key, size: this.nutrientSize(rng()) });
@@ -1966,6 +1979,11 @@ export class OriginSim {
     this.events.push({ type: 'bossFailed', x: b.x, y: b.y, level: this.level });
   }
 
+  /** The boss this run faces: the one here, or the one that will come. */
+  get upcomingBoss(): BossType {
+    return this.bossType ?? this.nextBoss;
+  }
+
   /** This run's boss type's value from a per-type table (1 with no boss type yet). */
   private typeOf(table: Record<BossType, number>): number {
     return this.bossType ? (table[this.bossType] ?? 1) : 1;
@@ -1975,7 +1993,8 @@ export class OriginSim {
   private spawnBoss(type?: BossType): void {
     const c = this.config;
     const types = c.bossTypes.length > 0 ? c.bossTypes : (['toxic'] as BossType[]);
-    this.bossType = type ?? (types[Math.floor(this.rng() * types.length)] as BossType);
+    const rolled = types[Math.floor(this.rng() * types.length)] as BossType; // still drawn, so later randomness stays the same
+    this.bossType = type ?? (types.includes(this.nextBoss) ? this.nextBoss : rolled);
     this.shieldUp = this.bossType === 'shielded';
     this.shieldTimer = c.shieldUpTime * 0.6;
     this.cloudTimer = 0;
@@ -3240,7 +3259,7 @@ export class OriginSim {
       const p = this.zonedPoint(() => this.ringPoint(), c.zoneCarriers);
       const [lo, hi] = c.carrierSize;
       const car = this.spawnCarrier(p.x, p.y, this.enemyBaseUnits(this.maxStage) * (lo + (hi - lo) * this.rng()), this.maxStage);
-      car.antidote = this.rng() < c.antidoteChance;
+      car.antidote = this.rng() < c.antidoteChance * this.zoneMul(p.x, p.y, c.zoneAntidote);
     }
 
     const toxicTarget = Math.floor(Math.min(c.toxicMax, (c.toxicBase + c.toxicPerLevel * since) * area * toxicMul));

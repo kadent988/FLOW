@@ -140,6 +140,8 @@ export interface OriginConfig {
   zoneHunters: ZoneMix;
   zoneCarriers: ZoneMix;
   zoneToxic: ZoneMix;
+  /** Multiplier on antidoteChance per zone (where the carrier appears). */
+  zoneAntidote: ZoneMix;
   /** Points tried when placing an enemy; the one whose zone suits it best wins. */
   zoneSpawnTries: number;
   /** Currents on (slow streams that push everything along). */
@@ -621,13 +623,17 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   zoneSize: 4000,
   zoneBorder: 0.18,
   zoneOdds: { light: 0.3, dark: 0.45, toxic: 0.25 },
-  zoneFood: { light: 1.65, dark: 0.375, toxic: 0.75 }, // owner 2026-12-04: 25% less food (was 2.2/0.5/1)
-  // Owner 2026-12-04: 25% fewer enemies of every kind (too many in dark zones). Were prey 0.1/1.6/0.8,
-  // hunters 0.12/1.5/1.3, carriers 0.1/0.6/1.6, toxic 0/0.15/2.
-  zonePrey: { light: 0.075, dark: 1.2, toxic: 0.6 },
-  zoneHunters: { light: 0.09, dark: 1.125, toxic: 0.975 },
-  zoneCarriers: { light: 0.075, dark: 0.45, toxic: 1.2 },
+  // Owner 2026-12-04, second logged playtest (log entry 100; rules decided, numbers proposals):
+  // light = abundant food and prey, very few enemies, few carriers but more of them antidotes;
+  // dark = slightly fewer enemies (hunters most), more carriers, lots of prey;
+  // toxic = the most carriers, slightly fewer enemies than dark, no food, very little prey, no antidotes.
+  // Were food 1.65/0.375/0.75, prey 0.075/1.2/0.6, hunters 0.09/1.125/0.975, carriers 0.075/0.45/1.2, antidotes 20% everywhere.
+  zoneFood: { light: 2.2, dark: 0.375, toxic: 0 },
+  zonePrey: { light: 1.4, dark: 1.6, toxic: 0.15 },
+  zoneHunters: { light: 0.06, dark: 0.85, toxic: 0.7 },
+  zoneCarriers: { light: 0.35, dark: 0.8, toxic: 1.5 },
   zoneToxic: { light: 0, dark: 0.1125, toxic: 1.5 },
+  zoneAntidote: { light: 3.5, dark: 1, toxic: 0 }, // x antidoteChance 0.2: 70% / 20% / none
   zoneSpawnTries: 3,
   currentsOn: true,
   currentSpeed: 320, // was 150; owner 2026-12-03: currents should be more powerful

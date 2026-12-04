@@ -2525,3 +2525,30 @@ The owner asked for housekeeping first, then a quiet per-run log so playtests gi
 
 **Open (next playtest):** if hunters still take most duplicates, the next levers are fewer hunters near you, slower chasing, or the parked duplicate shields; whether prey should be able to eat duplicates at all.
 - **Fix (same session):** `npm run build:desktop` replaces the whole `build/FLOW-win32-x64` folder, which deleted its `runs/` folder. The build now keeps `runs/` across rebuilds. The owner's run above was played in the browser (dev server), so it was only ever in the browser's storage, and nothing was lost. Note: zipping `FLOW-win32-x64` for sharing would include `runs/`; empty it first.
+
+### 100. Second logged playtest: zones by the owner's rules, three boss songs (2026-12-04, branch `origin-runlog`)
+
+**Owner asked for (rules decided; every number, pattern and sound is mine, a proposal):**
+- Light zones: abundant food and prey, very few enemies or carriers, but more antidote carriers. Dark zones: slightly fewer enemies (hunters most), more carriers, lots of prey. Toxic zones: the most carriers, slightly fewer enemies than dark, no food, very little prey, no antidotes.
+- Three songs like the current one but in the style of a pocket operator (drum sample machine), one per boss: the Mire (toxic) heavy bass and thumpy, the Bulwark (brute) high energy, the Umbra (stealth) slightly ominous. Selectable in the lab.
+
+**Implemented**
+- **Run log fix:** zone times always read 0:00 because each frame's time was rounded before it was added. Now summed exactly and rounded once.
+- **Zones** (`OriginConfig`; old → new, light/dark/toxic): food 1.65/0.375/0.75 → 2.2/0.375/0; prey 0.075/1.2/0.6 → 1.4/1.6/0.15; hunters 0.09/1.125/0.975 → 0.06/0.85/0.7; carriers 0.075/0.45/1.2 → 0.35/0.8/1.5; new `zoneAntidote` 3.5/1/0 on `antidoteChance` 0.2, so 70% / 20% / no antidote carriers. Fix: lone nutrients ignored the zone's food (toxic zones still had some); they now follow it. The start area keeps its first food cluster.
+- **The boss is picked when the run starts** (`sim.upcomingBoss`, from the seed and the run count, so a restart can bring another boss), so its song can play the whole run. The lab's boss buttons still swap it.
+- **Three songs** (`src/core/audio/PocketSongs.ts`, pure patterns; `PocketMusic.ts`, a Web Audio drum machine: synthesized kick, snare, clap, rim, hats, toms, crash, bass, lead and drone through a bit crusher, kick-ducked bass and echo; no samples or files):
+  - the Mire: 84 bpm, low E, half-time snare, fuzzy sawtooth sub bass, crunchiest bits;
+  - the Bulwark: 138 bpm, four-on-the-floor, claps, rolling octave bass, square arpeggio, crash every 4 bars;
+  - the Umbra: 96 bpm with heavy swing, sparse kick, rimshots, a creeping minor-second bass and drone, a thin echoing sine lead.
+  - Like the old music they grow with the group (same thresholds): kick and drone alone, then bass, hats, snare/clap/rim, lead, extras; reorganizing still resolves with a crash and chord. The title screen and other stages keep the old soft music. M still toggles music.
+- **Lab → Tools → Music:** By boss (default), the three songs, and "Layers: by group / all".
+
+**Bug found and fixed while testing:** once a layer had faded out the "highest layer still heard" became NaN (a list with gaps), and the song went silent for good. It would have happened the first time your group shrank. Now a pure function with a test.
+
+**Tested**
+- `npm test`: 389 pass. New: `tests/songs.test.mjs` (8: each boss its song, the three characters, layers add voices, fixed patterns, the fading-layer bug, swing, the boss known at the start and the one that arrives, restarts vary); zones by the owner's rules, antidotes per zone, no food in toxic zones; the zone-time fix.
+- Rendered each song in headless Chrome at layers 0 to 5 (3 s each, no page errors): all layers sound, peak 0.46–0.72, nothing clipping. Previews in `build/song-previews/{mire,bulwark,umbra}.wav` (not in Git).
+
+**Not tested:** whether the songs sound like what the owner has in mind (I can only measure levels, not taste); how the new zones play; the lab Music buttons in a real window (built, not clicked).
+
+**Open:** whether prey should be able to eat duplicates (asked in entry 99, unanswered).

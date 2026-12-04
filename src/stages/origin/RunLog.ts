@@ -129,6 +129,8 @@ export class RunLog {
   private realTime = 0;
   /** Exact seconds of play (the data keeps it rounded). */
   private played = 0;
+  /** Exact seconds in each zone (rounding every tiny frame step would lose them all). */
+  private zoneTime: Record<ZoneName, number> = { light: 0, dark: 0, toxic: 0 };
   /** Something worth saving happened since the last `takeDirty()`. */
   private dirty = true;
 
@@ -178,7 +180,10 @@ export class RunLog {
     d.playTime = round(this.played, 2);
     const t = round(this.played);
     const zone = state.zone ? d.zones[state.zone] : null;
-    if (zone) zone.seconds = round(zone.seconds + dt, 1);
+    if (zone && state.zone) {
+      this.zoneTime[state.zone] += dt;
+      zone.seconds = round(this.zoneTime[state.zone], 1);
+    }
     for (const e of events) {
       switch (e.type) {
         case 'lost':

@@ -356,7 +356,7 @@ test('cells do not pile on top of each other', () => {
 
 test('the world has no edges: nutrients exist wherever the main cell goes, in every direction', () => {
   for (const [x, y] of [[-40000, 0], [0, -40000], [123456, 98765], [-9000, -7000]]) {
-    const s = new OriginSim(1000, 1000, 5);
+    const s = new OriginSim(1000, 1000, 5, { zonesOn: false }); // toxic zones have no food (zones.test.mjs)
     s.resize(1000, 1000, 1);
     run(s, 0.5, { ...MAIN, x, y });
     const near = s.nutrients.filter((n) => Math.abs(n.x - x) < 1500 && Math.abs(n.y - y) < 1500).length;

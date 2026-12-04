@@ -13,6 +13,8 @@ import { isToxic } from './OriginSim.js';
 import { BOSS_NAMES } from './OriginConfig.js';
 import { opticsOn, setOptics } from './PaintedOrigin.js';
 import { lastRunSummary } from './RunStore.js';
+import { SONG_TITLES, SONGS, songForBoss } from '../../core/audio/PocketSongs.js';
+import { MAX_LAYERS } from '../../core/audio/MusicLayers.js';
 
 /** What to try with each mutation to see it work. */
 const TRY: Record<MutationKind, string> = {
@@ -178,6 +180,9 @@ export class MutationLab {
     window.clearInterval(this.timer);
     window.removeEventListener('keydown', this.onKey);
     this.host.tuneHandling(false);
+    // The lab's song and layer picks end with the lab.
+    this.stage.audio.songOverride = null;
+    this.stage.audio.layerOverride = null;
     this.el.remove();
     this.style.remove();
   }
@@ -333,6 +338,21 @@ export class MutationLab {
       { label: 'HUNT', key: '3', run: () => this.host.jump('hunt') },
       { label: "HUNT's ending", key: '4', run: () => this.host.jump('hunt-end') },
     ]);
+    // The boss songs (owner 2026-12-04, entry 100): by default the run's boss picks; here any can be chosen.
+    const audio = s.audio;
+    this.group(page, 'Music (M turns it on or off)', [
+      { label: () => `By boss${audio.songOverride === null ? ': ' + SONG_TITLES[songForBoss(s.sim.upcomingBoss)] + ' ✓' : ''}`, run: () => (audio.songOverride = null) },
+      ...SONGS.map((name) => ({ label: () => `${SONG_TITLES[name]}${audio.songOverride === name ? ' ✓' : ''}`, tone: GOLD, run: () => (audio.songOverride = name) })),
+      { label: () => `Layers: ${audio.layerOverride === null ? 'by group' : 'all'}`, run: () => {
+        audio.layerOverride = audio.layerOverride === null ? MAX_LAYERS : null;
+        audio.setMusicLayers(MAX_LAYERS);
+      } },
+    ]);
+    const musicNote = document.createElement('p');
+    musicNote.className = 'dim';
+    musicNote.textContent = 'Layers grow with the group: kick and drone, then bass (1 duplicate), hats (5), snare (15), lead (30), extras (50). "All" plays the whole song.';
+    page.append(musicNote);
+
     // The quiet run log: the last ORIGIN run played outside the lab.
     const runText = document.createElement('pre');
     runText.hidden = true;
