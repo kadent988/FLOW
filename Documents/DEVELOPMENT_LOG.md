@@ -1969,3 +1969,37 @@ The lag did not reproduce, so nothing was changed for it. Open: ask the owner wh
 - What ends ORIGIN now that the 1000-point goal is gone.
 
 **Not tested:** how growing feels in play (the zoom lag, the specks), and balance over several reorganizes.
+
+### 82. A real desktop .exe (Electron) (2026-12-04)
+
+**Owner:** TypeScript, Canvas and WebGL are web tools; FLOW should be a real desktop .exe game. After talking through options: "make an exe".
+
+**Decision:**
+- Keep the engine (TypeScript, Canvas 2D, PixiJS/WebGL). Wrap it in Electron, the usual way web-tech games ship on desktop (for example CrossCode and RPG Maker games).
+- New dev dependencies, requested by the owner: `electron` (45.6) and `@electron/packager` (20.3). They are dev-only; the game code does not change.
+
+**Built:**
+- `desktop/main.cjs`, the shell:
+  - It serves the game's files through an `app://` protocol, because the page uses absolute paths (`/dist/main.js`) that `file://` cannot resolve.
+  - One window, maximized, no menu bar; F11 toggles fullscreen.
+  - Browser storage (saved settings) works.
+- `npm run desktop` runs the shell from the repository.
+- `npm run build:desktop` (`scripts/build-desktop.mjs`):
+  - compiles;
+  - copies only the page, `dist/`, `assets/` and PixiJS;
+  - packs everything into `build/FLOW-win32-x64/FLOW.exe` (about 360 MB on disk, mostly Electron's own files; zip the whole folder to share).
+- The full game is included (menu, ORIGIN, HUNT, developer keys). `npm run build:origin` (the old ORIGIN-only test exe) is unchanged.
+
+**Tested:**
+- Built the exe and launched it with a remote debugging port:
+  - the page loads from `app://flow/index.html`;
+  - key 1 starts ORIGIN (`OriginStage`), and the opening's fog of war is drawn;
+  - localStorage works;
+  - no page errors or fatal overlay.
+
+**Not tested:**
+- playing it by hand (feel, audio, pointer lock, fullscreen);
+- other Windows machines;
+- Mac and Linux builds (only Windows x64 is built).
+
+**Proposals, not done:** an app icon; an installer or single-file build; leaving out developer tools in a release build; Steam integration later (`steamworks.js`).

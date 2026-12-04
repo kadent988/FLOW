@@ -97,3 +97,8 @@ Documents/              design, roadmap, log, Claude instructions
 `src/core/audio/AudioManager.ts` has a `MUSIC_TRACKS` table with one slot per stage. To add a track,
 put the file in `assets/audio/music/` and set its URL there, for example `'/assets/audio/music/origin.mp3'`.
 No other code changes are needed.
+
+## Desktop program (Windows)
+
+- `npm run desktop` runs the game in its own window (F11 toggles fullscreen).
+- `npm run build:desktop` builds `build/FLOW-win32-x64/FLOW.exe`. Ship or zip the whole `FLOW-win32-x64` folder; the exe needs the files beside it.

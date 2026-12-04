@@ -52,7 +52,7 @@ BREATHE + CIVILIZATION form one "Earth chapter" (BREATHE is the prologue; its ve
 
 ## 3. Tech stack
 
-- **TypeScript + HTML5 Canvas 2D**, browser-based. No bundler or framework. One runtime dependency: `pixi.js` (^8, owner-approved, ORIGIN's GPU drawing), loaded as an ES module through the import map in `index.html`. The only dev dependency is `typescript` (^6). Node >= 20.
+- **TypeScript + HTML5 Canvas 2D**, browser-based. No bundler or framework. One runtime dependency: `pixi.js` (^8, owner-approved, ORIGIN's GPU drawing), loaded as an ES module through the import map in `index.html`. Dev dependencies: `typescript` (^6), and `electron` + `@electron/packager` for the desktop build (owner asked for a real .exe, 2026-12-04; `desktop/main.cjs` serves the game through an `app://` protocol). Node >= 20.
 - `tsc` compiles `src/` to plain ES modules in `dist/` (module NodeNext), so **TypeScript imports must use `.js` extensions** (e.g. `import { x } from './x.js'`).
 - Tests use Node's built-in runner (`node:test`) against compiled `dist/` code.
 - Windows machine; the repo is at `E:\My Games\FLOW`, branch `master`.
@@ -66,6 +66,8 @@ BREATHE + CIVILIZATION form one "Earth chapter" (BREATHE is the prologue; its ve
 | `npm run typecheck` | Type-check only |
 | `npm test` | Compile, then run all tests in `tests/` |
 | `npm start` | Serve the existing build |
+| `npm run desktop` | Compile, then run the full game in the Electron desktop window (F11 fullscreen) |
+| `npm run build:desktop` | The full game as a Windows desktop program: `build/FLOW-win32-x64/FLOW.exe` (ship the whole folder; Electron, log entry 82) |
 | `npm run build:origin` | Shareable ORIGIN-only, endless test build: `build/FLOW-ORIGIN.exe` (Node 25.5+ `--build-sea`, no dependencies; see log entry 33) |
 
 The page opens a quick menu (ORIGIN or Mutation lab; Escape brings it back). `?stage=hunt` opens HUNT directly; `?stage=sandbox` opens the handling test bed; `?stage=painter` opens the fish designer and `?stage=cells` the cell designer (procedural painter test modes); `?stage=lab` opens the mutation lab (ORIGIN with a panel to give duplicates any mutation and spawn hunters, prey, food, traps, toxic cells, carriers, a current). ORIGIN's ending moves into HUNT on a click. Dev keys: `1` ORIGIN, `2` ORIGIN's ending, `3` HUNT, `4` HUNT's ending (stages cross-fade). `H` toggles the tuning panel (hidden by default in ORIGIN). `M` music on/off (remembered), `K` pointer marker, `P` liquid (GPU) / painted / old cells (ORIGIN). ORIGIN (also in the exe): `Y` cycles mutation icons → icons + panel, hold `Tab` to label icons, `B` spawns the boss, `L` liquid settings panel (saved in the browser).
