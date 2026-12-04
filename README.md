@@ -32,7 +32,7 @@ Move the mouse to steer your cell through an endless world. Cells eat nutrients 
 | `Y` | Mutations: off → icons → icons and full panel |
 | `Tab` (hold) | Label the mutation icons (while they are shown) |
 | `N` | Skip the opening |
-| `B` | Testing: spawn the boss now (banks up to 5000 points) |
+| `B` | Testing: spawn the boss now (banks up to 5000 points; a random one of the three types, pressed again: the next type) |
 | `L` | Liquid settings panel: live sliders for the liquid look, saved in this browser (Copy values, Reset) |
 | `O` | Microscope optics (depth of field on the background, darker veil, shadows under cells) on/off |
 | `P` | Cells: liquid (GPU) → painted Canvas → old |

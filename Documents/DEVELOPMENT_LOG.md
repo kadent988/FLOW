@@ -2207,3 +2207,60 @@ The lag did not reproduce, so nothing was changed for it. Open: ask the owner wh
 **Next in the update:**
 - 0.8 (music) is built.
 - Milestone 8 (0.9, the boss as an event) says the design needs discussion before any work starts, so it waits for the owner's answers (asked one question at a time).
+
+### 90. ORIGIN 0.9: the boss as an event, three boss types (2026-12-04)
+
+**Owner (decided one question at a time; roadmap 3.5–3.9):**
+- The screen darkens when the boss arrives.
+- It always sees you.
+- One of three types per run: **toxic** (infection is its weapon), **shielded** (a shield and lots of minions), **shadow** (makes the level dark, sneaks, lures, separates your duplicates).
+- All are defeated the same way: it shrinks each time it buds; absorb it when small.
+- "Yes, build them" to the details I proposed.
+
+**Built** (branch `origin-0.9-boss`, made from `origin-0.8-music`; numbers in `OriginConfig` are proposals):
+- **All types:** random type each run (`bossTypes`); on arrival the screen dims hard and settles to a lighter gloom while it lives (OriginStage `gloom`, `arrival`).
+- **Toxic:**
+  - its touch and its minions' touch (`venom`) infect instead of killing; each infection counts as a meal, so it buds and shrinks;
+  - it leaves a trail of toxic clouds that infect duplicates inside (`toxicCloud*`);
+  - toxic look and murk.
+- **Shielded:**
+  - a glowing shield ring that reaches 1.3× its body (`shieldReach`), kills on touch and blocks budding and absorbing;
+  - every 14 s the shield drops after a free wave of 6 minions (these do not shrink it); it stays down 6 s;
+  - the ring flickers for the last 2 s before it drops;
+  - up to 18 minions (`shieldMinionMax`); tones when the shield drops and comes back.
+- **Shadow:**
+  - the level goes dark (the opening's fog, made generic: you see a circle round the main cell and a small one round each duplicate);
+  - it waits out of sight beyond the screen corners and drops up to 4 baits (drawn as food) beyond your duplicates;
+  - a duplicate that reaches a bait is left out there, wandering (the bait vanishes, no infection);
+  - after a rest it darts at a duplicate more than `shadowStray` from the main cell, then backs off; each lunge buds a minion;
+  - it can only take strays: the group itself is safe from its touch; the dart breaks off before it reaches your cell;
+  - grey look.
+- **Testing:**
+  - mutation lab buttons "Boss: toxic / shielded / shadow" (`sim.swapBoss`);
+  - **B** spawns a random type, and pressed again it swaps to the next type.
+
+**Found and fixed while testing (my changes to my own proposal):**
+- The first shadow version wiped a 25-duplicate group in 2 s: a forager near the group counted as a stray, and the huge boss (radius 230, wider than the stray distance) charged through the whole group. Hence the rules above: only strays can be taken, and the dart breaks off near your cell.
+- The toxic boss never budded (an infection was not a meal), so it could not be beaten; now it is.
+- The baits first infected like traps (25 infections in 40 s); they now only strand.
+- The toxic clouds were born under the boss's body and too faint to see; now they are born at its edge and are brighter.
+
+**Tested:**
+- `npm test`: 349 pass. `tests/boss.test.mjs` has 11 tests:
+  - random types;
+  - toxic infection and clouds; venom minions;
+  - the shield blocks budding and absorbing and reaches further; its wave and cycle;
+  - shadow dark, hiding and baits; the dart snatch; the group is safe; baits strand;
+  - the toxic boss buds when it infects;
+  - light returns on defeat;
+  - swapBoss.
+- Headless screenshots of each type (lab): shield ring, toxic cloud trail, shadow darkness with duplicate lights. No page errors.
+
+**Not tested:** feel, sound and difficulty. Each type needs an owner playtest.
+
+**Risk seen in a passive test (the player standing still):** the minions (shielded wave, shadow lunges) eat a whole still group of 25 in about 10–15 s. A player fights back and moves, so this is a warning, not a verdict. Minion strength is shared with the old boss.
+
+**Open:**
+- boss names;
+- what ends ORIGIN (absorbing the boss?);
+- tuning.

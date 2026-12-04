@@ -1,4 +1,4 @@
-import { DEFAULT_ORIGIN, type OriginConfig } from './OriginConfig.js';
+import { DEFAULT_ORIGIN, type BossType, type OriginConfig } from './OriginConfig.js';
 import { byZone, currentAt, zoneAt, type WorldSettings, type ZoneMix } from './World.js';
 import { addEffects, capEffects, CELL_HYBRIDS, EFFECT_LIMITS, hybridsFor, KIND_EFFECTS, kindOf, kindSeed, makeMutation, noEffects, type Effects, type HybridKind, type Mutation } from './Mutations.js';
 
@@ -42,6 +42,8 @@ export interface Trap {
   units: number;
   radius: number;
   phase: number;
+  /** Shadow boss bait: a trap that looks like food (the stage draws it as food). */
+  bait?: boolean;
 }
 export type SimPhase = 'playing' | 'fusing' | 'complete';
 
@@ -196,6 +198,8 @@ export class Enemy {
   minion = false;
   /** The boss: it has found the player and circles them. */
   orbiting = false;
+  /** A toxic boss's minion: it infects the duplicates it touches. */
+  venom = false;
   constructor(
     readonly id: number,
     public kind: EnemyKind,
@@ -257,6 +261,9 @@ export type SimEvent =
   | { type: 'minion'; x: number; y: number }
   | { type: 'stomp'; x: number; y: number; near: number }
   | { type: 'bossDefeated'; x: number; y: number }
+  | { type: 'shieldDown'; x: number; y: number }
+  | { type: 'shieldUp'; x: number; y: number }
+  | { type: 'bossDart'; x: number; y: number }
   | { type: 'freeze'; x: number; y: number }
   | { type: 'disengage'; x: number; y: number }
   | { type: 'wither'; x: number; y: number }
@@ -372,6 +379,21 @@ export class OriginSim {
   private budCooldown = 0;
   private hadMinions = false;
   private stompPhase = 0;
+  /** ORIGIN 0.9: which of the three bosses this run has (null until it appears). */
+  bossType: BossType | null = null;
+  /** Shielded boss: is the shield up, and how long until it changes. */
+  shieldUp = false;
+  shieldTimer = 0;
+  /** Shadow boss: how dark the level is (0..1, eased), for the stage. */
+  darkness = 0;
+  /** Toxic boss: the clouds it leaves behind (world units; t = age in seconds). */
+  toxicClouds: { x: number; y: number; r: number; t: number }[] = [];
+  private cloudTimer = 0;
+  /** Shadow boss: the duplicate it is darting at, how long the dart has left, its rest, its next bait. */
+  private dartTarget: Cell | null = null;
+  private dartTime = 0;
+  private restTime = 0;
+  private baitTimer = 0;
   private nextShardGroup = 1;
   private shardsLeft = new Map<number, number>();
   /** Bumped whenever mutation effects may have changed (and every step). */
@@ -500,6 +522,14 @@ export class OriginSim {
     this.symbioteTime = 0;
     this.boss = null;
     this.bossSpawned = false;
+    this.bossType = null;
+    this.shieldUp = false;
+    this.shieldTimer = 0;
+    this.darkness = 0;
+    this.toxicClouds = [];
+    this.dartTarget = null;
+    this.dartTime = 0;
+    this.restTime = 0;
     this.shardsLeft.clear();
     this.engaged = null;
     this.holding = false;
@@ -1809,6 +1839,7 @@ export class OriginSim {
       if (p.isMain || p.state === 'dying') continue;
       if (Math.hypot(p.x - e.x, p.y - e.y) > e.radius + p.radius * 0.95) continue;
       n++;
+      if (e.venom && !isToxic(p.mutation)) this.infect(p);
       p.harm += c.minionHarm * Math.max(0.2, 1 - Math.max(0, this.effects(p).armour)) * dt;
       if (p.harm >= 1 && this.useExtraLife(p)) p.harm = 0;
       if (p.harm >= 1) this.kill(p, 'cellEaten');
@@ -1826,12 +1857,32 @@ export class OriginSim {
   // --- The boss (owner, round 5) -------------------------------------------------------------------
 
   /** Spawn the boss now (also the test key), banking up to bossPoints if needed. */
-  skipToBoss(): void {
+  skipToBoss(type?: BossType): void {
     this.banked = Math.max(this.banked, this.config.bossPoints);
-    if (!this.bossSpawned) this.spawnBoss();
+    if (!this.bossSpawned) this.spawnBoss(type);
   }
 
-  private spawnBoss(): void {
+  /** Testing (lab buttons, B key): remove the boss, its minions, baits and clouds, and bring this type in. */
+  swapBoss(type: BossType): void {
+    this.enemies = this.enemies.filter((e) => e !== this.boss && !e.minion);
+    this.traps = this.traps.filter((t) => !t.bait);
+    this.toxicClouds.length = 0;
+    this.boss = null;
+    this.bossSpawned = false;
+    this.skipToBoss(type);
+  }
+
+  /** ORIGIN 0.9: one of the three types, random unless given. */
+  private spawnBoss(type?: BossType): void {
+    const c = this.config;
+    const types = c.bossTypes.length > 0 ? c.bossTypes : (['toxic'] as BossType[]);
+    this.bossType = type ?? (types[Math.floor(this.rng() * types.length)] as BossType);
+    this.shieldUp = this.bossType === 'shielded';
+    this.shieldTimer = c.shieldUpTime * 0.6;
+    this.cloudTimer = 0;
+    this.restTime = c.shadowRest;
+    this.baitTimer = c.shadowBaitEvery * 0.5;
+    this.dartTarget = null;
     const p = this.ringPoint();
     this.bossBase = this.enemyBaseUnits(this.maxStage) * this.config.bossSize;
     const b = this.spawnEnemy('boss', p.x, p.y, this.bossBase);
@@ -1842,11 +1893,78 @@ export class OriginSim {
     this.events.push({ type: 'bossSpawn', x: b.x, y: b.y });
   }
 
+  /** The three types' own rules, each step while the boss lives (ORIGIN 0.9). */
+  private stepBossType(b: Enemy, dt: number): void {
+    const c = this.config;
+    if (this.bossType === 'toxic') {
+      // A trail of toxic clouds.
+      this.cloudTimer -= dt;
+      if (this.cloudTimer <= 0) {
+        this.cloudTimer = c.toxicCloudEvery;
+        const a = Math.atan2(-b.vy, -b.vx) + (this.rng() - 0.5);
+        // At its edge, behind it, so the trail shows rather than hiding under its body.
+        this.toxicClouds.push({ x: b.x + Math.cos(a) * b.radius * 1.05, y: b.y + Math.sin(a) * b.radius * 1.05, r: b.radius * c.toxicCloudSize, t: 0 });
+      }
+    } else if (this.bossType === 'shielded') {
+      this.shieldTimer -= dt;
+      if (this.shieldTimer <= 0) {
+        if (this.shieldUp) {
+          // A big wave of minions, then the shield is down for a while: the moment to strike.
+          for (let i = 0; i < c.shieldWave; i++) this.bud(b, true);
+          this.shieldUp = false;
+          this.shieldTimer = c.shieldDownTime;
+          this.events.push({ type: 'shieldDown', x: b.x, y: b.y });
+        } else {
+          this.shieldUp = true;
+          this.shieldTimer = c.shieldUpTime;
+          this.events.push({ type: 'shieldUp', x: b.x, y: b.y });
+        }
+      }
+    } else if (this.bossType === 'shadow') {
+      // Baits near your duplicates, which the duplicates are drawn to as to any trap.
+      this.baitTimer -= dt;
+      const baits = this.traps.filter((t) => t.bait).length;
+      const followers = this.cells.filter((x) => !x.isMain && x.state === 'follow');
+      if (this.baitTimer <= 0 && baits < c.shadowBaitMax && followers.length > 0) {
+        this.baitTimer = c.shadowBaitEvery;
+        const d = followers[Math.floor(this.rng() * followers.length)] as Cell;
+        // Away from the main cell, so a duplicate going for it leaves the group.
+        const away = Math.atan2(d.y - this.main.y, d.x - this.main.x) + (this.rng() - 0.5) * 1.4;
+        const dist = c.shadowBaitRange * this.scale * (0.7 + 0.6 * this.rng());
+        const t = this.spawnTrap(d.x + Math.cos(away) * dist, d.y + Math.sin(away) * dist, c.trapRadius[0] * 0.7 * this.stageSize(this.maxStage));
+        t.bait = true;
+      }
+    }
+  }
+
+  /** Toxic clouds age and infect the duplicates inside them (all three kinds of boss leave none otherwise). */
+  private stepToxicClouds(dt: number): void {
+    if (this.toxicClouds.length === 0) return;
+    const c = this.config;
+    for (const k of this.toxicClouds) k.t += dt;
+    this.toxicClouds = this.toxicClouds.filter((k) => k.t < c.toxicCloudLife);
+    for (const cell of this.cells) {
+      if (cell.isMain || cell.state === 'dying' || isToxic(cell.mutation)) continue;
+      for (const k of this.toxicClouds) {
+        // It spreads as it ages and thins at the end.
+        const r = k.r * (1 + 0.6 * (k.t / c.toxicCloudLife));
+        if (Math.hypot(cell.x - k.x, cell.y - k.y) > r) continue;
+        if (this.rng() < c.toxicCloudInfect * dt) this.infect(cell);
+        break;
+      }
+    }
+  }
+
   private updateBoss(dt: number): void {
     const c = this.config;
     if (!this.bossSpawned && this.banked >= c.bossPoints) this.spawnBoss();
+    this.stepToxicClouds(dt);
     const b = this.boss;
+    // The shadow boss darkens the level while it lives (eased in and out).
+    const dark = b && !b.dying && this.bossType === 'shadow' ? 1 : 0;
+    this.darkness += (dark - this.darkness) * (1 - Math.exp(-dt / 1.2));
     if (!b || b.dying) return;
+    this.stepBossType(b, dt);
     this.budCooldown = Math.max(0, this.budCooldown - dt);
     // Owner: it duplicates whenever you have killed all its duplicates.
     const minions = this.enemies.filter((e) => e.minion && !e.dying).length;
@@ -1858,8 +1976,11 @@ export class OriginSim {
     }
     // The main cell can absorb it once it has shrunk enough.
     const m = this.main;
-    if (m.radius >= b.radius * this.eatRatioFor(m) && Math.hypot(m.x - b.x, m.y - b.y) <= m.radius) {
+    if (!this.shieldUp && m.radius >= b.radius * this.eatRatioFor(m) && Math.hypot(m.x - b.x, m.y - b.y) <= m.radius) {
       b.dying = true;
+      this.shieldUp = false;
+      this.dartTarget = null;
+      this.traps = this.traps.filter((t) => !t.bait);
       b.deathTime = 0;
       for (const e of this.enemies) if (e.minion) e.minion = false; // its minions are ordinary hunters now
       m.pulse = 1.6;
@@ -1871,28 +1992,37 @@ export class OriginSim {
    * The boss buds a minion toward the main cell and shrinks (owner: each duplication makes it smaller,
    * so in the end you can absorb it). At most one bud per bossBudCooldown.
    */
-  private bud(b: Enemy): void {
+  private bud(b: Enemy, free = false): void {
     const c = this.config;
-    if (this.budCooldown > 0 || b.dying) return;
-    if (this.enemies.filter((e) => e.minion && !e.dying).length >= c.bossMinionMax) return;
-    this.budCooldown = c.bossBudCooldown;
-    b.home *= c.bossShrinkPerBud;
-    b.units = Math.min(b.units, b.home);
+    if (b.dying) return;
+    // The shielded boss cannot bud (or shrink) behind its shield; its waves come free, without shrinking it.
+    if (!free && (this.budCooldown > 0 || this.shieldUp)) return;
+    const max = this.bossType === 'shielded' ? c.shieldMinionMax : c.bossMinionMax;
+    if (this.enemies.filter((e) => e.minion && !e.dying).length >= max) return;
+    if (!free) {
+      this.budCooldown = c.bossBudCooldown;
+      b.home *= c.bossShrinkPerBud;
+      b.units = Math.min(b.units, b.home);
+    }
     const m = this.main;
     const a = Math.atan2(m.y - b.y, m.x - b.x);
     const [lo, hi] = c.bossMinionSize;
     const units = (m.radius / this.scale) * (lo + (hi - lo) * Math.pow(this.rng(), 0.8));
-    const x = this.spawnEnemy('hunter', b.x + Math.cos(a) * b.radius, b.y + Math.sin(a) * b.radius, units, false);
+    // A wave leaves all round the boss; a single bud heads for you.
+    const out = free ? this.rng() * Math.PI * 2 : a;
+    const x = this.spawnEnemy('hunter', b.x + Math.cos(out) * b.radius, b.y + Math.sin(out) * b.radius, units, false);
     x.minion = true;
+    x.venom = this.bossType === 'toxic';
     x.hp = x.maxHp = c.minionHpPerSize * Math.pow(x.radius / Math.max(1e-6, m.radius), 2);
-    x.kickX = Math.cos(a) * 300 * this.scale;
-    x.kickY = Math.sin(a) * 300 * this.scale;
+    x.kickX = Math.cos(out) * 300 * this.scale;
+    x.kickY = Math.sin(out) * 300 * this.scale;
     b.pulse = 1;
     this.events.push({ type: 'minion', x: x.x, y: x.y });
   }
 
   /** Hunts the main cell; once there, circles it at a distance. */
   private moveBoss(b: Enemy, dt: number): void {
+    if (this.bossType === 'shadow' && this.moveShadow(b, dt)) return;
     const c = this.config;
     const m = this.main;
     const dx = m.x - b.x;
@@ -1949,9 +2079,88 @@ export class OriginSim {
     b.y += b.vy * dt;
   }
 
+  /**
+   * The shadow boss (ORIGIN 0.9): out of sight it circles far off, then darts at a duplicate that has
+   * strayed from the group, snatches it (its touch kills, as any boss's), and pulls back to rest.
+   * Returns false to use the usual movement (only while it is still coming in from far away).
+   */
+  private moveShadow(b: Enemy, dt: number): boolean {
+    const c = this.config;
+    const m = this.main;
+    const z = Math.max(0.2, this.viewZoom);
+    const hide = (Math.hypot(this.viewHalfW, this.viewHalfH) * this.scale * c.shadowHide) / z;
+    const d = Math.hypot(b.x - m.x, b.y - m.y);
+    if (!b.orbiting && d > hide * 1.6) return false; // still on its way
+    b.orbiting = true;
+    let tx: number;
+    let ty: number;
+    let speed: number;
+    const t = this.dartTarget;
+    if (t && (t.state === 'dying' || !this.cells.includes(t))) {
+      this.dartTarget = null;
+      this.restTime = c.shadowRest;
+    }
+    if (this.dartTarget) {
+      this.dartTime -= dt;
+      // A snatch, never a charge into the group: it breaks off before its body reaches your cell.
+      const close = d < b.radius + c.shadowStray * this.scale * 0.5;
+      if (this.dartTime <= 0 || close) {
+        this.dartTarget = null;
+        this.restTime = c.shadowRest;
+      }
+    }
+    if (this.dartTarget) {
+      tx = this.dartTarget.x;
+      ty = this.dartTarget.y;
+      speed = c.shadowDartSpeed * this.scale;
+    } else {
+      this.restTime -= dt;
+      // Pick a stray: a duplicate far from the main cell (wandering or not); the nearest to the boss.
+      if (this.restTime <= 0) {
+        const stray = c.shadowStray * this.scale;
+        let best: Cell | null = null;
+        let bestD = Infinity;
+        for (const x of this.cells) {
+          if (x.isMain || x.state === 'dying') continue;
+          if (Math.hypot(x.x - m.x, x.y - m.y) < stray) continue;
+          const e = Math.hypot(x.x - b.x, x.y - b.y);
+          if (e < bestD) {
+            bestD = e;
+            best = x;
+          }
+        }
+        if (best) {
+          this.dartTarget = best;
+          this.dartTime = c.shadowDartTime;
+          this.events.push({ type: 'bossDart', x: b.x, y: b.y });
+          // Each lunge out of the dark leaves a minion behind (a bud, so it shrinks as every boss does).
+          this.bud(b);
+        }
+      }
+      // Out of sight: a slow circle well beyond the screen's corners.
+      const a = Math.atan2(b.y - m.y, b.x - m.x) + 0.15;
+      tx = m.x + Math.cos(a) * hide;
+      ty = m.y + Math.sin(a) * hide;
+      speed = (c.bossFollowBase * this.scale + Math.hypot(m.vx, m.vy)) * 1.3;
+    }
+    const dx = tx - b.x;
+    const dy = ty - b.y;
+    const dd = Math.max(1e-6, Math.hypot(dx, dy));
+    const want = Math.min(speed, dd * 3);
+    // It turns hard when darting, and when backing out of sight again after one.
+    const blend = 1 - Math.exp(-(this.dartTarget || d < hide * 0.8 ? 5 : 2.2) * dt);
+    b.vx += ((dx / dd) * want + (this.dartTarget ? 0 : m.vx * 0.9) - b.vx) * blend;
+    b.vy += ((dy / dd) * want + (this.dartTarget ? 0 : m.vy * 0.9) - b.vy) * blend;
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    return true;
+  }
+
   /** The boss kills whatever it touches (not its minions), gaining a little health and size. */
   private bossContacts(b: Enemy, players: Cell[]): void {
     const c = this.config;
+    // The shield reaches further than the body, and kills as the body does.
+    const reach = this.shieldUp ? b.radius * c.shieldReach : b.radius;
     let kills = 0;
     for (const o of this.enemies) {
       if (o === b || o.dying || o.minion) continue;
@@ -1962,12 +2171,23 @@ export class OriginSim {
       kills++;
     }
     for (const p of players) {
-      if (p.state === 'dying' || Math.hypot(p.x - b.x, p.y - b.y) > b.radius + p.radius * 0.5) continue;
+      if (p.state === 'dying' || Math.hypot(p.x - b.x, p.y - b.y) > reach + p.radius * 0.5) continue;
       if (p.isMain) {
         if (this.mainGrace > 0) continue;
         this.mainGrace = c.hurtGrace;
         this.extraEaten = Math.floor(this.extraEaten * (1 - c.hurtLoss));
         this.events.push({ type: 'hurt', x: p.x, y: p.y });
+        continue;
+      }
+      // The shadow boss only takes duplicates that have left the group; the group itself is safe from it.
+      if (this.bossType === 'shadow' && Math.hypot(p.x - this.main.x, p.y - this.main.y) < c.shadowStray * this.scale) continue;
+      // The toxic boss infects the duplicates it touches instead of killing them (each counts as a meal,
+      // so it still buds and shrinks like every boss).
+      if (this.bossType === 'toxic') {
+        if (!isToxic(p.mutation)) {
+          this.infect(p);
+          kills++;
+        }
         continue;
       }
       if (this.useExtraLife(p)) continue;
@@ -2573,14 +2793,21 @@ export class OriginSim {
     }
   }
 
-  /** Duplicates that touch a trap are infected. Traps stay where they are. */
+  /**
+   * Duplicates that touch a trap are infected. Traps stay where they are. A shadow boss's bait is not
+   * a trap: it is fake food that vanishes when touched, leaving the duplicate out there, wandering.
+   */
   private trapContacts(): void {
     if (this.traps.length === 0) return;
     for (const cell of this.cells) {
       if (cell.isMain || cell.state === 'dying' || isToxic(cell.mutation)) continue;
       for (const t of this.traps) {
         if (Math.hypot(cell.x - t.x, cell.y - t.y) <= t.radius + cell.radius * 0.3) {
-          this.infect(cell);
+          if (t.bait) {
+            this.traps = this.traps.filter((x) => x !== t);
+            if (cell.state !== 'forage') this.startWandering(cell);
+            cell.lured = true; // it stays out there until gathered or the main cell comes close
+          } else this.infect(cell);
           break;
         }
       }

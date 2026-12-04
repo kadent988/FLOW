@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 3.9** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 4.0** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -213,7 +213,7 @@ Then: microscope glass, depth of field by layer, subtle ink plumes, and looks fo
 - The music has layers (for example at 1, 5, 15, 30 and 50 duplicates). Each stage adds a voice; losing cells thins it again; reorganizing resolves into one full chord.
 - Built so the owner's own music can replace the placeholder layers later (one file per layer).
 
-## 8. The boss as an event (ORIGIN 0.9)
+## 8. The boss as an event (ORIGIN 0.9; first version built on `origin-0.9-boss`, log entry 90)
 
 **Decided:** the boss becomes a **set-piece event** when it appears, not just a stronger enemy. **The design needs discussion before any work starts.**
 
@@ -227,9 +227,9 @@ Then: microscope glass, depth of field by layer, subtle ink plumes, and looks fo
 **Decided (owner 2026-12-04):** all three are **defeated the same way** as today: the boss shrinks each time it buds a minion, and you absorb it once it is small enough.
 
 **Proposal (Claude, details for each type; numbers to tune in play):**
-- **Toxic boss:** its minions are toxic cells; a duplicate that touches them or the boss is infected. It leaves a trail of drifting toxic spores (ink plumes, heavier). The usual cures (antidote carriers, cleanser, Purifier) work as normal.
-- **Shielded boss:** a glowing shield ring; touching it kills, and it stops the boss from budding while up. The shield drops for a few seconds after its minions swarm out in a big wave (twice as many as usual), so the fight is: thin the swarm, then strike while the shield is down.
-- **Shadow boss:** the level goes dark around you while it lives (you see only a small circle round your group, like the opening's fog). It does not circle in plain sight: it waits out of view, drops lures (traps that look like food) near your duplicates, and darts in to snatch a duplicate that strays from the group, then backs off.
+- **Toxic boss:** its minions are toxic cells; a duplicate that touches them or the boss is infected (an infection counts as a meal, so it still buds and shrinks). It leaves a trail of toxic clouds that infect. The usual cures (antidote carriers, cleanser, Purifier) work as normal.
+- **Shielded boss:** a glowing shield ring; touching it kills, and it stops the boss from budding while up. The shield drops for a few seconds after its minions swarm out in a big wave (these wave buds do not shrink it), so the fight is: thin the swarm, then strike while the shield is down. The ring flickers just before it drops.
+- **Shadow boss:** the level goes dark around you while it lives (you see only a small circle round your group, like the opening's fog). It does not circle in plain sight: it waits out of view, drops lures (fake food) near your duplicates, and darts in to snatch a duplicate that strays from the group, then backs off. Built details: a lure is not a trap (no infection); a duplicate that reaches it is left out there, wandering. The shadow boss can only take duplicates that have left the group (the group itself is safe from its touch). Each lunge buds a minion, so it shrinks like the others.
 - All three: the screen darkens as it arrives; it always sees you; which one comes is random each run.
 - **Open:** names.
 
@@ -296,6 +296,7 @@ Redo the sizing of everything around **mass**. **Built together with the liquid 
 - **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.
 - **2.4** (2026-12-03): infected mutations fuse into the DNA like healthy ones (one slot each); names Bloom and Symbiote proposed; DNA and hybrids built (log entry 66).
 - **2.5** (2026-12-03): milestone 5 (reorganize payoff, kill motes) built.
+- **4.0** (2026-12-04): 0.9 first version built (log entry 90): the three boss types, arrival darkening, lab buttons; shadow and toxic details adjusted so every type can be beaten.
 - **3.9** (2026-12-04): all three bosses are defeated the same way (owner); behaviour details proposed.
 - **3.8** (2026-12-04): the three boss types decided by the owner: toxic, shielded with many minions, shadow (dark level, lures, separates duplicates).
 - **3.7** (2026-12-04): boss event: one of three boss types per run, behaving differently (owner); three types proposed.

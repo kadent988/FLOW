@@ -184,6 +184,9 @@ export class MutationLab {
       const car = s.spawnCarrier(p.x, p.y, (this.dupRadius() / s.scale) * 3, 0);
       car.antidote = true;
     });
+    for (const type of ['toxic', 'shielded', 'shadow'] as const) {
+      button(spawn, `Boss: ${type}`, () => this.stage.sim.swapBoss(type));
+    }
     button(spawn, 'Clear enemies', () => {
       this.stage.sim.enemies.length = 0;
       this.stage.sim.traps.length = 0;

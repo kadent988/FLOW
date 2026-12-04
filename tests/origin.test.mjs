@@ -1635,7 +1635,7 @@ test('boss: appears at bossPoints, kills what it touches and buds (shrinking), o
   s.banked = 4999;
   s.step(1 / 60, MAIN);
   assert.equal(s.boss, null);
-  s.skipToBoss();
+  s.skipToBoss('toxic'); // the rules all three types share (0.9); the shielded one cannot bud behind its shield
   const b = s.boss;
   assert.ok(b && b.kind === 'boss' && s.banked >= 5000);
   assert.ok(b.radius > s.main.radius * 3, 'very large');

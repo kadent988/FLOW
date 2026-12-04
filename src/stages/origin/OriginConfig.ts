@@ -1,3 +1,6 @@
+
+/** The three boss types (ORIGIN 0.9, owner 2026-12-04). */
+export type BossType = 'toxic' | 'shielded' | 'shadow';
 /**
  * ORIGIN tuning values. Distances and speeds are in "screen units" (1/1000 of the shorter screen
  * side), so the stage plays the same on different screens. Times are in seconds.
@@ -344,6 +347,40 @@ export interface OriginConfig {
   minionHarm: number;
   bossMinionSpeed: number;
   /**
+   * The boss as an event (ORIGIN 0.9, owner 2026-12-04): each run's boss is one of three types that
+   * behave differently, all beaten the same way (it shrinks with each bud; absorb it once small). Which
+   * one is random from bossTypes. Numbers are proposals.
+   */
+  bossTypes: BossType[];
+  /** Toxic boss: drops a toxic cloud every toxicCloudEvery s (radius toxicCloudSize x its radius, lasting toxicCloudLife s); a duplicate inside is infected at toxicCloudInfect a second. Its minions infect what they touch, and so does the boss (instead of killing). */
+  toxicCloudEvery: number;
+  toxicCloudLife: number;
+  toxicCloudSize: number;
+  toxicCloudInfect: number;
+  /** Shielded boss: the shield (reach shieldReach x its radius) kills on touch and stops it budding (so it cannot shrink or be absorbed). Every shieldUpTime s it lets out a wave of shieldWave minions (up to shieldMinionMax) and the shield is down for shieldDownTime s. */
+  shieldUpTime: number;
+  shieldDownTime: number;
+  shieldWave: number;
+  shieldMinionMax: number;
+  shieldReach: number;
+  /**
+   * Shadow boss: the level goes dark (you see shadowSight x half the shorter screen side round your
+   * cells). It keeps out of sight (shadowHide x the screen's half diagonal), drops baits (traps that
+   * look like food) near your duplicates every shadowBaitEvery s (at most shadowBaitMax, shadowBaitRange
+   * units from one), and darts in (shadowDartSpeed units/s, for at most shadowDartTime s) to snatch a
+   * duplicate that strays (wandering, or more than shadowStray units from the main cell), then rests
+   * shadowRest s out of sight.
+   */
+  shadowSight: number;
+  shadowHide: number;
+  shadowBaitEvery: number;
+  shadowBaitMax: number;
+  shadowBaitRange: number;
+  shadowStray: number;
+  shadowDartSpeed: number;
+  shadowDartTime: number;
+  shadowRest: number;
+  /**
    * Two kinds of hunter (owner, 2026-12-02), same look: chasers are small, chase, and divide very
    * rarely; breeders are large and very slow but divide much more often. breederChance of hunters are
    * breeders. Size, speed and divide-interval multipliers; chasers divide after chaserDivideAfter meals.
@@ -668,6 +705,25 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   minionSwarmRange: 320,
   minionHpPerSize: 2.5,
   minionHarm: 0.3,
+  bossTypes: ['toxic', 'shielded', 'shadow'],
+  toxicCloudEvery: 0.8,
+  toxicCloudLife: 7,
+  toxicCloudSize: 0.5,
+  toxicCloudInfect: 0.9,
+  shieldUpTime: 14,
+  shieldDownTime: 6,
+  shieldWave: 6,
+  shieldMinionMax: 18,
+  shieldReach: 1.3,
+  shadowSight: 0.42,
+  shadowHide: 1.25,
+  shadowBaitEvery: 5,
+  shadowBaitMax: 4,
+  shadowBaitRange: 180,
+  shadowStray: 240,
+  shadowDartSpeed: 620,
+  shadowDartTime: 2.6,
+  shadowRest: 3.5,
   breederChance: 0.35,
   breederSizeMul: 1.6,
   breederSpeedMul: 0.4,

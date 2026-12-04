@@ -94,6 +94,9 @@ interface Plume {
   life: number;
 }
 /** Plume numbers (proposals): how often a toxic cell leaks, how long a plume lasts, how strong it is at most. */
+/** Boss arrival darkening (0.9, owner: the screen darkens when it arrives): how dark at the peak, and while it lives. Proposals. */
+const BOSS_ARRIVAL_GLOOM = 0.5;
+const BOSS_GLOOM = 0.14;
 const PLUME_EVERY = 0.45;
 const PLUME_LIFE = 3.2;
 const PLUME_ALPHA = 0.16;
@@ -215,6 +218,9 @@ export class OriginStage implements PlayableStage {
   private rings: Ring[] = [];
   private specks: Speck[] = [];
   private plumes: Plume[] = [];
+  /** ORIGIN 0.9: the screen darkens as the boss arrives (arrival 1 -> 0), and stays a little darker while it lives. */
+  private gloom = 0;
+  private arrival = 0;
   /** ORIGIN 0.8: music layers from the group size, smoothed so they do not flicker. */
   private readonly musicGate = new LayerGate(0);
   private plumeClock = new Map<number, number>();
@@ -487,6 +493,9 @@ export class OriginStage implements PlayableStage {
     }
     this.specks = this.specks.filter((p) => p.age < p.duration);
     this.stepPlumes(dt);
+    this.arrival = Math.max(0, this.arrival - dt / 4);
+    const living = this.sim.boss && !this.sim.boss.dying ? BOSS_GLOOM : 0;
+    this.gloom += (living + BOSS_ARRIVAL_GLOOM * Math.sin(Math.PI * Math.min(1, this.arrival * 1.2)) - this.gloom) * (1 - Math.exp(-dt * 3));
     this.flash = Math.max(0, this.flash - dt * 1.6);
     this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2.2);
     // The camera always drifts gently toward the main cell, and pulls harder the nearer the cell
@@ -552,7 +561,10 @@ export class OriginStage implements PlayableStage {
   }
 
   private specialDesign(enemy: Enemy): CellDesign {
-    return enemy.shardGroup > 0 ? this.cells.mutantIndividual(ANTIDOTE_SEED, enemy.id) : this.cells.mutant(BOSS_SEED);
+    if (enemy.shardGroup > 0) return this.cells.mutantIndividual(ANTIDOTE_SEED, enemy.id);
+    // The toxic boss and its minions are toxic versions of the boss species (0.9).
+    if (this.sim.bossType === 'toxic' && (enemy.kind === 'boss' || enemy.venom)) return this.cells.toxic(null, BOSS_SEED);
+    return this.cells.mutant(BOSS_SEED);
   }
 
   /** The boss turns its body slowly toward where it moves (its raw heading flickers when it is slow). */
@@ -757,6 +769,8 @@ export class OriginStage implements PlayableStage {
           t *= 0.5;
           heading = this.turnBoss(e, scale);
         }
+        // The shadow boss and its minions are drained of colour (0.9).
+        if (this.sim.bossType === 'shadow' && !e.shardGroup) grey = 0.85;
       } else if (e.kind === 'toxic') {
         design = this.cells.toxic(null, e.id);
         r = e.radius * (1 + 0.12 * stutter(e.id, this.time) + 0.1 * e.pulse);
@@ -768,7 +782,7 @@ export class OriginStage implements PlayableStage {
       }
       if (e.kind === 'carrier' || e.kind === 'toxic' || special) t += e.id * 7.3;
       const group = hunter && !special ? GROUP.hunter : special ? GROUP.boss : GROUP.prey;
-      out.push({ key: `e${e.id}`, id: e.id, group, x: e.x, y: e.y, r: r * drain(e.alpha), heading, stretch, t, design, grey, shiver: 0, level, hunter: hunter && !special, main: e.kind === 'boss', pulse: e.pulse, murk: e.kind === 'toxic' ? 1 : 0 });
+      out.push({ key: `e${e.id}`, id: e.id, group, x: e.x, y: e.y, r: r * drain(e.alpha), heading, stretch, t, design, grey, shiver: 0, level, hunter: hunter && !special, main: e.kind === 'boss', pulse: e.pulse, murk: e.kind === 'toxic' || (special && this.sim.bossType === 'toxic' && (e.kind === 'boss' || e.venom)) ? 1 : 0 });
     }
     if (this.ending && this.ending.t > 0.45) return out;
     const readyPulse = this.sim.groupReady ? 0.5 + 0.5 * Math.sin(this.time * 4) : 0;
@@ -869,9 +883,13 @@ export class OriginStage implements PlayableStage {
     this.drawTethers(ctx);
 
     for (const trap of this.sim.traps) {
-      if (this.visible(trap.x, trap.y, trap.radius * 1.5)) paintedTrap(ctx, trap, this.time);
+      if (!this.visible(trap.x, trap.y, trap.radius * 1.5)) continue;
+      // The shadow boss's baits look like food (0.9).
+      if (trap.bait) paintedNutrient(ctx, trap, this.sim.config.nutrientRadius * this.uiScale * 1.1, this.time, 9000 + trap.id, this.cells.individual('food', 9000 + trap.id));
+      else paintedTrap(ctx, trap, this.time);
     }
     this.drawPlumes(ctx);
+    this.drawToxicClouds(ctx);
     ctx.restore();
   }
 
@@ -910,6 +928,51 @@ export class OriginStage implements PlayableStage {
       });
     }
     for (const id of this.plumeClock.keys()) if (!alive.has(id)) this.plumeClock.delete(id);
+  }
+
+  /** The toxic boss's clouds: like the plumes, bigger and stronger (0.9). */
+  private drawToxicClouds(ctx: CanvasRenderingContext2D): void {
+    const life = this.sim.config.toxicCloudLife;
+    for (const k of this.sim.toxicClouds) {
+      const u = k.t / life;
+      const r = k.r * (1 + 0.6 * u);
+      if (!this.visible(k.x, k.y, r)) continue;
+      const a = 0.5 * Math.min(1, u * 5) * (1 - u);
+      if (a < 0.004) continue;
+      const g = ctx.createRadialGradient(k.x, k.y, 0, k.x, k.y, r);
+      g.addColorStop(0, `rgba(160, 205, 70, ${a})`);
+      g.addColorStop(0.6, `rgba(120, 165, 55, ${a * 0.6})`);
+      g.addColorStop(1, 'rgba(70, 100, 40, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(k.x, k.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  /** The shielded boss's shield: a glowing ring that flickers just before it lets its wave out (0.9). */
+  private drawShield(ctx: CanvasRenderingContext2D): void {
+    const b = this.sim.boss;
+    if (!b || b.dying || this.sim.bossType !== 'shielded' || !this.sim.shieldUp) return;
+    const R = b.radius * this.sim.config.shieldReach;
+    if (!this.visible(b.x, b.y, R * 1.2)) return;
+    const warn = this.sim.shieldTimer < 2 ? 0.5 + 0.5 * Math.sin(this.time * 22) : 1;
+    const pulse = 0.85 + 0.15 * Math.sin(this.time * 2.3);
+    ctx.save();
+    const g = ctx.createRadialGradient(b.x, b.y, R * 0.82, b.x, b.y, R * 1.08);
+    g.addColorStop(0, 'rgba(170, 225, 255, 0)');
+    g.addColorStop(0.75, `rgba(190, 235, 255, ${0.28 * warn * pulse})`);
+    g.addColorStop(1, 'rgba(190, 235, 255, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, R * 1.08, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(225, 245, 255, ${0.55 * warn})`;
+    ctx.lineWidth = Math.max(1.5, R * 0.025);
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, R * 0.98, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawPlumes(ctx: CanvasRenderingContext2D): void {
@@ -1032,12 +1095,19 @@ export class OriginStage implements PlayableStage {
     if (this.sim.hasHybrid('purifier')) this.drawPurifierLinks(ctx, scale);
     this.drawElectrons(ctx, scale);
     this.drawGraceRing(ctx, scale);
+    this.drawShield(ctx);
   }
 
   /** Everything in screen space, on top: the ending, markers, flashes, text and panels. */
   private drawScreen(ctx: CanvasRenderingContext2D, width: number, height: number): void {
     const scale = this.uiScale;
     if (this.opening && this.opening.fog > 0.005) this.drawFog(ctx, width, height, this.opening);
+    // ORIGIN 0.9: the shadow boss's dark level, and the darkening that marks any boss's arrival.
+    if (this.sim.darkness > 0.01 && !this.ending) this.drawFog(ctx, width, height, { fog: this.sim.darkness, sight: this.sim.config.shadowSight }, 0.45);
+    if (this.gloom > 0.005 && !this.ending) {
+      ctx.fillStyle = `rgba(2, 3, 10, ${this.gloom})`;
+      ctx.fillRect(0, 0, width, height);
+    }
     if (this.ending) {
       const m = this.sim.main;
       const sx = width / 2 + (m.x - this.camX) * this.view;
@@ -1360,7 +1430,23 @@ export class OriginStage implements PlayableStage {
       }
       case 'bossSpawn': {
         this.shake = 1;
+        this.arrival = 1;
         a.playTone({ freq: 70, endFreq: 40, duration: 1.4, gain: 0.25, type: 'sawtooth' });
+        break;
+      }
+      case 'shieldDown': {
+        // The shield bursts: a bright ring flying outward, and a falling chime.
+        const b = this.sim.boss;
+        if (b) this.addRing(b.x, b.y, 0.7, b.radius * this.sim.config.shieldReach, b.radius * 2.4, 0.8, 4 * scale, '190,235,255');
+        a.playTone({ freq: 880, endFreq: 330, duration: 0.9, gain: 0.09, type: 'triangle' });
+        break;
+      }
+      case 'shieldUp': {
+        a.playTone({ freq: 330, endFreq: 760, duration: 0.7, gain: 0.07, type: 'triangle' });
+        break;
+      }
+      case 'bossDart': {
+        a.playTone({ freq: 120, endFreq: 260, duration: 0.5, gain: 0.08 });
         break;
       }
       case 'bossKill': {
@@ -1616,7 +1702,8 @@ export class OriginStage implements PlayableStage {
    * in screen space (the camera does not move during the opening) at a quarter size, stretched over
    * the screen.
    */
-  private drawFog(ctx: CanvasRenderingContext2D, w: number, h: number, o: Opening): void {
+  /** Fog of war: dark everywhere but round your cells (the opening, and the shadow boss's dark level). */
+  private drawFog(ctx: CanvasRenderingContext2D, w: number, h: number, o: { fog: number; sight: number }, dupSight = OPENING.dupSight): void {
     const q = 0.25;
     const fw = Math.max(1, Math.round(w * q));
     const fh = Math.max(1, Math.round(h * q));
@@ -1640,7 +1727,7 @@ export class OriginStage implements PlayableStage {
       if (cell.state === 'dying') continue;
       const x = (w / 2 + (cell.x - this.camX) * this.view) * q;
       const y = (h / 2 + (cell.y - this.camY) * this.view) * q;
-      lights.push({ x, y, r: cell.isMain ? sight : sight * OPENING.dupSight });
+      lights.push({ x, y, r: cell.isMain ? sight : sight * dupSight });
     }
     fc.globalCompositeOperation = 'source-over';
     fc.clearRect(0, 0, fw, fh);
@@ -1752,7 +1839,11 @@ export class OriginStage implements PlayableStage {
       return;
     }
     if (e.key.toLowerCase() === 'b' && !e.repeat) {
-      this.sim.skipToBoss(); // testing: jump to the boss (works in the ORIGIN edition too)
+      // Testing: jump to the boss (random type); pressed again, the next type (works in the ORIGIN edition too).
+      const types = ['toxic', 'shielded', 'shadow'] as const;
+      const t = this.sim.bossType;
+      if (this.sim.boss && !this.sim.boss.dying && t) this.sim.swapBoss(types[(types.indexOf(t) + 1) % types.length]!);
+      else this.sim.skipToBoss();
       return;
     }
     if (e.key.toLowerCase() === 'n' && !e.repeat && this.opening?.running) {
