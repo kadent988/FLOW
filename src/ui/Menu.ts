@@ -1,6 +1,6 @@
 /**
  * The title and pause menu (owner 2026-12-04, log entry 105): drawn on the canvas, no gameplay behind it
- * and no page buttons or text boxes. The cursor is the normal mouse cursor (owner, entry 112): an item wakes
+ * and no page buttons or text boxes. The cursor is a little white dot, exactly where the mouse is (owner, entry 113): an item wakes
  * under it and is chosen with a click. The settings screen is drawn the same way. Look and layout are proposals.
  */
 import type { MouseInput } from '../core/input/MouseInput.js';
@@ -46,6 +46,14 @@ const SLIDERS = 5;
 
 const FONT = '"Segoe UI Light", "Segoe UI", system-ui, sans-serif';
 const APPEAR_SECONDS = 0.45;
+
+/** The mouse cursor itself, drawn by the system, so it never trails behind the hand. */
+const dot = (r: number, glow: number): string => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="${r + 4}" fill="#bff5ee" opacity="${glow}"/><circle cx="16" cy="16" r="${r}" fill="#fff"/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 16 16, default`;
+};
+const DOT = dot(5, 0.2);
+const DOT_OVER = dot(6.5, 0.35);
 
 /** Eases `v` toward `to` at `rate` per second. */
 const ease = (v: number, to: number, rate: number, dt: number): number => v + (to - v) * (1 - Math.exp(-rate * dt));
@@ -209,9 +217,8 @@ export class Menu {
     this.hovered = this.dragging >= 0 ? this.dragging : this.under();
     this.leanX = ease(this.leanX, (input.x / w) * 2 - 1, 5, dt);
     this.leanY = ease(this.leanY, (input.y / h) * 2 - 1, 5, dt);
-    // The normal mouse cursor (owner, entry 112); the game itself hides it.
     this.canvas = ctx.canvas;
-    this.canvas.style.cursor = this.hovered >= 0 ? 'pointer' : 'default';
+    this.canvas.style.cursor = this.hovered >= 0 ? DOT_OVER : DOT;
     for (let i = 0; i < this.hover.length; i++) {
       this.hover[i] = ease(this.hover[i]!, i === this.hovered ? 1 : 0, 10, dt);
       this.flash[i] = Math.max(0, this.flash[i]! - dt * 2.2);

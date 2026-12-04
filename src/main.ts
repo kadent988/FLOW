@@ -1,7 +1,7 @@
 import { AudioManager } from './core/audio/AudioManager.js';
 import { loadCameraSettings } from './core/camera/CameraSettings.js';
 import { installErrorHandling, reportError } from './core/errors/ErrorHandler.js';
-import { loadMovement, loadParams, saveMovement } from './core/handling/Movement.js';
+import { DEFAULT_MOVEMENT, loadMovement, loadParams, saveMovement } from './core/handling/Movement.js';
 import { MouseInput } from './core/input/MouseInput.js';
 import { Renderer } from './core/rendering/Renderer.js';
 import { HuntStage } from './stages/hunt/HuntStage.js';
@@ -80,7 +80,7 @@ function start(): void {
   });
   let logNext = startId === 'origin' && new URLSearchParams(window.location.search).has('stage');
   const makeStage = (id: string): PlayableStage => {
-    const movement = loadMovement();
+    const movement = id === 'lab' ? loadMovement() : DEFAULT_MOVEMENT;
     const params = loadParams(movement);
     lab = null;
     if (id === 'sandbox') return new HandlingSandbox(input, renderer.width, renderer.height, params);
@@ -197,7 +197,7 @@ function start(): void {
     if (lab) e.preventDefault();
   });
 
-  // The menu (owner 2026-12-04, log entries 105 and 112): drawn on the canvas, with the normal mouse cursor
+  // The menu (owner 2026-12-04, log entries 105 and 112): drawn on the canvas, with a white dot as the mouse cursor
   // and nothing of the game behind it. The title screen at launch (no ?stage) and on Main menu;
   // the pause menu on Escape. Items are proposals.
   let title = !new URLSearchParams(window.location.search).has('stage');

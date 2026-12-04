@@ -2796,3 +2796,13 @@ Owner, on entry 111: "its not good enough, i need you to do a full movement reva
 - Headless Chrome with a simulated captured mouse: lab pause, resume, all three movements, both slider panels, Tab; title cursor; the opening, a run, braking; HUNT cruising, leaping and diving. No page errors.
 
 **Not tested:** how it feels in the hand (the owner's call), and long play with it.
+
+### 113. Main movement chosen, white dot cursor (2026-12-04, branch `movement`)
+
+Owner: "make the last improved movement the main one, but still leave the 'old' one and the 'experimental' one in the lab. also make a cursor for the menus just dont give it handling, it should still look like a little white dot."
+
+**Implemented:**
+- The game plays entry 111's movement (`smooth`, "Main" in the lab) with its own camera and group feel. "Old" (`classic`) and "Experimental" (`flow`, entry 112) are lab choices, remembered for the lab **only**: the game, HUNT and lab jumps always play Main (proposal; before, the lab's choice counted everywhere).
+- Menu cursor: a little white dot with a faint glow, slightly bigger over a choice. It is the system's own cursor image, so it sits exactly on the mouse.
+
+**Tested:** `npm test` 438 pass; headless Chrome: the dot loads and changes over a choice, the lab remembers Experimental while the game and HUNT stay on Main, no page errors. **Not tested:** the dot's size and look on the owner's screen.

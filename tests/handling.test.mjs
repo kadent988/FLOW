@@ -275,7 +275,7 @@ test('the camera rests near the middle, follows at full speed with the cell well
 const hand = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * u * (10 - 15 * u + 6 * u * u));
 /** Play hand movements [start, seconds, dx, dy] through a captured mouse. */
 function flow(moves, seconds, fps = 100, params = {}) {
-  const m = new AnyModel(0, 0, params);
+  const m = new AnyModel(0, 0, params, 'flow');
   const log = [];
   let px = 0, py = 0;
   for (let i = 1; i <= seconds * fps; i++) {
@@ -294,9 +294,9 @@ function flow(moves, seconds, fps = 100, params = {}) {
   return log;
 }
 
-test('flow is the movement the game plays', () => {
-  assert.equal(new AnyModel().style, 'flow');
-  assert.deepEqual(DEFAULT_HANDLING, MOVEMENTS.flow.params);
+test('smooth is the movement the game plays', () => {
+  assert.equal(new AnyModel().style, 'smooth');
+  assert.deepEqual(DEFAULT_HANDLING, MOVEMENTS.smooth.params);
 });
 
 test('flow: a small hand movement is an exact step', () => {
@@ -342,7 +342,7 @@ test('flow: no slider setting makes a captured mouse ring', () => {
 });
 
 test('flow: the aim waits while something else steers, and wanted speed only grows with distance', () => {
-  const m = new AnyModel(0, 0);
+  const m = new AnyModel(0, 0, {}, 'flow');
   m.moveAim(60, 0);
   m.update(1 / 60, 0, 400);
   assert.ok(Math.abs(m.aim.x - m.state.x - 60) < 1e-9);

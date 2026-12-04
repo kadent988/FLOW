@@ -1,6 +1,6 @@
 /**
- * The three movements (log entry 112): the game plays the new one; the lab can switch to either of the older
- * ones to compare. A style is more than the steering: its camera and how closely the group flows along too.
+ * The three movements (log entries 112 and 113): the game plays 'smooth' (owner's choice); the lab can switch to
+ * the old one and the experimental one to compare. A style is more than the steering: its camera and how closely the group flows along too.
  */
 import { CLASSIC_PARAMS, ClassicMotion } from './ClassicMotion.js';
 import { FLOW_META, FLOW_PARAMS, FlowMotion } from './FlowMotion.js';
@@ -9,7 +9,7 @@ import { SMOOTH_PARAMS, SmoothMotion, WEIGHTED_META } from './SmoothMotion.js';
 
 export const MOVEMENT_STYLES = ['classic', 'smooth', 'flow'] as const;
 export type MovementStyle = (typeof MOVEMENT_STYLES)[number];
-export const DEFAULT_MOVEMENT: MovementStyle = 'flow';
+export const DEFAULT_MOVEMENT: MovementStyle = 'smooth';
 
 export interface Movement {
   /** Its name in the lab. */
@@ -38,8 +38,8 @@ export const MOVEMENTS: Record<MovementStyle, Movement> = {
     leash: 0,
   },
   smooth: {
-    label: 'Previous',
-    about: 'The first movement update: the same idea with softer speed changes, a softer camera and the pointer kept nearby.',
+    label: 'Main',
+    about: 'The one the game plays: the same idea as the old one, with softer speed changes, a softer camera and the pointer kept nearby.',
     params: SMOOTH_PARAMS,
     meta: WEIGHTED_META,
     make: () => new SmoothMotion(),
@@ -48,7 +48,7 @@ export const MOVEMENTS: Record<MovementStyle, Movement> = {
     leash: 340,
   },
   flow: {
-    label: 'New',
+    label: 'Experimental',
     about: 'Made from scratch: small hand movements are exact steps, a flick throws you onward, and a held push cruises. Pull back to brake. The camera glides with you.',
     params: FLOW_PARAMS,
     meta: FLOW_META,
@@ -59,9 +59,9 @@ export const MOVEMENTS: Record<MovementStyle, Movement> = {
   },
 };
 
-const KEY = 'flow.movement';
+const KEY = 'flow.movement.lab';
 
-/** The movement picked in the lab (it counts in the whole game until another is picked). */
+/** The movement picked in the lab (remembered for the lab only; the game always plays the main one). */
 export function loadMovement(): MovementStyle {
   try {
     const saved = localStorage.getItem(KEY) as MovementStyle | null;

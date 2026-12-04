@@ -51,7 +51,7 @@ export interface LabHost {
   readonly stats: FrameStats;
   /** Show or hide the handling and camera sliders; returns whether they are showing now. */
   tuneHandling(show?: boolean): boolean;
-  /** Change how you move (kept for the whole game). */
+  /** Change how you move (in the lab only). */
   setMovement(style: MovementStyle): void;
   jump(to: 'origin' | 'origin-end' | 'hunt' | 'hunt-end'): void;
 }
@@ -254,7 +254,7 @@ export class MutationLab {
   private buildPlay(page: HTMLElement): void {
     const sim = this.stage.sim;
     const { handling } = this.stage;
-    this.group(page, 'Movement (the real game uses it too)', MOVEMENT_STYLES.map((style) => ({
+    this.group(page, 'Movement (in the lab only)', MOVEMENT_STYLES.map((style) => ({
       label: () => `${MOVEMENTS[style].label}${handling.style === style ? ' ✓' : ''}`,
       tone: GOLD,
       run: () => this.host.setMovement(style),

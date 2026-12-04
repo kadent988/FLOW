@@ -2,8 +2,8 @@
  * The shared FLOW handling model. Every stage uses this unchanged; stages differ only in how they express the
  * result (forms, trails, sound) and in their own mechanics.
  *
- * The model is a body (`state`) moved by one of the movement styles of Movement.ts. The game plays 'flow'
- * (FlowMotion.ts, log entry 112); the lab can switch to the two older ones.
+ * The model is a body (`state`) moved by one of the movement styles of Movement.ts. The game plays 'smooth'
+ * (SmoothMotion.ts); the lab can switch to 'classic' (old) and 'flow' (experimental).
  *
  * Numbers are in "screen units": 1 unit is 1/1000 of the shorter screen side, multiplied by `scale`, so it
  * feels the same on a laptop and a large monitor. Updates are sub-stepped, so frame rate barely matters.

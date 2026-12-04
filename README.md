@@ -28,7 +28,7 @@ Move the mouse to steer your cell through an endless world. Cells eat nutrients 
 
 ### The Lab (all developer tools)
 
-Choose **Lab** in the menu, or open `?stage=lab`. The panel on the right has three tabs; `Tab` hides it. A right click pauses the game and frees the mouse for the panels; right click again, or click on the game, to play on. **Play → Movement** switches between the old, previous and new movement (the real game uses the choice too).
+Choose **Lab** in the menu, or open `?stage=lab`. The panel on the right has three tabs; `Tab` hides it. A right click pauses the game and frees the mouse for the panels; right click again, or click on the game, to play on. **Play → Movement** switches between the main movement, the old one and an experimental one (in the lab only).
 
 - **Play**: give duplicates any mutation, fill the group, DNA and hybrids, spawn anything, the bosses, world settings.
 - **Info**: frame rate, the group, the world, DNA, living mutants, infections and hybrids.
