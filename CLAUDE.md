@@ -90,6 +90,7 @@ src/core/audio/AudioManager.ts  Web Audio: unlock, loadSfx/playSfx, playTone (sy
 src/core/rendering/Renderer.ts  canvas setup, DPR (capped at 2), resize, resolution scale
 src/core/rendering/ResolutionGovernor.ts  lowers the resolution when frames drop (all stages)
 src/core/painting/              procedural painter: Random.ts (seeds, noise), Palette.ts (paint box), FishDesign.ts (pure species/individual designs + hand-drawn outlines, `striking` predator pose), Painter.ts (baked grainy painted textures, kelp, coral, backdrop, drawBent along a spine), PaintTrail.ts (ribbons of paint and the short trail behind a fish), CellDesign.ts (pure cell species/individuals, liquid morphing outlines, background pour designs)
+src/core/painting/Brush.ts     brush stamping (0.7 build step 4): bristle dabs made in code, tinted and cached; dab() and stroke()
 src/core/painting/Creatures.ts  painted seahorse and seabed creatures (crab, shrimp, flatfish, snail, starfish, urchin, stargazer)
 src/stages/hunt/PaintedOcean.ts  the painted ocean (sky, water, reflections, mound seabed in baked chunks, ribbon kelp, coral, dens); P shows the old one
 src/stages/hunt/HuntSeabed.ts   rules for eels in dens and seabed creatures (no DOM)

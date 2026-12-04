@@ -1818,3 +1818,33 @@ Recorded in `ORIGIN_ROADMAP.md` 2.6 as a new unscheduled section, with proposals
 **Open:**
 - If the zones should look more different from each other, that can be done within the pour style: each zone gets its own pour colours or layer of shapes, baked like the others.
 - The depth-of-field blur from step 3 is dropped with the shader.
+
+### 78. ORIGIN 0.7: brush stamping (build step 4), and a lag check (2026-12-04)
+
+**Owner:** the pours are OK for now, still a little laggy; continue the phase.
+
+**Lag check:** headless Chrome on this machine, at 2560×1600 (DPR 2), with 20 duplicates and about 60 enemies, while moving:
+- median frame 10 ms (the 100 fps cap), worst 12 ms, none over 25 ms;
+- main thread about 4–5 ms a frame (sim plus motion about 1.2, under-canvas drawing 0.75, liquid frame 1.8, GPU submit 0.9).
+
+The lag did not reproduce, so nothing was changed for it. Open: ask the owner whether it is steady or hitches, what the fps readout says, and whether it is the browser or the exe (the exe needs `npm run build:origin` to pick up changes).
+
+**Implemented (build step 4, proposals):**
+- `src/core/painting/Brush.ts`: brush stamps made in code, so there are no image assets and nothing needs listing in `SOURCES.md`.
+  - 4 dab shapes: an uneven lozenge with dry bristle gaps toward the ends, and light and dark bristle streaks.
+  - Each is tinted per colour once (colours rounded to steps of 8) and cached (up to 160).
+  - `dab()` lays one; `stroke()` lays overlapping dabs along a line, following its direction. A width of 0 breaks the stroke.
+- **Stamped now** (`PaintedOrigin.ts`):
+  - trails behind cells (`paintedWake`);
+  - rings for eating, dividing, fusing and hurt (`paintedRing`), which still break into arcs as they thin;
+  - splash drops (`paintedDrop`), a dab drawn out along its flight;
+  - tethers to foraging cells (`paintedTether`): dabs along the waving line.
+  - Drawing a cached image per dab replaces building a vector path per blob, so this should cost the same or less.
+
+**Tested:**
+- `npm test`: 323 pass. The brush needs a canvas, so it has no unit test.
+- Headless screenshots, zoomed in: streaky splash dabs, dabbed tethers, the stamped trail. No page errors.
+
+**Not tested:** the owner's view of the look; rings were not caught in a screenshot.
+
+**Next:** build step 5 (liquid settings in the cell designer), then the mass and endless-growth redo.

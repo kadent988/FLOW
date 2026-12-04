@@ -11,6 +11,7 @@ import { cellOutline, drift, liquidBlob, rimAt, type CellDesign, type PourDesign
 import type { Pt } from '../../core/painting/FishDesign.js';
 import { GRAIN, blob, grainTile, grit, makeTexture, smoothPath, type Texture } from '../../core/painting/Painter.js';
 import { ribbon } from '../../core/painting/PaintTrail.js';
+import { dab, stroke } from '../../core/painting/Brush.js';
 import { PAINT, desaturate, mix, rgba, type PaintName, type Rgb } from '../../core/painting/Palette.js';
 import { Rng, mixSeed, noise1 } from '../../core/painting/Random.js';
 
@@ -499,7 +500,8 @@ export function paintedWake(ctx: CanvasRenderingContext2D, pts: readonly { x: nu
   if (pts.length < 3) return;
   const n = pts.length - 1;
   const half = (i: number): number => radius * (isMain ? 0.42 : 0.3) * Math.pow(i / n, 1.6) * (1 + 0.35 * noise1(id * 13, i * 0.6));
-  fill(ctx, ribbon(pts as Pt[], half), mix(d.body, base, isMain ? 0.3 : 0.5), 0.9);
+  // Brush-stamped (build step 4): bristle dabs along the path.
+  stroke(ctx, pts, (i) => half(i) * 2, mix(d.body, base, isMain ? 0.3 : 0.5), id, 0.9);
 }
 
 // --- Enemies ---------------------------------------------------------------------------------------
@@ -587,8 +589,8 @@ export function paintedRing(ctx: CanvasRenderingContext2D, x: number, y: number,
     line.push({ x: x + Math.cos(a) * rr, y: y + Math.sin(a) * rr });
   }
   const thin = Math.pow(1 - t, 1.3);
-  // Where the noise is low the stroke runs out: the ring breaks into arcs as it thins.
-  fill(ctx, ribbon(line, (i) => Math.max(0, width * thin * (0.55 + 0.9 * noise1(seed + 5, (i % n) * 0.45)) - width * 0.35 * t)), c);
+  // Where the noise is low the stroke runs out: the ring breaks into arcs as it thins. Brush-stamped.
+  stroke(ctx, line, (i) => 2 * Math.max(0, width * thin * (0.55 + 0.9 * noise1(seed + 5, (i % n) * 0.45)) - width * 0.35 * t), c, seed);
 }
 
 /** A flying drop of paint, drawn out along its motion like a splash. */
@@ -596,7 +598,8 @@ export function paintedDrop(ctx: CanvasRenderingContext2D, x: number, y: number,
   if (size <= 0) return;
   const speed = Math.hypot(vx, vy);
   const pull = Math.min(2.2, speed / (size * 18 + 1e-6));
-  fill(ctx, liquidBlob(x - vx * 0.012, y - vy * 0.012, size * (1 + pull), size, seed, time, 0.25, 7, Math.atan2(vy, vx)), c);
+  // A dab of the brush, drawn out along its flight; its tip wobbles a little as it flies.
+  dab(ctx, x - vx * 0.012, y - vy * 0.012, Math.atan2(vy, vx) + 0.08 * Math.sin(time * 9 + seed), size * 2 * (1 + pull), size * 2, c, seed);
 }
 
 /** An electron of the reorganize meter: a small dab of paint on a dark rim. */
@@ -616,11 +619,19 @@ export function paintedTether(ctx: CanvasRenderingContext2D, x0: number, y0: num
   const n = Math.min(80, Math.floor(len / gap));
   const nx = -(y1 - y0) / (len || 1);
   const ny = (x1 - x0) / (len || 1);
+  // Brush-stamped dabs along a gently waving line (build step 4).
+  const pts: Pt[] = [];
   for (let i = 1; i < n; i++) {
     const f = i / n;
     const wave = Math.sin(f * 9 + time * 2 + seed) * size * 1.5;
-    const s = size * (0.5 + strength) * (0.7 + 0.3 * noise1(seed, i));
-    fill(ctx, blob(x0 + (x1 - x0) * f + nx * wave, y0 + (y1 - y0) * f + ny * wave, s, s * 0.8, seed + i, 0.3, 6), c, 0.35 + 0.5 * strength);
+    pts.push({ x: x0 + (x1 - x0) * f + nx * wave, y: y0 + (y1 - y0) * f + ny * wave });
+  }
+  const alpha = 0.35 + 0.5 * strength;
+  for (const [i, p] of pts.entries()) {
+    const s = size * (0.5 + strength) * (0.7 + 0.3 * noise1(seed, i + 1));
+    const a = pts[Math.max(0, i - 1)]!;
+    const b = pts[Math.min(pts.length - 1, i + 1)]!;
+    dab(ctx, p.x, p.y, Math.atan2(b.y - a.y, b.x - a.x), s * 2.4, s * 1.6, c, seed + i, alpha);
   }
 }
 
