@@ -181,6 +181,13 @@ export interface OriginConfig {
   frenzyRange: number;
   /** Frenzy: how fast it rushes at its target (screen units/s). */
   frenzySpeed: number;
+  /** Movement by mutation (owner 2026-12-04, entry 106): frenzy duplicates twitch at random (kicks a
+   * second, units/s each); bloat duplicates are heavy (spring and idle sway multipliers, drag a second). */
+  frenzyTwitchRate: number;
+  frenzyTwitch: number;
+  bloatSpring: number;
+  bloatSway: number;
+  bloatDrag: number;
   frenzyEatRatio: number;
   frenzyBite: number;
   frenzyBiteEvery: number;
@@ -668,6 +675,11 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   sporeHatch: 5,
   frenzyRange: 900,
   frenzySpeed: 480,
+  frenzyTwitchRate: 5,
+  frenzyTwitch: 260,
+  bloatSpring: 0.35,
+  bloatSway: 0.2,
+  bloatDrag: 2.5,
   frenzyEatRatio: 0.7,
   frenzyBite: 0.85,
   frenzyBiteEvery: 0.8,

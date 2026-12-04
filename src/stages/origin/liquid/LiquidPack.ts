@@ -21,6 +21,22 @@ export const RIM_AT = 28;
 export const MAX_MARKS = 7;
 export const MARK_AT = 12;
 
+/** Body shapes (entry 106). */
+export const FORM = { none: 0, plus: 1, spiky: 2 } as const;
+
+/**
+ * How far a shaped body's rim reaches at `angle` (radians in the shape's own frame), as a multiple of
+ * the round rim. Plus: two crossed bars. Spiky: nine points.
+ */
+export function formRim(form: number, angle: number): number {
+  if (form === FORM.plus) {
+    const bar = (a: number): number => Math.min(1.3 / Math.max(1e-6, Math.abs(Math.cos(a))), 0.55 / Math.max(1e-6, Math.abs(Math.sin(a))));
+    return Math.max(bar(angle), bar(angle + Math.PI / 2));
+  }
+  if (form === FORM.spiky) return 0.94 + 0.3 * Math.pow(Math.max(0, Math.cos(angle * 9)), 6);
+  return 1;
+}
+
 /** World to screen: screen = (world - cam) * zoom + centre. */
 export interface View {
   camX: number;
@@ -103,6 +119,10 @@ export class LiquidPack {
     } else {
       rimProfile(d, b.t, rim);
       for (let i = 0; i < RIM; i++) rim[i] = 1 + (rim[i]! - 1) * s.shape;
+    }
+    if (b.form) {
+      const turn = b.heading - (b.spin ?? 0);
+      for (let i = 0; i < RIM; i++) rim[i] = rim[i]! * formRim(b.form, (i / RIM) * Math.PI * 2 + turn);
     }
     // Waves running round the rim, the drop shape of moving liquid, and thrown liquid piling up on one
     // side. sin(k a + p) comes from tables: sin(ka) cos(p) + cos(ka) sin(p).

@@ -2647,3 +2647,18 @@ The owner asked for housekeeping first, then a quiet per-run log so playtests gi
 
 **Known issues / notes:** OriginStage's `showcase()` is now unused (left in place; OriginStage is the other branch's area). If a browser refuses fullscreen, the game just stays windowed.
 
+
+### 106. Mutation looks and movement: shaped carriers, ooze, darker plague, jerky frenzy, heavy bloat (2026-12-04, branch `origin-mutation-looks` off `main`)
+
+**Owner asked for (looks and movements decided; every size, colour and number is mine, a proposal):** carriers with unique shapes to tell them apart; cleanser a plus; glow glowing; spikes spiky; magnet carrier with a magnet ring; shell shaded as a shield, carrier too; tendrils with visible little tentacles (what latches onto cells); contagion oozing and leaving a trail of ooze; plague much darker; frenzy very sporadic movement; bloat heavy drag and little idle movement.
+
+**Implemented**
+- **Body shapes in the liquid layer** (`LiquidPack.ts` `FORM`, `formRim`; `LiquidBody.form`/`spin`): the cleanser's body is a slowly turning plus (two crossed bars), spikes' body has nine points. Both duplicates and carriers.
+- **Carriers wear their mutation's parts** (they wore none before): spikes, magnet rings, shell, tendrils and the rest, scaled to the carrier. Glow carriers glow like glow duplicates. Antidote carriers and the opening's carrier are unchanged.
+- **Parts redrawn:** shell is a thick pale shield with a dark lower-right and a lit upper-left arc; tendrils are six waving tentacles from the rim (the old threads to latched cells stay); cleanser has a small white plus at its heart that turns with the body (the orbiting crosses are gone); contagion has drops swelling on its rim and running off, and drops a trail of green-brown ooze that lingers 2–3 s (stage only, `ooze()`).
+- **Plague** duplicates are drawn in a much darker version of their design with a dark red heart.
+- **Movement (sim):** frenzy duplicates get random kicks (`frenzyTwitchRate` 5/s, `frenzyTwitch` 260 units/s) and shiver; bloat duplicates follow on a weaker, overdamped spring (`bloatSpring` 0.35), sway a fifth as much (`bloatSway` 0.2), have drag (`bloatDrag` 2.5/s), and their liquid wobbles at 30% speed.
+
+**Tested:** `npm test` 405 pass. New: frenzy is far jerkier and travels more than a plain duplicate, bloat travels less than 60% as far; the plus has four long arms and narrow diagonals, spikes have nine points. Headless Chrome in the lab: one carrier of each shaped kind and a duplicate of each changed kind, no page errors; screenshots checked (plus, spikes, glow, magnet ring, shaded shell, tentacles, ooze, dark plague all show).
+
+**Not tested:** how they read at real play size and in motion; whether plague is now too dark against dark zones; the old 2D look (lab P) does not show the carrier parts or shapes.

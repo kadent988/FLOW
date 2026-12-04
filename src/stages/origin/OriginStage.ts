@@ -31,6 +31,7 @@ import { CanvasPen, curve, type Pen } from './Pen.js';
 import { DEFAULT_LIQUID, type LiquidSettings } from './liquid/LiquidConfig.js';
 import type { LiquidFrame } from './liquid/LiquidLayer.js';
 import { GROUP, LiquidMotion, type LiquidBody } from './liquid/LiquidMotion.js';
+import { FORM } from './liquid/LiquidPack.js';
 import { paintedCell, paintedDrop, paintedElectron, paintedEndingCell, paintedEnemy, paintedNutrient, paintedOriginBackground, backdropLayers, backdropVeil, paintedRing, paintedStreak, paintedTether, paintedWake } from './PaintedOrigin.js';
 import { drawBent, simpleSpine } from '../../core/painting/Painter.js';
 import { mix, rgba, type Rgb } from '../../core/painting/Palette.js';
@@ -215,6 +216,7 @@ export class OriginStage implements PlayableStage {
   /** Fog of war (the opening), at a quarter size. */
   private fogCanvas: HTMLCanvasElement | null = null;
   private blanks = new WeakMap<CellDesign, CellDesign>();
+  private readonly darks = new Map<CellDesign, CellDesign>();
   /** Left button held last frame (to spot a press). */
   private wasDown = false;
   /** How far the hold charge got, in eighths (for the rising tone). */
@@ -450,6 +452,7 @@ export class OriginStage implements PlayableStage {
     this.updateMotes(dt);
     for (const g of this.glows) g.age += dt;
     this.glows = this.glows.filter((g) => g.age < g.duration);
+    this.ooze(dt);
     for (const p of this.specks) {
       p.age += dt;
       p.x += p.vx * dt;
@@ -678,6 +681,11 @@ export class OriginStage implements PlayableStage {
       under.restore();
     }
     if (!(this.ending && this.ending.t > 0.45)) for (const c of this.sim.cells) if (c.state !== 'dying' && this.visible(c.x, c.y, c.radius * 3)) this.drawCellExtras(fx.over, c, Math.atan2(c.vy, c.vx));
+    // Carriers wear their mutation's parts too (owner, entry 106), so each kind reads at a glance.
+    for (const e of this.sim.enemies) {
+      if (e.kind !== 'carrier' || e.dying || e.antidote || !e.mutation || e === this.opening?.carrier || !this.visible(e.x, e.y, e.radius * 3)) continue;
+      this.drawParts(fx.over, this.carrierAsCell(e), e.mutation.kind, Math.atan2(e.vy, e.vx), 1, this.uiScale);
+    }
     this.fxOver(fx);
     if (this.sim.bossType === 'shielded' && this.sim.shieldUp) {
       over.save();
@@ -757,6 +765,7 @@ export class OriginStage implements PlayableStage {
     this.drawPlumes(u);
     this.drawToxicClouds(u);
     for (const e of this.sim.enemies) if (e.kind === 'carrier' && this.visible(e.x, e.y, e.radius * 3)) fxCarrierShell(u, e, this.time, this.carrierDesign(e));
+    for (const e of this.sim.enemies) if (e.kind === 'carrier' && !e.antidote && e.mutation?.kind === 'glow' && this.visible(e.x, e.y, e.radius * 4)) this.drawGlow(u, this.carrierAsCell(e));
     for (const c of this.sim.cells) {
       if (c.state === 'dying') continue;
       if (this.hasGlow(c)) this.drawGlow(u, c);
@@ -833,7 +842,8 @@ export class OriginStage implements PlayableStage {
       }
       if (e.kind === 'carrier' || e.kind === 'toxic' || special) t += e.id * 7.3;
       const group = hunter && !special ? GROUP.hunter : special ? GROUP.boss : GROUP.prey;
-      out.push({ key: `e${e.id}`, id: e.id, group, x: e.x, y: e.y, r: r * drain(e.alpha), heading, stretch, t, design, grey, shiver: 0, level, hunter: hunter && !special, main: e.kind === 'boss', pulse: e.pulse, murk: e.kind === 'toxic' || (special && this.sim.bossType === 'toxic' && (e.kind === 'boss' || e.venom)) ? 1 : 0 });
+      const shape = e.kind === 'carrier' && !e.antidote && e !== this.opening?.carrier ? this.formOf(e.mutation?.kind) : 0;
+      out.push({ form: shape, spin: this.spinOf(e.id + 50000), key: `e${e.id}`, id: e.id, group, x: e.x, y: e.y, r: r * drain(e.alpha), heading, stretch, t, design, grey, shiver: 0, level, hunter: hunter && !special, main: e.kind === 'boss', pulse: e.pulse, murk: e.kind === 'toxic' || (special && this.sim.bossType === 'toxic' && (e.kind === 'boss' || e.venom)) ? 1 : 0 });
     }
     if (this.ending && this.ending.t > 0.45) return out;
     const readyPulse = this.sim.groupReady ? 0.5 + 0.5 * Math.sin(this.time * 4) : 0;
@@ -842,7 +852,12 @@ export class OriginStage implements PlayableStage {
     for (const c of this.sim.cells) {
       const hunger = c.isMain ? 0 : c.hunger;
       const sick = (isToxic(c.mutation) ? 1 + 0.1 * stutter(c.id, this.time) : 1) * (c.mutation?.kind === 'bloat' ? 1 + this.sim.effects(c).bloat : 1);
+      const kind = c.isMain ? undefined : c.mutation?.kind;
+      // Bloat (entry 106): heavy, the liquid barely sways; frenzy shivers.
+      const slow = kind === 'bloat' ? 0.3 : 1;
       out.push({
+        form: this.formOf(kind),
+        spin: this.spinOf(c.id),
         key: `c${c.id}`,
         id: c.id,
         group: GROUP.player,
@@ -851,10 +866,10 @@ export class OriginStage implements PlayableStage {
         r: c.radius * sick * (1 - 0.12 * hunger) * (1 + 0.06 * readyPulse) * drain(c.alpha),
         heading: c.isMain ? hs.heading : Math.atan2(c.vy, c.vx),
         stretch: c.isMain ? Math.min(1, hs.speedNorm) * 0.6 : Math.min(1, Math.hypot(c.vx, c.vy) / (maxSpeed * 0.8)),
-        t: this.time * (1 + 1.5 * hunger * hunger) + c.id * 7.3,
+        t: this.time * (1 + 1.5 * hunger * hunger) * slow + c.id * 7.3,
         design: this.cellDesign(c),
         grey: hunger,
-        shiver: 0.03 * hunger,
+        shiver: 0.03 * hunger + (kind === 'frenzy' ? 0.06 : 0),
         level: this.sim.visualLevel,
         hunter: false,
         main: c.isMain,
@@ -863,6 +878,21 @@ export class OriginStage implements PlayableStage {
       });
     }
     return out;
+  }
+
+  /** Body shapes by mutation (owner 2026-12-04, entry 106): the cleanser a plus, spikes spiky. */
+  private formOf(kind: string | undefined): number {
+    return kind === 'cleanser' ? FORM.plus : kind === 'spikes' ? FORM.spiky : FORM.none;
+  }
+
+  /** The world angle of a shaped body (carriers, as stand-in cells, have ids from 50000 up and turn slower). */
+  private spinOf(id: number): number {
+    return id >= 50000 ? this.time * 0.25 + (id - 50000) : this.time * 0.6 + id;
+  }
+
+  /** A carrier as a stand-in cell, so it can wear its mutation's parts like a duplicate does. */
+  private carrierAsCell(e: Enemy): Cell {
+    return { x: e.x, y: e.y, radius: carrierRadius(e), id: e.id + 50000, lifeCharge: 1, host: null, mutation: e.mutation, vx: e.vx, vy: e.vy } as unknown as Cell;
   }
 
   private hasGlow(cell: Cell): boolean {
@@ -1284,9 +1314,20 @@ export class OriginStage implements PlayableStage {
     return b;
   }
 
+  /** Plague (owner, entry 106): a much darker version of a design (made once per design). */
+  private darker(d: CellDesign): CellDesign {
+    let b = this.darks.get(d);
+    if (!b) {
+      const k = (c: Rgb): Rgb => [Math.round(c[0] * 0.28), Math.round(c[1] * 0.22), Math.round(c[2] * 0.26)];
+      b = { ...d, skin: k(d.skin), body: k(d.body), nucleus: k(d.nucleus), heart: [120, 15, 30], granule: k(d.granule), partA: k(d.partA), partB: k(d.partB), fold: k(d.fold), spotColour: k(d.spotColour) };
+      this.darks.set(d, b);
+    }
+    return b;
+  }
+
   private plainDesign(cell: Cell): CellDesign {
     if (cell.isMain) return this.cells.design('player');
-    if (isToxic(cell.mutation)) return this.cells.toxic(cell.lookSeed, cell.id);
+    if (isToxic(cell.mutation)) return cell.mutation?.kind === 'plague' ? this.darker(this.cells.toxic(cell.lookSeed, cell.id)) : this.cells.toxic(cell.lookSeed, cell.id);
     if (cell.lookSeed !== null) return this.cells.mutantIndividual(cell.lookSeed, cell.id);
     return this.cells.individual('player', cell.id);
   }
@@ -1932,6 +1973,18 @@ export class OriginStage implements PlayableStage {
     }
   }
 
+  /** Contagion (owner, entry 106): it oozes, leaving a trail of drops that linger. */
+  private ooze(dt: number): void {
+    const scale = this.uiScale;
+    for (const c of this.sim.cells) {
+      if (c.isMain || c.state === 'dying' || c.mutation?.kind !== 'contagion' || !this.visible(c.x, c.y, c.radius * 4)) continue;
+      if (Math.random() > 9 * dt) continue;
+      const a = Math.random() * Math.PI * 2;
+      const r = c.radius * (0.85 + 0.2 * Math.random());
+      this.specks.push({ x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r, vx: Math.cos(a) * 6 * scale, vy: Math.sin(a) * 6 * scale, age: 0, duration: 2.2 + Math.random(), size: c.radius * (0.18 + 0.14 * Math.random()), rgb: Math.random() < 0.5 ? [96, 112, 38] : [70, 84, 30] });
+    }
+  }
+
   /** A small body part for each named mutation, so the group shows its DNA (ORIGIN 0.5; looks are proposals). */
   private drawParts(pen: Pen, cell: Cell, kind: string, heading: number, swell: number, scale: number): void {
     const r = cell.radius * swell;
@@ -1982,11 +2035,43 @@ export class OriginStage implements PlayableStage {
         break;
       case 'shell': {
         const whole = cell.lifeCharge >= 1;
-        // Spent, it grows back round the cell, thin and faint until it is whole.
-        pen.circle(x, y, r * 1.12, whole ? Math.max(1.5, r * 0.22) : Math.max(1, r * 0.12), [235, 225, 200], whole ? 0.95 : 0.35, whole ? 1 : Math.max(0.05, cell.lifeCharge));
+        if (!whole) {
+          // Spent, it grows back round the cell, thin and faint until it is whole.
+          pen.circle(x, y, r * 1.12, Math.max(1, r * 0.12), [235, 225, 200], 0.35, Math.max(0.05, cell.lifeCharge));
+          break;
+        }
+        // A shaded shield (owner, entry 106): a thick pale shell, dark on the lower right, lit on the upper left.
+        pen.circle(x, y, r * 1.14, Math.max(2, r * 0.3), [205, 195, 170], 0.55);
+        const arc = (from: number, to: number, d: number, w: number, c: Rgb, alpha: number): void => {
+          const n = 8;
+          for (let i = 0; i < n; i++) {
+            const a0 = from + ((to - from) * i) / n;
+            const a1 = from + ((to - from) * (i + 1)) / n;
+            pen.line(x + Math.cos(a0) * r * d, y + Math.sin(a0) * r * d, x + Math.cos(a1) * r * d, y + Math.sin(a1) * r * d, w, c, alpha);
+          }
+        };
+        arc(-0.2, 1.9, 1.2, Math.max(1.5, r * 0.18), [95, 85, 70], 0.5);
+        arc(Math.PI + 0.3, Math.PI * 1.75, 1.1, Math.max(1, r * 0.1), [255, 252, 240], 0.85);
         break;
       }
       case 'tendrils': {
+        // Little tentacles waving from the rim (owner, entry 106): these are what latch onto nearby cells.
+        const w = Math.max(1, r * 0.13);
+        for (let i = 0; i < 6; i++) {
+          const base = (i / 6) * Math.PI * 2 + Math.sin(t * 0.7 + i) * 0.2;
+          let px = x + Math.cos(base) * r * 0.9;
+          let py = y + Math.sin(base) * r * 0.9;
+          const len = r * (0.9 + 0.35 * Math.sin(t * 1.3 + i * 2.1));
+          for (let s = 1; s <= 6; s++) {
+            const f = s / 6;
+            const a = base + Math.sin(t * 3.2 - s * 0.9 + i) * 0.45 * f;
+            const qx = x + Math.cos(base) * (r * 0.9 + len * f) + Math.cos(a + Math.PI / 2) * r * 0.25 * f * Math.sin(t * 3 - s + i);
+            const qy = y + Math.sin(base) * (r * 0.9 + len * f) + Math.sin(a + Math.PI / 2) * r * 0.25 * f * Math.sin(t * 3 - s + i);
+            pen.line(px, py, qx, qy, w * (1 - 0.7 * f), [175, 235, 205], 0.85);
+            px = qx;
+            py = qy;
+          }
+        }
         // Threads to every duplicate linked to it (they ignore temptation while linked).
         const reach = this.sim.config.tendrilLink * this.sim.scale;
         let n = 0;
@@ -1999,15 +2084,14 @@ export class OriginStage implements PlayableStage {
         break;
       }
       case 'cleanser': {
-        const w = Math.max(1, r * 0.1);
-        const k = r * 0.22;
-        for (let i = 0; i < 4; i++) {
-          const a = t * 1.5 + (i / 4) * Math.PI * 2;
-          const px = x + Math.cos(a) * r * 1.3;
-          const py = y + Math.sin(a) * r * 1.3;
-          pen.line(px - k, py, px + k, py, w, [255, 255, 255], 0.8);
-          pen.line(px, py - k, px, py + k, w, [255, 255, 255], 0.8);
-        }
+        // The body itself is a plus (entry 106); a small white plus shines at its heart.
+        const w = Math.max(1, r * 0.14);
+        const k = r * 0.3;
+        const sa = this.spinOf(cell.id);
+        const cx = Math.cos(sa) * k;
+        const sy = Math.sin(sa) * k;
+        pen.line(x - cx, y - sy, x + cx, y + sy, w, [255, 255, 255], 0.75);
+        pen.line(x + sy, y - cx, x - sy, y + cx, w, [255, 255, 255], 0.75);
         break;
       }
       case 'frenzy':
@@ -2017,6 +2101,11 @@ export class OriginStage implements PlayableStage {
         for (let i = 0; i < 7; i++) dot(i * 0.9 + cell.id, 0.55, Math.max(1, r * (0.3 + 0.12 * (i % 3)) * (1 + 0.2 * Math.sin(t * 5 + i)) * 0.35), [120, 10, 30], 0.85);
         break;
       case 'contagion':
+        // Oozing (entry 106): drops swell on the rim and run off (the trail is in ooze()).
+        for (let i = 0; i < 5; i++) {
+          const k = (t * 0.5 + i * 0.37) % 1;
+          dot(i * 1.9 + cell.id, 0.95 + 0.35 * k, r * (0.22 - 0.1 * k), [96, 112, 38], 0.85 * (1 - k * 0.6));
+        }
         for (let i = 0; i < 4; i++) dot(i * 2.4 + cell.id, 0.45, r * (0.14 + 0.05 * i), [60, 45, 20], 0.7);
         break;
       case 'parasite': {
