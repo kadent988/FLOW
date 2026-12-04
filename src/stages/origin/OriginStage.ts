@@ -45,6 +45,8 @@ const ICONS: Record<MutationStat, string> = {
   bloat: '◯',
   parasite: '⊛',
   loose: '⇢',
+  frenzy: '⚡',
+  plague: '⁂',
 };
 import { CellLibrary, loadCellSeeds } from './CellSeeds.js';
 import { paintedCarrier, paintedFixedGenes, paintedTrap, stutter } from './PaintedOrigin.js';
@@ -1360,13 +1362,14 @@ export class OriginStage implements PlayableStage {
         break;
       }
       case 'tendrils': {
+        // Threads to every duplicate linked to it (they ignore temptation while linked).
         ctx.strokeStyle = 'rgba(200, 255, 230, 0.45)';
         ctx.lineWidth = Math.max(1, 1.4 * scale);
         let n = 0;
-        for (const o of this.sim.cells) {
-          if (o === cell || o.isMain || o.state === 'dying' || n >= 2) continue;
+        for (const o of this.sim.tethered) {
+          if (o === cell || n >= 8) continue;
           const d = Math.hypot(o.x - x, o.y - y);
-          if (d > 140 * scale) continue;
+          if (d > this.sim.config.tendrilLink * this.sim.scale) continue;
           n++;
           const mx = (x + o.x) / 2 + Math.sin(t * 2 + n) * 6 * scale;
           const my = (y + o.y) / 2 + Math.cos(t * 2 + n) * 6 * scale;
@@ -1406,7 +1409,18 @@ export class OriginStage implements PlayableStage {
         }
         break;
       }
-      case 'rot': {
+      case 'plague': {
+        ctx.fillStyle = 'rgba(120, 10, 30, 0.85)';
+        for (let i = 0; i < 7; i++) {
+          const a = i * 0.9 + cell.id;
+          const rr = r * (0.3 + 0.12 * (i % 3)) * (1 + 0.2 * Math.sin(t * 5 + i));
+          ctx.beginPath();
+          ctx.arc(x + Math.cos(a) * r * 0.55, y + Math.sin(a) * r * 0.55, Math.max(1, rr * 0.35), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      }
+      case 'contagion': {
         ctx.fillStyle = 'rgba(60, 45, 20, 0.7)';
         for (let i = 0; i < 4; i++) {
           const a = i * 2.4 + cell.id;
@@ -1417,21 +1431,27 @@ export class OriginStage implements PlayableStage {
         break;
       }
       case 'parasite': {
-        const a = t * 0.5;
-        ctx.fillStyle = 'rgba(190, 210, 80, 0.95)';
-        ctx.beginPath();
-        ctx.arc(x + Math.cos(a) * r * 1.05, y + Math.sin(a) * r * 1.05, Math.max(1.5, r * 0.3), 0, Math.PI * 2);
-        ctx.fill();
-        break;
-      }
-      case 'drifter': {
-        ctx.strokeStyle = 'rgba(200, 220, 160, 0.6)';
-        ctx.lineWidth = Math.max(1, r * 0.1);
-        ctx.setLineDash([r * 0.25, r * 0.35]);
-        ctx.lineDashOffset = -t * r;
-        ctx.beginPath();
-        ctx.arc(x, y, r * 1.3, 0, Math.PI * 2);
-        ctx.stroke();
+        // Tiny; hooks reaching into its host.
+        const h = cell.host;
+        ctx.strokeStyle = 'rgba(190, 210, 80, 0.9)';
+        ctx.lineWidth = Math.max(1, r * 0.25);
+        if (h && h.state !== 'dying') {
+          const a = Math.atan2(h.y - y, h.x - x);
+          for (const k of [-0.5, 0, 0.5]) {
+            ctx.beginPath();
+            ctx.moveTo(x + Math.cos(a + k) * r, y + Math.sin(a + k) * r);
+            ctx.lineTo(x + Math.cos(a + k * 0.6) * r * 2.4, y + Math.sin(a + k * 0.6) * r * 2.4);
+            ctx.stroke();
+          }
+        } else {
+          for (let i = 0; i < 5; i++) {
+            const a = (i / 5) * Math.PI * 2 + Math.sin(t * 8 + i);
+            ctx.beginPath();
+            ctx.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+            ctx.lineTo(x + Math.cos(a) * r * 1.8, y + Math.sin(a) * r * 1.8);
+            ctx.stroke();
+          }
+        }
         break;
       }
     }

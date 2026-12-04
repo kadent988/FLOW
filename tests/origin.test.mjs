@@ -1469,7 +1469,7 @@ test('duplicates: up to 50 of them (owner, 2026-12-02)', () => {
 test('mutations: toxic duplicates slowly spread their toxin to healthy duplicates touching them', () => {
   const s = mutationSim(2);
   const [a, b] = extras(s);
-  const toxin = mutationOfKind('parasite'); // a toxin that does not move its cell around (drifter wanders off)
+  const toxin = mutationOfKind('bloat'); // a toxin that spreads and keeps its cell in place
   a.mutation = toxin;
   a.toxicLife = 1e6;
   b.x = a.x + 5; b.y = a.y;

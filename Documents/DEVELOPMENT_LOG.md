@@ -1412,3 +1412,36 @@ The saved camera and handling settings already matched the code defaults. The ex
 **Implemented:** an HTML overlay in `main.ts` (FLOW title, ORIGIN, Mutation lab). It shows at launch when there is no `?stage`, on Escape (toggles), and when the captured cursor is released (the browser swallows that first Escape). Picking switches stage (lab without pointer lock). The game keeps running under it (no pause).
 **Tested:** headless Chrome: menu at launch, lab opens and the menu closes, Escape shows it, ORIGIN removes the lab panel; no page errors; `npm test` 293 pass.
 
+
+### 65. ORIGIN 0.5: mutation changes from the owner's lab session (2026-12-03)
+
+**Owner decisions:**
+- Frenzy attacks everything in a huge range (closest first), has no hunger, and can be called back.
+- Bloat also gets less hungry.
+- Rot is renamed contagion.
+- Plague is new: very high hunger, and it divides into three.
+- Parasites are reworked (tiny, cling to a healthy host, 1.5x hunger per parasite, stacking; breed onto any host; no toxicity spread; alone they wander, starve and die fast).
+- Drifter is removed.
+- Tendrils: everything linked ignores temptation, and the more are linked the less hungry each is.
+- Antidotes are still in the game (answered: 20% of carriers).
+
+**Implemented (numbers are proposals):**
+- Frenzy: `frenzyRange` 900, rush speed 480. It eats enemies up to about 1.4x its size (`frenzyEatRatio` 0.7). Bigger things are bitten 15% smaller every 0.8 s and cannot eat it while reeling. A gather click calls it back, then it stays calm for 6 s. Tethered frenzy cells stay put. The boss is not a target.
+- Bloat: hunger −0.4.
+- Plague: hunger +1, divides into 3, all plague.
+- Parasite: 0.45x size; clings around a host; host hunger x(1 + 0.5 per parasite); breeds every 18 s onto a random healthy host. With no host it wanders, takes 5x hunger and dies within 10 s. It never spreads toxin.
+- Tendrils: duplicates within 140 units of a following tendril cell are linked (`sim.tethered`). Linked cells:
+  - have no trap lure, no toxic attraction, and no frenzy leaving;
+  - get the tendril's current hold;
+  - get 6% less hunger per other linked duplicate (up to 60%).
+- Drawing: plague pustules, parasite hooks toward the host, threads to every linked cell; contagion uses rot's spots.
+- Lab: new hints and an Antidote carrier button.
+
+**Tested:** `npm test` 295 pass. `mutations.test.mjs` rewritten for the new rules: tendrils, frenzy (hunt, eat, bite, recall, calm), plague (three daughters), parasite (host, stacking, breeding, no spread; alone: wander and die), contagion scaling. Headless lab:
+- frenzy cleared 6 enemies in about 4 s;
+- parasites clung to the healthy duplicate;
+- the antidote carrier spawned;
+- no page errors.
+
+**Not tested:** feel and balance, by the owner.
+

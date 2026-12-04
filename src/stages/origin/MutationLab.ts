@@ -16,13 +16,13 @@ const TRY: Record<MutationKind, string> = {
   camouflage: 'Spawn a hunter: it only notices them from close by (they are drawn faint).',
   leech: 'Spawn prey and eat it with a leech: every duplicate is fed (pink ring).',
   shell: 'Spawn a hunter: the first bite cracks the shell; it regrows in about 20 s (the rim fills back in).',
-  tendrils: 'Turn on the current or spawn a trap: tendril cells hold the formation; plain ones drift off.',
+  tendrils: 'Every duplicate within thread reach of a tendril cell is linked: it ignores traps, toxic pulls, currents and frenzy, and the more are linked the less hungry each gets (hunger on: key G). Spawn a trap or turn on the current.',
   cleanser: 'Infect some duplicates (pick a toxic mutation, then Infect): cleansers cure those touching them and never catch it.',
-  frenzy: 'Watch the debug hunger (key G): infected cells get hungry much faster. Worse the more are infected.',
-  bloat: 'Infected cells swell and lag behind the group.',
-  rot: 'Infected cells starve sooner and the toxin spreads to neighbours fast.',
-  parasite: 'Spawn food: when a neighbour eats, the parasite takes half the meal.',
-  drifter: 'Infected cells keep slipping out of formation to wander. Click to gather them.',
+  frenzy: 'Spawn prey or a hunter anywhere nearby: frenzied cells rush off to attack the closest thing (eat it, or bite it smaller). Never hungry. Click to call them back (calm for 6 s).',
+  bloat: 'Infected cells swell, lag behind the group and get hungry more slowly.',
+  contagion: 'Infected cells starve sooner and the toxin spreads to neighbours fast.',
+  plague: 'Very hungry, and when one divides it makes three, all infected (hunger on, then spawn food).',
+  parasite: 'Infect 2: they shrink and cling to healthy duplicates, making each host 50% hungrier per parasite, and breed every 18 s. Clear all but parasites: alone they wander off and die in about 10 s. They do not spread toxicity.',
 };
 
 export class MutationLab {
@@ -107,7 +107,7 @@ export class MutationLab {
       for (const cell of this.dups()) this.stage.sim.setMutation(cell, mutationOfKind(this.selected));
     });
     button(give, 'Infect 2 plain ones', () => {
-      const toxicKind = (TOXIC_KINDS as readonly string[]).includes(this.selected) ? this.selected : 'rot';
+      const toxicKind = (TOXIC_KINDS as readonly string[]).includes(this.selected) ? this.selected : 'contagion';
       for (const cell of this.dups().filter((c) => c.mutation === null).slice(0, 2)) this.stage.sim.setMutation(cell, mutationOfKind(toxicKind));
     });
     button(give, '+3 plain', () => {
@@ -157,6 +157,12 @@ export class MutationLab {
       if ((TOXIC_KINDS as readonly string[]).includes(this.selected)) return;
       const p = this.around(320);
       s.spawnCarrier(p.x, p.y, (this.dupRadius() / s.scale) * 3, 0, kindSeed(this.selected));
+    });
+    button(spawn, 'Antidote carrier', () => {
+      const s = this.stage.sim;
+      const p = this.around(320);
+      const car = s.spawnCarrier(p.x, p.y, (this.dupRadius() / s.scale) * 3, 0);
+      car.antidote = true;
     });
     button(spawn, 'Clear enemies', () => {
       this.stage.sim.enemies.length = 0;

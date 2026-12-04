@@ -153,21 +153,29 @@ test('shell: takes one hit, then has to regrow', () => {
   assert.ok(c.lifeCharge < 0.01, 'cracked');
 });
 
-test('tendrils: barely drawn by traps', () => {
-  const s = makeSim();
+test('tendrils: everything linked ignores traps, and the more are linked the less hungry they are', () => {
+  const s = makeSim({ hungerRates: [1 / 40] });
   const t = dup(s, 'tendrils');
-  const plain = dup(s, null, 530, 540);
-  s.spawnTrap(530, 700, 30);
-  s.fxVersion++;
-  const wt = s.trapLure(t)?.w ?? 0;
-  const wp = s.trapLure(plain)?.w ?? 0;
-  assert.ok(wp > 0 && wt < wp * 0.3, `${wt} vs ${wp}`);
+  const linked = dup(s, null, 540, 520);
+  run(s, 0.1);
+  s.spawnTrap(linked.x, linked.y + 120, 30);
+  const far = s.spawnExtra(linked.x, linked.y + 100);
+  far.x = 2000;
+  s.step(1 / 60, MAIN);
+  assert.ok(s.tethered.has(linked), 'linked');
+  assert.equal(s.trapLure(linked), null, 'not tempted');
+  // Hunger: more linked duplicates, less hunger each.
+  const few = s.hungerMul(linked);
+  for (let i = 0; i < 6; i++) dup(s, null, t.x + 20 * Math.cos(i), t.y + 20 * Math.sin(i));
+  run(s, 0.05);
+  assert.ok(s.tethered.size >= 6);
+  assert.ok(s.hungerMul(linked) < few * 0.8, `${few} -> ${s.hungerMul(linked)}`);
 });
 
 test('cleanser: never infected, and cures infected duplicates near it', () => {
   const s = makeSim();
   const c = dup(s, 'cleanser');
-  const sick = dup(s, 'rot', 540, 500);
+  const sick = dup(s, 'contagion', 540, 500);
   for (let i = 0; i < 60 * 20 && isToxic(sick.mutation); i++) {
     sick.x = c.x + 15;
     sick.y = c.y;
@@ -177,57 +185,92 @@ test('cleanser: never infected, and cures infected duplicates near it', () => {
   assert.ok(!isToxic(sick.mutation), 'cured');
 });
 
-test('toxic: frenzy starves faster, bloat is slow, rot spreads more', () => {
+test('toxic: bloat is slow but less hungry, contagion spreads more, plague is very hungry', () => {
   const s = makeSim();
   const plain = dup(s, null);
-  const f = dup(s, 'frenzy', 470, 500);
   const b = dup(s, 'bloat', 500, 470);
-  const r = dup(s, 'rot', 500, 530);
-  assert.ok(s.hungerMul(f) > s.hungerMul(plain) * 1.2);
+  const r = dup(s, 'contagion', 500, 530);
+  const p = dup(s, 'plague', 470, 500);
   assert.ok(s.speedMul(b) < s.speedMul(plain) * 0.85);
+  assert.ok(s.hungerMul(b) < s.hungerMul(plain));
   assert.ok(s.effects(r).contagion > 0.5);
+  assert.ok(s.hungerMul(p) > s.hungerMul(plain) * 1.4);
 });
 
-test('parasite: takes part of the meals of duplicates next to it', () => {
+test('frenzy: never hungry, rushes off to attack the closest thing, and a click calls it back', () => {
+  const s = makeSim({ hungerRates: [1 / 20] });
+  const f = dup(s, 'frenzy');
+  run(s, 0.1);
+  assert.equal(s.hungerMul(f), 0);
+  const prey = s.spawnEnemy('prey', 500 + 700, 500, 3);
+  prey.speedMul = 0;
+  run(s, 0.2);
+  assert.equal(f.state, 'forage');
+  assert.equal(f.target, prey);
+  run(s, 6);
+  assert.ok(prey.dying, 'eaten');
+  // A bigger thing gets bitten smaller.
+  const big = s.spawnEnemy('prey', f.x + 300, f.y, (f.radius / s.scale) * 3);
+  big.speedMul = 0;
+  const units = big.home;
+  run(s, 4);
+  assert.ok(big.home < units * 0.95 || big.dying, 'bitten');
+  // Gather: back it comes, and it stays calm for a while.
+  s.gatherCooldown = 0;
+  s.gather();
+  assert.equal(f.state, 'follow');
+  run(s, 1);
+  assert.equal(f.state, 'follow', 'calm after a click');
+});
+
+test('plague: divides into three, all infected', () => {
   const s = makeSim();
-  const eater = dup(s, null);
-  const p = dup(s, 'parasite', eater.x + 40, eater.y);
-  eater.hunger = 0.6;
-  p.hunger = 0.6;
-  s.nutrients.push({ x: eater.x, y: eater.y, vx: 0, vy: 0, phase: 0 });
+  const p = dup(s, 'plague');
+  const before = s.duplicateCount;
+  p.growth = 1;
   s.step(1 / 60, MAIN);
-  assert.ok(p.hunger < 0.6, 'the parasite was fed');
-  const alone = makeSim();
-  const e2 = dup(alone, null);
-  e2.hunger = 0.6;
-  alone.nutrients.push({ x: e2.x, y: e2.y, vx: 0, vy: 0, phase: 0 });
-  alone.step(1 / 60, MAIN);
-  assert.ok(eater.hunger > e2.hunger + 0.02, `less food for the eater: ${eater.hunger.toFixed(2)} vs ${e2.hunger.toFixed(2)}`);
+  assert.equal(s.duplicateCount, before + 3);
+  assert.equal(s.cells.filter((c) => c.mutation?.kind === 'plague').length, 4);
 });
 
-test('drifter: keeps drifting out of formation', () => {
+test('parasite: tiny, clings to a healthy host and makes it hungrier (stacking), breeds, does not spread', () => {
   const s = makeSim();
-  const cells = Array.from({ length: 6 }, (_, i) => dup(s, 'drifter', 500 + 30 * Math.cos(i), 500 + 30 * Math.sin(i)));
-  let wandered = 0;
-  for (let i = 0; i < 60 * 30; i++) {
-    s.step(1 / 60, MAIN);
-    for (const c of cells) if (c.state === 'forage') {
-      wandered++;
-      c.state = 'follow';
-    }
-  }
-  assert.ok(wandered >= 4, `wandered ${wandered} times`);
+  const host = dup(s, null);
+  run(s, 0.2);
+  const plain = s.hungerMul(host);
+  const p1 = dup(s, 'parasite', 540, 520);
+  run(s, 0.5);
+  assert.equal(p1.host, host);
+  assert.ok(p1.radius < host.radius * 0.6, 'tiny');
+  assert.ok(Math.abs(s.hungerMul(host) - plain * 1.5) < 1e-9);
+  dup(s, 'parasite', 540, 480);
+  run(s, 0.1);
+  assert.ok(Math.abs(s.hungerMul(host) - plain * 2) < 1e-9, 'stacks');
+  run(s, s.config.parasiteBreed + 0.2);
+  assert.ok(s.cells.filter((c) => c.mutation?.kind === 'parasite' && c.state !== 'dying').length >= 3, 'bred');
+  assert.ok(!isToxic(host.mutation), 'no toxin spread');
+});
+
+test('parasite: with no healthy duplicate it wanders off, starves fast and dies quickly', () => {
+  const s = makeSim({ hungerRates: [1 / 60] });
+  const p = dup(s, 'parasite');
+  run(s, 0.2);
+  assert.equal(p.host, null);
+  assert.equal(p.state, 'forage');
+  assert.ok(s.hungerMul(p) >= 4);
+  run(s, s.config.parasiteAloneLife + 1);
+  assert.equal(p.state, 'dying');
 });
 
 test('toxic drawbacks get worse the more of the group is infected', () => {
   const s = makeSim();
-  const f = dup(s, 'frenzy');
+  const f = dup(s, 'contagion');
   for (let i = 0; i < 5; i++) dup(s, null, 470, 470 + 10 * i);
   run(s, 0.05);
   const few = s.effects(f).hunger;
   const t = makeSim();
-  const g = dup(t, 'frenzy');
-  for (let i = 0; i < 5; i++) dup(t, 'frenzy', 470, 470 + 10 * i);
+  const g = dup(t, 'contagion');
+  for (let i = 0; i < 5; i++) dup(t, 'contagion', 470, 470 + 10 * i);
   run(t, 0.05);
   assert.ok(t.effects(g).hunger > few * 1.5, `${few} -> ${t.effects(g).hunger}`);
 });

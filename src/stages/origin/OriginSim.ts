@@ -1,6 +1,6 @@
 import { DEFAULT_ORIGIN, type OriginConfig } from './OriginConfig.js';
 import { byZone, currentAt, zoneAt, type WorldSettings, type ZoneMix } from './World.js';
-import { addEffects, capEffects, EFFECT_LIMITS, kindOf, kindSeed, makeMutation, noEffects, type Effects, type Mutation } from './Mutations.js';
+import { addEffects, capEffects, EFFECT_LIMITS, KIND_EFFECTS, kindOf, kindSeed, makeMutation, noEffects, type Effects, type Mutation } from './Mutations.js';
 
 /**
  * ORIGIN's rules, with no drawing code so they can be tested. The main cell is steered by the
@@ -124,6 +124,13 @@ export class Cell {
   frozen = 0;
   /** Wandering because a trap lured it or a current swept it away (being fed does not bring it back; the main cell coming close or a gather click can). */
   lured = false;
+  /** Frenzy: what it is attacking, seconds until its next bite, seconds it stays calm after being called back. */
+  target: Enemy | null = null;
+  biteTime = 0;
+  calmTime = 0;
+  /** Parasite: the healthy duplicate it clings to, and seconds toward breeding. */
+  host: Cell | null = null;
+  breedTime = 0;
 
   constructor(
     readonly id: number,
@@ -370,6 +377,9 @@ export class OriginSim {
   forcedCurrent: { vx: number; vy: number } | null = null;
   /** How hard toxic drawbacks hit right now: grows with the share of the group infected. */
   toxicScale = 1;
+  /** Duplicates linked by tendrils this step (they ignore temptation), and parasites per host. */
+  tethered = new Set<Cell>();
+  parasiteLoad = new Map<Cell, number>();
 
   /** Pixels per screen unit. */
   scale = 1;
@@ -643,6 +653,8 @@ export class OriginSim {
     const hungerRate = c.hungerRates[Math.min(this.level, c.hungerRates.length - 1)] ?? 0;
     const infected = followers.filter((x) => isToxic(x.mutation)).length;
     this.toxicScale = c.toxicScaleBase + (followers.length > 0 ? infected / followers.length : 0) * c.toxicScaleShare;
+    this.updateTethers(followers);
+    this.stepParasites(followers, dt);
 
     for (const cell of [...this.cells]) {
       if (cell.state === 'dying') {
@@ -658,11 +670,9 @@ export class OriginSim {
         const fx = this.effects(cell);
         if (fx.extraLife > 0) cell.lifeCharge = Math.min(1, cell.lifeCharge + fx.extraLife * dt);
         cell.frozen = Math.max(0, cell.frozen - dt);
-        if (fx.loose > 0 && cell.state === 'follow' && this.charge <= 0 && this.rng() < fx.loose * dt) {
-          // Drifter: it slips away, and food alone does not bring it back (a click or coming close does).
-          this.startWandering(cell);
-          cell.lured = true;
-        }
+        cell.calmTime = Math.max(0, cell.calmTime - dt);
+        cell.biteTime = Math.max(0, cell.biteTime - dt);
+        if (fx.frenzy > 0) this.frenzyLook(cell);
         if (fx.freeze > 0 && cell.frozen <= 0 && this.rng() < fx.freeze * dt) {
           cell.frozen = c.freezeTime;
           this.events.push({ type: 'freeze', x: cell.x, y: cell.y });
@@ -948,7 +958,7 @@ export class OriginSim {
       const m = this.main;
       const reach = Math.max(c.reattachRadius * this.scale, m.radius * 4) * (1 + Math.max(0, this.effects(cell).reach));
       if (cell.hunger <= c.rejoinBelow && !cell.lured) this.rejoin(cell, true);
-      else if (cell.wanderTime >= c.minWander && Math.hypot(cell.x - m.x, cell.y - m.y) <= reach) this.rejoin(cell, false);
+      else if (cell.wanderTime >= c.minWander && !(cell.target && !cell.target.dying) && Math.hypot(cell.x - m.x, cell.y - m.y) <= reach) this.rejoin(cell, false);
     }
   }
 
@@ -962,6 +972,8 @@ export class OriginSim {
   private rejoin(cell: Cell, fed: boolean): void {
     cell.state = 'follow';
     cell.lured = false;
+    cell.target = null;
+    cell.calmTime = this.config.frenzyCalm;
     cell.graceTime = this.config.reattachGrace;
     cell.wanderTime = 0;
     cell.pulse = 1;
@@ -1031,7 +1043,10 @@ export class OriginSim {
       cell.orbitAngle += cell.orbitSpeed * dt;
       const e = this.engaged;
       // Feeding: spread evenly round the carrier's rim instead of following the main cell.
-      const slot = e
+      const host = cell.mutation?.kind === 'parasite' ? cell.host : null;
+      const slot = host
+        ? { x: host.x + Math.cos(cell.orbitAngle) * host.radius * 1.25, y: host.y + Math.sin(cell.orbitAngle) * host.radius * 1.25 }
+        : e
         ? (() => {
             const a = (cell.slot / Math.max(1, this.followerCount)) * Math.PI * 2 + this.time * 0.25;
             const r = e.radius + cell.radius * 0.45;
@@ -1051,7 +1066,7 @@ export class OriginSim {
         }
       }
       // Toxic attraction: its place is pulled toward the nearest trap, toxic cell or enemy.
-      const pull = this.effects(cell).attraction;
+      const pull = this.tethered.has(cell) ? 0 : this.effects(cell).attraction;
       if (pull > 0) {
         const t = this.nearestThreat(cell);
         if (t) {
@@ -1081,8 +1096,11 @@ export class OriginSim {
         const diff = Math.atan2(Math.sin(to - cell.wanderAngle), Math.cos(to - cell.wanderAngle));
         cell.wanderAngle += diff * Math.min(1, (0.5 + lure.w) * 6 * dt);
       }
-      const wantX = Math.cos(cell.wanderAngle) * speed;
-      const wantY = Math.sin(cell.wanderAngle) * speed;
+      const t = cell.target;
+      if (t && !t.dying) cell.wanderAngle = Math.atan2(t.y - cell.y, t.x - cell.x);
+      const chase = t && !t.dying ? (c.frenzySpeed * this.speedMul(cell) * this.scale) / Math.max(0.2, this.viewZoom) : speed;
+      const wantX = Math.cos(cell.wanderAngle) * chase;
+      const wantY = Math.sin(cell.wanderAngle) * chase;
       const blend = 1 - Math.exp(-6 * dt);
       cell.vx += (wantX - cell.vx) * blend;
       cell.vy += (wantY - cell.vy) * blend;
@@ -1111,7 +1129,6 @@ export class OriginSim {
         if (!cell.isMain) {
           const relief = Math.min(1, c.eatRelief * (1 + 0.1 * (value - 1)));
           cell.hunger = Math.max(0, cell.hunger - relief);
-          this.feedParasites(cell, relief);
         }
         this.events.push({ type: 'eat', x: n.x, y: n.y, cellId: cell.id, value });
       }
@@ -1468,7 +1485,6 @@ export class OriginSim {
           this.extraEaten += value;
           const relief = Math.min(1, c.eatRelief * (1 + 0.1 * (value - 1)));
           p.hunger = Math.max(0, p.hunger - relief);
-          this.feedParasites(p, relief);
           // Leech: its kills feed every duplicate.
           const leech = this.effects(p).leech;
           if (leech > 0 && (e.kind === 'prey' || e.kind === 'hunter')) {
@@ -1483,7 +1499,15 @@ export class OriginSim {
         }
         this.events.push({ type: 'eatEnemy', x: e.x, y: e.y, value });
         if (e.shardGroup > 0) this.shardDown(e.shardGroup, e.x, e.y);
-      } else if (e.radius >= p.radius * c.eatRatio && d <= e.radius && !this.ignoredBy(e)) {
+      } else if (!p.isMain && p.biteTime <= 0 && d <= e.radius + p.radius && this.effects(p).frenzy > 0) {
+        // Frenzy: too big to eat, so it bites: the enemy shrinks and backs off.
+        p.biteTime = c.frenzyBiteEvery;
+        e.home *= c.frenzyBite;
+        e.units *= c.frenzyBite;
+        e.backoff = Math.max(e.backoff, c.frenzyBiteEvery + 0.2); // reeling until the next bite: it cannot eat the biter
+        e.pulse = 1;
+        this.events.push({ type: 'thorns', x: p.x, y: p.y });
+      } else if (e.radius >= p.radius * c.eatRatio && d <= e.radius && !this.ignoredBy(e) && !(e.backoff > 0 && !p.isMain && this.effects(p).frenzy > 0)) {
         if (p.isMain) {
           if (this.mainGrace > 0) continue;
           this.mainGrace = c.hurtGrace;
@@ -1572,6 +1596,7 @@ export class OriginSim {
     const sick = live.filter((x) => isToxic(x.mutation));
     if (sick.length === 0) return;
     for (const s of sick) {
+      if (s.mutation?.kind === 'parasite') continue; // parasites do not spread toxicity (owner)
       const rate = c.spreadRate * (1 + this.effects(s).contagion);
       for (const h of live) {
         if (isToxic(h.mutation) || h === s) continue;
@@ -1943,7 +1968,18 @@ export class OriginSim {
 
   /** Hunger speed (toxic genes can raise it only so far). */
   hungerMul(cell: Cell): number {
-    return Math.min(this.config.maxHungerMul, Math.max(0.25, 1 + this.effects(cell).hunger));
+    const c = this.config;
+    const fx = this.effects(cell);
+    if (fx.frenzy > 0) return 0; // frenzy: never hungry (owner)
+    let m = Math.min(c.maxHungerMul, Math.max(0.25, 1 + fx.hunger));
+    // A parasite with no host starves fast.
+    if (fx.parasite > 0 && !cell.host) m *= c.parasiteAloneHunger;
+    // Each parasite clinging to a duplicate makes it hungrier (stacks).
+    const load = this.parasiteLoad.get(cell) ?? 0;
+    if (load > 0) m *= 1 + load * (KIND_EFFECTS.parasite.parasite ?? 0.5);
+    // Tendrils: the more duplicates linked, the less hungry each linked one is.
+    if (this.tethered.has(cell)) m *= 1 - Math.min(c.tendrilHungerMax, c.tendrilHungerPer * (this.tethered.size - 1));
+    return m;
   }
 
   /** Swimming speed. */
@@ -1969,6 +2005,7 @@ export class OriginSim {
 
   /** How much bigger than an enemy a cell must be to eat it: spikes let it take on enemies closer to its size. */
   eatRatioFor(cell: Cell): number {
+    if (this.effects(cell).frenzy > 0) return this.config.frenzyEatRatio;
     return Math.max(1, this.config.eatRatio - Math.max(0, this.effects(cell).spikes));
   }
 
@@ -2103,18 +2140,75 @@ export class OriginSim {
     pull(this.nutrients, magnets, c.magnetRange * this.scale, c.magnetSpeed * this.scale);
   }
 
-  /** A parasite next to a duplicate that just ate takes its share of the meal. */
-  private feedParasites(eater: Cell, relief: number): void {
-    if (eater.isMain) return;
-    const range = this.config.parasiteRange * this.scale;
-    for (const p of this.cells) {
-      if (p === eater || p.isMain || isDying(p)) continue;
-      const share = this.effects(p).parasite;
-      if (share <= 0 || Math.hypot(p.x - eater.x, p.y - eater.y) > range) continue;
-      const taken = relief * share;
-      eater.hunger = Math.min(1, eater.hunger + taken);
-      p.hunger = Math.max(0, p.hunger - taken);
-      return;
+  /** Frenzy (owner 2026-12-03): when calm and not linked by tendrils, it leaves to attack the closest thing in range. */
+  private frenzyLook(cell: Cell): void {
+    const t = cell.target;
+    if (t && !t.dying) return;
+    cell.target = null;
+    if (cell.calmTime > 0 || this.charge > 0 || this.tethered.has(cell) || cell.host) return;
+    let best: Enemy | null = null;
+    let bestD = this.config.frenzyRange * this.scale;
+    for (const e of this.enemies) {
+      if (e.dying || e.kind === 'boss') continue;
+      const d = Math.hypot(e.x - cell.x, e.y - cell.y);
+      if (d < bestD) {
+        bestD = d;
+        best = e;
+      }
+    }
+    if (!best) return;
+    if (cell.state === 'follow') this.startWandering(cell);
+    cell.lured = true; // being fed does not bring it back; a click does
+    cell.target = best;
+  }
+
+  /** Tendrils (owner 2026-12-03): every duplicate within reach of a tendril cell is linked to it. */
+  private updateTethers(followers: Cell[]): void {
+    this.tethered.clear();
+    const links = followers.filter((x) => x.state === 'follow' && this.effects(x).tendril > 0);
+    if (links.length === 0) return;
+    const reach = this.config.tendrilLink * this.scale;
+    for (const cell of followers) {
+      if (cell.state !== 'follow') continue;
+      if (links.some((t) => t === cell || Math.hypot(t.x - cell.x, t.y - cell.y) <= reach)) this.tethered.add(cell);
+    }
+  }
+
+  /**
+   * Parasites (owner 2026-12-03): tiny; each clings to a healthy duplicate and makes it hungrier
+   * (stacking). With no healthy duplicate they wander off, starve fast and die quickly. Now and then
+   * one breeds a new parasite, which picks its own host. They do not spread toxicity.
+   */
+  private stepParasites(followers: Cell[], dt: number): void {
+    const c = this.config;
+    this.parasiteLoad.clear();
+    const parasites = followers.filter((x) => x.mutation?.kind === 'parasite');
+    if (parasites.length === 0) return;
+    const healthy = followers.filter((x) => !isToxic(x.mutation));
+    const pick = (): Cell | null => (healthy.length > 0 ? (healthy[Math.floor(this.rng() * healthy.length)] as Cell) : null);
+    for (const p of parasites) {
+      if (p.host && (isDying(p.host) || isToxic(p.host.mutation))) p.host = null;
+      if (!p.host) p.host = pick();
+      if (p.host) {
+        if (p.state === 'forage') {
+          p.state = 'follow';
+          p.lured = false;
+        }
+        this.parasiteLoad.set(p.host, (this.parasiteLoad.get(p.host) ?? 0) + 1);
+        p.breedTime += dt;
+        if (p.breedTime >= c.parasiteBreed && this.aliveCount < c.maxCells) {
+          p.breedTime = 0;
+          const child = this.spawnExtra(p.x, p.y);
+          this.setMutation(child, p.mutation);
+          child.host = pick();
+        }
+      } else {
+        if (p.state === 'follow') {
+          this.startWandering(p);
+          p.lured = true;
+        }
+        p.toxicLife = Math.min(p.toxicLife, c.parasiteAloneLife);
+      }
     }
   }
 
@@ -2215,7 +2309,7 @@ export class OriginSim {
    * units from its edge, 1 at the edge. Infected cells are not pulled.
    */
   trapLure(cell: Cell): { x: number; y: number; w: number } | null {
-    if (cell.isMain || isToxic(cell.mutation) || this.traps.length === 0) return null;
+    if (cell.isMain || isToxic(cell.mutation) || this.traps.length === 0 || this.tethered.has(cell)) return null;
     const c = this.config;
     const range = c.trapLure * this.scale;
     let best: { x: number; y: number; w: number } | null = null;
@@ -2316,7 +2410,7 @@ export class OriginSim {
       if (cur.strength <= 0) continue;
       // Flagella and tendrils hold against the current.
       const fx = this.effects(cell);
-      const hold = 1 - Math.max(fx.anchor, fx.tendril);
+      const hold = 1 - Math.max(fx.anchor, fx.tendril, this.tethered.has(cell) ? 0.8 : 0);
       const push = (cell.state === 'follow' ? (pulling ? 0.3 : c.currentPushFollow) : 1) * hold;
       cell.x += cur.vx * k * push;
       cell.y += cur.vy * k * push;
@@ -2435,6 +2529,16 @@ export class OriginSim {
     // A healthy gene passes to the daughter; toxin does not (infection only comes from traps and toxic cells).
     // Only the main cell births mutants from mutations fused by reorganizing (owner, round 4).
     if (cell.mutation && !isToxic(cell.mutation)) this.mutate(daughter, cell.mutation);
+    else if (cell.mutation?.kind === 'plague') {
+      // Plague (owner): divides into three instead of one, all infected.
+      this.setMutation(daughter, cell.mutation);
+      for (let i = 0; i < Math.round(this.effects(cell).plague) && this.aliveCount < this.config.maxCells; i++) {
+        const a = angle + ((i + 1) * Math.PI * 2) / 3;
+        const extra = this.spawnExtra(cell.x, cell.y, Math.cos(a) * kick, Math.sin(a) * kick);
+        extra.radius = cell.radius;
+        this.setMutation(extra, cell.mutation);
+      }
+    }
     else if (cell.isMain && this.unlocked.length > 0 && this.rng() < this.config.mutantChance) this.mutate(daughter, this.unlocked[Math.floor(this.rng() * this.unlocked.length)] as Mutation);
     this.events.push({ type: 'divide', x: cell.x, y: cell.y });
   }
@@ -2477,7 +2581,8 @@ export class OriginSim {
         cell.radius *= 1 - 0.8 * dt;
         continue;
       }
-      const target = this.targetRadius(cell.growth) * (1 + 0.12 * cell.pulse) * (cell.isMain ? 1 : cell.sizeMul * this.config.duplicateScale);
+      const tiny = cell.mutation?.kind === 'parasite' ? this.config.parasiteSize : 1;
+      const target = this.targetRadius(cell.growth) * (1 + 0.12 * cell.pulse) * (cell.isMain ? 1 : cell.sizeMul * this.config.duplicateScale * tiny);
       cell.radius += (target - cell.radius) * ease;
     }
   }

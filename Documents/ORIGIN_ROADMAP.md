@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 2.1** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 2.2** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -100,7 +100,8 @@ Replaces the current procedural stat-boost mutations.
 - Fewer, more distinct mutations. Long-term target: **about 20 healthy and 10 toxic**. **First pass: about 10 healthy and 5 toxic.**
 - Mutations should change how the group plays, not just add small stat boosts.
 - **Healthy mutations (first list, complete, owner 2026-12-03):** spikes, flagella, glow, spores, magnet, camouflage, leech, **shell**, **tendrils**, **cleanser**.
-- **Toxic mutations (first list, complete, owner 2026-12-03):** frenzy, bloat, rot, **parasite**, **drifter**.
+- **Toxic mutations (revised by the owner 2026-12-03):** frenzy, bloat, **contagion** (was rot), **plague**, parasite (drifter removed).
+- **Revisions (owner, after the lab):** frenzy attacks the closest thing in a huge range, has no hunger, can be called back; bloat is less hungry; plague is very hungry and divides into three; parasites are tiny, cling to healthy hosts (1.5x hunger each, stacking), breed onto any host, do not spread toxicity, and alone wander, starve and die fast; tendrils: anything linked ignores temptation, and the more linked the less hungry.
 - **Leech (owner 2026-12-03):** when a leech duplicate kills an enemy, it feeds every duplicate (their hunger drops).
 - **Shell:** a hard coat that takes one hit, cracks, and regrows after a while. **Tendrils:** duplicates link to their neighbours with sticky threads, so the group holds together. **Cleanser:** an anti-toxic mutation (how it works is a proposal below). **Parasite:** infected cells steal part of their neighbours' meals. **Drifter:** infected cells lose their grip on the formation and keep drifting off.
 - Toxicity stays something to avoid: it spreads between duplicates, and antidotes cure it.
@@ -218,6 +219,8 @@ Then: microscope glass, depth of field by layer, subtle ink plumes, and looks fo
 - Fossil echoes of lost cells drifting in the background; faint fish shadows late in the stage, foreshadowing HUNT.
 
 ## Changelog
+
+- **2.2** (2026-12-03): owner revisions to frenzy, bloat, parasite, tendrils; rot renamed contagion; plague added; drifter removed.
 
 - **2.1** (2026-12-03): the 15 named mutations built (behaviour table approved by the owner); toxic drawbacks scale with the infected share.
 

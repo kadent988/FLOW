@@ -160,8 +160,23 @@ export interface OriginConfig {
   magnetSpeed: number;
   /** Spores: seconds until a spore hatches a new duplicate (if no enemy touches it first). */
   sporeHatch: number;
-  /** Parasite: how close a neighbour's meal must be for a parasite to take its share. */
-  parasiteRange: number;
+  /** Frenzy: how far it spots something to attack (screen units), how big a thing it can eat (its radius over the target's), bites on bigger things (shrink factor, seconds between bites), and seconds it stays calm after a gather click. */
+  frenzyRange: number;
+  /** Frenzy: how fast it rushes at its target (screen units/s). */
+  frenzySpeed: number;
+  frenzyEatRatio: number;
+  frenzyBite: number;
+  frenzyBiteEvery: number;
+  frenzyCalm: number;
+  /** Parasites: size, hunger multiplier and seconds to live when they have no host, and seconds between breeding. */
+  parasiteSize: number;
+  parasiteAloneHunger: number;
+  parasiteAloneLife: number;
+  parasiteBreed: number;
+  /** Tendrils: how far a tendril cell's threads reach (screen units), and hunger removed per linked duplicate (capped). */
+  tendrilLink: number;
+  tendrilHungerPer: number;
+  tendrilHungerMax: number;
   /** Toxic drawbacks scale with how much of the group is infected: base + share x this (0.5..1.5 by default). */
   toxicScaleBase: number;
   toxicScaleShare: number;
@@ -503,7 +518,19 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   magnetRange: 320,
   magnetSpeed: 170,
   sporeHatch: 5,
-  parasiteRange: 140,
+  frenzyRange: 900,
+  frenzySpeed: 480,
+  frenzyEatRatio: 0.7,
+  frenzyBite: 0.85,
+  frenzyBiteEvery: 0.8,
+  frenzyCalm: 6,
+  parasiteSize: 0.45,
+  parasiteAloneHunger: 5,
+  parasiteAloneLife: 10,
+  parasiteBreed: 18,
+  tendrilLink: 140,
+  tendrilHungerPer: 0.06,
+  tendrilHungerMax: 0.6,
   toxicScaleBase: 0.5,
   toxicScaleShare: 1,
   idleSpeed: 40,

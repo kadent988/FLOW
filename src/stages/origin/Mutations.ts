@@ -69,15 +69,19 @@ export type MutationStat =
   | 'tendril'
   /** Bloat (toxic): swells (fraction bigger, drawn) and lags. */
   | 'bloat'
-  /** Parasite (toxic): takes this share of the meals of duplicates next to it. */
+  /** Parasite (toxic, owner 2026-12-03): extra hunger it puts on its host, per parasite clinging to it. */
   | 'parasite'
+  /** Frenzy (toxic, owner 2026-12-03): no hunger; leaves to attack the closest thing in a huge range. */
+  | 'frenzy'
+  /** Plague (toxic, owner 2026-12-03): extra daughters when it divides (2 = three instead of one). */
+  | 'plague'
   /** Drifter (toxic): drifts out of formation to wander (chance per second). */
   | 'loose';
 export type Effects = Record<MutationStat, number>;
 
 /** The named mutations (owner, 2026-12-03). */
 export const HEALTHY_KINDS = ['spikes', 'flagella', 'glow', 'spores', 'magnet', 'camouflage', 'leech', 'shell', 'tendrils', 'cleanser'] as const;
-export const TOXIC_KINDS = ['frenzy', 'bloat', 'rot', 'parasite', 'drifter'] as const;
+export const TOXIC_KINDS = ['frenzy', 'bloat', 'contagion', 'plague', 'parasite'] as const;
 export type HealthyKind = (typeof HEALTHY_KINDS)[number];
 export type ToxicKind = (typeof TOXIC_KINDS)[number];
 export type MutationKind = HealthyKind | ToxicKind;
@@ -92,13 +96,14 @@ export const KIND_EFFECTS: Record<MutationKind, Partial<Effects>> = {
   camouflage: { camo: 0.65 },
   leech: { leech: 0.2 },
   shell: { extraLife: 1 / 20 },
-  tendrils: { tendril: 0.8 },
+  tendrils: { tendril: 0.8 }, // owner 2026-12-03: everything linked to it ignores temptation, and the more are linked the less hungry they get (sim)
   cleanser: { immunity: 1, cleanse: 1 / 8 },
-  frenzy: { speed: 0.25, hunger: 0.7 },
-  bloat: { bloat: 0.5, speed: -0.35 },
-  rot: { hunger: 0.4, frailty: 0.25, contagion: 2 },
+  // Toxic list revised by the owner 2026-12-03 (rot renamed contagion; plague added; drifter removed).
+  frenzy: { frenzy: 1, speed: 0.25 },
+  bloat: { bloat: 0.5, speed: -0.35, hunger: -0.4 },
+  contagion: { hunger: 0.4, frailty: 0.25, contagion: 2 },
+  plague: { hunger: 1, plague: 2 },
   parasite: { parasite: 0.5 },
-  drifter: { drift: -0.15, loose: 0.08 },
 };
 
 /** The one seed of each kind (its look). */
@@ -163,7 +168,7 @@ export const DEFAULT_RANGES: MutationRanges = {
 };
 
 export function noEffects(): Effects {
-  return { speed: 0, hunger: 0, drift: 0, reach: 0, appetite: 0, spikes: 0, armour: 0, immunity: 0, extraLife: 0, cleanse: 0, slow: 0, growth: 0, purify: 0, frailty: 0, contagion: 0, attraction: 0, freeze: 0, erosion: 0, thorns: 0, fetch: 0, anchor: 0, lure: 0, spore: 0, magnet: 0, camo: 0, leech: 0, tendril: 0, bloat: 0, parasite: 0, loose: 0 };
+  return { speed: 0, hunger: 0, drift: 0, reach: 0, appetite: 0, spikes: 0, armour: 0, immunity: 0, extraLife: 0, cleanse: 0, slow: 0, growth: 0, purify: 0, frailty: 0, contagion: 0, attraction: 0, freeze: 0, erosion: 0, thorns: 0, fetch: 0, anchor: 0, lure: 0, spore: 0, magnet: 0, camo: 0, leech: 0, tendril: 0, bloat: 0, parasite: 0, loose: 0, frenzy: 0, plague: 0 };
 }
 
 /**
@@ -199,7 +204,9 @@ export const EFFECT_LIMITS: Record<MutationStat, [number, number]> = {
   leech: [0, 0.3],
   tendril: [0, 0.9],
   bloat: [0, 0.8],
-  parasite: [0, 0.7],
+  parasite: [0, 0.75],
+  frenzy: [0, 1.5],
+  plague: [0, 2],
   loose: [0, 0.15],
 };
 
@@ -324,7 +331,11 @@ export function describeEffect(stat: MutationStat, v: number): string {
     case 'bloat':
       return `swells ${Math.round(v * 100)}% bigger and lags behind`;
     case 'parasite':
-      return `takes ${Math.round(v * 100)}% of the meals of duplicates next to it`;
+      return `tiny; clings to a healthy duplicate and makes it ${Math.round(v * 100)}% hungrier (stacks); breeds new parasites; alone it starves and dies fast`;
+    case 'frenzy':
+      return 'never hungry; leaves to attack the closest thing from far away (click to call it back)';
+    case 'plague':
+      return `divides into ${Math.round(v) + 1} instead of 1, all infected`;
     case 'loose':
       return 'keeps drifting out of formation';
   }
