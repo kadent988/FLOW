@@ -89,8 +89,6 @@ src/core/expression/Form.ts     expression interface (how a form reacts to handl
 src/core/audio/AudioManager.ts  Web Audio: unlock, loadSfx/playSfx, playTone (synth placeholder SFX), per-stage music slots with crossfade; SoftMusic.ts placeholder generative music (M toggles)
 src/core/rendering/Renderer.ts  canvas setup, DPR (capped at 2), resize, resolution scale
 src/core/rendering/ResolutionGovernor.ts  lowers the resolution when frames drop (all stages)
-src/core/rendering/LookFilters.ts, LookConfig.ts  GPU post-processing over ORIGIN as Pixi filters (entries 51, 52): wobble, fringe, bloom, ink edges, grade, paper, vignette, grain; presets
-src/ui/LookPanel.ts             L panel for the look (presets, per-effect switches and sliders)
 src/core/painting/              procedural painter: Random.ts (seeds, noise), Palette.ts (paint box), FishDesign.ts (pure species/individual designs + hand-drawn outlines, `striking` predator pose), Painter.ts (baked grainy painted textures, kelp, coral, backdrop, drawBent along a spine), PaintTrail.ts (ribbons of paint and the short trail behind a fish), CellDesign.ts (pure cell species/individuals, liquid morphing outlines, background pour designs)
 src/core/painting/Creatures.ts  painted seahorse and seabed creatures (crab, shrimp, flatfish, snail, starfish, urchin, stargazer)
 src/stages/hunt/PaintedOcean.ts  the painted ocean (sky, water, reflections, mound seabed in baked chunks, ribbon kelp, coral, dens); P shows the old one
