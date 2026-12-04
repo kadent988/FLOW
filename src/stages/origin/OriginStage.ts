@@ -12,6 +12,10 @@ import { OriginSim, isToxic, type Cell, type Enemy, type Nutrient, type SimEvent
 import { fuseFx, stepMote, type Mote } from './Payoff.js';
 import { hybridInfo, type Mutation } from './Mutations.js';
 
+/** Camouflage blends toward the water; the leech is drawn toward a dark blood red (entries 107–108). */
+const WATER: Rgb = [38, 62, 120];
+const LEECH_RED: Rgb = [95, 22, 34];
+
 /** The antidote carrier's and the boss's species seeds (fixed, so they always look the same). */
 const ANTIDOTE_SEED = 0x0a11d07e;
 const BOSS_SEED = 0x0b055eed;
@@ -32,6 +36,7 @@ import { DEFAULT_LIQUID, type LiquidSettings } from './liquid/LiquidConfig.js';
 import type { LiquidFrame } from './liquid/LiquidLayer.js';
 import { GROUP, LiquidMotion, type LiquidBody } from './liquid/LiquidMotion.js';
 import { FORM } from './liquid/LiquidPack.js';
+import { Microscope } from './Microscope.js';
 import { paintedCell, paintedDrop, paintedElectron, paintedEndingCell, paintedEnemy, paintedNutrient, paintedOriginBackground, backdropLayers, backdropVeil, paintedRing, paintedStreak, paintedTether, paintedWake } from './PaintedOrigin.js';
 import { drawBent, simpleSpine } from '../../core/painting/Painter.js';
 import { mix, rgba, type Rgb } from '../../core/painting/Palette.js';
@@ -212,6 +217,8 @@ export class OriginStage implements PlayableStage {
   private hurtFlash = 0;
   /** The opening, "the haze" (roadmap milestone 2); null once skipped. Plays on every fresh start (proposal); N skips it. */
   opening: Opening | null = null;
+  /** The microscope zoom before the opening (entry 108); null once over or skipped. */
+  microscope: Microscope | null = null;
   private openingStep = '';
   /** Fog of war (the opening), at a quarter size. */
   private fogCanvas: HTMLCanvasElement | null = null;
@@ -288,6 +295,7 @@ export class OriginStage implements PlayableStage {
     this.resize(width, height);
     this.sim.reset(0, 0);
     this.opening = new Opening(this.sim);
+    this.microscope = new Microscope(Math.floor(Math.random() * 1e6));
 
     this.removeClick = input.onClick((button) => {
       if (button !== 0) return;
@@ -309,6 +317,7 @@ export class OriginStage implements PlayableStage {
   /** Behind the title: a small well-fed group in open water, nothing hunting it. */
   showcase(): void {
     this.isShowcase = true;
+    this.microscope = null;
     this.opening?.skip();
     const c = this.sim.config;
     c.hunterStartLevel = c.mutationStartLevel = 99;
@@ -320,6 +329,7 @@ export class OriginStage implements PlayableStage {
   /** A lab shortcut: straight to ORIGIN's ending (the cells forming the fish), as if the goal had been reached. */
   skipToEnding(): void {
     if (this.sim.phase === 'complete') return;
+    this.microscope = null;
     this.opening?.skip();
     // A few cells around the main one, so the burst into the fish has something to show.
     for (let i = 0; i < 6; i++) this.sim.spawnExtra(this.sim.main.x + Math.cos(i) * 40, this.sim.main.y + Math.sin(i) * 40);
@@ -350,6 +360,15 @@ export class OriginStage implements PlayableStage {
 
   update(dt: number): void {
     this.frameDt = dt;
+    if (this.microscope) {
+      // The microscope zoom (entry 108): the world waits under it; a click hurries it along.
+      const m = this.microscope;
+      if (this.input.isDown(0)) m.hurry();
+      m.update(dt);
+      if (!m.done) return;
+      this.microscope = null;
+      this.pop();
+    }
     this.time += dt;
     // Electrons move by a running angle, so changing their speed (ready, holding) never makes them jump.
     this.orbitPhase += dt * ((this.sim.groupReady ? 3.2 : 1.4) + 7 * this.sim.charge);
@@ -818,6 +837,7 @@ export class OriginStage implements PlayableStage {
       let design: CellDesign;
       if (e.kind === 'carrier') {
         design = this.carrierDesign(e);
+        if (!e.antidote && e.mutation?.kind === 'leech' && e !== this.opening?.carrier) design = this.camo(design, 0.5, LEECH_RED);
         r = carrierRadius(e);
         t *= 0.6;
         level = 3;
@@ -845,7 +865,7 @@ export class OriginStage implements PlayableStage {
       const group = hunter && !special ? GROUP.hunter : special ? GROUP.boss : GROUP.prey;
       const shape = e.kind === 'carrier' && !e.antidote && e !== this.opening?.carrier ? this.formOf(e.mutation?.kind) : 0;
       const reach = e.kind === 'carrier' && !e.antidote && e.mutation?.kind === 'tendrils' ? this.reachFor(e.x, e.y, carrierRadius(e), e.id, 4) : undefined;
-      out.push({ reach, form: shape, spin: this.spinOf(e.id + 50000), key: `e${e.id}`, id: e.id, group, x: e.x, y: e.y, r: r * drain(e.alpha), heading, stretch, t, design, grey, shiver: 0, level, hunter: hunter && !special, main: e.kind === 'boss', pulse: e.pulse, murk: e.kind === 'toxic' || (special && this.sim.bossType === 'toxic' && (e.kind === 'boss' || e.venom)) ? 1 : 0 });
+      out.push({ reach, form: shape, spin: e.mutation?.kind === 'leech' ? heading : this.spinOf(e.id + 50000), key: `e${e.id}`, id: e.id, group, x: e.x, y: e.y, r: r * drain(e.alpha), heading, stretch, t, design, grey, shiver: 0, level, hunter: hunter && !special, main: e.kind === 'boss', pulse: e.pulse, murk: e.kind === 'toxic' || (special && this.sim.bossType === 'toxic' && (e.kind === 'boss' || e.venom)) ? 1 : 0 });
     }
     if (this.ending && this.ending.t > 0.45) return out;
     const readyPulse = this.sim.groupReady ? 0.5 + 0.5 * Math.sin(this.time * 4) : 0;
@@ -859,7 +879,7 @@ export class OriginStage implements PlayableStage {
       const slow = kind === 'bloat' ? 0.3 : 1;
       out.push({
         form: this.formOf(kind),
-        spin: this.spinOf(c.id),
+        spin: kind === 'leech' ? (c.isMain ? 0 : Math.atan2(c.vy, c.vx)) : this.spinOf(c.id),
         reach: kind === 'tendrils' ? this.reachFor(c.x, c.y, c.radius, c.id, 3) : undefined,
         key: `c${c.id}`,
         id: c.id,
@@ -871,7 +891,7 @@ export class OriginStage implements PlayableStage {
         stretch: c.isMain ? Math.min(1, hs.speedNorm) * 0.6 : Math.min(1, Math.hypot(c.vx, c.vy) / (maxSpeed * 0.8)),
         t: this.time * (1 + 1.5 * hunger * hunger) * slow + c.id * 7.3,
         // Camouflage (entry 107): blended toward the water's colour, flickering in and out of sight.
-        design: kind === 'camouflage' ? this.camo(this.cellDesign(c), 0.78 + 0.17 * Math.sin(this.time * 1.7 + c.id)) : this.cellDesign(c),
+        design: kind === 'camouflage' ? this.camo(this.cellDesign(c), 0.78 + 0.17 * Math.sin(this.time * 1.7 + c.id)) : kind === 'leech' ? this.camo(this.cellDesign(c), 0.5, LEECH_RED) : this.cellDesign(c),
         grey: hunger,
         shiver: 0.03 * hunger + (kind === 'frenzy' ? 0.06 : 0),
         level: this.sim.visualLevel,
@@ -886,7 +906,7 @@ export class OriginStage implements PlayableStage {
 
   /** Body shapes by mutation (owner 2026-12-04, entry 106): the cleanser a plus, spikes spiky. */
   private formOf(kind: string | undefined): number {
-    return kind === 'cleanser' ? FORM.plus : kind === 'spikes' ? FORM.spiky : FORM.none;
+    return kind === 'cleanser' ? FORM.plus : kind === 'spikes' ? FORM.spiky : kind === 'leech' ? FORM.leech : FORM.none;
   }
 
   /**
@@ -1271,6 +1291,10 @@ export class OriginStage implements PlayableStage {
   private drawScreen(ctx: CanvasRenderingContext2D, width: number, height: number): void {
     const scale = this.uiScale;
     if (this.opening && this.opening.fog > 0.005) this.drawFog(ctx, width, height, this.opening);
+    if (this.microscope) {
+      this.microscope.draw(ctx, width, height);
+      return;
+    }
     // ORIGIN 0.9: the shadow boss's dark level, and the darkening that marks any boss's arrival.
     if (this.sim.darkness > 0.01 && !this.ending) this.drawFog(ctx, width, height, { fog: this.sim.darkness, sight: this.sim.config.shadowSight }, 0.45);
     if (this.gloom > 0.005 && !this.ending) {
@@ -1347,8 +1371,8 @@ export class OriginStage implements PlayableStage {
   }
 
   /** Camouflage (entry 107): the design blended toward the colour of the water, `k` of the way (in 8 steps, cached). */
-  private camo(d: CellDesign, k: number): CellDesign {
-    const step = Math.round(Math.max(0, Math.min(1, k)) * 8);
+  private camo(d: CellDesign, k: number, toward: Rgb = WATER): CellDesign {
+    const step = Math.round(Math.max(0, Math.min(1, k)) * 8) + (toward === WATER ? 0 : 9);
     let byStep = this.camos.get(d);
     if (!byStep) {
       byStep = [];
@@ -1356,8 +1380,7 @@ export class OriginStage implements PlayableStage {
     }
     let b = byStep[step];
     if (!b) {
-      const water: Rgb = [38, 62, 120];
-      const m = (c: Rgb): Rgb => mix(c, water, step / 8);
+      const m = (c: Rgb): Rgb => mix(c, toward, (step % 9) / 8);
       b = { ...d, skin: m(d.skin), body: m(d.body), nucleus: m(d.nucleus), heart: m(d.heart), granule: m(d.granule), partA: m(d.partA), partB: m(d.partB), fold: m(d.fold), spotColour: m(d.spotColour) };
       byStep[step] = b;
     }
@@ -1915,6 +1938,7 @@ export class OriginStage implements PlayableStage {
 
   /** Start ORIGIN again where you are (the opening only plays the first time). */
   restart(): void {
+    this.microscope = null;
     const s = this.handling.state;
     this.sim.reset(s.x, s.y);
     this.resize(this.width, this.height);
@@ -1941,7 +1965,18 @@ export class OriginStage implements PlayableStage {
   }
 
   skipOpening(): void {
+    this.microscope = null;
     if (this.inOpening) this.opening?.skip();
+  }
+
+  /** Pop! Out of the black, your white cell (entry 108). */
+  private pop(): void {
+    const m = this.sim.main;
+    const scale = this.uiScale;
+    m.pulse = 1.5;
+    this.addRing(m.x, m.y, 0.5, m.radius, m.radius * 4, 0.9, 2.5 * scale, [255, 255, 255]);
+    this.audio.playTone({ freq: 520, endFreq: 1400, duration: 0.09, gain: 0.12, type: 'sine' });
+    this.audio.playTone({ freq: 180, endFreq: 70, duration: 0.25, gain: 0.1, type: 'sine' });
   }
 
   get look(): string {
@@ -2082,16 +2117,26 @@ export class OriginStage implements PlayableStage {
         }
         break;
       case 'leech': {
-        // A sucker mouth at the front with a ring of teeth, throbbing as it drinks (entry 107).
-        const mx = x + Math.cos(heading) * r * 0.72;
-        const my = y + Math.sin(heading) * r * 0.72;
-        const mr = r * (0.46 + 0.05 * Math.sin(t * 6));
-        pen.disc(mx, my, mr, [70, 4, 16], 0.95);
-        pen.circle(mx, my, mr, Math.max(1, r * 0.1), [200, 40, 60], 0.95);
+        // Redone (owner, entry 108): a long worm-like body (FORM.leech), ringed with segments that ripple
+        // back along it, blood drawn from the front to the back, and a round sucker at its tail.
+        const ux = Math.cos(heading);
+        const uy = Math.sin(heading);
+        const half = r * 0.66;
         for (let i = 0; i < 6; i++) {
-          const a = (i / 6) * Math.PI * 2 + t * 0.5;
-          pen.spike(mx + Math.cos(a) * mr, my + Math.sin(a) * mr, mx + Math.cos(a) * mr * 0.45, my + Math.sin(a) * mr * 0.45, mr * 0.35, [255, 225, 220], 0.9);
+          const along = r * (1.05 - i * 0.42) + Math.sin(t * 5 - i * 1.1) * r * 0.06;
+          const w = half * Math.sqrt(Math.max(0.05, 1 - (along / (r * 1.5)) ** 2)) * 0.9;
+          const cx = x + ux * along;
+          const cy = y + uy * along;
+          pen.line(cx - uy * w, cy + ux * w, cx + uy * w, cy - ux * w, Math.max(1, r * 0.07), [40, 10, 20], 0.35);
         }
+        for (let i = 0; i < 3; i++) {
+          const k = (t * 0.7 + i / 3) % 1;
+          const along = r * (1.0 - 2.1 * k);
+          pen.disc(x + ux * along, y + uy * along, r * (0.16 - 0.05 * k), [175, 20, 40], 0.8 * Math.sin(Math.PI * k));
+        }
+        const bx = x - ux * r * 1.22;
+        const by = y - uy * r * 1.22;
+        pen.circle(bx, by, r * 0.3, Math.max(1, r * 0.09), [110, 15, 30], 0.75);
         break;
       }
       case 'camouflage':

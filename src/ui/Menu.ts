@@ -413,23 +413,19 @@ export class Menu {
   private drawMain(ctx: CanvasRenderingContext2D, w: number, h: number, k: number): void {
     const lay = mainLayout(this.visible.length, w, h);
     const t = this.time;
-    // The title: thin letters that breathe, each a little out of step.
-    const size = 120 * k;
-    ctx.font = `200 ${Math.round(size)}px ${FONT}`;
+    // The title (owner, entry 108): big, simple, thick letters that breathe together.
+    const size = 190 * k;
+    ctx.font = `900 ${Math.round(size)}px "Segoe UI Black", "Arial Black", "Segoe UI", system-ui, sans-serif`;
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
-    const letters = 'FLOW';
-    const gap = size * 0.95;
+    const y = lay.titleY + Math.sin(t * 0.9) * 4 * k;
     ctx.save();
-    ctx.shadowColor = 'rgba(70, 225, 215, 0.7)';
-    ctx.shadowBlur = 34 * k;
-    for (let i = 0; i < letters.length; i++) {
-      const x = lay.titleX + (i - (letters.length - 1) / 2) * gap;
-      const y = lay.titleY + Math.sin(t * 0.9 + i * 0.8) * 5 * k;
-      const a = 0.82 + 0.18 * Math.sin(t * 0.7 + i * 1.3);
-      ctx.fillStyle = `rgba(230, 252, 248, ${a.toFixed(3)})`;
-      ctx.fillText(letters[i]!, x, y);
-    }
+    spacing(ctx, 14 * k);
+    ctx.shadowColor = 'rgba(70, 225, 215, 0.55)';
+    ctx.shadowBlur = 50 * k;
+    ctx.fillStyle = `rgba(235, 253, 250, ${(0.92 + 0.08 * Math.sin(t * 0.7)).toFixed(3)})`;
+    ctx.fillText('FLOW', lay.titleX + 7 * k, y);
+    spacing(ctx, 0);
     ctx.restore();
     if (this.options.subtitle) {
       ctx.font = `300 ${Math.round(14 * k + 2)}px ${FONT}`;

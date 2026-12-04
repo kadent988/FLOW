@@ -22,7 +22,7 @@ export const MAX_MARKS = 7;
 export const MARK_AT = 12;
 
 /** Body shapes (entry 106). */
-export const FORM = { none: 0, plus: 1, spiky: 2 } as const;
+export const FORM = { none: 0, plus: 1, spiky: 2, leech: 3 } as const;
 
 /**
  * How far a shaped body's rim reaches at `angle` (radians in the shape's own frame), as a multiple of
@@ -33,6 +33,12 @@ export function formRim(form: number, angle: number): number {
     // A soft, blobby plus (owner, entry 107: less obvious): only part way from round to the crossed bars.
     const bar = (a: number): number => Math.min(1.3 / Math.max(1e-6, Math.abs(Math.cos(a))), 0.6 / Math.max(1e-6, Math.abs(Math.sin(a))));
     return 1 + 0.55 * (Math.max(bar(angle), bar(angle + Math.PI / 2)) - 1);
+  }
+  if (form === FORM.leech) {
+    // A long, worm-like body along its heading (entry 108), its tail end a little fuller (the sucker).
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    return (1 / Math.sqrt((c / 1.5) ** 2 + (s / 0.66) ** 2)) * (1 - 0.08 * c);
   }
   if (form === FORM.spiky) return 0.94 + 0.3 * Math.pow(Math.max(0, Math.cos(angle * 9)), 6);
   return 1;

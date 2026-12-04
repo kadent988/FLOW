@@ -2678,3 +2678,33 @@ The owner asked for housekeeping first, then a quiet per-run log so playtests gi
 **Tested:** `npm test` 406 pass (new: a tendril reaches toward its target and nowhere else; the plus test follows the softer shape). Headless Chrome: lab screenshots of each changed duplicate and carrier, and the pause pop-up over a running ORIGIN, no page errors.
 
 **Not tested:** how tendrils look in motion when many cells move (they retarget each frame); whether camouflage is now too hard to see.
+
+### 108. Title, leech redone, and the microscope opening (2026-12-04, branch `origin-mutation-looks`)
+
+**Owner asked for:**
+- Remove the "the progression of life" text from the main menu.
+- Make FLOW big, in a simple thick font.
+- Redo the leech design entirely.
+- New start to the opening: an animation that looks like zooming in on a microscope, until it is fully black, then pop! your white cell appears and the intro starts.
+
+**Implemented (looks and timings are proposals):**
+- **Title:** the subtitle is gone. FLOW is 190 units tall, weight 900 (Segoe UI Black, then Arial Black), widely spaced, with a soft teal glow and a gentle breathing.
+- **Leech** (the mouth with teeth is gone):
+  - A long worm-like body along its heading (`FORM.leech`: an ellipse 1.5 x 0.66, the tail end a little fuller).
+  - Six segment rings that ripple back along it, and blood drops travelling from front to back.
+  - A round sucker at the tail.
+  - Its colours are drawn halfway toward a dark blood red, on duplicates and carriers.
+- **Microscope** (`Microscope.ts`, OriginStage `microscope`):
+  - On a fresh ORIGIN start, before the opening, a small bright eyepiece circle full of pond-water cells and diatoms swells to fill the screen.
+  - The view magnifies and hunts for focus. The light fades over the second half of the 5.5 s zoom, then 1 s of black.
+  - Pop: a two-tone pop sound and a white ring, and the white cell is there in the opening's fog.
+  - A click hurries it into the black.
+  - The lab, Skip the intro, Restart and the showcase skip it.
+
+**Tested:**
+- `npm test` 410 pass. New `tests/microscope.test.mjs`: the light only fades, it is black before the pop, the pop happens exactly once, and a click hurries it without skipping the pop.
+- Headless Chrome: title screen, five frames of the microscope (bright field, dimming blur, black, the white cell after the pop), and moving leech duplicates and a leech carrier in the lab. No page errors.
+
+**Not tested:**
+- How the zoom feels at full speed, and the pop sound by ear.
+- The microscope plays on every fresh ORIGIN start, including Play from the title. Owner to confirm.
