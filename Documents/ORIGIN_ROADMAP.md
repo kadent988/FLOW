@@ -1,0 +1,171 @@
+# ORIGIN Roadmap
+
+**Version 1.1** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+
+This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
+- **Decided:** confirmed by the owner.
+- **Proposal:** a suggestion to test or discuss.
+- **Open:** needs a decision before or during the milestone.
+
+**Starting point (ORIGIN 0.1, current `main`):** the full loop with hunger, prey, hunters, giants, carriers, antidotes, toxic cells, traps, procedural mutations, the boss and minions. The visual spike (GPU post-processing presets) lives on `pixi-origin`. The owner does not like the presets; they are replaced in milestone 6.
+
+---
+
+## Order and reasoning
+
+| # | Milestone | Why here |
+|---|---|---|
+| 1 | Controls and group behaviour | Small changes that everything later depends on |
+| 2 | The opening ("the haze") | Uses only systems that already exist, and teaches milestone 1's controls |
+| 3 | Zones and currents | Changes where everything spawns; needed before mutations are balanced |
+| 4 | Mutation system rework | Replaces the current procedural stat mutations |
+| 5 | Reorganize payoff and kill feedback | Small, high-impact game feel |
+| 6 | Visual upgrade (GPU) | Done after mutations settle, so mutant looks are only built once |
+| 7 | Music driven by group size | Builds on the final systems |
+| 8 | The boss as an event | Needs design discussion first |
+
+---
+
+## 1. Controls and group behaviour (ORIGIN 0.2)
+
+**Decided**
+- **Hold left click to reorganize.** A short click **gathers the group**: wandering duplicates return to the main cell.
+- **Hunters ignore groups of fewer than 3 duplicates** (the main cell does not count).
+- **Idle foraging:** when the player is still, duplicates seek out food that is close by, then return.
+
+**Proposal**
+- The hold takes about 0.6 s, with a visible charge on the main cell (the group draws in), so a gather click never triggers a reorganize by accident.
+- Gathering has a short cooldown, so it can't be spammed to escape every threat.
+
+## 2. The opening: the haze (ORIGIN 0.3)
+
+**Decided:** a short, staged opening that teaches the game, each step lifting the haze.
+1. The screen is heavy haze. The player is a **blank white cell** and can only move within the screen (no camera movement).
+2. **One food** appears. Eating it lifts the haze a little.
+3. **One prey** appears. Absorbing it produces **the first duplicate**. The haze lifts.
+4. A **world cue** (no text) invites the player to **hold left click**. They reorganize and grow a little. The haze lifts. There is no text anywhere in the opening.
+5. **One enemy** appears, and the player kills it. The haze lifts.
+6. **A carrier that looks like the player's cell** appears. Absorbing it turns the cell and duplicates into **the usual blue style**. The haze clears, the map opens, and the full game starts.
+- Toxic fog and toxic cells are not introduced in the opening yet (maybe later).
+
+**Proposal**
+- The haze is a soft, out-of-focus microscope blur, and each step pulls it into focus. This pairs with the depth-of-field work in milestone 6, but a simple 2D version works now.
+- The hold cue: the main cell and duplicate pulse in sync and lean toward each other, and while the button is held they visibly draw together, so the player discovers holding by trying. If the player clicks but doesn't hold, the cells start drawing in and relax when released, hinting that holding longer finishes the move.
+- The enemy in step 5 is weaker than normal and cannot hurt the group badly, so the opening can't be failed.
+- The opening is skippable after the first playthrough (for testing and returning players).
+
+**Open**
+- Should the full game also stage its systems in after the opening (for example, toxic cells and traps arriving a few minutes in)? This was suggested earlier and not yet decided.
+
+## 3. Zones and currents (ORIGIN 0.4)
+
+**Decided:** the world has three kinds of zone, each with its own background.
+
+| Zone | Food | Enemies | Prey | Carriers | Toxic enemies |
+|---|---|---|---|---|---|
+| **Light** | Lots | Very few | Almost none | None or rare | None |
+| **Dark** | Little | Lots | Lots | Some | None or rare |
+| **Toxic** | Varies | Lots | Varies | **The most** | **Lots** |
+
+- **Currents:** slow streams that push everything along: shortcuts, hazards, and a reason to read the environment.
+
+**Proposal**
+- Zones are large regions of the endless map, generated from the world seed, with soft borders where the backgrounds blend.
+- Light zones are safe places to recover; dark zones are where you grow; toxic zones are where you hunt genes. This gives every zone a reason to visit.
+- Currents are visible as streaks and drifting particles in the background, and push enemies and food as well as the player's cells.
+
+**Open**
+- How large are zones, and how common is each kind?
+- Does a current push the player's main cell? (Assumed yes, as an environmental force on top of the handling, never changing it.)
+
+## 4. Mutation system rework (ORIGIN 0.5)
+
+Replaces the current procedural stat-boost mutations.
+
+**Decided**
+- Fewer, more distinct mutations. Long-term target: **about 20 healthy and 10 toxic**. **First pass: about 10 healthy and 5 toxic.**
+- Mutations should change how the group plays, not just add small stat boosts.
+- **Healthy mutations (first list):** spikes, flagella, glow, spores, magnet, camouflage, leech.
+- **Toxic mutations (first list):** frenzy, bloat, rot.
+- Toxicity stays something to avoid: it spreads between duplicates, and antidotes cure it.
+- **Hybrids:**
+  - **Fully healthy hybrids require 3 specific healthy mutations.**
+  - **Healthy + toxic hybrids require 2 mutations** (one healthy, one toxic).
+- The player builds their own DNA over a run to help beat the boss.
+
+**Proposal**
+- Each mutation is a visible behaviour with its own body part or look, so the group's appearance shows its DNA (no panel needed).
+- Toxic cells work normally but with a small debuff; the cost grows with how widespread the infection is (a few infected cells is fine, most of the group is a disaster).
+- Healthy + toxic hybrids exist only on infected cells and last until those cells are cured or die (temporary outbreaks), rather than being written permanently into the DNA.
+- A random subset of mutations appears in each run, for replayability.
+- Example hybrids from the discussion: Spikes + Rot = thorn cysts (spikes infect enemies, who spread it among themselves); Flagella + Frenzy = stronger turning bursts with faster starving.
+
+**Open (discuss when this milestone starts, one question at a time)**
+- Leech: heal from damage, or **killing an enemy feeds all duplicates**? (The owner leans toward the second.)
+- The remaining healthy and toxic mutations to reach 10 and 5.
+- Recipes for the 3-gene healthy hybrids and the 2-gene toxic hybrids.
+- Is there a limit on how many mutations you carry (slots), or does the 3-gene recipe requirement do that job?
+- Are toxic hybrids temporary (proposal above) or permanent?
+- How mutations are gained and kept (reuse the current carrier-kill and reorganize-fuses rules, or simplify).
+
+## 5. Reorganize payoff and kill feedback (ORIGIN 0.6)
+
+**Decided**
+- **Reorganizing has an effect that grows more prominent the more duplicates you fuse**, so a big fusion looks and feels huge (matches the duplicates² score).
+- **Kill feedback:** when a carrier (or enemy) dies, it bursts, and your cells visibly soak up what's left.
+
+**Proposal**
+- The reorganize effect: a ring or wave of light whose size, brightness and sound follow the score, plus a brief camera push. Small fusions are gentle; large ones shake the screen.
+
+## 6. Visual upgrade on the GPU (ORIGIN 0.7)
+
+**Decided**
+- Make it feel like looking **through a microscope**, with a **slight glass effect**.
+- **Remove the current post-processing presets** (Ink & wash, Lit specimen, Deep gloss); the owner does not like them.
+- **Depth of field by layer:** background layers blur with distance, the gameplay layer stays sharp.
+- **Metaball cells** (liquid, merging surfaces).
+- **Ink plumes**, kept **subtle** (for example, toxic cells leaking colour that diffuses).
+
+**Proposal**
+- Follow the step-2 plan already written (PixiJS, cells drawn on the GPU, flowing shader background, brush stamping), dropping the presets and starting from a clean, minimal microscope look.
+- Zone backgrounds from milestone 3 become shader backgrounds here.
+
+**Open**
+- Do duplicates melt into each other when they touch, or only when reorganizing? (The score depends on being able to count your group roughly.)
+
+## 7. Music driven by group size (ORIGIN 0.8)
+
+**Decided**
+- **The number of duplicates you have changes the music, in stages.**
+
+**Proposal**
+- The music has layers (for example at 1, 5, 15, 30 and 50 duplicates). Each stage adds a voice; losing cells thins it again; reorganizing resolves into one full chord.
+- Built so the owner's own music can replace the placeholder layers later (one file per layer).
+
+## 8. The boss as an event (ORIGIN 0.9)
+
+**Decided:** the boss becomes a **set-piece event** when it appears, not just a stronger enemy. **The design needs discussion before any work starts.**
+
+**Ideas to discuss (proposals):** the screen darkens and the currents shift when it arrives; it hunts by sensing movement, so stillness hides you; each run's boss has a random trait that different DNA builds counter.
+
+---
+
+## Parking lot (liked, not scheduled)
+
+- Replacing UI with world cues. The Y panel stays a developer tool for now.
+- Toxic fog in the opening, and toxic fog as visible murk in general.
+- A group "pulse" that shows hunger (breathing faster as hunger rises).
+- Herding small creatures with a big group.
+- Hunger shown as transparency (hungry cells turn glassy).
+- Microscope focus "breathing", snapping sharp at key moments.
+- Brownian particles pushed aside by your cells.
+- A stained-slide colour shift with each reorganization.
+- Wandering off-screen cells leave a faint trail back toward them.
+- The camera nudges toward anything new the first time it appears.
+- A heartbeat when hunters are close; near-silence when the boss arrives; each mutation with its own sound.
+- Fossil echoes of lost cells drifting in the background; faint fish shadows late in the stage, foreshadowing HUNT.
+
+## Changelog
+
+- **1.1** (2026-12-03): hunters ignore fewer than 3 duplicates (main cell not counted); the opening's hold-to-reorganize prompt is a world cue, not text.
+- **1.0** (2026-12-03): first version, from the owner's decisions on the opening, controls, zones, mutations, visuals, audio and the boss.

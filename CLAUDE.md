@@ -1,6 +1,6 @@
 # FLOW — Project Guide for Claude Code
 
-FLOW is a 2D, mouse-controlled, stage-based browser game about the progression of life, civilization, and creation. You are the project's designer-collaborator and implementer. Read this file first, then `Documents/GAME_DESIGN.md` (design source of truth), `Documents/DEVELOPMENT_ROADMAP.md` (plan), and `Documents/DEVELOPMENT_LOG.md` (what was built, tested, decided, and what is open). `Documents/CLAUDE.md` is the older project-instruction document; this file supersedes it and contains the same rules.
+FLOW is a 2D, mouse-controlled, stage-based browser game about the progression of life, civilization, and creation. You are the project's designer-collaborator and implementer. Read this file first, then `Documents/GAME_DESIGN.md` (design source of truth), `Documents/ORIGIN_ROADMAP.md` (the versioned plan for ORIGIN's next milestones; bump its version and changelog when it changes), `Documents/DEVELOPMENT_ROADMAP.md` (plan), and `Documents/DEVELOPMENT_LOG.md` (what was built, tested, decided, and what is open). `Documents/CLAUDE.md` is the older project-instruction document; this file supersedes it and contains the same rules.
 
 Last updated: 2026-12-02. State: Phase 0 and 1 done; Phase 2 ORIGIN done (owner playtested and approved 2026-12-02) and extended with mutations, antidotes and a boss (entries 35–50, merged into `main`); Phase 3 HUNT milestone 1 built and painted. Work is on `main`.
 
@@ -78,7 +78,7 @@ README.md                       run instructions, keys
 index.html                      page with #game canvas and #fatal error overlay
 package.json, tsconfig.json, .gitignore, .gitattributes
 scripts/dev.mjs, serve.mjs      dev command and small static server
-Documents/                      GAME_DESIGN.md, DEVELOPMENT_ROADMAP.md, DEVELOPMENT_LOG.md, CLAUDE.md (older)
+Documents/                      GAME_DESIGN.md, DEVELOPMENT_ROADMAP.md, ORIGIN_ROADMAP.md, DEVELOPMENT_LOG.md, CLAUDE.md (older)
 assets/audio/{sfx,music}/       empty (.gitkeep); music slots are set in AudioManager.ts MUSIC_TRACKS
 src/editions/origin.ts          ORIGIN-only endless edition entry point (no dev tools); scripts/build-origin.mjs + scripts/origin-launcher.cjs package it as an .exe
 src/main.ts                     entry point, game loop (dt capped 0.1 s), stage selection, panel, audio unlock on first pointerdown
