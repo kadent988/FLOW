@@ -14,7 +14,7 @@ npm install      # first time only
 npm run dev      # compiles on save and serves http://localhost:5173
 ```
 
-Open http://localhost:5173. It opens the title menu (ORIGIN or Lab). Test modes: `?stage=lab` the lab, `?stage=hunt` HUNT, `?stage=sandbox` the handling test bed, `?stage=painter` the fish designer, `?stage=cells` the cell designer. In a browser, graphics acceleration must be on or ORIGIN runs far slower. After editing a file under `src/`, wait for the compiler line
+Open http://localhost:5173. It opens the title menu (Play, Settings, Lab; Quit in the desktop program), drawn on the canvas and steered with a small cell; the browser goes fullscreen on the first click (Settings can turn that off). Test modes: `?stage=lab` the lab, `?stage=hunt` HUNT, `?stage=sandbox` the handling test bed, `?stage=painter` the fish designer, `?stage=cells` the cell designer. In a browser, graphics acceleration must be on or ORIGIN runs far slower. After editing a file under `src/`, wait for the compiler line
 "Found 0 errors", then refresh the browser.
 
 ## ORIGIN prototype (Phase 2, in progress)
@@ -23,7 +23,7 @@ Move the mouse to steer your cell through an endless world. Cells eat nutrients 
 
 | Key | Action |
 |---|---|
-| `Esc` | Pause menu: Continue, Skip the intro (during the opening), Restart, ORIGIN, Lab |
+| `Esc` | Pause menu: Continue, Skip the intro (during the opening), Restart, Settings, Main menu (Quit in the desktop program); in Settings, back |
 | `M` | Background music on or off (remembered) |
 
 ### The Lab (all developer tools)
@@ -106,5 +106,5 @@ No other code changes are needed.
 
 ## Desktop program (Windows)
 
-- `npm run desktop` runs the game in its own window (F11 toggles fullscreen).
+- `npm run desktop` runs the game in its own window, fullscreen (F11 or Settings → Fullscreen switches it; remembered).
 - `npm run build:desktop` builds `build/FLOW-win32-x64/FLOW.exe`. Ship or zip the whole `FLOW-win32-x64` folder; the exe needs the files beside it.

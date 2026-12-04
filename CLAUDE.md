@@ -71,7 +71,7 @@ BREATHE + CIVILIZATION form one "Earth chapter" (BREATHE is the prologue; its ve
 | `npm run build:desktop` | The full game as a Windows desktop program: `build/FLOW-win32-x64/FLOW.exe` (ship the whole folder; Electron, log entry 82) |
 | `npm run build:origin` | Shareable ORIGIN-only, endless test build: `build/FLOW-ORIGIN.exe` (Node 25.5+ `--build-sea`, no dependencies; see log entry 33) |
 
-The page opens the title menu; Escape pauses (Continue, Skip the intro, Restart, ORIGIN, Lab). `?stage=hunt` opens HUNT directly; `?stage=sandbox` opens the handling test bed; `?stage=painter` opens the fish designer and `?stage=cells` the cell designer (procedural painter test modes); `?stage=lab` opens the lab. ORIGIN's ending moves into HUNT on a click.
+The page opens the title menu (Play, Settings, Lab, Quit on desktop); Escape pauses (Continue, Skip the intro, Restart, Settings, Main menu, Quit on desktop). The menu is drawn on the canvas with no game behind it, and its cursor is a small cell on the shared handling (`src/ui/Menu.ts`, `MenuBackdrop.ts`, `MenuLayout.ts`; log entry 105). Settings (`src/ui/Settings.ts`, localStorage `flow.settings`): volume, music, sounds, resolution 50–100% (`Renderer.resolutionScale`), mouse speed (scales movement only while the mouse is captured, `MouseInput.sensitivity`), fullscreen (`Fullscreen.ts`: FLOW.exe opens fullscreen and switches through `app://flow/__window/fullscreen`; a browser goes fullscreen on the first click; F11 in the desktop build flips the setting). `?stage=hunt` opens HUNT directly; `?stage=sandbox` opens the handling test bed; `?stage=painter` opens the fish designer and `?stage=cells` the cell designer (procedural painter test modes); `?stage=lab` opens the lab. ORIGIN's ending moves into HUNT on a click.
 
 **Developer tools live only in the lab** (owner, 2026-12-04, entry 97): the game itself has only Escape and `M` (music, remembered). Never add a dev key to a stage; add a control to `MutationLab.ts`. Its panel has three tabs (`Tab` hides it): **Play** (mutations, DNA and hybrids, spawning, each boss type, world), **Info** (frames, group, world, DNA, mutants, infected, hybrids; replaces the old Y panel, G text and F counter) and **Tools** (`P` liquid / painted / old cells, `O` optics, `K` pointer mark, `L` liquid sliders, `H` handling and camera sliders, jumps `1` ORIGIN, `2` its ending, `3` HUNT, `4` its ending). HUNT's G/K/P work only from the lab or `?stage=hunt`. Older notes below that mention Y, B, G, L, O, P or R keys predate this.
 
@@ -242,13 +242,13 @@ Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts`. The dev
 ### Known issues / housekeeping
 - Ordering of entries in `DEVELOPMENT_LOG.md` is not strictly chronological (design discussion entry is last).
 - Section 6 keeps the rule history entry by entry; where lines disagree, the later entry wins (the stale goal, boss trigger, key and Y-panel lines were brought up to date on 2026-12-04, entry 98).
-- With the automatic resolution lowering gone (entry 97), a slow PC drops frames; a resolution option in a settings menu is the planned answer.
+- With the automatic resolution lowering gone (entry 97), a slow PC drops frames; Settings → Resolution (entry 105, on `origin-menu`) is the answer.
 
 ## 8. Next steps (in order)
 
 1. **Owner playtests a whole ORIGIN run** in the `.exe` (opening to the third boss) and notes where it drags, confuses or breaks. The run log (entry 98, on `origin-runlog` until merged) records the numbers: paste the file or Lab → Tools → Copy last run.
 2. **Decide ORIGIN's ending** (open question, one at a time): proposal is that beating the third boss ends ORIGIN and starts the pull-out into HUNT.
-3. Basic **settings menu** (resolution, volume, mouse sensitivity) before sharing the `.exe` with outside testers.
+3. ~~Basic settings menu~~ built on `origin-menu` (log entry 105); owner playtest of the menu and settings pending.
 4. Outside testers (two or three people, watched without help) for the "understandable without text" exit criterion; consider staging the systems in after the opening.
 5. Then HUNT playtest and its remaining questions (abilities, ending), and the Earth globe technical spike (ask before any library).
 6. Later: Phase 3 HUNT → 4 BREATHE → 5 CIVILIZATION → 6 EXPANSION → 7 ALONE → 8 integration/polish (shared transition pattern, identical handling everywhere, consistent feedback language, final music, pacing to target lengths, performance, accessibility options, full playtest).

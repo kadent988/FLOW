@@ -2624,3 +2624,26 @@ The owner asked for housekeeping first, then a quiet per-run log so playtests gi
   - Reorganizations 22 → 25.
 
 **Not tested:** how surrounding big prey feels and reads on screen (it has no special look; the prey pulses while worn down); whether toxic zones now feel like a real choice.
+
+### 105. Menu revamp: canvas menu, handling cursor, settings, auto fullscreen (2026-12-04, branch `origin-menu` off `origin-runlog`)
+
+**Owner:** "i want the game to auto full screen, i want a polished settings, i want the menu to be simple with a little cursor that moves with the same handling as the cell. make the menu simple but look good, i dont want gameplay in the background, or any simple text boxes. it should be cool to look at."
+
+**Implemented:**
+- **Menu on the canvas** (`src/ui/Menu.ts`, replaces the HTML menu): no page buttons, no gameplay behind it (the title showcase of ORIGIN is gone; the game waits unseen while paused). Words in thin, widely spaced capitals; the item the cursor reaches opens up inside a wobbling liquid membrane with two orbiting electrons, and a click chooses it. Opening the pause menu dissolves the game's last frame into it (0.45 s); leaving dissolves back. **Proposal:** the look and timings.
+- **Items (proposal):** title: Play, Settings, Lab, Quit (desktop only). Pause: Continue, Skip the intro (during the opening), Restart, Settings, Main menu, Quit (desktop only). The old "ORIGIN" item became Play; Lab is now only on the title (reach it from the pause menu through Main menu). The ORIGIN edition: title Play, Settings; pause Continue, Skip the intro, Restart, Settings; it now opens on the title and starts its run log on Play.
+- **Cursor:** a small cell (membrane that stretches with speed, lagging nucleus, droplet trail) driven by `HandlingModel` with `DEFAULT_HANDLING`, used unchanged, same unit scale as the stages. Items react to the cell's position, not the raw pointer.
+- **Backdrop** (`src/ui/MenuBackdrop.ts`, proposal): two layers of slow blobs in ORIGIN's deep blues and teals, melted together (blurred and sharpened on a small canvas, drawn large), a lit rim on their upper-left edges, rising motes, vignette and moving grain; the layers lean slightly with the cursor.
+- **Settings screen**, drawn the same way: Volume, Music, Sounds (0–100%, step 5), Resolution (50–100%), Mouse speed (0.5–2×), Fullscreen (on/off pill), Back. Sliders are a line of light with a liquid bead: press on a row and move the cell; Left/Right arrows step the row the cell is on. Escape goes back. Everything applies live and is saved (`src/ui/Settings.ts`, localStorage `flow.settings`; pure rules plus `SettingsStore`). **Proposals:** the list, ranges and defaults (all 100%, fullscreen on).
+- **Audio:** `AudioManager.setVolumes`: master on the master gain (100% = the old 0.8 level), a new music bus that all generated music and layer files go through, the sound-effect bus. At 100% nothing sounds different from before.
+- **Resolution:** `Renderer.resolutionScale` multiplies the pixel ratio; the GPU view follows the canvas size as before.
+- **Mouse speed:** `MouseInput.sensitivity` scales mouse movement while the mouse is captured (during play). With an uncaptured cursor (the menu, the lab) the system cursor's own speed applies; the handling itself is untouched.
+- **Fullscreen** (`src/ui/Fullscreen.ts`, `desktop/main.cjs`): FLOW.exe opens fullscreen; the page switches it through `app://flow/__window/fullscreen` and Quit closes through `/__window/quit` (so the run log is still saved on close). F11 is now handled by the page and flips the setting; leaving fullscreen maximizes the window. In a browser, fullscreen starts on the first click (browsers need a gesture) and again on a later click if it was left; in Chromium the Escape key is kept for the game while fullscreen (holding Escape leaves).
+- While the menu is open it takes every click (capture listeners), so nothing reaches the stage or captures the mouse; a choice runs on the next frame, so the click never reaches a stage it creates.
+
+**Tested:** `npm test` 403 pass (new `tests/settings.test.mjs`, 9 tests: defaults, broken saves, clamping and snapping, slider round trips, formatting, the store saving and notifying, storage that throws, menu and settings layouts fitting several screen sizes, hit testing). In the app's browser pane (Chromium, 1024×768 and 800×600): title, hover, Settings, a slider dragged with the cell (resolution 50% → 100%, canvas resized live, saved), Play into ORIGIN's opening, Escape into the pause list, the ORIGIN edition's title, Play and pause; no page errors (only the known 404 for `build-info.json` when `npm test` built `dist/`). Fixed while looking: a bright band and a dark seam where blobs met the screen edge.
+
+**Not tested:** the feel and look in motion on the owner's screen, sound levels by ear, fullscreen in FLOW.exe (switching, F11, Quit saving the run), fullscreen and Escape in a real browser tab, mouse speed in play, a slow PC at 50% resolution, the ORIGIN `.exe` edition. FLOW.exe rebuilt (see below) but not run by me.
+
+**Known issues / notes:** OriginStage's `showcase()` is now unused (left in place; OriginStage is the other branch's area). If a browser refuses fullscreen, the game just stays windowed.
+

@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 5.4** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 5.5** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -304,6 +304,8 @@ Redo the sizing of everything around **mass**. **Built together with the liquid 
 
 - **Quiet run log** (owner asked, 2026-12-04; built on `origin-runlog`, log entry 98). One small JSON file per ORIGIN run, nothing on screen: reorganizations (time, duplicates fused, level, growth), duplicates lost by cause, mutations and hybrids gained, boss arrivals and attempts, how and when the run ended, frame rate and resolution, and (owner, after the first logged run) time and losses per zone and the zone of each reorganization. FLOW.exe and the ORIGIN edition write `runs/` next to the program; a browser keeps the last 10 runs in its storage; the lab's Tools tab shows and copies the last run. **Proposal:** the file format (`flow-origin-run/2`).
 
+- **Menu and settings** (owner asked, 2026-12-04; built on `origin-menu`, log entry 105). The title and pause menu are drawn on the canvas over an abstract liquid backdrop (no gameplay behind it, no page buttons); the cursor is a small cell on the shared handling (owner-tuned, unchanged); Settings has volume, music, sounds, resolution (50–100%), mouse speed and fullscreen, saved and applied live; FLOW.exe opens fullscreen and a browser goes fullscreen on the first click. **Proposals:** the look, the item lists, the setting ranges.
+
 ## Parking lot (liked, not scheduled)
 
 - **Duplicates that can block a few hits before dying** (owner idea after the first logged playtest, 2026-12-04: "leave that for now").
@@ -325,6 +327,7 @@ Redo the sizing of everything around **mass**. **Built together with the liquid 
 - **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.
 - **2.4** (2026-12-03): infected mutations fuse into the DNA like healthy ones (one slot each); names Bloom and Symbiote proposed; DNA and hybrids built (log entry 66).
 - **2.5** (2026-12-03): milestone 5 (reorganize payoff, kill motes) built.
+- **5.5** (2026-12-04): new Tools line: the canvas title and pause menu with a handling-driven cell cursor, a settings screen (volumes, resolution, mouse speed, fullscreen) and auto fullscreen (owner asked; branch `origin-menu`, log entry 105).
 - **5.4** (2026-12-04): third logged playtest (log entry 104): prey never kill, big prey surrounded, light zones safe, toxic zones easy growth but infectious water.
 - **5.3** (2026-12-04): the Mire slower and industrial (log entry 103).
 - **5.2** (2026-12-04): boss songs round 3 (log entry 102): the melodic song moves to the Bulwark; a new kick-and-bass Mire.
