@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 2.5** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 2.6** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -119,6 +119,7 @@ Replaces the current procedural stat-boost mutations.
   - **Predator** (spikes + flagella + leech): when a killable enemy is in range, duplicates dash out, kill it and come back; the kill feeds everyone.
   - **Lantern swarm** (glow + camouflage + flagella): completely hidden from hunters; lures prey from much further away.
   - **Berserker** (flagella + frenzy): frenzy that can never starve.
+  - **Reach (owner, after the lab):** only Purifier and Symbiote act on the whole group; Predator, Lantern swarm, Berserker and Bloom are carried by their own hybrid duplicates, which the main cell births (log entry 67).
   - **Bloom** (spores + bloat; name proposed): dying cells burst into infected spores that lure enemies in and kill them; every kill gives a new duplicate.
   - **Symbiote** (contagion + cleanser; name proposed): spreads and clings like a parasite, but as a buff instead of a drain.
 - Not taken from the draft: Hive, Fortress, Thorn cysts, Spore plague, Brood parasite, Glowing rot.
@@ -218,6 +219,38 @@ Then: microscope glass, depth of field by layer, subtle ink plumes, and looks fo
 
 ---
 
+## Mass and endless growth (planned, not scheduled; owner 2026-12-03)
+
+Redo the sizing of everything around **mass**. Best built together with the liquid (metaball) cells of milestone 6, since both change how dividing and fusing look.
+
+**Decided (owner)**
+- Everything has mass, and mass adds up:
+  - a division really splits the parent's mass in two;
+  - a reorganize makes a main cell whose mass is the sum of all the cells fused.
+- No zoom-out cap: ORIGIN can in theory run endlessly, with you growing bigger and bigger.
+- The world grows with you: the bigger you are, the bigger enemies, food and everything else can be.
+- Smaller things **conglomerate** once you have outgrown them (they clump into bigger things instead of vanishing).
+
+**Proposals (Claude, for discussion)**
+- **Mass is the area** of a cell (radius = sqrt(mass)), so two halves look right and a fusion of many small cells is visibly but not absurdly bigger.
+- **Relative units:** every size, speed and distance is measured relative to the main cell's size, and the camera zooms to keep you the same size on screen. This removes the cap without numbers growing out of control.
+  - A floating origin (re-centring coordinates now and then) keeps precision over very long runs.
+- **Spawn bands:** things spawn in sizes relative to you (for example 0.2x to 3x your mass), so the mix on screen always looks about the same.
+- **Conglomeration:**
+  - Food and enemies far below the smallest spawn size drift together and merge into a clump of the summed mass, which then behaves like a thing of the new size.
+  - Below a hard floor they fade into background texture.
+  - This also caps how many objects exist (performance).
+- **Duplicates:**
+  - Newborns are half the parent's mass.
+  - Hunger and eating scale with mass, so a large group costs more to feed.
+  - Balance check: the duplicates² score and the 50-duplicate cap still work once mass adds up.
+- **Handling:** speeds stay the same on screen (relative units), so the shared handling model is untouched.
+
+**Open**
+- Does the 1000-point goal (the ending into HUNT) stay, with endless growth only after it or in the endless edition?
+- Should growing also change the world's look (layers of scale: bacteria, then cells, then small animals)?
+- What happens to the boss and the zones at large sizes (do they scale too)?
+
 ## Parking lot (liked, not scheduled)
 
 - Replacing UI with world cues. The Y panel stays a developer tool for now.
@@ -236,8 +269,9 @@ Then: microscope glass, depth of field by layer, subtle ink plumes, and looks fo
 ## Changelog
 
 - **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.
-- **2.5** (2026-12-03): milestone 5 (reorganize payoff, kill motes) built.
 - **2.4** (2026-12-03): infected mutations fuse into the DNA like healthy ones (one slot each); names Bloom and Symbiote proposed; DNA and hybrids built (log entry 66).
+- **2.5** (2026-12-03): milestone 5 (reorganize payoff, kill motes) built.
+- **2.6** (2026-12-03): "Mass and endless growth" plan added (owner goals plus proposals); hybrid reach recorded (Purifier and Symbiote group-wide, the others their own duplicates, log entry 67).
 
 - **2.2** (2026-12-03): owner revisions to frenzy, bloat, parasite, tendrils; rot renamed contagion; plague added; drifter removed.
 

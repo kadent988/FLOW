@@ -1547,3 +1547,14 @@ The saved camera and handling settings already matched the code defaults. The ex
 - Headless lab screenshots: a 3-duplicate fusion shows one thin ring; a 42-duplicate fusion shows several thick waves and a centre glow; a carrier kill sends red motes into the duplicates around it. No page errors.
 
 **Not tested:** sound, shake and the feel of the scale, by the owner.
+
+
+### 69. Plan: mass and endless growth (2026-12-03, docs only)
+
+The owner described a later redo of sizing, to go with the liquid cells:
+- Everything has mass that adds up: divisions split it, and reorganizing sums it.
+- There is no zoom cap, so growth is endless.
+- Enemies and food grow alongside you.
+- Things you outgrow conglomerate.
+
+Recorded in `ORIGIN_ROADMAP.md` 2.6 as a new unscheduled section, with proposals and open questions. Nothing was built.
