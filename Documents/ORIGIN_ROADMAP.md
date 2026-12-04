@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 3.8** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 3.9** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -224,7 +224,14 @@ Then: microscope glass, depth of field by layer, subtle ink plumes, and looks fo
 - **Shielded boss:** has a shield and lots of minions.
 - **Shadow boss:** makes the level dark and attacks sneakily: it lures, and tries to separate your duplicates from you.
 
-**Open:** how each is defeated (today: it shrinks each time it buds and is absorbed once small enough); details of each type's behaviour; names.
+**Decided (owner 2026-12-04):** all three are **defeated the same way** as today: the boss shrinks each time it buds a minion, and you absorb it once it is small enough.
+
+**Proposal (Claude, details for each type; numbers to tune in play):**
+- **Toxic boss:** its minions are toxic cells; a duplicate that touches them or the boss is infected. It leaves a trail of drifting toxic spores (ink plumes, heavier). The usual cures (antidote carriers, cleanser, Purifier) work as normal.
+- **Shielded boss:** a glowing shield ring; touching it kills, and it stops the boss from budding while up. The shield drops for a few seconds after its minions swarm out in a big wave (twice as many as usual), so the fight is: thin the swarm, then strike while the shield is down.
+- **Shadow boss:** the level goes dark around you while it lives (you see only a small circle round your group, like the opening's fog). It does not circle in plain sight: it waits out of view, drops lures (traps that look like food) near your duplicates, and darts in to snatch a duplicate that strays from the group, then backs off.
+- All three: the screen darkens as it arrives; it always sees you; which one comes is random each run.
+- **Open:** names.
 
 **Ideas to discuss (proposals):** the screen darkens and the currents shift when it arrives; it hunts by sensing movement, so stillness hides you; each run's boss has a random trait that different DNA builds counter.
 
@@ -289,6 +296,7 @@ Redo the sizing of everything around **mass**. **Built together with the liquid 
 - **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.
 - **2.4** (2026-12-03): infected mutations fuse into the DNA like healthy ones (one slot each); names Bloom and Symbiote proposed; DNA and hybrids built (log entry 66).
 - **2.5** (2026-12-03): milestone 5 (reorganize payoff, kill motes) built.
+- **3.9** (2026-12-04): all three bosses are defeated the same way (owner); behaviour details proposed.
 - **3.8** (2026-12-04): the three boss types decided by the owner: toxic, shielded with many minions, shadow (dark level, lures, separates duplicates).
 - **3.7** (2026-12-04): boss event: one of three boss types per run, behaving differently (owner); three types proposed.
 - **3.6** (2026-12-04): boss event: it always sees you; hiding by stillness dropped (owner).
