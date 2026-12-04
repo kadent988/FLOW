@@ -731,8 +731,8 @@ test('by default the game never reorganizes by itself, however long the group is
   assert.equal(t.requestFuse(), true);
 });
 
-test('the goal is 1000 points by default', () => {
-  assert.equal(new OriginSim(1000, 1000, 1).config.goal, 1000);
+test('there is no points ending by default (owner 2026-12-03: the boss replaced it)', () => {
+  assert.equal(new OriginSim(1000, 1000, 1).config.goal, Infinity);
 });
 
 test('size growth stops after the cap, but the level and score keep counting', () => {

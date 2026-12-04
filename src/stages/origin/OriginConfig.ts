@@ -571,7 +571,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   idleForageRange: 320,
   idleForageSpeed: 260,
   fuseDuration: 0.35, // (was 0.9; the hold now draws the group in first, about 1.1 s in all; owner 2026-12-03)
-  goal: 1000,
+  goal: Infinity, // owner 2026-12-03: no points ending any more (the boss is the stage's climax); tests may set one
   sizeLevelCap: 6,
 
   deathDuration: 0.6,

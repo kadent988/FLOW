@@ -1908,7 +1908,7 @@ export class OriginStage implements PlayableStage {
     ctx.font = `${Math.round(13 * this.uiScale)}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(200, 235, 230, 0.45)';
-    ctx.fillText(this.endless ? String(this.sim.banked) : `${this.sim.banked} / ${this.sim.config.goal}`, w / 2, h - 14 * this.uiScale);
+    ctx.fillText(String(this.sim.banked), w / 2, h - 14 * this.uiScale);
     ctx.restore();
   }
 
@@ -2029,7 +2029,7 @@ export class OriginStage implements PlayableStage {
     const sim = this.sim;
     const extras = sim.cells.filter((c) => !c.isMain && c.state !== 'dying');
     const lines = [
-      `level ${sim.level} · cells ${sim.aliveCount}/${sim.config.maxCells} · banked ${sim.banked}/${sim.config.goal} · meter ${sim.extraEaten}/${sim.reorganizeNeed} · ${sim.phase}${sim.groupReady ? ' · READY' : ''}`,
+      `level ${sim.level} · cells ${sim.aliveCount}/${sim.config.maxCells} · banked ${sim.banked} · meter ${sim.extraEaten}/${sim.reorganizeNeed} · ${sim.phase}${sim.groupReady ? ' · READY' : ''}`,
       `world (${Math.round(sim.main.x)}, ${Math.round(sim.main.y)}) · nutrients loaded ${sim.nutrients.length} · weight ${this.handling.state.weight.toFixed(2)} · zone ${this.zoneLabel()}`,
       `hunger: ${extras.map((c) => `${c.hunger.toFixed(2)}${c.state === 'forage' ? 'w' : ''}`).join(' ') || '-'}`,
     ];

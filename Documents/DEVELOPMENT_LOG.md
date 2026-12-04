@@ -1558,3 +1558,14 @@ The owner described a later redo of sizing, to go with the liquid cells:
 - Things you outgrow conglomerate.
 
 Recorded in `ORIGIN_ROADMAP.md` 2.6 as a new unscheduled section, with proposals and open questions. Nothing was built.
+
+### 70. No points ending (2026-12-03)
+
+**Owner:** the 1000-point ending is long gone; the boss replaced it.
+
+**Changed:**
+- The default `goal` is now Infinity. The browser build still ended ORIGIN at 1000 points; only the exe had it off.
+- The score at the bottom shows just the number, with no "/ 1000".
+- The ending into HUNT is now reached only through dev key `2`. What triggers it in play (for example absorbing the boss) is open.
+
+**Tested:** `npm test` 308 pass; the goal test was rewritten.
