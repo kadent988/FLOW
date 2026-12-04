@@ -1647,3 +1647,35 @@ Recorded in `ORIGIN_ROADMAP.md` 2.6 as a new unscheduled section, with proposals
   - mutation parts, tendril threads, infected and berserker cells, and a fusion's glow all draw over the liquid cells.
 
 **Not tested:** on the owner's GPU, and performance with everything added since entry 52.
+
+
+### 72. ORIGIN 0.7: more liquid, and build step 2 started (wet surface) (2026-12-03)
+
+**Owner:** the liquidness is very subtle; make it more prominent; otherwise continue the visual upgrade.
+
+**Implemented** (all numbers in `LiquidConfig` are proposals):
+- **More liquid:**
+  - softer fields: `soft` 0.14 → 0.22, `meltSoft` 0.4 → 0.5;
+  - more of each design's wobble kept in the rim: `shape` 0.6 → 0.9;
+  - cells reach for each other from further away and hold on longer: `joinGap` 0.04 → 0.3, `snapGap` 0.75 → 1.3;
+  - thicker necks: `neck` 0.34 → 0.44, `waist` 0.35 → 0.3;
+  - slower snap-back: `retract` 0.22 → 0.35;
+  - up to 3 bridges per cell (was 2).
+- **New `slosh` 0.06:** two waves run round every rim, stronger at speed.
+- **New `drop` 0.22:** a moving cell pulls into a drop (was a fixed 0.12). Stretch along the heading is 0.7 (was 0.5).
+- **Wet surface (step 2):** in `SHADE_FRAG`'s `surface()`, each cell is a low dome lit from the upper left.
+  - soft shading;
+  - a layered highlight (`gloss` 0.8);
+  - the rim darkens (`rimDark` 0.28);
+  - near the rim the membrane shows the background bent outward (`lens` 0.35). It samples the canvas under the cells, which `OriginView` now passes to `LiquidLayer.prepare`.
+- **Not done yet from step 2:** drifting organelles, glowing mutants, murky toxic cells.
+
+**Tested:**
+- `npm test`: 317 pass. The bridge test now takes its distances from the settings instead of the old gaps.
+- Headless screenshots, zoomed in for checking only:
+  - glossy, glassy rims;
+  - cells stretch into drops while moving;
+  - a neck joins two touching cells.
+- At normal zoom the cells are only a few pixels across, so the surface shows little there. The necks, slosh and drops carry the liquid feel at that size.
+
+**Not tested:** on the owner's GPU, the feel in motion, and performance (the lens adds one texture read per cell pixel).

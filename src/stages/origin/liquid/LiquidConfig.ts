@@ -32,23 +32,36 @@ export interface LiquidSettings {
   /** Brush marks inside the paint, and its grain. */
   brush: number;
   grain: number;
+  /** Slosh (0.7): waves running round every rim, stronger when the cell moves fast; and how much a moving cell stretches into a drop. */
+  slosh: number;
+  drop: number;
+  /** Surface (0.7 step 2): wet highlight strength, darkening toward the rim, and how far the membrane bends the background (fraction of the radius). */
+  gloss: number;
+  rimDark: number;
+  lens: number;
 }
 
 export const DEFAULT_LIQUID: LiquidSettings = {
-  soft: 0.14,
-  meltSoft: 0.4,
+  // 0.7 (owner: the liquidness was too subtle): softer fields, wobblier rims, longer and thicker necks.
+  soft: 0.22,
+  meltSoft: 0.5,
   swell: 0.8,
-  shape: 0.6,
-  joinGap: 0.04,
-  snapGap: 0.75,
-  neck: 0.34,
-  waist: 0.35,
-  retract: 0.22,
-  bridgesPerCell: 2,
+  shape: 0.9,
+  joinGap: 0.3,
+  snapGap: 1.3,
+  neck: 0.44,
+  waist: 0.3,
+  retract: 0.35,
+  bridgesPerCell: 3,
   birth: 0.5,
   edge: 1.6,
   rag: 0.22,
   shade: 0.6,
   brush: 0.16,
   grain: 0.07,
+  slosh: 0.06,
+  drop: 0.22,
+  gloss: 0.8,
+  rimDark: 0.28,
+  lens: 0.35,
 };

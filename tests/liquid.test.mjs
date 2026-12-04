@@ -52,17 +52,21 @@ test('a neck thins as it is drawn out and is gone at the snapping gap', () => {
 
 test('duplicates join only when they touch, stretch, then snap and let go', () => {
   const m = new LiquidMotion(S);
+  // Distances from the settings: joining reach 20 + joinGap*10, snapping at 20 + snapGap*10 (radius 10 each).
+  const near = 20 + S.joinGap * 10 + 2;
+  const apart = 20 + S.snapGap * 10 + 2;
+  const mid = (near + apart) / 2 - 1;
   const a = body(0, 0, 10);
-  const b = body(26, 0, 10);
+  const b = body(near, 0, 10);
   const at = (x) => () => [a, { ...b, x }];
-  assert.equal(run(m, 0.5, at(26)).bridges.length, 0, 'close but not touching');
+  assert.equal(run(m, 0.5, at(near)).bridges.length, 0, 'close but not touching');
   assert.equal(run(m, 0.5, at(20)).bridges.length, 1, 'touching');
-  const held = run(m, 0.3, at(26)).bridges;
+  const held = run(m, 0.3, at(mid)).bridges;
   assert.equal(held.length, 1, 'holds on at a gap that would not have joined them');
   assert.ok(held[0].pull > 0.5 && held[0].hold === 1);
-  const snapping = run(m, 0.1, at(30)).bridges;
+  const snapping = run(m, 0.1, at(apart)).bridges;
   assert.ok(snapping.length === 1 && snapping[0].hold < 1, 'the ends draw back');
-  assert.equal(run(m, S.retract, at(30)).bridges.length, 0);
+  assert.equal(run(m, S.retract + 0.05, at(apart)).bridges.length, 0);
 });
 
 test('a packed group keeps at most a few bridges per cell', () => {

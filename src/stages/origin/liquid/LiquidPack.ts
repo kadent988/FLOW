@@ -75,7 +75,7 @@ export class LiquidPack {
     if (r < 0.3 || this.rows >= MAX_ROWS) return;
     const d = b.design;
     const k = Math.max(0.8, r * soft);
-    const stretch = 1 + 0.5 * b.stretch;
+    const stretch = 1 + 0.7 * b.stretch;
     const spike = b.hunter ? d.spikeLength * 1.35 * (1 + 0.3 * b.pulse) : 0;
 
     // The rim, rounder than the painted cells by `shape`, with the drop shape of moving liquid.
@@ -85,7 +85,10 @@ export class LiquidPack {
       const a = (i / RIM) * Math.PI * 2;
       let w = 1 + ((this.rim[i] as number) - 1) * s.shape;
       if (b.shiver > 0) w += b.shiver * Math.sin(b.t * 13 + a * 5);
-      w *= 1 - 0.12 * b.stretch * Math.cos(a);
+      // Slosh: two waves running round the rim, stronger with speed (pure function of time and the body's id).
+      const ph = (b.id % 97) * 0.71;
+      w *= 1 + s.slosh * (0.5 + b.stretch) * Math.sin(3 * a - b.t * 2.3 + ph) + s.slosh * 0.5 * Math.sin(5 * a + b.t * 3.1 + ph * 2);
+      w *= 1 - s.drop * b.stretch * Math.cos(a);
       this.rim[i] = w;
       most = Math.max(most, w);
     }

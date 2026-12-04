@@ -166,14 +166,42 @@ precision highp float;
 precision highp int;
 uniform sampler2D uData;
 uniform sampler2D uField;
+uniform sampler2D uBack;
 uniform vec4 uChannel;
 uniform vec2 uWorld;
-uniform float uEdge, uRag, uPx, uMelt, uBrush, uGrain;
+uniform float uEdge, uRag, uPx, uMelt, uBrush, uGrain, uGloss, uRimDark, uLens;
 in vec2 vPos;
 flat in int vRow;
 out vec4 outColour;
 ${COMMON}
 ${SURFACE}
+
+/**
+ * The wet surface (0.7 step 2): each cell is a low dome of liquid. Light from the upper left gives a
+ * soft shading and a sharp highlight; the rim darkens; near the rim the membrane bends the background
+ * seen through it.
+ */
+vec3 surface(vec3 col, vec2 q, float ang, float l, float r) {
+  vec4 b = row(1);
+  float lr = clamp(l / max(rimAt(ang).x, 0.2), 0.0, 1.0);
+  float nz = sqrt(max(0.0, 1.0 - lr * lr));
+  vec3 n = normalize(vec3((l > 1e-4 ? q / l : vec2(0.0)) * lr * 1.1, nz + 0.1));
+  // The light in the body's own frame (it turns with the heading).
+  vec2 ls = normalize(vec2(-0.55, -0.7));
+  vec3 L = normalize(vec3(dot(ls, b.xy), dot(ls, vec2(-b.y, b.x)), 0.75));
+  float diffuse = max(dot(n, L), 0.0);
+  col *= 0.86 + 0.24 * diffuse;
+  col *= 1.0 - uRimDark * smoothstep(0.62, 1.0, lr);
+  // The background through the membrane, bent outward near the rim.
+  vec2 ns = vec2(n.x * b.x - n.y * b.y, n.x * b.y + n.y * b.x);
+  vec2 size = vec2(textureSize(uBack, 0));
+  vec3 back = texture(uBack, clamp((vPos - ns * r * uLens) / size, vec2(0.0), vec2(1.0))).rgb;
+  col = mix(col, back * mix(vec3(1.0), col * 1.6, 0.5), 0.5 * smoothstep(0.55, 0.97, lr) * step(0.01, uLens));
+  vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
+  float nh = max(dot(n, H), 0.0);
+  float spec = 0.9 * pow(nh, 160.0) + 0.35 * pow(nh, 28.0) + 0.1 * pow(nh, 5.0);
+  return col + vec3(1.0, 0.98, 0.94) * spec * uGloss * smoothstep(2.5, 6.0, r / uPx);
+}
 
 vec3 bodyColour(vec2 p, float d, float f) {
   vec4 a = row(0);
@@ -238,7 +266,8 @@ vec3 bodyColour(vec2 p, float d, float f) {
   float streak = drag * 0.6 + vnoise(q * 7.0 + seed) * 0.4 - 0.5;
   col *= 1.0 + streak * uBrush * 2.0 * smoothstep(3.0, 14.0, r / uPx);
   float g = dot(col, vec3(0.3, 0.59, 0.11));
-  return mix(col, vec3(g) * 0.85 + 0.05, 0.75 * look.z);
+  col = mix(col, vec3(g) * 0.85 + 0.05, 0.75 * look.z);
+  return surface(col, q, ang, l, r);
 }
 
 void main() {
