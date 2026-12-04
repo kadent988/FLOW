@@ -2702,7 +2702,7 @@ The owner asked for housekeeping first, then a quiet per-run log so playtests gi
   - The lab, Skip the intro, Restart and the showcase skip it.
 
 **Tested:**
-- `npm test` 410 pass. New `tests/microscope.test.mjs`: the light only fades, it is black before the pop, the pop happens exactly once, and a click hurries it without skipping the pop.
+- `npm test` 408 pass. New `tests/microscope.test.mjs`: the light only fades, it is black before the pop, the pop happens exactly once, and a click hurries it without skipping the pop.
 - Headless Chrome: title screen, five frames of the microscope (bright field, dimming blur, black, the white cell after the pop), and moving leech duplicates and a leech carrier in the lab. No page errors.
 
 **Not tested:**
