@@ -34,6 +34,8 @@ Choose **Lab** in the menu, or open `?stage=lab`. The panel on the right has thr
 - **Info**: frame rate, the group, the world, DNA, living mutants, infections and hybrids.
 - **Tools**: the cell look (`P`), optics (`O`), pointer mark (`K`), liquid sliders (`L`), handling and camera sliders (`H`), and jumps to ORIGIN (`1`), ORIGIN's ending (`2`), HUNT (`3`) and HUNT's ending (`4`).
 
+**Run log:** every ORIGIN run (not the lab) is quietly saved as a JSON file in a `runs` folder next to `FLOW.exe` or `FLOW-ORIGIN.exe`; a browser keeps the last 10 in its storage. Lab → Tools → **Last run** / **Copy last run** shows a summary.
+
 These keys do nothing in the normal game. HUNT's test keys (`G` debug, `K` pointer, `P` old fish) work when it is opened from the Lab or with `?stage=hunt`.
 
 Enemies, mutations (carriers, toxic cells, traps, antidotes) and a boss (after 30 minutes of play or a full DNA; three types: the Mire, the Bulwark, the Umbra) are in; see `Documents/GAME_DESIGN.md`.

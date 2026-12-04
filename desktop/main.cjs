@@ -14,7 +14,7 @@ const root = app.isPackaged ? path.join(__dirname, 'game') : path.join(__dirname
 // The quiet run log (log entry 98): the page PUTs each ORIGIN run to /runs/<id>.json. Saved in a "runs"
 // folder next to FLOW.exe (or the repository's runs folder with `npm run desktop`); if that folder cannot
 // be written (for example under Program Files), in the user data folder instead.
-const RUN_NAME = /^run-[0-9A-Za-z_-]{1,80}.json$/;
+const RUN_NAME = /^run-[0-9A-Za-z_-]{1,80}\.json$/;
 const runDirs = [
   app.isPackaged ? path.join(path.dirname(process.execPath), 'runs') : path.join(__dirname, '..', 'runs'),
   path.join(app.getPath('userData'), 'runs'),

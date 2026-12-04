@@ -2469,3 +2469,34 @@ The owner asked for 100% resolution at consistently more than 100 fps, all devel
 - `npm test`: 363 pass (5 new for the effects, the resolution tests removed with their feature). By script: every old key does nothing in ORIGIN; menus, lab tabs, sliders, jumps, painted look, ending and the ORIGIN edition work; no page errors. Screenshots compared side by side with the old build.
 
 **Not tested:** feel, sound, the look in motion by the owner's eye, any slower PC. With the automatic lowering gone, a slow PC drops frames instead of getting blurry; a resolution option in the menu would be the answer if testers report it.
+
+### 98. Housekeeping and the quiet run log (2026-12-04, branch `origin-runlog` off `main`)
+
+The owner asked for housekeeping first, then a quiet per-run log so playtests give numbers. No handling, ORIGIN rules or numbers changed; no dependency added; nothing new on screen in the normal game.
+
+**Housekeeping (commit `f90377c`)**
+- Deleted `src/stages/BootStage.ts` (nothing else used it; its only import, `Stage`, is shared).
+- README: the stack line (PixiJS, Electron), what the page opens and the test modes, the Layout (hunt, painter, painting, editions, desktop) were out of date; fixed. Keys were already current after entry 97.
+- The first ORIGIN entry ("Phase 2 milestone 1") is marked **superseded** at its top (kept as history).
+- CLAUDE.md section 6: the 1000-point goal (gone since entry 70), the 5000-point boss (entry 93), Y/B/N/R keys and the Y panel (entry 97) now say what is current. Section 2 had no stale rule. No game rule changed.
+
+**Run log: implemented**
+- `OriginSim` emits a `lost` event with a cause whenever a duplicate dies (`hunter`, `toxic`, `boss` = its body, minions, the Mire's arena or a lost fight, `hunger`, `carrier`, `other`), and `carrierKilled` now carries the mutation's kind. Events only; nothing in play reads them.
+- `RunLog.ts` (pure, no DOM): events and a small state snapshot in, one record out: start time, version and commit, edition, resolution, average fps and share of frames slower than 30 fps, play time (pauses not counted), each reorganization (time, duplicates fused, level, growth = how many times the start size, banked, losses so far), losses by cause, gains (mutant from a carrier, each DNA entry with toxic flag, each hybrid, with times), boss type and name, each attempt (arrived, found you, win / out of time, seconds), and the end (`quit` from the menu, `restart`, `ending` into HUNT, `closed`). `runSummary()` gives plain text.
+- `RunStore.ts`: `RunWatch` starts a run when ORIGIN is picked from the menu (or `?stage=origin`) and ends it on Restart, leaving, the ending or closing the window; never the title showcase, the lab or a lab jump. It saves at the start, on each reorganization, gain or boss event, every 30 s and at the end, to localStorage (last 10 runs) and, in FLOW's own programs, as `runs/<id>.json` through a PUT the program answers.
+- **Where the files go (my pick, the simplest that is easy to find):** `FLOW.exe` → `build/FLOW-win32-x64/runs/` (next to the exe; if that folder cannot be written, Electron's user data folder under `%APPDATA%`, in a `runs` folder); `npm run desktop` → the repo's `runs/` (gitignored); `FLOW-ORIGIN.exe` → `runs/` next to it (fallback `%APPDATA%/FLOW-ORIGIN/runs`). A plain browser (`npm run dev`) writes no file.
+- Closing FLOW.exe: the window asks the page to save first (at most 1.5 s), so the file gets `end: closed`. The ORIGIN edition saves on page hide.
+- Lab → Tools → Runs: **Last run** shows the summary, **Copy last run** copies it.
+- `scripts/build-info.mjs` writes `dist/build-info.json` (version, short commit, "+changes" if there were uncommitted changes) from `build`, `dev`, `desktop` and both exe builds.
+
+**Tested**
+- `npm test`: 375 pass (12 new in `tests/runlog.test.mjs`: losses by cause and sampled at reorganizations, gains, boss attempts, end, frame rate, when to save, summary; with the real sim: hunger, hunter, boss-body and toxin deaths each reported once with the right cause, and a logged sim plays identically).
+- Headless Chrome on the dev server: nothing logged on the title screen; picking ORIGIN starts a run; a real held click reorganized (logged with growth 1.88); a carrier kill (mutant), a boss arriving and running out of time (attempt `outOfTime`), hunter losses; Restart ended it as `restart` and started a new one; Lab ended that as `quit` and logged nothing itself; Lab → Tools → Last run showed the summary; no page errors.
+- The packaged `FLOW.exe` on the owner's PC: a file appeared in `runs/` next to it when ORIGIN was picked and was updated on a carrier kill (2560x1353, 100 fps); closing the window the normal way (a close request, as the X button sends) wrote `end: closed` and the program exited.
+- `FLOW-ORIGIN.exe`: the run file appeared in `runs/` next to it on load; leaving the page wrote `end: closed`.
+
+**Not tested:** a full real run by a person (long runs, many reorganizations, all three bosses won); the Copy button (the script only checked that Last run shows the text); the fallback folders (only the first choice was exercised); a crash or force-close (by design the file then has `end: null` and up to 30 s missing). A page-initiated `window.close()` in FLOW.exe skipped the final save in one test; the X button does not.
+
+**Proposals:** the file format and every field name (`flow-origin-run/1`); `growth` as "times the start size"; the loss causes and that the Mire's arena counts as `boss`; saving every 30 s; keeping 10 runs in the browser; lab runs never logged.
+
+**Next:** owner playtests a whole run in `FLOW.exe` and sends the run file (or Lab → Tools → Copy last run).

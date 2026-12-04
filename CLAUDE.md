@@ -75,6 +75,8 @@ The page opens the title menu; Escape pauses (Continue, Skip the intro, Restart,
 
 **Developer tools live only in the lab** (owner, 2026-12-04, entry 97): the game itself has only Escape and `M` (music, remembered). Never add a dev key to a stage; add a control to `MutationLab.ts`. Its panel has three tabs (`Tab` hides it): **Play** (mutations, DNA and hybrids, spawning, each boss type, world), **Info** (frames, group, world, DNA, mutants, infected, hybrids; replaces the old Y panel, G text and F counter) and **Tools** (`P` liquid / painted / old cells, `O` optics, `K` pointer mark, `L` liquid sliders, `H` handling and camera sliders, jumps `1` ORIGIN, `2` its ending, `3` HUNT, `4` its ending). HUNT's G/K/P work only from the lab or `?stage=hunt`. Older notes below that mention Y, B, G, L, O, P or R keys predate this.
 
+**Quiet run log** (owner, 2026-12-04, entry 98; format a proposal): every ORIGIN run picked from the menu (never the title showcase, the lab or a lab jump) is logged with no on-screen trace. `OriginSim` only emits events (`lost` with a cause, `carrierKilled` with its kind); `RunLog.ts` (pure) turns them into one JSON record; `RunStore.ts` saves it on each event worth keeping, every 30 s and at the end. `FLOW.exe` writes `runs/<id>.json` next to itself (`npm run desktop`: the repo's `runs/`, gitignored; fallback: Electron's user data folder), `FLOW-ORIGIN.exe` writes `runs/` next to itself (fallback `%APPDATA%/FLOW-ORIGIN/runs`), a plain browser keeps the last 10 in localStorage only. Lab → Tools → Runs shows and copies the last run. A file whose `end` is null was force-closed or crashed. `dist/build-info.json` (version, commit, uncommitted changes) is written by `scripts/build-info.mjs` from `npm run build`, `dev`, `desktop` and both exe builds.
+
 ## 4. File structure (actual)
 
 ```
@@ -118,6 +120,7 @@ src/core/rendering/FrameClock.ts even time steps for the game loop (pure)
 src/ui/Menu.ts                  title screen / pause menu (Escape pauses)
 src/stages/origin/liquid/GeneBubbles.ts  DNA bubbles with physics in the main cell's liquid layer (pure)
 src/stages/origin/liquid/LiquidPanel.ts  live liquid settings sliders, saved in the browser
+src/stages/origin/RunLog.ts     the quiet run log, pure: sim events in, one JSON record per run out (entry 98); RunStore.ts saves it (browser storage, PUT /runs/ to FLOW.exe or the ORIGIN launcher), RunWatch starts and ends runs
 src/stages/origin/Payoff.ts     ORIGIN 0.6: fusion payoff scaled by duplicates fused (fuseFx), kill motes that home into your cells (stepMote)
 src/stages/origin/Mutations.ts  procedural mutations (seed -> random bonuses/debuff), descriptions for the lab Info tab
 src/stages/hunt/PaintedFish.ts  HUNT's locked seeds (DEFAULT_SEEDS), browser overrides, texture cache
@@ -145,6 +148,7 @@ tests/hunt.test.mjs             HUNT rules
 tests/hunt-motion.test.mjs      HUNT side view: water band, leaps, idle, fish body, ending timing, seabed, crabs, waves
 tests/ripples.test.mjs          HUNT surface ripples and swaying plants
 tests/seabed.test.mjs           leap dive, eels, sharks, seabed creatures, grouper and seahorse rules
+tests/runlog.test.mjs           the quiet run log: losses by cause, reorganizations, gains, boss attempts, end, frames; every duplicate death reported once
 tests/fx.test.mjs               ORIGIN GPU effects: batches of shapes, wakes
 tests/upgrades.test.mjs         HUNT upgrades, abilities, kill abilities, nippers, swimming eels, stingrays
 tests/painting.test.mjs         painter seeds, designs, variation, outlines, predator silhouette, paint trails
@@ -238,13 +242,12 @@ Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts`. The dev
 
 ## 8. Next steps (in order)
 
-1. **Owner playtests a whole ORIGIN run** in the `.exe` (opening to the third boss) and notes where it drags, confuses or breaks. Time the run. Run log first (below) so the numbers are recorded.
+1. **Owner playtests a whole ORIGIN run** in the `.exe` (opening to the third boss) and notes where it drags, confuses or breaks. The run log (entry 98, on `origin-runlog` until merged) records the numbers: paste the file or Lab → Tools → Copy last run.
 2. **Decide ORIGIN's ending** (open question, one at a time): proposal is that beating the third boss ends ORIGIN and starts the pull-out into HUNT.
-3. **Quiet run log** (a small file per run: time to each reorganization, cells lost, boss attempts, run length) so tester sessions give numbers. See the Claude Code prompt in the project.
-4. Basic **settings menu** (resolution, volume, mouse sensitivity) before sharing the `.exe` with outside testers.
-5. Outside testers (two or three people, watched without help) for the "understandable without text" exit criterion; consider staging the systems in after the opening.
-6. Then HUNT playtest and its remaining questions (abilities, ending), and the Earth globe technical spike (ask before any library).
-7. Later: Phase 3 HUNT → 4 BREATHE → 5 CIVILIZATION → 6 EXPANSION → 7 ALONE → 8 integration/polish (shared transition pattern, identical handling everywhere, consistent feedback language, final music, pacing to target lengths, performance, accessibility options, full playtest).
+3. Basic **settings menu** (resolution, volume, mouse sensitivity) before sharing the `.exe` with outside testers.
+4. Outside testers (two or three people, watched without help) for the "understandable without text" exit criterion; consider staging the systems in after the opening.
+5. Then HUNT playtest and its remaining questions (abilities, ending), and the Earth globe technical spike (ask before any library).
+6. Later: Phase 3 HUNT → 4 BREATHE → 5 CIVILIZATION → 6 EXPANSION → 7 ALONE → 8 integration/polish (shared transition pattern, identical handling everywhere, consistent feedback language, final music, pacing to target lengths, performance, accessibility options, full playtest).
 
 When a phase fails its exit criteria, refine the prototype rather than building more stages on top of it.
 

@@ -25,8 +25,8 @@ let lastSeen = Date.now();
 let everSeen = false;
 
 // The quiet run log (log entry 98): the page PUTs each ORIGIN run to /runs/<id>.json. Saved in a "runs"
-// folder next to this program; if that cannot be written, in %APPDATA%FLOW-ORIGINuns (or the home folder).
-const RUN_NAME = /^run-[0-9A-Za-z_-]{1,80}.json$/;
+// folder next to this program; if that cannot be written, in a FLOW-ORIGIN/runs folder under %APPDATA% (or the home folder).
+const RUN_NAME = /^run-[0-9A-Za-z_-]{1,80}\.json$/;
 const runDirs = [
   path.join(path.dirname(process.execPath), 'runs'),
   path.join(process.env.APPDATA || require('node:os').homedir(), 'FLOW-ORIGIN', 'runs'),

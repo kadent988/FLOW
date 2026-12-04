@@ -118,6 +118,8 @@ export class RunLog {
   private frames = 0;
   private slow = 0;
   private realTime = 0;
+  /** Exact seconds of play (the data keeps it rounded). */
+  private played = 0;
   /** Something worth saving happened since the last `takeDirty()`. */
   private dirty = true;
 
@@ -162,8 +164,9 @@ export class RunLog {
   step(dt: number, events: readonly SimEvent[], state: RunState): void {
     if (this.ended) return;
     const d = this.data;
-    d.playTime += dt;
-    const t = round(d.playTime);
+    this.played += dt;
+    d.playTime = round(this.played, 2);
+    const t = round(this.played);
     for (const e of events) {
       switch (e.type) {
         case 'lost':
@@ -207,7 +210,7 @@ export class RunLog {
     }
     for (const r of d.reorganizations) if (r.growth === 0) r.growth = round(d.growth, 2);
     const open = this.openAttempt();
-    if (open) open.seconds = round(d.playTime - open.arrived);
+    if (open) open.seconds = round(this.played - open.arrived);
     d.level = state.level;
     d.duplicates = state.duplicates;
     if (state.bossType) {
@@ -219,10 +222,9 @@ export class RunLog {
   /** The run is over. */
   end(reason: EndReason, at: string): void {
     if (this.ended) return;
-    const t = round(this.data.playTime);
+    const t = round(this.played);
     const open = this.openAttempt();
-    if (open) open.seconds = round(this.data.playTime - open.arrived);
-    this.data.playTime = round(this.data.playTime, 2);
+    if (open) open.seconds = round(this.played - open.arrived);
     this.data.end = { reason, at, t };
     this.dirty = true;
   }
