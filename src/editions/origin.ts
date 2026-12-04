@@ -13,7 +13,7 @@ import { FrameClock } from '../core/rendering/FrameClock.js';
 import { DEFAULT_HANDLING } from '../core/handling/HandlingModel.js';
 import { OriginStage } from '../stages/origin/OriginStage.js';
 import { OriginView } from '../stages/origin/OriginView.js';
-import { RunWatch } from '../stages/origin/RunStore.js';
+import { gameVersion, RunWatch } from '../stages/origin/RunStore.js';
 import { Fullscreen } from '../ui/Fullscreen.js';
 import { Menu } from '../ui/Menu.js';
 import { SettingsStore } from '../ui/Settings.js';
@@ -77,6 +77,7 @@ function start(): void {
     input,
     settings,
     subtitle: 'origin',
+    version: gameVersion,
     footer: 'Esc  back    ·    M  music',
     items: [
       { label: 'Play', when: () => title, pick: () => {

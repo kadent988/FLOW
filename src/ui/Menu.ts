@@ -22,6 +22,8 @@ export interface MenuOptions {
   items: readonly MenuItem[];
   subtitle?: string;
   footer?: string;
+  /** The game's version, small in the corner. */
+  version?: () => string;
   /** True while the game is paused under the menu (owner, entry 107): the menu is then a small pop-up
    * over the frozen, dimmed game instead of the full title screen. */
   popup?: () => boolean;
@@ -246,6 +248,14 @@ export class Menu {
     else if (this.screen === 'main') this.drawMain(ctx, w, h, k);
     else this.drawSettings(ctx, w, h, k);
     ctx.globalAlpha = 1;
+    const version = this.options.version?.() ?? '';
+    if (version && !popup) {
+      ctx.font = `300 ${Math.round(12 * k + 3)}px ${FONT}`;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = 'rgba(190, 235, 232, 0.32)';
+      ctx.fillText(version, w - 28 * k, h - 28 * k);
+    }
     if (this.options.footer) {
       ctx.font = `300 ${Math.round(12 * k + 3)}px ${FONT}`;
       ctx.textAlign = 'center';

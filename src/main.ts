@@ -8,7 +8,7 @@ import { HuntStage } from './stages/hunt/HuntStage.js';
 import { FrameClock } from './core/rendering/FrameClock.js';
 import { MutationLab, type FrameStats, type LabHost } from './stages/origin/MutationLab.js';
 import { OriginStage } from './stages/origin/OriginStage.js';
-import { RunWatch } from './stages/origin/RunStore.js';
+import { gameVersion, RunWatch } from './stages/origin/RunStore.js';
 import { OriginView } from './stages/origin/OriginView.js';
 import { CellDesigner } from './stages/painter/CellDesigner.js';
 import { FishDesigner } from './stages/painter/FishDesigner.js';
@@ -213,6 +213,7 @@ function start(): void {
   const menu = new Menu({
     input,
     settings,
+    version: gameVersion,
     footer: 'Esc  back    ·    M  music',
     // Owner 2026-12-04 (entry 107): pausing opens a pop-up over the game, not the title screen.
     popup: () => !title,

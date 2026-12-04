@@ -2806,3 +2806,11 @@ Owner: "make the last improved movement the main one, but still leave the 'old' 
 - Menu cursor: a little white dot with a faint glow, slightly bigger over a choice. It is the system's own cursor image, so it sits exactly on the mouse.
 
 **Tested:** `npm test` 438 pass; headless Chrome: the dot loads and changes over a choice, the lab remembers Experimental while the game and HUNT stay on Main, no page errors. **Not tested:** the dot's size and look on the owner's screen.
+
+### 114. Version 0.10.0 and a critical review (2026-12-04, `main`)
+
+Owner: "merge it into main and give it an official version number", and a critical, creative look over the whole game.
+
+- `movement` merged into `main` (entries 106–113); it and `origin-mutation-looks` deleted.
+- **Version 0.10.0** (was the placeholder 0.0.2; the number is a proposal: the roadmap milestones ran to 0.9). It shows small in the title screen's corner and is in every run log. Tag `v0.10.0`.
+- `Documents/REVIEW_0.10.md`: critique and ideas, from the run logs, the rules and screenshots. **Nothing in it is decided.**

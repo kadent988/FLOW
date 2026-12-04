@@ -33,6 +33,9 @@ const buildInfoReady: Promise<void> = (async () => {
   }
 })();
 
+/** The game's version as the player sees it ('' until known). */
+export const gameVersion = (): string => (buildInfo ? `v${buildInfo.version}` : '');
+
 function readAll(): RunData[] {
   try {
     const raw = localStorage.getItem(KEY);
