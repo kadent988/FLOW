@@ -494,7 +494,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
 
   divisionCostBase: 6,
   divisionCostPerLevel: 3,
-  maxCells: 51, // includes the main cell: 50 duplicates at most (owner, 2026-12-02; was 21)
+  maxCells: 101, // includes the main cell: 100 duplicates at most (owner 2026-12-04; was 51, before that 21)
 
   followSpring: 70,
   followCap: 1800,

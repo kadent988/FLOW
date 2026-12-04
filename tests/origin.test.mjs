@@ -1451,7 +1451,7 @@ test('duplicates vary a little in size', () => {
 });
 
 test('duplicates: up to 50 of them (owner, 2026-12-02)', () => {
-  assert.equal(makeSim().config.maxCells, 51);
+  assert.equal(makeSim().config.maxCells, 101);
 });
 
 test('mutations: toxic duplicates slowly spread their toxin to healthy duplicates touching them', () => {

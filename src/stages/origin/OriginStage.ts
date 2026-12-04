@@ -93,8 +93,6 @@ interface Plume {
   age: number;
   life: number;
 }
-/** The scope's field of view, as a share of half the screen diagonal (1 = touching the corners). */
-const SCOPE_RADIUS = 0.84;
 /** Plume numbers (proposals): how often a toxic cell leaks, how long a plume lasts, how strong it is at most. */
 const PLUME_EVERY = 0.45;
 const PLUME_LIFE = 3.2;
@@ -253,8 +251,6 @@ export class OriginStage implements PlayableStage {
   /** How far the hold charge got, in eighths (for the rising tone). */
   private chargeStep = 0;
   private vignetteCanvas: HTMLCanvasElement | null = null;
-  /** The microscope glass over the screen (0.7, subtle), painted once per screen size. */
-  private glassCanvas: HTMLCanvasElement | null = null;
   /** Zone tints (milestone 3): a small picture of the zones on screen, stretched over it (one to darken, one to lighten). */
   private zoneShade: HTMLCanvasElement | null = null;
   private zoneGlow: HTMLCanvasElement | null = null;
@@ -650,41 +646,6 @@ export class OriginStage implements PlayableStage {
     }
     ctx.restore();
   }
-  /**
-   * Looking through a microscope (owner 2026-12-04: it should look like a scope; no dust or lines). A
-   * round field of view: clear inside, darkening slightly toward the lens edge, then a quick, soft
-   * falloff into near black outside the circle. The circle is a little narrower than the screen's
-   * diagonal, so the corners are dark and the sides are just clipped. Painted small and stretched (all
-   * soft gradients). Numbers are proposals.
-   */
-  private glass(width: number, height: number): HTMLCanvasElement {
-    const w = Math.max(16, Math.round(width / 3));
-    const h = Math.max(16, Math.round(height / 3));
-    let c = this.glassCanvas;
-    if (c && c.width === w && c.height === h) return c;
-    c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    this.glassCanvas = c;
-    const g2 = c.getContext('2d');
-    if (!g2) return c;
-    const cx = w / 2;
-    const cy = h / 2;
-    const R = (Math.hypot(w, h) / 2) * SCOPE_RADIUS;
-    const v = g2.createRadialGradient(cx, cy, 0, cx, cy, R * 1.04);
-    v.addColorStop(0, 'rgba(2, 4, 10, 0)');
-    v.addColorStop(0.6, 'rgba(2, 4, 10, 0)');
-    // The lens edge: a gentle darkening inside the circle...
-    v.addColorStop(0.86, 'rgba(2, 4, 10, 0.22)');
-    v.addColorStop(0.92, 'rgba(2, 4, 10, 0.45)');
-    // ...then the tube of the scope.
-    v.addColorStop(0.97, 'rgba(2, 4, 10, 0.9)');
-    v.addColorStop(1, 'rgba(2, 4, 10, 0.96)');
-    g2.fillStyle = v;
-    g2.fillRect(0, 0, w, h);
-    return c;
-  }
-
   private vignette(width: number, height: number): HTMLCanvasElement {
     const w = Math.max(16, Math.round(width / 4));
     const h = Math.max(16, Math.round(height / 4));
@@ -1093,8 +1054,6 @@ export class OriginStage implements PlayableStage {
       ctx.stroke();
     }
 
-    // The glass goes under the warnings, so the eyepiece never dims the glow for threats coming in.
-    if (opticsOn() && !this.ending) ctx.drawImage(this.glass(width, height), 0, 0, width, height);
     this.drawDangerAhead(ctx, width, height);
 
     if (this.hurtFlash > 0) {

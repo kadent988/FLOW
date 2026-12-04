@@ -11,7 +11,7 @@ import { GROUP, type Bridge, type LiquidBody } from './LiquidMotion.js';
 
 /** Texels (4 numbers) per row, and the most rows. */
 export const ROW = 40;
-export const MAX_ROWS = 256;
+export const MAX_ROWS = 512; // 100 duplicates (owner 2026-12-04) plus enemies and bridges
 /** Rim samples, from texel RIM_AT on (4 per texel). */
 export const RIM = 48;
 export const RIM_AT = 28;
@@ -88,7 +88,8 @@ export class LiquidPack {
     const ch = b.churn ?? 0;
     const gone = b.dissolve ?? 0;
     // The rim, rounder than the painted cells by `shape`, with the drop shape of moving liquid.
-    rimProfile(d, b.t, this.rim);
+    // Only needed without a soft-body rim (its first frame); the rim already holds the shape (100 duplicates: this was the top cost).
+    if (!b.ring) rimProfile(d, b.t, this.rim);
     let most = 1;
     for (let i = 0; i < RIM; i++) {
       const a = (i / RIM) * Math.PI * 2;

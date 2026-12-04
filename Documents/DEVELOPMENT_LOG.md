@@ -2170,3 +2170,40 @@ The lag did not reproduce, so nothing was changed for it. Open: ask the owner wh
 **Not tested:** how any of it sounds (headless cannot judge audio); the owner's layer files.
 
 **Open (owner):** after a reorganize you have no duplicates, so the music drops back to the drone and rebuilds as the new group grows. Is that right, or should a reorganize keep some of the music (for example by level)?
+
+### 89. No scope, deeper depth of field, 100 duplicates, faster liquid (2026-12-04)
+
+**Owner:**
+- Remove the scope, but keep the slightly darker look.
+- The background should be more out of focus, with real depth of field: far things very out of focus, the front of the background just a little.
+- Liked the music.
+- Raise the duplicate cap to 100 (101 with the main cell).
+- Continue the update.
+
+**Changes:**
+- **Scope removed** (and its code). The darker background veil goes from 0.42 to 0.48 with the optics on, to keep the darker look now the dark edge is gone. Contact shadows stay. O still switches the optics.
+- **Depth of field:**
+  - the far, middle and near background layers are blurred 6, 3 and 1.2 px (were 1.8, 0.8, 0); the game itself stays sharp;
+  - still baked once into the tiles;
+  - fixed a dark seam where a blurred tile repeated: each of the 3×3 copies was blurred on its own, and now the whole block is blurred at once.
+- **Duplicate cap 100** (`maxCells` 101, owner). The liquid table holds 512 bodies (was 256), so 100 duplicates plus enemies and bridges all draw.
+- **Speed work for 100 duplicates.** A CPU profile with 104 duplicates and about 30 enemies showed:
+  - the liquid rim shape (`rimProfile`) was computed twice per cell per frame, once wasted when the soft-body rim exists; it is now skipped;
+  - the soft-body ring used tens of thousands of sines and cosines a frame; it now uses angle tables and angle addition (the same numbers);
+  - electrons (4 per duplicate) were two painted blob paths each; they are now baked once per colour and shape and stamped.
+
+  Measured headless: the liquid motion went from 4.3 to 3.4 ms and electrons from 2.0 to 1.5 ms a frame, and the whole frame from 81 to 104 fps. Headless draws WebGL in software, so the GPU side is much slower there than on a real card.
+
+**Music:** the layer thresholds stay at 1, 5, 15, 30 and 50 (owner liked the music), so the full music arrives at half the new cap.
+
+**Tested:**
+- `npm test`: 338 pass (the cap pin updated to 101).
+- Headless screenshots: no scope, far layer very soft, near slightly soft, cells crisp, no seam (checked close up at the screen edges).
+- 104 duplicates run without errors.
+- Desktop exe rebuilt.
+
+**Not tested:** the frame rate with 100 duplicates on the owner's machine; whether 100 duplicates changes balance (hunger, the squared score: 100 duplicates = 10,000 points in one reorganize).
+
+**Next in the update:**
+- 0.8 (music) is built.
+- Milestone 8 (0.9, the boss as an event) says the design needs discussion before any work starts, so it waits for the owner's answers (asked one question at a time).

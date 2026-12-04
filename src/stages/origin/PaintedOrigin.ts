@@ -77,12 +77,13 @@ const KEEP_SIZES = 4;
 const pending = new Set<string>();
 
 /**
- * Microscope optics (0.7, owner: "try them subtly"): depth of field by layer. The far background is
- * baked slightly out of focus, the middle a little, the near layer and the game itself stay sharp.
+ * Microscope optics (0.7): depth of field by layer (owner 2026-12-04): the far background is very out of
+ * focus, the middle less, the front of the background a little; the game itself stays sharp.
  * Blur in tile pixels (shown 1:1 on screen). Baked once with the tile, so it costs nothing per frame.
  * Proposals. O switches the optics off and on.
  */
-const LAYER_BLUR = [1.8, 0.8, 0];
+// Owner 2026-12-04: far very out of focus, the front of the background only a little (was 1.8, 0.8, 0).
+const LAYER_BLUR = [6, 3, 1.2];
 let optics = true;
 export function setOptics(on: boolean): void {
   optics = on;
@@ -102,12 +103,14 @@ function blurTile(canvas: HTMLCanvasElement, px: number): void {
   const b = big.getContext('2d');
   const c = canvas.getContext('2d');
   if (!b || !c) return;
-  b.filter = `blur(${px}px)`;
+  // Lay the copies out first, then blur the whole 3 x 3 at once while drawing it back (a filter on each
+  // copy alone faded every copy's edges: a dark seam where the tile repeats).
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) b.drawImage(canvas, i * w, j * h);
   c.save();
   c.setTransform(1, 0, 0, 1, 0, 0);
   c.clearRect(0, 0, w, h);
-  c.drawImage(big, w, h, w, h, 0, 0, w, h);
+  c.filter = `blur(${px}px)`;
+  c.drawImage(big, -w, -h);
   c.restore();
 }
 /** Largest tile side in pixels; above this the tile is stretched instead (slower without a GPU). */
@@ -299,7 +302,7 @@ const DRIFT: readonly [number, number][] = [
 ];
 const CALM = 0.3;
 /** With the microscope optics on, the background is pushed further down so the cells and food stand out (owner 2026-12-04: more pop). */
-const CALM_OPTICS = 0.42;
+const CALM_OPTICS = 0.48; // owner 2026-12-04: liked the darker look; a little more now the scope's dark edge is gone
 
 /**
  * The background in screen space: three tiles of pours, far to near, each with its own parallax.
@@ -647,12 +650,33 @@ export function paintedDrop(ctx: CanvasRenderingContext2D, x: number, y: number,
 }
 
 /** An electron of the reorganize meter: a small dab of paint on a dark rim. */
+/** Electrons are baked once per colour and shape (100 duplicates: hundreds a frame), then stamped. */
+const electronSprites = new Map<string, HTMLCanvasElement>();
+const ELECTRON_PX = 12;
+const ELECTRON_SHAPES = 4;
+
 export function paintedElectron(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, c: Rgb, alpha: number, seed: number): void {
-  if (alpha <= 0.01) return;
+  if (alpha <= 0.01 || size <= 0) return;
+  const q = (v: number): number => Math.max(0, Math.min(255, Math.round(v / 12) * 12));
+  const shape = ((seed % ELECTRON_SHAPES) + ELECTRON_SHAPES) % ELECTRON_SHAPES;
+  const key = `${q(c[0])},${q(c[1])},${q(c[2])}:${shape}`;
+  let sprite = electronSprites.get(key);
+  if (!sprite) {
+    // Painted at ELECTRON_PX per size unit, with room for the dark halo.
+    const half = Math.ceil(ELECTRON_PX * 1.7);
+    sprite = document.createElement('canvas');
+    sprite.width = sprite.height = half * 2;
+    const g = sprite.getContext('2d')!;
+    fill(g, blob(half, half, ELECTRON_PX * 1.45, ELECTRON_PX * 1.35, shape, 0.25, 7), P('navy'), 0.6);
+    fill(g, blob(half, half, ELECTRON_PX, ELECTRON_PX * 0.9, shape + 1, 0.3, 7), [q(c[0]), q(c[1]), q(c[2])]);
+    electronSprites.set(key, sprite);
+    if (electronSprites.size > 200) electronSprites.delete(electronSprites.keys().next().value as string);
+  }
   const was = ctx.globalAlpha;
   ctx.globalAlpha = was * alpha;
-  fill(ctx, blob(x, y, size * 1.45, size * 1.35, seed, 0.25, 7), P('navy'), 0.6);
-  fill(ctx, blob(x, y, size, size * 0.9, seed + 1, 0.3, 7), c);
+  const k = size / ELECTRON_PX;
+  const w = sprite.width * k;
+  ctx.drawImage(sprite, x - w / 2, y - w / 2, w, w);
   ctx.globalAlpha = was;
 }
 

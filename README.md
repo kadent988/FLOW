@@ -34,7 +34,7 @@ Move the mouse to steer your cell through an endless world. Cells eat nutrients 
 | `N` | Skip the opening |
 | `B` | Testing: spawn the boss now (banks up to 5000 points) |
 | `L` | Liquid settings panel: live sliders for the liquid look, saved in this browser (Copy values, Reset) |
-| `O` | Microscope optics (depth of field on the background, glass over the screen) on/off |
+| `O` | Microscope optics (depth of field on the background, darker veil, shadows under cells) on/off |
 | `P` | Cells: liquid (GPU) → painted Canvas → old |
 | `1` / `2` / `3` / `4` | Development: ORIGIN from the start / ORIGIN's ending (click to dive into HUNT) / HUNT / HUNT's ending |
 

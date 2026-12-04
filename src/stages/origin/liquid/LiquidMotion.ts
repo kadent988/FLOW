@@ -336,6 +336,22 @@ export class LiquidMotion {
   }
 
   private profile = new Float32Array(RING);
+  /** Angle tables for the ring samples: cos/sin of a, 2a, 3a and 5a (100 cells: tens of thousands of trig calls a frame saved). */
+  private static readonly TRIG = (() => {
+    const t = { c1: new Float32Array(RING), s1: new Float32Array(RING), c2: new Float32Array(RING), s2: new Float32Array(RING), c3: new Float32Array(RING), s3: new Float32Array(RING), c5: new Float32Array(RING), s5: new Float32Array(RING) };
+    for (let i = 0; i < RING; i++) {
+      const a = (i / RING) * Math.PI * 2;
+      t.c1[i] = Math.cos(a);
+      t.s1[i] = Math.sin(a);
+      t.c2[i] = Math.cos(2 * a);
+      t.s2[i] = Math.sin(2 * a);
+      t.c3[i] = Math.cos(3 * a);
+      t.s3[i] = Math.sin(3 * a);
+      t.c5[i] = Math.cos(5 * a);
+      t.s5[i] = Math.sin(5 * a);
+    }
+    return t;
+  })();
   private target = new Float32Array(RING);
 
   /**
@@ -349,17 +365,25 @@ export class LiquidMotion {
     rimProfile(b.design, b.t, this.profile);
     const T = b.t * s.wanderRate;
     const sd = st.seed;
+    const G = LiquidMotion.TRIG;
+    // The three waves are sin(k a + phase): with the phases fixed for this frame, sin(ka + p) =
+    // sin(ka) cos(p) + cos(ka) sin(p), so the angles come from tables (the same numbers as before).
+    const p2 = sd + 1.3 * Math.sin(T * 0.7 + sd);
+    const p3 = -sd * 1.7 + 1.1 * Math.sin(T * 0.41 + sd * 3);
+    const p5 = sd * 0.3 + T * 0.9;
+    const a2 = 0.5 + 0.5 * Math.sin(T * 0.53 + sd * 2);
+    const a3 = (0.5 + 0.5 * Math.sin(T * 0.37 + sd)) * 0.7;
+    const cp2 = Math.cos(p2) * a2, sp2 = Math.sin(p2) * a2;
+    const cp3 = Math.cos(p3) * a3, sp3 = Math.sin(p3) * a3;
+    const cp5 = Math.cos(p5) * 0.25, sp5 = Math.sin(p5) * 0.25;
+    const turn = b.heading / (Math.PI * 2);
     let rest2 = 0;
     for (let i = 0; i < RING; i++) {
-      const a = (i / RING) * Math.PI * 2;
       // The design is drawn along the heading; look it up in the body's own frame.
-      let la = (a - b.heading) / (Math.PI * 2);
+      let la = i / RING - turn;
       la = ((la % 1) + 1) % 1;
       const p = this.profile[Math.floor(la * RING) % RING]!;
-      const wv =
-        Math.sin(2 * a + sd + 1.3 * Math.sin(T * 0.7 + sd)) * (0.5 + 0.5 * Math.sin(T * 0.53 + sd * 2)) +
-        Math.sin(3 * a - sd * 1.7 + 1.1 * Math.sin(T * 0.41 + sd * 3)) * (0.5 + 0.5 * Math.sin(T * 0.37 + sd)) * 0.7 +
-        Math.sin(5 * a + sd * 0.3 + T * 0.9) * 0.25;
+      const wv = G.s2[i]! * cp2 + G.c2[i]! * sp2 + (G.s3[i]! * cp3 + G.c3[i]! * sp3) + (G.s5[i]! * cp5 + G.c5[i]! * sp5);
       const t = 1 + (p - 1) * s.shape * s.ringDesign + wv * s.wander * 0.5;
       this.target[i] = t;
       rest2 += t * t;
@@ -372,12 +396,11 @@ export class LiquidMotion {
     const step = dt / n;
     for (let k = 0; k < n; k++) {
       for (let i = 0; i < RING; i++) {
-        const a = (i / RING) * Math.PI * 2;
         const h = st.h[i]!;
         const left = st.h[(i + RING - 1) % RING]!;
         const right = st.h[(i + 1) % RING]!;
         // A change of speed throws the liquid against it: the side it is thrown toward reaches out.
-        const throwIn = n > 0 && k === 0 ? -(kx * Math.cos(a) + ky * Math.sin(a)) * s.ringKick / step : 0;
+        const throwIn = k === 0 ? (-(kx * G.c1[i]! + ky * G.s1[i]!) * s.ringKick) / step : 0;
         const acc = s.ringStiff * (this.target[i]! - h) + s.ringTension * (left + right - 2 * h) - s.ringDamp * st.hv[i]!;
         st.hv[i] = st.hv[i]! + (acc + throwIn) * step;
       }
@@ -406,10 +429,10 @@ export class LiquidMotion {
       const R = b.r * 0.92;
       if (D < 1e-6 || D > a.r * 1.6 + R) return;
       let squashed = 0;
+      const G = LiquidMotion.TRIG;
       for (let i = 0; i < RING; i++) {
-        const ang = (i / RING) * Math.PI * 2;
-        const ux = Math.cos(ang);
-        const uy = Math.sin(ang);
+        const ux = G.c1[i]!;
+        const uy = G.s1[i]!;
         const proj = ux * dx + uy * dy;
         if (proj <= 0) continue;
         const perp2 = D * D - proj * proj;
@@ -426,8 +449,7 @@ export class LiquidMotion {
       // The squeezed liquid goes somewhere: the far side bulges.
       const spread = squashed / RING;
       for (let i = 0; i < RING; i++) {
-        const ang = (i / RING) * Math.PI * 2;
-        const away = -(Math.cos(ang) * dx + Math.sin(ang) * dy) / D;
+        const away = -(G.c1[i]! * dx + G.s1[i]! * dy) / D;
         st.hv[i] = st.hv[i]! + spread * 40 * (0.6 + Math.max(0, away));
       }
     };
