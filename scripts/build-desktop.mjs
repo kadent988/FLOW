@@ -28,6 +28,11 @@ copy('node_modules/pixi.js/dist/pixi.min.mjs');
 fs.copyFileSync(path.join(root, 'desktop', 'main.cjs'), path.join(stage, 'main.cjs'));
 fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify({ name: 'flow', productName: 'FLOW', version: pkg.version, main: 'main.cjs' }, null, 2));
 
+// Packing replaces the whole output folder: keep the run logs (runs/, log entry 98) that playtests left there.
+const runs = path.join(root, 'build', 'FLOW-win32-x64', 'runs');
+const keptRuns = path.join(root, 'build', 'runs-kept-during-desktop-build');
+if (fs.existsSync(runs)) fs.cpSync(runs, keptRuns, { recursive: true });
+
 console.log('[desktop] packing…');
 const [out] = await packager({
   dir: stage,
@@ -42,4 +47,9 @@ const [out] = await packager({
   win32metadata: { ProductName: 'FLOW', FileDescription: 'FLOW' },
 });
 fs.rmSync(stage, { recursive: true, force: true });
+if (fs.existsSync(keptRuns)) {
+  fs.cpSync(keptRuns, path.join(out, 'runs'), { recursive: true });
+  fs.rmSync(keptRuns, { recursive: true, force: true });
+  console.log('[desktop] kept the runs folder');
+}
 console.log(`[desktop] done: ${path.join(out, 'FLOW.exe')}`);

@@ -2524,3 +2524,4 @@ The owner asked for housekeeping first, then a quiet per-run log so playtests gi
 **Not tested:** how it feels; whether it is now easy enough to keep a group; zones in a real run file.
 
 **Open (next playtest):** if hunters still take most duplicates, the next levers are fewer hunters near you, slower chasing, or the parked duplicate shields; whether prey should be able to eat duplicates at all.
+- **Fix (same session):** \`npm run build:desktop\` replaces the whole \`build/FLOW-win32-x64\` folder, which deleted its \`runs/\` folder. The build now keeps \`runs/\` across rebuilds. The owner's run above was played in the browser (dev server), so it was only ever in the browser's storage, and nothing was lost. Note: zipping \`FLOW-win32-x64\` for sharing would include \`runs/\`; empty it first.
