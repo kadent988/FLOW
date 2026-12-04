@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 2.7** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 2.8** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -181,6 +181,8 @@ Replaces the current procedural stat-boost mutations.
 - Log entry 52: PixiJS v8 installed (no bundler, import map) and **build step 1 of 5 done**: metaball cells and enemies on the GPU, divisions that pinch, a reorganize that melts the group into one cell. 51 duplicates plus about 150 enemies ran at about 730 fps on the owner's RTX 5060 Ti. P cycles liquid, painted and old.
 - A fix for the picture zooming in when the automatic resolution changes.
 
+**Started 2026-12-03 (log entry 71):** `pixi-origin` merged into branch `origin-0.7-gpu` and the presets removed. Next: build step 2.
+
 **When this milestone starts:** bring `pixi-origin` up to date with `main` (expect conflicts in `OriginStage.ts`, whose drawing was split into layers there), remove the presets, then continue with the remaining build steps, showing the owner screenshots after each:
 2. Cell surface: wet highlights, darker rim, a membrane that slightly lenses the background, drifting organelles, glow for mutants, murk for toxic cells; painterly, not 3D slime.
 3. Living background: a flowing shader in place of the baked pour tiles. It becomes the zone backgrounds from milestone 3 and gets the depth-of-field blur.
@@ -278,6 +280,7 @@ Redo the sizing of everything around **mass**. **Built together with the liquid 
 - **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.
 - **2.4** (2026-12-03): infected mutations fuse into the DNA like healthy ones (one slot each); names Bloom and Symbiote proposed; DNA and hybrids built (log entry 66).
 - **2.5** (2026-12-03): milestone 5 (reorganize payoff, kill motes) built.
+- **2.8** (2026-12-03): milestone 6 started (merge done, presets removed).
 - **2.7** (2026-12-03): mass plan decisions: area, relative units, lagging zoom, outgrown things, parallax; world-look layers and heavier sound rejected; built with milestone 6.
 - **2.6** (2026-12-03): "Mass and endless growth" plan added (owner goals plus proposals); hybrid reach recorded (Purifier and Symbiote group-wide, the others their own duplicates, log entry 67).
 

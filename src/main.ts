@@ -6,6 +6,7 @@ import { ResolutionGovernor } from './core/rendering/ResolutionGovernor.js';
 import { HuntStage } from './stages/hunt/HuntStage.js';
 import { MutationLab } from './stages/origin/MutationLab.js';
 import { OriginStage, loadCameraSettings } from './stages/origin/OriginStage.js';
+import { OriginView } from './stages/origin/OriginView.js';
 import { CellDesigner } from './stages/painter/CellDesigner.js';
 import { FishDesigner } from './stages/painter/FishDesigner.js';
 import { HandlingSandbox } from './stages/sandbox/HandlingSandbox.js';
@@ -107,10 +108,14 @@ function start(): void {
   const FADE_SECONDS = 1.5;
   let fade: { image: HTMLCanvasElement; t: number } | null = null;
   const switchTo = (id: string, afterCreate?: (s: PlayableStage) => void): void => {
-    const snap = document.createElement('canvas');
-    snap.width = canvas.width;
-    snap.height = canvas.height;
-    snap.getContext('2d')?.drawImage(canvas, 0, 0);
+    let snap: HTMLCanvasElement;
+    if (view?.isActive) snap = view.snapshot();
+    else {
+      snap = document.createElement('canvas');
+      snap.width = canvas.width;
+      snap.height = canvas.height;
+      snap.getContext('2d')?.drawImage(canvas, 0, 0);
+    }
     fade = { image: snap, t: 0 };
     governor.reset();
     stage.dispose?.();
@@ -161,6 +166,15 @@ function start(): void {
     if (!document.pointerLockElement) showMenu();
   });
 
+  // ORIGIN on the GPU (log entry 52): liquid cells. P (in OriginStage) = liquid / painted / old. Until the
+  // GPU view has started (a moment), or without WebGL 2, ORIGIN shows its painted 2D look.
+  let view: OriginView | null = null;
+  void OriginView.create(canvas).then((v) => {
+    view = v;
+    debugHandle.view = v;
+    governor.reset();
+  });
+
   let last = performance.now();
   let running = true;
   // Lowers the resolution while frames are being dropped (proposal; shown next to the fps).
@@ -181,22 +195,31 @@ function start(): void {
     }
     try {
       stage.update(dt);
-      stage.render(renderer.ctx, renderer.width, renderer.height);
+      const origin = stage instanceof OriginStage ? stage : null;
+      if (origin) origin.gpuReady = view !== null;
+      const over = view && origin?.usesGpu ? view.beginOver(renderer.pixelRatio) : null;
+      const liquid = over && origin ? origin.renderLiquid(renderer.ctx, over, renderer.width, renderer.height, renderer.pixelRatio) : null;
+      if (!liquid) stage.render(renderer.ctx, renderer.width, renderer.height);
       panel.setWeight(stage.handling.state.weight);
-      // A stage asks to move on (for example ORIGIN's ending into HUNT).
+      // A stage asks to move on (for example ORIGIN's ending into HUNT): the new one draws from the next frame.
       if (stage.nextStage) switchTo(stage.nextStage);
       // Cross-fade from the previous stage's last frame.
       if (fade) {
         fade.t += dt / FADE_SECONDS;
         if (fade.t >= 1) fade = null;
         else {
-          const c = renderer.ctx;
+          const c = over ?? renderer.ctx;
           c.save();
           c.setTransform(1, 0, 0, 1, 0, 0);
           c.globalAlpha = 1 - fade.t * fade.t * (3 - 2 * fade.t);
-          c.drawImage(fade.image, 0, 0);
+          c.drawImage(fade.image, 0, 0, canvas.width, canvas.height);
           c.restore();
         }
+      }
+      if (view) {
+        const on = origin !== null && liquid !== null;
+        view.setActive(on);
+        if (on && origin) view.show(liquid, origin.liquidSettings);
       }
     } catch (err) {
       running = false; // Stop the loop so one bug does not flood the console.
@@ -208,7 +231,7 @@ function start(): void {
   requestAnimationFrame(frame);
 
   // Exposed for console debugging during development.
-  const debugHandle = { audio, renderer, input, stage };
+  const debugHandle = { audio, renderer, input, stage, view: view as OriginView | null };
   (window as unknown as { flow: unknown }).flow = debugHandle;
 }
 

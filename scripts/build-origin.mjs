@@ -34,6 +34,8 @@ while (queue.length) {
     queue.push(dep);
   }
 }
+// PixiJS: one ready-made file, found through the page's import map.
+files.add('node_modules/pixi.js/dist/pixi.min.mjs');
 const banned = [...files].filter((f) => /stages\/(hunt|breathe|painter|sandbox)\//.test(f));
 if (banned.length) throw new Error('The ORIGIN edition would include other stages: ' + banned.join(', '));
 
@@ -47,7 +49,7 @@ for (const f of files) {
 // when the game window is open and when it closes (so it can quit by itself).
 let html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 html = html.replace('<title>FLOW</title>', '<title>FLOW — ORIGIN</title>');
-html = html.replace('/dist/main.js', '/' + entry);
+html = html.replace('src="/dist/main.js"', `src="/${entry}"`);
 html = html.replace(
   '</body>',
   `  <script>

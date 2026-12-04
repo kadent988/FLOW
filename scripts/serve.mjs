@@ -11,6 +11,7 @@ const port = Number(process.env.PORT) || 5173;
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.map': 'application/json; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -29,9 +30,11 @@ const server = http.createServer(async (req, res) => {
     const file = path.resolve(root, rel);
     // Block path traversal and anything outside the allowed folders.
     const allowed = ['index.html', 'dist', 'assets'];
+    // The one dependency the game loads (see the import map in index.html).
+    const library = rel === 'node_modules/pixi.js/dist/pixi.min.mjs';
     const inRoot = file === root || file.startsWith(root + path.sep);
     const top = path.relative(root, file).split(path.sep)[0];
-    if (!inRoot || !allowed.includes(top ?? '')) {
+    if (!inRoot || (!library && !allowed.includes(top ?? ''))) {
       res.writeHead(404).end('Not found');
       return;
     }

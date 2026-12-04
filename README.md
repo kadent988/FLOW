@@ -33,6 +33,7 @@ Move the mouse to steer your cell through an endless world. Cells eat nutrients 
 | `Tab` (hold) | Label the mutation icons (while they are shown) |
 | `N` | Skip the opening |
 | `B` | Testing: spawn the boss now (banks up to 5000 points) |
+| `P` | Cells: liquid (GPU) → painted Canvas → old |
 | `1` / `2` / `3` / `4` | Development: ORIGIN from the start / ORIGIN's ending (click to dive into HUNT) / HUNT / HUNT's ending |
 
 Enemies, mutations (carriers, toxic cells, traps, antidotes) and a boss at 5000 points are in; see `Documents/GAME_DESIGN.md`.
