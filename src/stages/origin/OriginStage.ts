@@ -292,7 +292,11 @@ export class OriginStage implements PlayableStage {
     this.sim.phase = 'complete';
   }
 
+  /** Things attached to this stage (the mutation lab) that go away with it. */
+  readonly attached: { dispose(): void }[] = [];
+
   dispose(): void {
+    for (const a of this.attached) a.dispose();
     this.panelEl?.remove();
     this.panelEl = null;
     this.iconsEl?.remove();
@@ -1502,7 +1506,7 @@ export class OriginStage implements PlayableStage {
   /** Streaks along currents: born where a stream runs, carried by it, faded in and out. */
   private updateStreaks(dt: number): void {
     const sim = this.sim;
-    if (!sim.config.currentsOn || sim.calm || this.ending) {
+    if ((!sim.config.currentsOn && !sim.forcedCurrent) || sim.calm || this.ending) {
       this.streaks.length = 0;
       return;
     }

@@ -68,7 +68,7 @@ BREATHE + CIVILIZATION form one "Earth chapter" (BREATHE is the prologue; its ve
 | `npm start` | Serve the existing build |
 | `npm run build:origin` | Shareable ORIGIN-only, endless test build: `build/FLOW-ORIGIN.exe` (Node 25.5+ `--build-sea`, no dependencies; see log entry 33) |
 
-The page opens ORIGIN. `?stage=hunt` opens HUNT directly; `?stage=sandbox` opens the handling test bed; `?stage=painter` opens the fish designer and `?stage=cells` the cell designer (procedural painter test modes). ORIGIN's ending moves into HUNT on a click. Dev keys: `1` ORIGIN, `2` ORIGIN's ending, `3` HUNT, `4` HUNT's ending (stages cross-fade). `H` toggles the tuning panel (hidden by default in ORIGIN). `M` music on/off (remembered), `K` pointer marker. ORIGIN (also in the exe): `Y` cycles mutation icons → icons + panel, hold `Tab` to label icons, `B` spawns the boss.
+The page opens ORIGIN. `?stage=hunt` opens HUNT directly; `?stage=sandbox` opens the handling test bed; `?stage=painter` opens the fish designer and `?stage=cells` the cell designer (procedural painter test modes); `?stage=lab` opens the mutation lab (ORIGIN with a panel to give duplicates any mutation and spawn hunters, prey, food, traps, toxic cells, carriers, a current). ORIGIN's ending moves into HUNT on a click. Dev keys: `1` ORIGIN, `2` ORIGIN's ending, `3` HUNT, `4` HUNT's ending (stages cross-fade). `H` toggles the tuning panel (hidden by default in ORIGIN). `M` music on/off (remembered), `K` pointer marker. ORIGIN (also in the exe): `Y` cycles mutation icons → icons + panel, hold `Tab` to label icons, `B` spawns the boss.
 
 ## 4. File structure (actual)
 
@@ -94,6 +94,7 @@ src/core/painting/Creatures.ts  painted seahorse and seabed creatures (crab, shr
 src/stages/hunt/PaintedOcean.ts  the painted ocean (sky, water, reflections, mound seabed in baked chunks, ribbon kelp, coral, dens); P shows the old one
 src/stages/hunt/HuntSeabed.ts   rules for eels in dens and seabed creatures (no DOM)
 src/stages/painter/FishDesigner.ts  ?stage=painter: reroll/lock species seeds, view individuals, worn paint
+src/stages/origin/MutationLab.ts  ?stage=lab: mutation playtest panel over ORIGIN (quiet world, no hunger by default)
 src/stages/painter/CellDesigner.ts  ?stage=cells: reroll/lock ORIGIN's cell, prey, hunter, food and background seeds
 src/stages/origin/Opening.ts    ORIGIN opening (pure step controller; the stage draws the fog of war)
 src/stages/origin/CellSeeds.ts  ORIGIN's locked cell seeds (DEFAULT_CELL_SEEDS), browser overrides, CellLibrary; mutant(seed), mutantIndividual, toxic() designs for mutations

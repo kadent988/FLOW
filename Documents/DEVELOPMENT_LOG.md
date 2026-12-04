@@ -1398,3 +1398,11 @@ The saved camera and handling settings already matched the code defaults. The ex
 **Changed rules (owner decided the rework):** the procedural mutations (entries 35–43: random bonus sets, purify, erosion, growth, slow, freeze, attraction) no longer appear; their code stays in place but nothing creates them.
 **Open:** hybrid recipes (3 healthy genes; 1 healthy + 1 toxic), whether toxic hybrids are temporary, a limit on carried mutations, and a random subset per run.
 
+
+### 63. ORIGIN 0.5: the mutation lab (2026-12-03)
+
+**Owner:** a playtest mode to see what each mutation does.
+**Implemented:** `?stage=lab` (`MutationLab.ts`): ORIGIN with the opening skipped, nothing spawning by itself, zones off and hunger off (toggle), four plain duplicates, and a side panel. Pick any of the 15 mutations to read its effects and a "Try:" hint, then: +3 duplicates with it, give it to the whole group, infect 2 plain ones, kill one (for spores and shell), clear, make the group ready. Spawn a hunter, 5 prey, 8 food, a trap, a toxic cell, a carrier of the picked kind, or clear enemies. A current everywhere (on/off). Sim additions: `setMutation(cell, m)` and `forcedCurrent`. No pointer lock in the lab.
+**Tested:** `npm test` 293 pass. Headless Chrome: spikes + hunter (the hunter got 2 of 7), spores (killed one, the spore hatched a new duplicate 5 s later), tendrils with the current on (streaks everywhere); panel shown; no page errors.
+**Not tested:** by the owner.
+

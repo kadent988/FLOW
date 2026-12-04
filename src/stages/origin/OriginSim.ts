@@ -366,6 +366,8 @@ export class OriginSim {
   traps: Trap[] = [];
   /** Spores left by dead spore duplicates (ORIGIN 0.5): each hatches a new duplicate unless an enemy touches it. */
   spores: { x: number; y: number; t: number }[] = [];
+  /** The mutation lab: one current everywhere (pixels per second), on top of the map's own. */
+  forcedCurrent: { vx: number; vy: number } | null = null;
   /** How hard toxic drawbacks hit right now: grows with the share of the group infected. */
   toxicScale = 1;
 
@@ -529,6 +531,23 @@ export class OriginSim {
   /** Hunters leave a group this small alone (owner, roadmap 1.1). Boss minions are not hunters here. */
   private ignoredBy(e: Enemy): boolean {
     return e.kind === 'hunter' && !e.minion && e.shardGroup === 0 && this.duplicateCount < this.config.hunterIgnoreBelow;
+  }
+
+  /** The mutation lab and tests: give a duplicate a mutation directly (toxic ones infect it, null makes it plain). */
+  setMutation(cell: Cell, m: Mutation | null): void {
+    if (cell.isMain) return;
+    this.fxVersion++;
+    if (m && m.toxic) {
+      cell.before = isToxic(cell.mutation) ? cell.before : cell.mutation;
+      cell.toxicLife = this.config.toxicLifetime;
+      cell.cure = 0;
+    } else {
+      cell.lookSeed = m ? m.seed : null;
+      cell.before = null;
+      cell.toxicLife = 0;
+    }
+    cell.mutation = m;
+    cell.pulse = 1.2;
   }
 
   /** Add a follower cell. Used for divisions, and by tests. */
@@ -2250,6 +2269,7 @@ export class OriginSim {
 
   /** The current at a point, in pixels per second (none while currents are off or the world is calm). */
   currentAt(x: number, y: number): { vx: number; vy: number; strength: number } {
+    if (this.forcedCurrent && !this.calm) return { ...this.forcedCurrent, strength: 1 };
     if (!this.config.currentsOn || this.calm) return { vx: 0, vy: 0, strength: 0 };
     const cur = currentAt(x / this.scale, y / this.scale, this.seed, this.world);
     return { vx: cur.vx * this.scale, vy: cur.vy * this.scale, strength: cur.strength };
@@ -2274,7 +2294,7 @@ export class OriginSim {
   /** Currents carry food, enemies (not the boss) and wandering duplicates along. The stage moves the main cell. */
   private applyCurrents(dt: number): void {
     const c = this.config;
-    if (!c.currentsOn || this.calm || c.currentPushOthers <= 0) return;
+    if ((!c.currentsOn && !this.forcedCurrent) || this.calm || c.currentPushOthers <= 0) return;
     const k = c.currentPushOthers * dt;
     for (const n of this.nutrients) {
       const cur = this.currentAt(n.x, n.y);

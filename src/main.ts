@@ -4,6 +4,7 @@ import { MouseInput } from './core/input/MouseInput.js';
 import { Renderer } from './core/rendering/Renderer.js';
 import { ResolutionGovernor } from './core/rendering/ResolutionGovernor.js';
 import { HuntStage } from './stages/hunt/HuntStage.js';
+import { MutationLab } from './stages/origin/MutationLab.js';
 import { OriginStage, loadCameraSettings } from './stages/origin/OriginStage.js';
 import { CellDesigner } from './stages/painter/CellDesigner.js';
 import { FishDesigner } from './stages/painter/FishDesigner.js';
@@ -26,10 +27,11 @@ function start(): void {
   const audio = new AudioManager();
   const input = new MouseInput(canvas);
   // The page opens ORIGIN. Add ?stage=hunt to start in HUNT, ?stage=sandbox for the handling test bed,
-  // ?stage=painter for the fish designer or ?stage=cells for the cell designer (procedural painter test modes).
+  // ?stage=painter for the fish designer or ?stage=cells for the cell designer (procedural painter test modes),
+  // ?stage=lab for the mutation lab (ORIGIN with a panel to try every mutation).
   const startId = new URLSearchParams(window.location.search).get('stage') ?? 'origin';
   const useSandbox = startId === 'sandbox';
-  const testMode = useSandbox || startId === 'painter' || startId === 'cells';
+  const testMode = useSandbox || startId === 'painter' || startId === 'cells' || startId === 'lab';
   // Keep the cursor inside the window while playing (not in the designers and test beds, which use the cursor).
   input.lockPointer = !testMode;
   // One camera setting shared by every stage (edited in the tuning panel, saved in the browser).
@@ -40,7 +42,9 @@ function start(): void {
     if (id === 'painter') return new FishDesigner(input, renderer.width, renderer.height, params);
     if (id === 'cells') return new CellDesigner(input, renderer.width, renderer.height, params);
     if (id === 'hunt') return new HuntStage(input, audio, renderer.width, renderer.height, params, camera);
-    return new OriginStage(input, audio, renderer.width, renderer.height, params, camera);
+    const origin = new OriginStage(input, audio, renderer.width, renderer.height, params, camera);
+    if (id === 'lab') new MutationLab(origin);
+    return origin;
   };
   const helpFor = (s: PlayableStage): string[] => (s instanceof HuntStage ? HuntStage.help : s instanceof FishDesigner ? FishDesigner.help : s instanceof CellDesigner ? CellDesigner.help : s instanceof HandlingSandbox ? HandlingSandbox.help : OriginStage.help);
   let stage = makeStage(startId);
