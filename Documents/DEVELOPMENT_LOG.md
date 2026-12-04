@@ -2662,3 +2662,19 @@ The owner asked for housekeeping first, then a quiet per-run log so playtests gi
 **Tested:** `npm test` 405 pass. New: frenzy is far jerkier and travels more than a plain duplicate, bloat travels less than 60% as far; the plus has four long arms and narrow diagonals, spikes have nine points. Headless Chrome in the lab: one carrier of each shaped kind and a duplicate of each changed kind, no page errors; screenshots checked (plus, spikes, glow, magnet ring, shaded shell, tentacles, ooze, dark plague all show).
 
 **Not tested:** how they read at real play size and in motion; whether plague is now too dark against dark zones; the old 2D look (lab P) does not show the carrier parts or shapes.
+
+### 107. Mutation looks round 2, and the pause pop-up (2026-12-04, branch `origin-mutation-looks`)
+
+**Owner (after entry 106):** plague should keep some of the dark green toxic look, only a little darker, and keep the red; tendrils' tentacles should come from the liquid itself, reaching out as long tendrils toward other cells, not a set shape; leech and camouflage must be easier to tell apart; the cleanser's plus less obvious, more of a blobby plus; the pause menu should be a pop-up, not the full-screen menu.
+
+**Implemented (proposals for every number and look):**
+- **Plague:** its toxic design darkened (red x0.42, green x0.55, blue x0.38), so it stays a dark toxic green, with a red nucleus and heart.
+- **Tendrils:** the drawn tentacles are gone. The liquid rim itself reaches out (`reachRim`, `LiquidBody.reach`): up to 3 tendrils for a duplicate, 4 for a carrier, toward the nearest duplicates within reach, as long as the gap (up to 2.4 radii), swaying. With nobody near, three short tendrils probe the water. The latch threads stay.
+- **Leech:** a sucker mouth at the front (dark red, red rim, six teeth, throbbing).
+- **Camouflage:** the body is blended 60–95% toward the water's blue, flickering, with no colour halo, a few dappled blotches and a broken, shimmering outline.
+- **Cleanser:** the plus goes only 55% of the way from round (`formRim`) and keeps the liquid wobble; the white plus at its centre is gone.
+- **Pause pop-up** (`Menu` `popup`, `pauseLayout`): Escape in a game shows a small panel ("PAUSED" and the items) over the frozen game, blurred and dimmed; the full title screen is only for the title and Main menu. Settings from the pause menu still use the full settings screen over the paused game.
+
+**Tested:** `npm test` 406 pass (new: a tendril reaches toward its target and nowhere else; the plus test follows the softer shape). Headless Chrome: lab screenshots of each changed duplicate and carrier, and the pause pop-up over a running ORIGIN, no page errors.
+
+**Not tested:** how tendrils look in motion when many cells move (they retarget each frame); whether camouflage is now too hard to see.

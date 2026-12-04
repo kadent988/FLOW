@@ -38,6 +38,8 @@ export interface LiquidBody {
    * (spikes); `spin` is the shape's world angle. Optional. */
   form?: number;
   spin?: number;
+  /** Tendrils (entry 107): parts of the liquid reaching out, as [world angle, length in radii] pairs. */
+  reach?: number[];
   /** Toxic: dark, mottled murk (0..1). Optional. */
   murk?: number;
   /** Filled in by LiquidMotion: where the sloshing liquid has been thrown (world direction, fraction of the radius). */

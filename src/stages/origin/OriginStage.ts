@@ -217,6 +217,7 @@ export class OriginStage implements PlayableStage {
   private fogCanvas: HTMLCanvasElement | null = null;
   private blanks = new WeakMap<CellDesign, CellDesign>();
   private readonly darks = new Map<CellDesign, CellDesign>();
+  private readonly camos = new Map<CellDesign, CellDesign[]>();
   /** Left button held last frame (to spot a press). */
   private wasDown = false;
   /** How far the hold charge got, in eighths (for the rising tone). */
@@ -770,7 +771,7 @@ export class OriginStage implements PlayableStage {
       if (c.state === 'dying') continue;
       if (this.hasGlow(c)) this.drawGlow(u, c);
       // A faint halo in the mutation's colour under a healthy mutant duplicate (0.7 step 2).
-      else if (c.mutation && !c.mutation.toxic && !c.isMain) u.soft(c.x, c.y, c.radius * (2.2 + 0.15 * Math.sin(this.time * 2 + c.id)), this.mutationColour(c.mutation), 0.3);
+      else if (c.mutation && !c.mutation.toxic && !c.isMain && c.mutation.kind !== 'camouflage') u.soft(c.x, c.y, c.radius * (2.2 + 0.15 * Math.sin(this.time * 2 + c.id)), this.mutationColour(c.mutation), 0.3);
     }
   }
 
@@ -843,7 +844,8 @@ export class OriginStage implements PlayableStage {
       if (e.kind === 'carrier' || e.kind === 'toxic' || special) t += e.id * 7.3;
       const group = hunter && !special ? GROUP.hunter : special ? GROUP.boss : GROUP.prey;
       const shape = e.kind === 'carrier' && !e.antidote && e !== this.opening?.carrier ? this.formOf(e.mutation?.kind) : 0;
-      out.push({ form: shape, spin: this.spinOf(e.id + 50000), key: `e${e.id}`, id: e.id, group, x: e.x, y: e.y, r: r * drain(e.alpha), heading, stretch, t, design, grey, shiver: 0, level, hunter: hunter && !special, main: e.kind === 'boss', pulse: e.pulse, murk: e.kind === 'toxic' || (special && this.sim.bossType === 'toxic' && (e.kind === 'boss' || e.venom)) ? 1 : 0 });
+      const reach = e.kind === 'carrier' && !e.antidote && e.mutation?.kind === 'tendrils' ? this.reachFor(e.x, e.y, carrierRadius(e), e.id, 4) : undefined;
+      out.push({ reach, form: shape, spin: this.spinOf(e.id + 50000), key: `e${e.id}`, id: e.id, group, x: e.x, y: e.y, r: r * drain(e.alpha), heading, stretch, t, design, grey, shiver: 0, level, hunter: hunter && !special, main: e.kind === 'boss', pulse: e.pulse, murk: e.kind === 'toxic' || (special && this.sim.bossType === 'toxic' && (e.kind === 'boss' || e.venom)) ? 1 : 0 });
     }
     if (this.ending && this.ending.t > 0.45) return out;
     const readyPulse = this.sim.groupReady ? 0.5 + 0.5 * Math.sin(this.time * 4) : 0;
@@ -858,6 +860,7 @@ export class OriginStage implements PlayableStage {
       out.push({
         form: this.formOf(kind),
         spin: this.spinOf(c.id),
+        reach: kind === 'tendrils' ? this.reachFor(c.x, c.y, c.radius, c.id, 3) : undefined,
         key: `c${c.id}`,
         id: c.id,
         group: GROUP.player,
@@ -867,7 +870,8 @@ export class OriginStage implements PlayableStage {
         heading: c.isMain ? hs.heading : Math.atan2(c.vy, c.vx),
         stretch: c.isMain ? Math.min(1, hs.speedNorm) * 0.6 : Math.min(1, Math.hypot(c.vx, c.vy) / (maxSpeed * 0.8)),
         t: this.time * (1 + 1.5 * hunger * hunger) * slow + c.id * 7.3,
-        design: this.cellDesign(c),
+        // Camouflage (entry 107): blended toward the water's colour, flickering in and out of sight.
+        design: kind === 'camouflage' ? this.camo(this.cellDesign(c), 0.78 + 0.17 * Math.sin(this.time * 1.7 + c.id)) : this.cellDesign(c),
         grey: hunger,
         shiver: 0.03 * hunger + (kind === 'frenzy' ? 0.06 : 0),
         level: this.sim.visualLevel,
@@ -883,6 +887,34 @@ export class OriginStage implements PlayableStage {
   /** Body shapes by mutation (owner 2026-12-04, entry 106): the cleanser a plus, spikes spiky. */
   private formOf(kind: string | undefined): number {
     return kind === 'cleanser' ? FORM.plus : kind === 'spikes' ? FORM.spiky : FORM.none;
+  }
+
+  /**
+   * Tendrils (owner, entry 107): the liquid reaches toward nearby duplicates (the ones it can latch onto),
+   * up to `most` of them; with none near, a few short tendrils probe the water.
+   */
+  private reachFor(x: number, y: number, r: number, id: number, most: number): number[] {
+    const range = Math.max(r * 4, this.sim.config.tendrilLink * this.sim.scale);
+    const near: [number, number][] = [];
+    for (const o of this.sim.cells) {
+      if (o.isMain || o.state === 'dying' || (o.x === x && o.y === y)) continue;
+      const d = Math.hypot(o.x - x, o.y - y);
+      if (d < range && d > r) near.push([d, Math.atan2(o.y - y, o.x - x)]);
+    }
+    near.sort((a, b) => a[0] - b[0]);
+    const out: number[] = [];
+    const t = this.time;
+    for (const [i, [d, a]] of near.slice(0, most).entries()) {
+      const sway = Math.sin(t * 2.1 + id + i * 1.7);
+      out.push(a + 0.12 * sway, Math.min(2.4, Math.max(0.3, ((d - r) / r) * 0.9)) * (0.85 + 0.15 * sway));
+    }
+    if (out.length === 0) {
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2 + t * 0.3 + id;
+        out.push(a + 0.3 * Math.sin(t * 0.9 + i), 0.45 + 0.35 * Math.sin(t * 1.3 + id + i * 2.1));
+      }
+    }
+    return out;
   }
 
   /** The world angle of a shaped body (carriers, as stand-in cells, have ids from 50000 up and turn slower). */
@@ -1314,12 +1346,31 @@ export class OriginStage implements PlayableStage {
     return b;
   }
 
+  /** Camouflage (entry 107): the design blended toward the colour of the water, `k` of the way (in 8 steps, cached). */
+  private camo(d: CellDesign, k: number): CellDesign {
+    const step = Math.round(Math.max(0, Math.min(1, k)) * 8);
+    let byStep = this.camos.get(d);
+    if (!byStep) {
+      byStep = [];
+      this.camos.set(d, byStep);
+    }
+    let b = byStep[step];
+    if (!b) {
+      const water: Rgb = [38, 62, 120];
+      const m = (c: Rgb): Rgb => mix(c, water, step / 8);
+      b = { ...d, skin: m(d.skin), body: m(d.body), nucleus: m(d.nucleus), heart: m(d.heart), granule: m(d.granule), partA: m(d.partA), partB: m(d.partB), fold: m(d.fold), spotColour: m(d.spotColour) };
+      byStep[step] = b;
+    }
+    return b;
+  }
+
   /** Plague (owner, entry 106): a much darker version of a design (made once per design). */
   private darker(d: CellDesign): CellDesign {
     let b = this.darks.get(d);
     if (!b) {
-      const k = (c: Rgb): Rgb => [Math.round(c[0] * 0.28), Math.round(c[1] * 0.22), Math.round(c[2] * 0.26)];
-      b = { ...d, skin: k(d.skin), body: k(d.body), nucleus: k(d.nucleus), heart: [120, 15, 30], granule: k(d.granule), partA: k(d.partA), partB: k(d.partB), fold: k(d.fold), spotColour: k(d.spotColour) };
+      // Still the toxic green, only darker (owner, entry 107), with a red heart.
+      const k = (c: Rgb): Rgb => [Math.round(c[0] * 0.42), Math.round(c[1] * 0.55), Math.round(c[2] * 0.38)];
+      b = { ...d, skin: k(d.skin), body: k(d.body), nucleus: [130, 18, 32], heart: [200, 30, 45], granule: k(d.granule), partA: k(d.partA), partB: k(d.partB), fold: k(d.fold), spotColour: k(d.spotColour) };
       this.darks.set(d, b);
     }
     return b;
@@ -2030,8 +2081,26 @@ export class OriginStage implements PlayableStage {
           pen.circle(x, y, r * (1.35 + 0.35 * k), Math.max(1, r * 0.12), [170, 200, 255], 0.8 * (1 - k));
         }
         break;
-      case 'leech':
-        dot(heading, 0.75, Math.max(1.5, r * 0.28), [150, 20, 40], 0.9);
+      case 'leech': {
+        // A sucker mouth at the front with a ring of teeth, throbbing as it drinks (entry 107).
+        const mx = x + Math.cos(heading) * r * 0.72;
+        const my = y + Math.sin(heading) * r * 0.72;
+        const mr = r * (0.46 + 0.05 * Math.sin(t * 6));
+        pen.disc(mx, my, mr, [70, 4, 16], 0.95);
+        pen.circle(mx, my, mr, Math.max(1, r * 0.1), [200, 40, 60], 0.95);
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2 + t * 0.5;
+          pen.spike(mx + Math.cos(a) * mr, my + Math.sin(a) * mr, mx + Math.cos(a) * mr * 0.45, my + Math.sin(a) * mr * 0.45, mr * 0.35, [255, 225, 220], 0.9);
+        }
+        break;
+      }
+      case 'camouflage':
+        // Dappled like the water around it, its outline broken (entry 107).
+        for (let i = 0; i < 5; i++) dot(i * 1.3 + cell.id + Math.sin(t * 0.4 + i) * 0.4, 0.35 + 0.12 * (i % 3), r * (0.22 + 0.06 * (i % 2)), [70, 110, 170], 0.45);
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * Math.PI * 2 + t * 0.2;
+          ray(a, 1.05, 1.05, Math.max(1, r * 0.08), [170, 210, 255], 0.25 + 0.2 * Math.sin(t * 3 + i), a + 0.22);
+        }
         break;
       case 'shell': {
         const whole = cell.lifeCharge >= 1;
@@ -2055,23 +2124,7 @@ export class OriginStage implements PlayableStage {
         break;
       }
       case 'tendrils': {
-        // Little tentacles waving from the rim (owner, entry 106): these are what latch onto nearby cells.
-        const w = Math.max(1, r * 0.13);
-        for (let i = 0; i < 6; i++) {
-          const base = (i / 6) * Math.PI * 2 + Math.sin(t * 0.7 + i) * 0.2;
-          let px = x + Math.cos(base) * r * 0.9;
-          let py = y + Math.sin(base) * r * 0.9;
-          const len = r * (0.9 + 0.35 * Math.sin(t * 1.3 + i * 2.1));
-          for (let s = 1; s <= 6; s++) {
-            const f = s / 6;
-            const a = base + Math.sin(t * 3.2 - s * 0.9 + i) * 0.45 * f;
-            const qx = x + Math.cos(base) * (r * 0.9 + len * f) + Math.cos(a + Math.PI / 2) * r * 0.25 * f * Math.sin(t * 3 - s + i);
-            const qy = y + Math.sin(base) * (r * 0.9 + len * f) + Math.sin(a + Math.PI / 2) * r * 0.25 * f * Math.sin(t * 3 - s + i);
-            pen.line(px, py, qx, qy, w * (1 - 0.7 * f), [175, 235, 205], 0.85);
-            px = qx;
-            py = qy;
-          }
-        }
+        // The tentacles are the liquid itself reaching out (reachFor, entry 107); here only the latch threads.
         // Threads to every duplicate linked to it (they ignore temptation while linked).
         const reach = this.sim.config.tendrilLink * this.sim.scale;
         let n = 0;
@@ -2083,17 +2136,9 @@ export class OriginStage implements PlayableStage {
         }
         break;
       }
-      case 'cleanser': {
-        // The body itself is a plus (entry 106); a small white plus shines at its heart.
-        const w = Math.max(1, r * 0.14);
-        const k = r * 0.3;
-        const sa = this.spinOf(cell.id);
-        const cx = Math.cos(sa) * k;
-        const sy = Math.sin(sa) * k;
-        pen.line(x - cx, y - sy, x + cx, y + sy, w, [255, 255, 255], 0.75);
-        pen.line(x + sy, y - cx, x - sy, y + cx, w, [255, 255, 255], 0.75);
+      case 'cleanser':
+        // The body itself is a soft plus (entries 106–107).
         break;
-      }
       case 'frenzy':
         for (let i = 0; i < 6; i++) ray((i / 6) * Math.PI * 2 + Math.sin(t * 30 + i) * 0.4, 1.05, 1.35, Math.max(1, r * 0.12), [255, 90, 60], 0.85);
         break;

@@ -43,6 +43,22 @@ export function mainLayout(count: number, w: number, h: number): MainLayout {
   return { k, titleX: w / 2, titleY, rows };
 }
 
+/**
+ * The pause pop-up (owner 2026-12-04, entry 107): a small panel in the middle of the paused game, a
+ * heading at its top and the items under it.
+ */
+export function pauseLayout(count: number, w: number, h: number): MainLayout & { panel: Box } {
+  const k = unitsPer(w, h);
+  const gap = 56 * k;
+  const width = 380 * k;
+  const height = 96 * k + count * gap + 28 * k;
+  const panel = { x: w / 2 - width / 2, y: h / 2 - height / 2, w: width, h: height };
+  const titleY = panel.y + 52 * k;
+  const rows: Box[] = [];
+  for (let i = 0; i < count; i++) rows.push({ x: panel.x + 20 * k, y: panel.y + 96 * k + i * gap, w: width - 40 * k, h: gap });
+  return { k, titleX: w / 2, titleY, rows, panel };
+}
+
 /** A heading, then rows; `sliders` of them (the first ones) have a track on their right half. */
 export function settingsLayout(count: number, sliders: number, w: number, h: number): SettingsLayout {
   const k = unitsPer(w, h);

@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 5.6** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 5.7** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -324,6 +324,7 @@ Redo the sizing of everything around **mass**. **Built together with the liquid 
 
 ## Changelog
 
+- **5.7** (2026-12-04): mutation looks round 2 and the pause pop-up (log entry 107).
 - **5.6** (2026-12-04): mutation looks and movement (log entry 106): shaped carriers wearing their parts, ooze, darker plague, jerky frenzy, heavy bloat.
 - **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.
 - **2.4** (2026-12-03): infected mutations fuse into the DNA like healthy ones (one slot each); names Bloom and Symbiote proposed; DNA and hybrids built (log entry 66).

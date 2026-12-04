@@ -167,6 +167,8 @@ function start(): void {
     settings,
     subtitle: 'the progression of life',
     footer: 'Esc  back    ·    M  music',
+    // Owner 2026-12-04 (entry 107): pausing opens a pop-up over the game, not the title screen.
+    popup: () => !title,
     items: [
       { label: 'Play', when: () => title, pick: () => pick('origin') },
       { label: 'Continue', when: () => !title, pick: () => hideMenu() },

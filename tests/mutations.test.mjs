@@ -308,11 +308,11 @@ test('frenzy moves in sudden jerks; bloat barely drifts', () => {
   assert.ok(bloat.path < plain.path * 0.6, `bloat path ${bloat.path.toFixed(0)} vs ${plain.path.toFixed(0)}`);
 });
 
-test('body shapes: the cleanser is a plus (long arms, narrow between), spikes have nine points', () => {
+test('body shapes: the cleanser is a soft plus (longer arms, narrower between), spikes have nine points', () => {
   assert.equal(formRim(FORM.none, 1), 1);
   const arm = formRim(FORM.plus, 0);
   const between = formRim(FORM.plus, Math.PI / 4);
-  assert.ok(arm > 1.2 && between < 0.85, `${arm} / ${between}`);
+  assert.ok(arm > 1.12 && between < 0.95, `${arm} / ${between}`);
   for (let i = 0; i < 4; i++) assert.ok(Math.abs(formRim(FORM.plus, (i * Math.PI) / 2) - arm) < 1e-9);
   let points = 0;
   for (let i = 0; i < 360; i++) {
@@ -321,4 +321,12 @@ test('body shapes: the cleanser is a plus (long arms, narrow between), spikes ha
     if (p > formRim(FORM.spiky, a - 0.01) && p >= formRim(FORM.spiky, a + 0.01) && p > 1.1) points++;
   }
   assert.equal(points, 9);
+});
+
+test('tendrils: the rim reaches out toward a target and nowhere else', async () => {
+  const { reachRim } = await import('../dist/stages/origin/liquid/LiquidPack.js');
+  const rim = new Float32Array(48).fill(1);
+  reachRim(rim, [Math.PI / 2, 2], 0);
+  assert.ok(rim[12] > 2.9, 'full length toward the target');
+  assert.ok(rim[36] < 1.01 && rim[0] < 1.01, 'nothing elsewhere');
 });
