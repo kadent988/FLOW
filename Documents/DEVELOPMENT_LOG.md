@@ -1272,3 +1272,10 @@ The saved camera and handling settings already matched the code defaults. The ex
 - The meld look is recorded for milestone 6 in the roadmap (v1.3).
 **Tested:** `npm test` 255 pass. 2 new tests: a quick click never charges; a full hold brings the group in to under half its spread before it fuses, about 1 s in all. Headless Chrome with real mouse events: a click left the charge at 0; a hold drew 12 duplicates in and fused (screenshots).
 **Not tested:** how it feels and sounds; whether the shorter fuse makes the old reorganize ring and sound feel rushed.
+
+### 55. ORIGIN 0.2: electrons no longer jump on a half hold (2026-12-03)
+
+**Owner feedback:** holding halfway (starting a hold but unable to reorganize) made the electrons glitch.
+**Cause:** each electron's position was time × speed, and the speed changes with the hold charge and readiness, so every change of speed teleported them round their orbit. Holding a group that was not ready also gave a small charge that could never finish.
+**Fixed:** electrons now move by a running angle (`orbitPhase`), so their speed changes smoothly. Holding before the group is ready does nothing (`holdTease` 0).
+**Tested:** `npm test` 256 pass. The not-ready test is replaced: no charge, no draw-in. New test: a half hold that is let go falls smoothly. **Not tested:** by eye in the browser (the jump was a drawing issue).

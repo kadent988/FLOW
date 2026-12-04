@@ -426,7 +426,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   autoFuseDelay: Infinity,
   holdTime: 0.6,
   holdDelay: 0.15,
-  holdTease: 0.25,
+  holdTease: 0, // (was 0.25: a half-drawn group that cannot fuse looked like a glitch; owner 2026-12-03)
   holdDrawIn: 0.92,
   gatherCooldown: 4,
   hunterIgnoreBelow: 3,

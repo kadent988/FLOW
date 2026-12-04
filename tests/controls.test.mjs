@@ -60,21 +60,32 @@ test('a hold that fused must be released before the next one counts', () => {
   assert.equal(s.phase, 'fusing');
 });
 
-test('holding before the group is ready only draws it in a little, and it relaxes on release', () => {
+test('holding before the group is ready does nothing: no charge, the group stays as it is', () => {
   const s = makeSim();
   group(s, 6);
   run(s, 2);
-  const loose = spread(s);
   s.holding = true;
   run(s, 1.5);
   assert.equal(s.phase, 'playing');
-  assert.ok(Math.abs(s.charge - s.config.holdTease) < 1e-9, `charge ${s.charge}`);
-  const held = spread(s);
-  assert.ok(held < loose * 0.95, `draws in: ${held.toFixed(1)} < ${loose.toFixed(1)}`);
-  s.holding = false;
-  run(s, 2);
   assert.equal(s.charge, 0);
-  assert.ok(spread(s) > held * 1.03, 'relaxes again');
+});
+
+test('a half hold that is let go eases back down; nothing jumps', () => {
+  const s = makeSim();
+  group(s, 4);
+  ready(s);
+  s.holding = true;
+  run(s, s.config.holdDelay + s.config.holdTime * 0.5);
+  const half = s.charge;
+  assert.ok(half > 0.3 && half < 0.7);
+  s.holding = false;
+  let last = half;
+  for (let i = 0; i < 30; i++) {
+    s.step(1 / 60, MAIN);
+    assert.ok(s.charge <= last && last - s.charge < 0.06, 'falls smoothly');
+    last = s.charge;
+  }
+  assert.equal(s.phase, 'playing');
 });
 
 test('the old instant click no longer reorganizes: only the hold does', () => {

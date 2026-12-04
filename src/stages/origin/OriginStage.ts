@@ -187,6 +187,7 @@ export class OriginStage implements PlayableStage {
   private ending: FishTransition | null = null;
   private endZoom = 1;
   private time = 0;
+  private orbitPhase = 0;
   private showMarker = false; // the cursor circle is off by default (M toggles it)
   private showDebug = false;
   /** Developer panel listing mutations and toxic genes (Y). */
@@ -287,6 +288,8 @@ export class OriginStage implements PlayableStage {
   update(dt: number): void {
     this.frameDt = dt;
     this.time += dt;
+    // Electrons move by a running angle, so changing their speed (ready, holding) never makes them jump.
+    this.orbitPhase += dt * ((this.sim.groupReady ? 3.2 : 1.4) + 7 * this.sim.charge);
     const scale = this.uiScale;
     // Zoom out as the main cell grows (the cell gets much bigger in the world, a little bigger on screen).
     const c = this.sim.config;
@@ -1245,14 +1248,13 @@ export class OriginStage implements PlayableStage {
     // When ready, all electrons flash gently together.
     const pulse = ready ? Math.pow(0.5 + 0.5 * Math.sin(this.time * 5), 3) : 0;
     const charge = this.sim.charge;
-    const speed = (ready ? 3.2 : 1.4) + 7 * charge;
     for (let i = 0; i < count; i++) {
       const fill = Math.min(1, Math.max(0, meter * count - i)); // 0 = not yet, 1 = fully arrived
       if (fill <= 0) continue;
       const tilt = (i / count) * Math.PI + 0.3 + cell.id * 0.7;
       const rx = (cell.radius * (1.6 + 0.18 * (i % 3)) + 2 * scale) * (1 - 0.4 * charge);
       const ry = rx * 0.5;
-      const ang = this.time * speed * (i % 2 === 0 ? 1 : -1) + i * 2.1 + cell.id;
+      const ang = this.orbitPhase * (i % 2 === 0 ? 1 : -1) + i * 2.1 + cell.id;
       const ex = Math.cos(ang) * rx;
       const ey = Math.sin(ang) * ry;
       const x = cell.x + ex * Math.cos(tilt) - ey * Math.sin(tilt);
