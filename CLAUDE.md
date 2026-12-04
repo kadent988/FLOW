@@ -2,7 +2,7 @@
 
 FLOW is a 2D, mouse-controlled, stage-based browser game about the progression of life, civilization, and creation. You are the project's designer-collaborator and implementer. Read this file first, then `Documents/GAME_DESIGN.md` (design source of truth), `Documents/ORIGIN_ROADMAP.md` (the versioned plan for ORIGIN's next milestones; bump its version and changelog when it changes), `Documents/DEVELOPMENT_ROADMAP.md` (plan), and `Documents/DEVELOPMENT_LOG.md` (what was built, tested, decided, and what is open). `Documents/CLAUDE.md` is the older project-instruction document; this file supersedes it and contains the same rules.
 
-Last updated: 2026-12-04. ORIGIN work now follows `Documents/ORIGIN_ROADMAP.md` milestone by milestone, one branch each; milestones 1–5 (ORIGIN 0.2 controls, 0.3 opening, 0.4 zones and currents, 0.5 mutations with DNA and hybrids, 0.6 reorganize payoff) are built on chained branches ending in `origin-0.6-payoff` (not yet merged into `main`); 0.7 (GPU visuals, mass growth, scope optics) is complete on `origin-0.7-gpu`, 0.8 (music driven by group size) is built on `origin-0.8-music`, and 0.9 (the boss as an event: three boss types) is built on `origin-0.9-boss` (made from it; log entry 90). `origin-visual-polish` (made from that; log entry 96) is a visual polish pass, and `origin-optimize` (made from that; log entry 97) is the optimization pass that also moved every developer tool into the lab. State: Phase 0 and 1 done; Phase 2 ORIGIN done (owner playtested and approved 2026-12-02) and extended with mutations, antidotes and a boss (entries 35–50, merged into `main`); Phase 3 HUNT milestone 1 built and painted. Work is on `main`.
+Last updated: 2026-12-04. **All of ORIGIN's roadmap (milestones 0.2–0.9, then the visual polish and optimization passes, log entries 53–97) is merged into `main`**; the milestone branches are gone and work now happens on short-lived branches off `main` (one per piece of work, merged after the owner playtests it, then deleted). State: Phase 0 and 1 done; ORIGIN is feature-complete per `Documents/ORIGIN_ROADMAP.md` (controls, opening, zones and currents, 15 mutations with DNA and hybrids, payoff, GPU liquid cells, layered music, three boss types, mass-based endless growth, quick menu and lab) but **has not had a full playtest since the roadmap was built, and has no ending** (the 1000-point ending was removed; the proposal is that beating the third boss ends ORIGIN and starts the pull-out into HUNT, not yet confirmed by the owner); Phase 3 HUNT milestone 1 is built and painted but untouched since 2026-12-02.
 
 ---
 
@@ -14,6 +14,7 @@ Last updated: 2026-12-04. ORIGIN work now follows `Documents/ORIGIN_ROADMAP.md` 
 - **Focused doc updates.** Do not rewrite whole documents for a small change. Explain what changed.
 - **Ask before broad architectural changes** or adding dependencies (explain the trade-offs first).
 - **Preserve the game's identity:** smooth, expressive mouse movement; organic motion; clear visual evolution; a deliberate change in mood between stages.
+- **Branches:** `main` is always the playable, owner-approved state. Do each piece of work on its own short-lived branch off `main`, merge it only after the owner has playtested it, then delete the branch (local and remote). No long chains of branches built on each branch.
 - Keep a playable build available at all times. Use Git commits before risky changes and after each working milestone (the owner uses GitHub Desktop; commit yourself if asked, with the attribution lines your harness specifies).
 - After each work session update `Documents/DEVELOPMENT_LOG.md` with: what was implemented, what was tested (and how), what was not tested, decisions, known issues, next steps.
 
@@ -55,7 +56,7 @@ BREATHE + CIVILIZATION form one "Earth chapter" (BREATHE is the prologue; its ve
 - **TypeScript + HTML5 Canvas 2D**, browser-based. No bundler or framework. One runtime dependency: `pixi.js` (^8, owner-approved, ORIGIN's GPU drawing), loaded as an ES module through the import map in `index.html`. Dev dependencies: `typescript` (^6), and `electron` + `@electron/packager` for the desktop build (owner asked for a real .exe, 2026-12-04; `desktop/main.cjs` serves the game through an `app://` protocol). Node >= 20.
 - `tsc` compiles `src/` to plain ES modules in `dist/` (module NodeNext), so **TypeScript imports must use `.js` extensions** (e.g. `import { x } from './x.js'`).
 - Tests use Node's built-in runner (`node:test`) against compiled `dist/` code.
-- Windows machine; the repo is at `E:\My Games\FLOW`, branch `master`.
+- Windows machine; the repo is at `E:\My Games\FLOW`, default branch `main`.
 
 ### Commands
 | Command | What it does |
@@ -224,29 +225,30 @@ Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts`. The dev
 |---|---|
 | 0 Foundation | Done; owner verified audio and Git baseline |
 | 1 Handling | Done; owner tuned over 3 rounds and set final defaults |
-| 2A–2D ORIGIN single cell, division, hunger, reorganize | Built + revised once; 47 automated tests pass (15 handling + 32 ORIGIN); headless browser smoke test clean; **feel, camera, audio, visuals and pacing not yet playtested in the latest form** |
-| 2E enemies + threat ramp | Built and iterated with the owner (prey, hunters, giants, size stages, enemies around the player) |
-| 2F cell → fish transition | First pass built (2026-12-02): cells burst from the final cell, flow into a fish while the camera pulls far out, placeholder "HUNT" text; look and timing not owner-tested |
-| 3 HUNT milestone 1 | Built 2026-12-02: fish on shared handling, schooling prey, stalk/wind-up/lunge predators, evolution steps, vibrancy health, one-step regression + recovery window, ORIGIN ending → HUNT. Side view since 2026-12-02 (surface leaps, seabed, coral, kelp, bubbles, idle swimming, fish cannot fold). Burst ability (left click, learned with the first speed upgrade since entry 29). Ending proposal: at the top step, leap and click mid-air → pull out to the planet → placeholder BREATHE. Not owner-tested |
+| 2 ORIGIN (2A–2F plus roadmap 0.2–0.9) | Merged into `main`. Rules, controls, opening, zones, mutations, hybrids, payoff, GPU look, music and bosses built across log entries 1–97; 363 automated tests pass (owner's PC, entry 97); packaged `FLOW.exe` steady 100 fps with 100 duplicates. **Full-run feel, pacing, length (target ~10 min, likely far longer), teaching of the many systems, sound and the look in motion are not yet playtested; the stage has no ending yet** |
+| 2F cell → fish transition | Built 2026-12-02, painted since; its trigger (the removed 1000-point ending) needs replacing with the boss ending |
+| 3 HUNT milestone 1 | Built 2026-12-02: fish on shared handling, schooling prey, stalk/wind-up/lunge predators, evolution steps, vibrancy health, regression + recovery window. Side view, leaps, seabed, abilities (entries 28–30). Ending proposal: at the top step, leap and click mid-air → pull out to the planet → placeholder BREATHE. Not owner-tested since entry 30 |
 | HUNT painted art | Started 2026-12-02 on branch `painter`: painter module, fish designer, painted fish in HUNT (P toggles old fish). Revised from owner feedback the same day (tiny dot eyes, loose shapes, saturated grainy finish, slightly glossy paint trails). Same day: ocean painted to match the reference; sharks (hunt), eels (jab from dens), groupers, seahorses and seabed creatures (food, scenery, attackers) built, behaviour details are proposals. Fish now dives after a leap. Then (entry 19): speed work and automatic resolution, darker and simpler ocean, spacing on the seabed, smoother splash, evolution slowed (bot 3–4 min). Entry 20: HUNT darker, greyer, grittier; ORIGIN painted test look (enamel-pour blues); entry 21: made matte and grainy like HUNT (owner); entry 22: cell designer (?stage=cells), cells procedurally designed as morphing liquid blobs. Entry 23: far more blobby (pseudopods), camera 1.12x closer. Entry 24: third background layer, painted effects (splashes, rings, tethers, electrons), camera kick/shake/speed pull-out, painted ending into HUNT's painted fish. Entry 25: fat-blob middle layer, background tiles kept per size (fixed lag spikes), HUNT sun behind clouds, no dark band in leap splashes. Entry 26: sun visible again (sky split into bands and clouds), detailed middle layer; `painter` merged into `main`. Not owner-tested |
-| Visual upgrade | Branch `pixi-origin`. Step 1 (entry 51): post-processing. Step 2 (entry 52), ORIGIN drawn on the GPU: build step 1 of 5, liquid cells with short sticky bridges (owner's choice), done; then cell surface, living background, brush stamping, designer settings, showing the owner screenshots after each. Not owner-tested |
+| Visual upgrade (ORIGIN) | Done and merged: GPU liquid cells, living background, brush stamping, optics, effects batched on the GPU (entries 51–97). The post-processing presets were rejected by the owner and removed. HUNT still uses the Canvas 2D painter, so the two stages differ in finish |
 | Globe technical spike, 4–8 | Not started |
 
 ### Known issues / housekeeping
 - `src/stages/BootStage.ts` is unused; delete it.
 - The first ORIGIN dev-log entry ("Phase 2 milestone 1") describes the pre-revision rules; the "revision 1" entry below it is current. Consider folding them together.
 - Ordering of entries in `DEVELOPMENT_LOG.md` is not strictly chronological (design discussion entry is last).
-- The README "Layout" and keys sections are current; re-check after future changes.
+- The README "Layout" and keys sections: re-check after the lab/keys change (entry 97).
+- Sections 2 and 6 above still describe older rules in places (for example the 1000-point goal, the 5000-point boss, the Y panel); the log entry that last changed a rule wins. Fold them in when the ORIGIN ending is decided.
+- With the automatic resolution lowering gone (entry 97), a slow PC drops frames; a resolution option in a settings menu is the planned answer.
 
 ## 8. Next steps (in order)
 
-1. Owner playtest of HUNT abilities, kill abilities, spike hits, swimming eel and stingray (entries 29–30); confirm the ORIGIN hurt hitch is gone; tune `HuntConfig.ts`.
-2. HUNT: more enemy mechanics, the ending (design questions for the owner, one at a time).
-3. Phase 3 exit criteria: a coherent, readable loop that feels distinct from ORIGIN.
-4. Earth globe technical spike (Canvas 2D first; ask before any library).
-5. Meet ORIGIN's exit criteria (loop understandable without text, enjoyable, legible, stable over several cycles) **before** extensive work on later stages.
-6. Run the **Earth globe technical spike** (Canvas 2D vs WebGL); discuss and get approval before adopting any library. Can run alongside Phase 3.
-7. Then Phase 3 HUNT → 4 BREATHE → 5 CIVILIZATION → 6 EXPANSION → 7 ALONE → 8 integration/polish (shared transition pattern, identical handling everywhere, consistent feedback language, final music, pacing to target lengths, performance, accessibility options such as sensitivity and effect controls, full playtest).
+1. **Owner playtests a whole ORIGIN run** in the `.exe` (opening to the third boss) and notes where it drags, confuses or breaks. Time the run. Run log first (below) so the numbers are recorded.
+2. **Decide ORIGIN's ending** (open question, one at a time): proposal is that beating the third boss ends ORIGIN and starts the pull-out into HUNT.
+3. **Quiet run log** (a small file per run: time to each reorganization, cells lost, boss attempts, run length) so tester sessions give numbers. See the Claude Code prompt in the project.
+4. Basic **settings menu** (resolution, volume, mouse sensitivity) before sharing the `.exe` with outside testers.
+5. Outside testers (two or three people, watched without help) for the "understandable without text" exit criterion; consider staging the systems in after the opening.
+6. Then HUNT playtest and its remaining questions (abilities, ending), and the Earth globe technical spike (ask before any library).
+7. Later: Phase 3 HUNT → 4 BREATHE → 5 CIVILIZATION → 6 EXPANSION → 7 ALONE → 8 integration/polish (shared transition pattern, identical handling everywhere, consistent feedback language, final music, pacing to target lengths, performance, accessibility options, full playtest).
 
 When a phase fails its exit criteria, refine the prototype rather than building more stages on top of it.
 
