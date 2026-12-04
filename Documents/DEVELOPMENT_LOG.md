@@ -1490,3 +1490,31 @@ The saved camera and handling settings already matched the code defaults. The ex
   - no page errors.
 
 **Not tested:** feel, balance and how legible each hybrid is in play. That needs the owner. In particular: whether Bloom and Symbiote snowball too fast, and whether Lantern makes duplicates too safe.
+
+
+### 67. ORIGIN 0.5: glow reworked; most hybrids live in their own duplicates (2026-12-03)
+
+**Owner:**
+- The glow lure (and Lantern's) didn't work well.
+- Only Purifier and Symbiote should act on the whole group. Bloom, Berserker and Lantern swarm act only on their own duplicates. Predator was not named; it was given its own duplicates too (proposal).
+
+**Cause of the weak glow:** prey flee at 230 u/s from any cell within 230 units, while the glow only pulled them at 120 u/s, and more weakly with distance. Prey near the group ran away faster than the light could pull them in.
+
+**Implemented:**
+- **Glow:** prey within the light (`lureRange` 340 × the lure strength) are entranced. They stop fleeing and swim to the nearest glowing duplicate at `lureSpeed`, slowing as they arrive. The lure cap was raised to 3 so Lantern's 2.5x range fits.
+- **Hybrid reach:** `Hybrid.reach` is 'group' (Purifier, Symbiote) or 'cell' (Predator, Lantern swarm, Berserker, Bloom), listed in `CELL_HYBRIDS`. `Cell.hybrid` marks a hybrid duplicate, and only that duplicate acts:
+  - Predator: only predator duplicates dash.
+  - Lantern: hunters ignore only lantern duplicates, which glow at 2.5x range.
+  - Berserker: only berserker duplicates are frenzied.
+  - Bloom: only a bloom duplicate leaves spores when it dies.
+- **Births (proposal):** when the main cell births a mutant, it picks evenly from the DNA entries and the active per-duplicate hybrids. A hybrid duplicate's daughters carry the hybrid.
+- **Looks:** a hybrid duplicate wears every recipe part plus a gold rim. Lantern duplicates also glow.
+- **Panel and lab:** the panel counts alive hybrid duplicates and marks the group-wide hybrids. A per-duplicate hybrid button in the lab also adds 3 duplicates of it.
+
+**Tested:**
+- `npm test`: 305 pass. Hybrid tests were rewritten so only the hybrid duplicate acts, with plain cells as controls.
+- New test: births give hybrid duplicates (never Purifier) and the line passes the hybrid on.
+- New test: glow brings in prey right beside the group, while the same prey flees without a glow.
+- Headless lab: 3 glow duplicates drew in and ate all 5 prey within 3 s. The hybrid buttons gave hybrid duplicates. No page errors.
+
+**Not tested:** feel, by the owner.

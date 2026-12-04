@@ -76,17 +76,18 @@ test('Purifier: duplicates close together are linked, and none can be infected',
   assert.ok(isToxic(c.mutation));
 });
 
-test('Predator: a duplicate dashes out at a killable enemy, kills it, comes back, and the kill feeds all', () => {
+test('Predator: a predator duplicate dashes out at a killable enemy, kills it, comes back, and the kill feeds all', () => {
   const s = makeSim();
   dna(s, 'spikes', 'flagella', 'leech');
   const cells = [dup(s, null, 540, 500), dup(s, null, 460, 500), dup(s, null, 500, 540)];
+  s.giveHybrid(cells[0], 'predator');
   run(s, 0.5);
   for (const c of cells) c.hunger = 0.5;
   const prey = s.spawnEnemy('prey', 800, 500, 4);
   prey.speedMul = 0;
   s.step(1 / 60, MAIN);
   const hunter = cells.find((c) => c.dash);
-  assert.ok(hunter, 'one dashes');
+  assert.equal(hunter, cells[0], 'only the predator duplicate dashes');
   assert.equal(hunter.target, prey);
   let fed = false;
   for (let i = 0; i < 60 * 4 && !prey.dying; i++) s.step(1 / 60, MAIN);
@@ -98,10 +99,11 @@ test('Predator: a duplicate dashes out at a killable enemy, kills it, comes back
   assert.equal(hunter.dash, false);
 });
 
-test('Lantern swarm: hunters never chase duplicates, and prey is lured from far away', () => {
+test('Lantern swarm: hunters never chase lantern duplicates, and they lure prey from far away', () => {
   const s = makeSim();
   dna(s, 'glow', 'camouflage', 'flagella');
   const c = dup(s, null, 700, 500);
+  s.giveHybrid(c, 'lantern');
   const h = s.spawnEnemy('hunter', 950, 500, 60, false);
   h.home = h.units = 60;
   run(s, 0.15); // short: the duplicate is still out of formation, the main cell out of the hunter's sight
@@ -123,10 +125,13 @@ test('Lantern swarm: hunters never chase duplicates, and prey is lured from far 
   assert.ok(p.y < y0 - 20, `lured ${(y0 - p.y).toFixed(0)}`);
 });
 
-test('Berserker: every duplicate is frenzied and never hungry', () => {
+test('Berserker: berserker duplicates are frenzied and never hungry; others are not', () => {
   const s = makeSim({ hungerRates: [0.1] });
   dna(s, 'flagella', 'frenzy');
   const c = dup(s, null);
+  const plain = dup(s, null, 470, 500);
+  s.giveHybrid(c, 'berserker');
+  assert.equal(s.effects(plain).frenzy, 0);
   assert.ok(s.effects(c).frenzy > 0);
   assert.equal(s.hungerMul(c), 0);
   assert.equal(s.effects(s.main).frenzy, 0, 'the main cell is never affected');
@@ -135,7 +140,10 @@ test('Berserker: every duplicate is frenzied and never hungry', () => {
 test('Bloom: a dying duplicate bursts into spores that lure enemies in, kill them, and each kill is a new duplicate', () => {
   const s = makeSim();
   dna(s, 'spores', 'bloat');
+  const plain = dup(s, null, 450, 500);
+  plain.hunger = 1;
   const c = dup(s, null, 600, 500);
+  s.giveHybrid(c, 'bloom');
   c.hunger = 1;
   s.config.hungerRates = [0.01];
   run(s, 0.1);
@@ -162,4 +170,41 @@ test('Symbiote: tiny helpers bud onto duplicates, breed, and make their hosts le
   const host = syms[0].host;
   assert.ok(s.hungerMul(host) < 0.75, `host hunger x${s.hungerMul(host).toFixed(2)}`);
   assert.ok(syms[0].radius < host.radius * 0.6, 'tiny');
+});
+
+test('hybrid duplicates: the main cell births them (Purifier and Symbiote are group-wide), and their line passes it on', () => {
+  const s = makeSim({ maxCells: 60, mutantChance: 1 });
+  dna(s, 'flagella', 'frenzy', 'cleanser', 'shell', 'tendrils');
+  let hybrids = 0;
+  for (let i = 0; i < 40; i++) {
+    s.main.growth = 1;
+    s.step(1 / 60, MAIN);
+  }
+  for (const c of live(s)) if (c.hybrid) {
+    hybrids++;
+    assert.equal(c.hybrid, 'berserker', 'purifier is never a duplicate of its own');
+  }
+  assert.ok(hybrids > 0, 'some births are hybrids');
+  const parent = live(s).find((c) => c.hybrid);
+  parent.growth = 1;
+  const before = live(s).length;
+  s.step(1 / 60, MAIN);
+  assert.ok(live(s).length > before);
+  assert.equal(live(s).at(-1).hybrid, 'berserker');
+});
+
+test('glow: prey in its light stop fleeing and swim into it, even right beside the group', () => {
+  const s = makeSim();
+  const g = dup(s, 'glow', 560, 500);
+  run(s, 0.3);
+  const p = s.spawnEnemy('prey', g.x + 150, g.y, 4);
+  run(s, 2);
+  assert.ok(p.dying || Math.hypot(p.x - g.x, p.y - g.y) < 60, `prey at ${Math.hypot(p.x - g.x, p.y - g.y).toFixed(0)}`);
+  // Without the glow the same prey runs away.
+  const t = makeSim();
+  const h = dup(t, null, 560, 500);
+  run(t, 0.3);
+  const q = t.spawnEnemy('prey', h.x + 150, h.y, 4);
+  run(t, 2);
+  assert.ok(Math.hypot(q.x - h.x, q.y - h.y) > 200);
 });

@@ -7,7 +7,7 @@ import { drawCell } from './CellRenderer.js';
 import { drawEnemy } from './EnemyRenderer.js';
 import { FISH_DONE, FishTransition } from './FishTransition.js';
 import { OriginSim, isToxic, type Cell, type Enemy, type SimEvent } from './OriginSim.js';
-import { describeEffect, describeMutation, HYBRIDS, mutationName, type Mutation, type MutationStat } from './Mutations.js';
+import { describeEffect, describeMutation, HYBRIDS, hybridInfo, mutationName, type Mutation, type MutationStat } from './Mutations.js';
 
 /** The antidote carrier's and the boss's species seeds (fixed, so they always look the same). */
 const ANTIDOTE_SEED = 0x0a11d07e;
@@ -649,7 +649,7 @@ export class OriginStage implements PlayableStage {
       // Named mutations (ORIGIN 0.5): bloat swells, camouflage fades, and each kind gets a small body part.
       const kind = cell.isMain ? null : cell.mutation?.kind ?? null;
       const swell = kind === 'bloat' ? 1 + this.sim.effects(cell).bloat : 1;
-      if (kind === 'glow') this.drawGlow(ctx, cell);
+      if (kind === 'glow' || cell.hybrid === 'lantern') this.drawGlow(ctx, cell);
       ctx.save();
       if (kind === 'camouflage') ctx.globalAlpha = 0.45;
       if (this.painted || cell.lookSeed !== null || sick) {
@@ -659,6 +659,15 @@ export class OriginStage implements PlayableStage {
       ctx.restore();
       if (kind) this.drawParts(ctx, cell, kind, heading, swell, scale);
       if (cell.symbiote) this.drawSymbiote(ctx, cell, scale);
+      if (cell.hybrid) {
+        // A hybrid duplicate wears the parts of its whole recipe, and a gold rim.
+        for (const k of hybridInfo(cell.hybrid).recipe) if (k !== kind) this.drawParts(ctx, cell, k, heading, 1, scale);
+        ctx.strokeStyle = 'rgba(255, 215, 120, 0.9)';
+        ctx.lineWidth = Math.max(1, 1.6 * scale);
+        ctx.beginPath();
+        ctx.arc(cell.x, cell.y, cell.radius * 1.12, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       if (cell.isMain && this.sim.genes.length > 0) paintedFixedGenes(ctx, cell, this.fixedGeneLooks(), this.time);
     }
 
@@ -781,7 +790,8 @@ export class OriginStage implements PlayableStage {
     for (const h of HYBRIDS) {
       const on = sim.hasHybrid(h.kind);
       const missing = h.recipe.filter((k) => !dna.has(k));
-      lines.push({ text: `  ${on ? '● ' : '○ '}${h.name} = ${h.recipe.join(' + ')}${on ? ': ' + h.text : missing.length < h.recipe.length ? '  (needs ' + missing.join(', ') + ')' : ''}`, dim: !on });
+      const n = h.reach === 'cell' ? sim.cells.filter((c) => !c.isMain && c.state !== 'dying' && c.hybrid === h.kind).length : -1;
+      lines.push({ text: `  ${on ? '● ' : '○ '}${h.name}${n >= 0 && on ? ` [${n} alive]` : ''}${h.reach === 'group' ? ' (whole group)' : ''} = ${h.recipe.join(' + ')}${on ? ': ' + h.text : missing.length < h.recipe.length ? '  (needs ' + missing.join(', ') + ')' : ''}`, dim: !on });
     }
     lines.push({ text: 'TOXIC', head: true });
     const infected = sim.cells.filter((c) => !c.isMain && c.state !== 'dying' && isToxic(c.mutation));

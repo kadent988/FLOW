@@ -197,7 +197,7 @@ export const EFFECT_LIMITS: Record<MutationStat, [number, number]> = {
   thorns: [0, 0.7],
   fetch: [0, 1.5],
   anchor: [0, 0.8],
-  lure: [0, 1.5],
+  lure: [0, 3],
   spore: [0, 1],
   magnet: [0, 1.5],
   camo: [0, 0.8],
@@ -354,18 +354,20 @@ export type HybridKind = 'purifier' | 'predator' | 'lantern' | 'berserker' | 'bl
 
 export interface Hybrid {
   kind: HybridKind;
+  /** 'group': acts on every duplicate. 'cell': the main cell births duplicates that carry it, and only they act (owner 2026-12-03). */
+  reach: 'group' | 'cell';
   name: string;
   recipe: readonly MutationKind[];
   text: string;
 }
 
 export const HYBRIDS: readonly Hybrid[] = [
-  { kind: 'purifier', name: 'Purifier', recipe: ['cleanser', 'shell', 'tendrils'], text: 'duplicates close to each other are linked by tendrils; none can be infected' },
-  { kind: 'predator', name: 'Predator', recipe: ['spikes', 'flagella', 'leech'], text: 'duplicates dash out at killable enemies in range, kill and come back; every kill feeds all' },
-  { kind: 'lantern', name: 'Lantern swarm', recipe: ['glow', 'camouflage', 'flagella'], text: 'hunters never see duplicates; every duplicate lures prey from far away' },
-  { kind: 'berserker', name: 'Berserker', recipe: ['flagella', 'frenzy'], text: 'every duplicate is frenzied (attacks the closest thing) and can never starve' },
-  { kind: 'bloom', name: 'Bloom', recipe: ['spores', 'bloat'], text: 'a dying duplicate bursts into infected spores that lure enemies in and kill them; each kill is a new duplicate' },
-  { kind: 'symbiote', name: 'Symbiote', recipe: ['contagion', 'cleanser'], text: 'tiny symbiotes cling to duplicates and breed; each makes its host less hungry (stacks)' },
+  { kind: 'purifier', reach: 'group', name: 'Purifier', recipe: ['cleanser', 'shell', 'tendrils'], text: 'duplicates close to each other are linked by tendrils; none can be infected' },
+  { kind: 'predator', reach: 'cell', name: 'Predator', recipe: ['spikes', 'flagella', 'leech'], text: 'predator duplicates dash out at killable enemies in range, kill and come back; every kill feeds all' },
+  { kind: 'lantern', reach: 'cell', name: 'Lantern swarm', recipe: ['glow', 'camouflage', 'flagella'], text: 'hunters never see lantern duplicates; they lure prey from far away' },
+  { kind: 'berserker', reach: 'cell', name: 'Berserker', recipe: ['flagella', 'frenzy'], text: 'berserker duplicates are frenzied (attack the closest thing) and can never starve' },
+  { kind: 'bloom', reach: 'cell', name: 'Bloom', recipe: ['spores', 'bloat'], text: 'a dying bloom duplicate bursts into infected spores that lure enemies in and kill them; each kill is a new duplicate' },
+  { kind: 'symbiote', reach: 'group', name: 'Symbiote', recipe: ['contagion', 'cleanser'], text: 'tiny symbiotes cling to duplicates and breed; each makes its host less hungry (stacks)' },
 ];
 
 /** The hybrids a DNA (list of kinds) makes. */
@@ -373,6 +375,9 @@ export function hybridsFor(kinds: Iterable<MutationKind>): HybridKind[] {
   const have = new Set(kinds);
   return HYBRIDS.filter((h) => h.recipe.every((k) => have.has(k))).map((h) => h.kind);
 }
+
+/** Hybrids that live in their own duplicates (births from the main cell), not across the whole group. */
+export const CELL_HYBRIDS: readonly HybridKind[] = HYBRIDS.filter((h) => h.reach === 'cell').map((h) => h.kind);
 
 export function hybridInfo(kind: HybridKind): Hybrid {
   return HYBRIDS.find((h) => h.kind === kind) as Hybrid;

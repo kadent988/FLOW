@@ -136,6 +136,9 @@ export class MutationLab {
         const s = this.stage.sim;
         s.clearDNA();
         for (const k of h.recipe) s.addToDNA(mutationOfKind(k));
+        // Per-duplicate hybrids: give it to three duplicates at once to see it.
+        if (h.reach === 'cell') for (let i = 0; i < 3; i++) this.addDuplicate(null);
+        if (h.reach === 'cell') for (const c of this.dups().filter((d) => !d.hybrid && !d.mutation).slice(0, 3)) s.giveHybrid(c, h.kind);
       }, '255,215,120').title = h.recipe.join(' + ') + ': ' + h.text;
     }
     this.dnaInfo = document.createElement('div');

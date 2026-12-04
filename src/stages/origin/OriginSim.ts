@@ -1,6 +1,6 @@
 import { DEFAULT_ORIGIN, type OriginConfig } from './OriginConfig.js';
 import { byZone, currentAt, zoneAt, type WorldSettings, type ZoneMix } from './World.js';
-import { addEffects, capEffects, EFFECT_LIMITS, hybridsFor, KIND_EFFECTS, kindOf, kindSeed, makeMutation, noEffects, type Effects, type HybridKind, type Mutation } from './Mutations.js';
+import { addEffects, capEffects, CELL_HYBRIDS, EFFECT_LIMITS, hybridsFor, KIND_EFFECTS, kindOf, kindSeed, makeMutation, noEffects, type Effects, type HybridKind, type Mutation } from './Mutations.js';
 
 /**
  * ORIGIN's rules, with no drawing code so they can be tested. The main cell is steered by the
@@ -135,6 +135,8 @@ export class Cell {
   dash = false;
   /** Hybrid Symbiote: a tiny helper clinging to `host` (makes it less hungry). */
   symbiote = false;
+  /** A hybrid duplicate (Predator, Lantern swarm, Berserker, Bloom): only it acts on that hybrid. */
+  hybrid: HybridKind | null = null;
 
   constructor(
     readonly id: number,
@@ -354,6 +356,8 @@ export class OriginSim {
   /** Hybrid Symbiote: symbiotes per host this step, and seconds toward the first bud. */
   symbioteLoad = new Map<Cell, number>();
   private symbioteTime = 0;
+  /** Glowing duplicates (lure strength = range multiplier), from the last step; prey in range are entranced. */
+  private glows: { x: number; y: number; v: number }[] = [];
   /** The boss, once it has appeared (it appears only once a run). */
   boss: Enemy | null = null;
   bossSpawned = false;
@@ -1369,7 +1373,16 @@ export class OriginSim {
     let wantX = Math.cos(e.wanderAngle) * wanderSpeed;
     let wantY = Math.sin(e.wanderAngle) * wanderSpeed;
 
-    if (e.kind === 'prey') {
+    const glow = e.kind === 'prey' ? this.glowFor(e) : null;
+    if (glow) {
+      // Glow (reworked 2026-12-03): entranced prey stop fleeing and swim into the light, slowing as they arrive.
+      const dx = glow.x - e.x;
+      const dy = glow.y - e.y;
+      const d = Math.hypot(dx, dy) || 1e-6;
+      const s = c.lureSpeed * this.scale * Math.min(1, d / (40 * this.scale));
+      wantX = (dx / d) * s;
+      wantY = (dy / d) * s;
+    } else if (e.kind === 'prey') {
       // Flee from the nearest cell that could eat it.
       let best: Cell | undefined;
       let bestD = c.preyFleeRange * this.scale;
@@ -1434,10 +1447,9 @@ export class OriginSim {
       // Chase the nearest cell it can eat, if one is in sight (a small group is left alone).
       let best: Cell | undefined;
       let bestD = c.hunterSight * this.scale;
-      const lantern = this.hasHybrid('lantern');
       for (const p of this.ignoredBy(e) ? [] : players) {
         if (e.radius < p.radius * c.eatRatio) continue;
-        if (lantern && !p.isMain) continue; // Lantern swarm: hunters never see duplicates
+        if (p.hybrid === 'lantern') continue; // Lantern swarm: hunters never see these duplicates
         // Camouflaged duplicates are only noticed from close by.
         const d = Math.hypot(p.x - e.x, p.y - e.y) / (p.isMain ? 1 : Math.max(0.2, 1 - this.effects(p).camo));
         if (d < bestD) {
@@ -1517,7 +1529,7 @@ export class OriginSim {
           const relief = Math.min(1, c.eatRelief * (1 + 0.1 * (value - 1)));
           p.hunger = Math.max(0, p.hunger - relief);
           // Leech: its kills feed every duplicate (Predator: so does every dash kill).
-          const leech = Math.max(this.effects(p).leech, p.dash && this.hasHybrid('predator') ? c.predatorFeed : 0);
+          const leech = Math.max(this.effects(p).leech, p.dash && p.hybrid === 'predator' ? c.predatorFeed : 0);
           if (leech > 0 && (e.kind === 'prey' || e.kind === 'hunter')) {
             let fed = 0;
             for (const o of this.cells) {
@@ -1596,6 +1608,14 @@ export class OriginSim {
   /** Strength of a fixed mutation: always the same, however many copies were fused (genes do not stack). */
   fixedFactor(_g?: FixedGene): number {
     return this.config.fixedStrength;
+  }
+
+  /** Make a duplicate a hybrid duplicate (births, the lab). */
+  giveHybrid(cell: Cell, k: HybridKind | null): void {
+    if (cell.isMain) return;
+    cell.hybrid = k;
+    cell.pulse = 1.2;
+    this.fxVersion++;
   }
 
   hasHybrid(k: HybridKind): boolean {
@@ -2011,15 +2031,14 @@ export class OriginSim {
     cell.fxMutation = cell.mutation;
     cell.fxGenes = this.genes;
     if (cell.isMain) return e;
+    const c0 = this.config;
     // No weak copies of fused genes any more (owner 2026-12-03): only the cell's own mutation, plus hybrids.
     if (cell.mutation) addEffects(e, cell.mutation, cell.mutation.toxic ? this.toxicScale : 1);
-    if (!cell.symbiote) {
-      if (this.hasHybrid('berserker') && !(e.frenzy > 0)) {
-        e.frenzy = 1;
-        e.speed += KIND_EFFECTS.frenzy.speed ?? 0;
-      }
-      if (this.hasHybrid('lantern')) e.lure = Math.max(e.lure, 1);
+    if (cell.hybrid === 'berserker' && !(e.frenzy > 0)) {
+      e.frenzy = 1;
+      e.speed += KIND_EFFECTS.frenzy.speed ?? 0;
     }
+    if (cell.hybrid === 'lantern') e.lure = Math.max(e.lure, c0.lanternLure);
     return capEffects(e);
   }
 
@@ -2147,7 +2166,7 @@ export class OriginSim {
   /** A duplicate just died: a spore duplicate leaves a spore. */
   private onDeath(cell: Cell): void {
     if (cell.isMain) return;
-    if (this.hasHybrid('bloom') && !cell.symbiote) {
+    if (cell.hybrid === 'bloom') {
       // Bloom: it bursts into infected spores.
       const n = this.config.bloomSpores;
       for (let i = 0; i < n; i++) {
@@ -2213,8 +2232,22 @@ export class OriginSim {
         t.y += ((best.y - t.y) / bestD) * step;
       }
     };
-    pull(this.enemies.filter((e) => !e.dying && e.kind === 'prey'), glows, c.lureRange * (this.hasHybrid('lantern') ? c.lanternLure : 1) * this.scale, c.lureSpeed * this.scale);
+    this.glows = glows; // prey steer toward these (moveEnemy)
     pull(this.nutrients, magnets, c.magnetRange * this.scale, c.magnetSpeed * this.scale);
+  }
+
+  /** The glowing duplicate whose light reaches this prey (nearest), if any. */
+  private glowFor(e: Enemy): { x: number; y: number } | null {
+    let best: { x: number; y: number } | null = null;
+    let bestD = Infinity;
+    for (const g of this.glows) {
+      const d = Math.hypot(g.x - e.x, g.y - e.y);
+      if (d < this.config.lureRange * g.v * this.scale && d < bestD) {
+        bestD = d;
+        best = g;
+      }
+    }
+    return best;
   }
 
   /** Frenzy (owner 2026-12-03): when calm and not linked by tendrils, it leaves to attack the closest thing in range. */
@@ -2264,12 +2297,12 @@ export class OriginSim {
    * each kills and comes straight back, and every kill feeds all duplicates.
    */
   private stepPredator(followers: Cell[]): void {
-    if (!this.hasHybrid('predator') || this.charge > 0) return;
+    if (this.charge > 0) return;
     const c = this.config;
     const dashing = followers.filter((x) => x.dash);
     if (dashing.length >= c.predatorMax) return;
     const taken = new Set(followers.map((x) => x.target).filter((t) => t));
-    const free = followers.filter((x) => x.state === 'follow' && !x.symbiote && !x.host && !x.target && !(this.effects(x).frenzy > 0));
+    const free = followers.filter((x) => x.hybrid === 'predator' && x.state === 'follow' && !x.target);
     if (free.length === 0) return;
     const m = this.main;
     const range = c.predatorRange * this.scale;
@@ -2750,12 +2783,18 @@ export class OriginSim {
       }
     }
     else if (cell.isMain && this.unlocked.length > 0 && this.rng() < this.config.mutantChance) {
-      // The main cell births what its DNA holds; a toxic entry is born infected (owner 2026-12-03),
-      // except under the Purifier, where nothing can be infected (it is born plain).
-      const m = this.unlocked[Math.floor(this.rng() * this.unlocked.length)] as Mutation;
-      if (!m.toxic) this.mutate(daughter, m);
-      else if (!this.hasHybrid('purifier')) this.setMutation(daughter, m);
+      // The main cell births what its DNA holds, or one of its active per-duplicate hybrids (equal odds, proposal).
+      // A toxic entry is born infected (owner 2026-12-03), except under the Purifier (born plain).
+      const hyb = this.hybrids.filter((h) => CELL_HYBRIDS.includes(h));
+      const i = Math.floor(this.rng() * (this.unlocked.length + hyb.length));
+      if (i >= this.unlocked.length) this.giveHybrid(daughter, hyb[i - this.unlocked.length] as HybridKind);
+      else {
+        const m = this.unlocked[i] as Mutation;
+        if (!m.toxic) this.mutate(daughter, m);
+        else if (!this.hasHybrid('purifier')) this.setMutation(daughter, m);
+      }
     }
+    if (!cell.isMain && cell.hybrid) daughter.hybrid = cell.hybrid; // a hybrid's line passes it on
     this.events.push({ type: 'divide', x: cell.x, y: cell.y });
   }
 
