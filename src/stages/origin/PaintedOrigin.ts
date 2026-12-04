@@ -75,6 +75,41 @@ const tiles: Map<string, Tile>[] = [];
 const KEEP_SIZES = 4;
 /** Tile sizes waiting to be painted between frames. */
 const pending = new Set<string>();
+
+/**
+ * Microscope optics (0.7, owner: "try them subtly"): depth of field by layer. The far background is
+ * baked slightly out of focus, the middle a little, the near layer and the game itself stay sharp.
+ * Blur in tile pixels (shown 1:1 on screen). Baked once with the tile, so it costs nothing per frame.
+ * Proposals. O switches the optics off and on.
+ */
+const LAYER_BLUR = [1.8, 0.8, 0];
+let optics = true;
+export function setOptics(on: boolean): void {
+  optics = on;
+}
+export function opticsOn(): boolean {
+  return optics;
+}
+
+/** Blur a repeating tile without a seam: blur a 3 x 3 copy and keep the middle. */
+function blurTile(canvas: HTMLCanvasElement, px: number): void {
+  if (px <= 0) return;
+  const w = canvas.width;
+  const h = canvas.height;
+  const big = document.createElement('canvas');
+  big.width = w * 3;
+  big.height = h * 3;
+  const b = big.getContext('2d');
+  const c = canvas.getContext('2d');
+  if (!b || !c) return;
+  b.filter = `blur(${px}px)`;
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) b.drawImage(canvas, i * w, j * h);
+  c.save();
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.clearRect(0, 0, w, h);
+  c.drawImage(big, w, h, w, h, 0, 0, w, h);
+  c.restore();
+}
 /** Largest tile side in pixels; above this the tile is stretched instead (slower without a GPU). */
 const MAX_TILE_PX = 2048;
 
@@ -279,7 +314,7 @@ export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number
     const units = (TILES[layer] ?? 1200) * size;
     // Painted at exactly the size it is shown, so the pattern is copied, not stretched.
     const side = Math.max(64, Math.min(MAX_TILE_PX, Math.round(units * scale * full)));
-    const key = `${side}:${d.seed}`;
+    const key = `${side}:${d.seed}:${optics ? 1 : 0}`;
     const kept = (tiles[layer] ??= new Map());
     let t = kept.get(key);
     if (t) {
@@ -289,6 +324,7 @@ export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number
     } else {
       const bake = (): Tile => {
         const tex = pourTile(layer, side / (TILES[layer] ?? 1200), d);
+        if (optics) blurTile(tex.canvas, LAYER_BLUR[layer] ?? 0);
         const made = { tex, pattern: ctx.createPattern(tex.canvas, 'repeat') };
         kept.set(key, made);
         if (kept.size > KEEP_SIZES) kept.delete(kept.keys().next().value as string);

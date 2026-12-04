@@ -52,7 +52,7 @@ const ICONS: Record<MutationStat, string> = {
 import { CellLibrary, loadCellSeeds } from './CellSeeds.js';
 import { GeneBubbles } from './liquid/GeneBubbles.js';
 import { LiquidPanel, loadLiquidSettings } from './liquid/LiquidPanel.js';
-import { carrierHealth, carrierRadius, carrierShell, paintedCarrier, paintedFixedGenes, paintedTrap, stutter } from './PaintedOrigin.js';
+import { carrierHealth, carrierRadius, carrierShell, paintedCarrier, paintedFixedGenes, paintedTrap, stutter, opticsOn, setOptics } from './PaintedOrigin.js';
 import { blankCell, mixDesign, type CellDesign } from '../../core/painting/CellDesign.js';
 import { Opening } from './Opening.js';
 import { OPENING } from './OriginConfig.js';
@@ -248,6 +248,8 @@ export class OriginStage implements PlayableStage {
   /** How far the hold charge got, in eighths (for the rising tone). */
   private chargeStep = 0;
   private vignetteCanvas: HTMLCanvasElement | null = null;
+  /** The microscope glass over the screen (0.7, subtle), painted once per screen size. */
+  private glassCanvas: HTMLCanvasElement | null = null;
   /** Zone tints (milestone 3): a small picture of the zones on screen, stretched over it (one to darken, one to lighten). */
   private zoneShade: HTMLCanvasElement | null = null;
   private zoneGlow: HTMLCanvasElement | null = null;
@@ -642,6 +644,67 @@ export class OriginStage implements PlayableStage {
     ctx.restore();
   }
 
+  /**
+   * Looking through a microscope (owner: a slight glass effect, kept subtle): the round edge of the
+   * eyepiece darkens the corners a little, a faint soft reflection lies across the glass, and a few
+   * out-of-focus specks of dust sit on it (they stay put on screen). Painted small and stretched; all
+   * soft, so nothing in it looks pixelated. Numbers are proposals.
+   */
+  private glass(width: number, height: number): HTMLCanvasElement {
+    const w = Math.max(16, Math.round(width / 3));
+    const h = Math.max(16, Math.round(height / 3));
+    let c = this.glassCanvas;
+    if (c && c.width === w && c.height === h) return c;
+    c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    this.glassCanvas = c;
+    const g2 = c.getContext('2d');
+    if (!g2) return c;
+    const cx = w / 2;
+    const cy = h / 2;
+    const diag = Math.hypot(w, h) / 2;
+    // The eyepiece: clear in the middle, a gentle deep-blue falloff toward the corners.
+    const v = g2.createRadialGradient(cx, cy, diag * 0.55, cx, cy, diag);
+    v.addColorStop(0, 'rgba(4, 8, 20, 0)');
+    v.addColorStop(0.6, 'rgba(4, 8, 20, 0.1)');
+    v.addColorStop(1, 'rgba(4, 8, 20, 0.32)');
+    g2.fillStyle = v;
+    g2.fillRect(0, 0, w, h);
+    // A faint curved reflection across the upper left of the glass.
+    g2.save();
+    g2.translate(w * 0.3, h * 0.22);
+    g2.rotate(-0.5);
+    g2.scale(1, 0.32);
+    const s = g2.createRadialGradient(0, 0, 0, 0, 0, Math.min(w, h) * 0.45);
+    s.addColorStop(0, 'rgba(225, 240, 255, 0.035)');
+    s.addColorStop(1, 'rgba(225, 240, 255, 0)');
+    g2.fillStyle = s;
+    g2.beginPath();
+    g2.arc(0, 0, Math.min(w, h) * 0.45, 0, Math.PI * 2);
+    g2.fill();
+    g2.restore();
+    // Dust on the glass, out of focus: a few soft rings and blots, very faint.
+    let seed = 913;
+    const rnd = (): number => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+    for (let i = 0; i < 9; i++) {
+      const x = rnd() * w;
+      const y = rnd() * h;
+      const r = Math.min(w, h) * (0.012 + 0.03 * rnd());
+      const ring = rnd() < 0.5;
+      const d = g2.createRadialGradient(x, y, ring ? r * 0.55 : 0, x, y, r);
+      const a = 0.025 + 0.03 * rnd();
+      d.addColorStop(0, ring ? 'rgba(200, 220, 235, 0)' : `rgba(200, 220, 235, ${a})`);
+      if (ring) d.addColorStop(0.75, `rgba(200, 220, 235, ${a})`);
+      d.addColorStop(1, 'rgba(200, 220, 235, 0)');
+      g2.fillStyle = d;
+      g2.beginPath();
+      g2.arc(x, y, r, 0, Math.PI * 2);
+      g2.fill();
+    }
+    return c;
+  }
+
   private vignette(width: number, height: number): HTMLCanvasElement {
     const w = Math.max(16, Math.round(width / 4));
     const h = Math.max(16, Math.round(height / 4));
@@ -1013,6 +1076,7 @@ export class OriginStage implements PlayableStage {
     }
 
     this.drawDangerAhead(ctx, width, height);
+    if (opticsOn() && !this.ending) ctx.drawImage(this.glass(width, height), 0, 0, width, height);
 
     if (this.hurtFlash > 0) {
       // The red edge is painted once, small (it is a soft gradient), and stretched over the screen.
@@ -1741,6 +1805,10 @@ export class OriginStage implements PlayableStage {
       }
       case 'g':
         this.showDebug = !this.showDebug;
+        break;
+      case 'o':
+        // Microscope optics (glass and depth of field) off and on, to compare (0.7).
+        setOptics(!opticsOn());
         break;
       case 'k': // was M; M now switches the music
         this.showMarker = !this.showMarker;

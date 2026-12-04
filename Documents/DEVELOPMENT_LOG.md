@@ -2069,3 +2069,26 @@ The lag did not reproduce, so nothing was changed for it. Open: ask the owner wh
 - Desktop exe rebuilt.
 
 **Not tested:** feel and balance in play (fewer enemies, divisions and food together may make the early game emptier or harder to fill the meter), and whether the plumes are visible enough.
+
+### 85. ORIGIN 0.7: microscope optics, subtle (depth of field, glass) (2026-12-04)
+
+**Owner:** try the depth of field and the microscope glass, subtly. They are decided for 0.7 and had been held because of the haze feedback.
+
+**Built (all numbers proposals; O switches both off and on to compare):**
+- **Depth of field by layer:**
+  - The far background layer is baked 1.8 px out of focus and the middle one 0.8 px. The near layer and everything in the game stay sharp.
+  - The blur is baked into the repeating tiles once (a 3×3 copy is blurred and the middle kept, so there is no seam), so it costs nothing per frame.
+  - It mostly softens the far layer's grain and edges, which separates it from the sharp cells instead of adding haze over them. (`PaintedOrigin` `LAYER_BLUR`, `setOptics`.)
+- **Microscope glass** (`OriginStage.glass`), painted once per screen size at a third of the resolution and stretched (it is all soft):
+  - the eyepiece: corners darken gently in deep blue, up to 0.32 at the very corner, nothing in the middle;
+  - a faint curved reflection across the upper left (alpha 0.035);
+  - nine out-of-focus dust specks and rings on the glass that stay put on screen (alpha 0.025–0.055).
+  - It is drawn over the game, not during the ending.
+
+**Tested:**
+- `npm test`: 335 pass.
+- Headless screenshots with O on and off, full screen and close up: corners slightly darker, far layer softer, cells unchanged; no page errors.
+- 383 fps headless (uncapped), the same range as before.
+- Desktop exe rebuilt.
+
+**Not tested:** whether it reads as "a microscope" or as haze on the owner's screen; whether the dust specks are visible or distracting.
