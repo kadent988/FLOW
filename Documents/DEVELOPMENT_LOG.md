@@ -2443,3 +2443,27 @@ The owner asked for another visual upgrade: the game should feel polished, play 
 **Not tested:** how it feels and looks in motion on the owner's screen, sound, the desktop window beyond building it.
 
 **Known:** the painted 2D look (P, or no WebGL) keeps its old background colours. HUNT is untouched, so the two stages now differ more in finish.
+
+### 97. ORIGIN: optimization, and developer tools only in the lab (2026-12-04, branch `origin-optimize`)
+
+The owner asked for 100% resolution at consistently more than 100 fps, all developer commands only in the lab, and the developer panels (Y, debug text) brought together. No game rules and no handling changed.
+
+**Implemented: speed**
+- **Effects on the GPU** (`FxBatch.ts`, `FxLayer.ts`, `FxShapes.ts`, `Pen.ts`): body parts, glows, spores, links, plumes, clouds, electrons, food, streaks, wakes, traps and carrier armour were painted on two full-screen 2D canvases that were uploaded every frame. They are now short lists of shapes drawn in a few GPU calls. The painted 2D look still uses the canvas through the same `Pen`.
+- The remaining 2D canvases are only cleared, uploaded and shown when something was drawn on them.
+- **Cell outlines cost less** (`LiquidMotion.ts`, `LiquidPack.ts`): sine tables, resting shapes refreshed about 30 times a second, one spring step per frame at high frame rates.
+- **Always full resolution**: the automatic lowering (`ResolutionGovernor`) is deleted, in every stage.
+
+**Implemented: developer tools**
+- The lab panel has three tabs: Play, Info, Tools. Info replaces the Y icons and panel, the G text, the F counter and the score number. Tools holds look, optics, pointer mark, both slider panels and the stage jumps.
+- The normal game and the ORIGIN edition only react to Escape and M.
+
+**Proposals (the owner did not ask for these exactly):** Restart and Skip the intro are menu items, since their keys (R, N) are gone; the small score number is no longer shown during play; the ORIGIN edition has the same pause menu.
+
+**Tested (2560x1440, 100% resolution, the owner's PC: RTX 5060 Ti, i7-14700F)**
+- Packaged `FLOW.exe`: steady 100 fps with 30 and with 100 duplicates, no missed frames in 7 s (longest wait 13.2 ms). **The monitor runs at 100 Hz, so the screen cannot show more than 100.**
+- Same program with the limit lifted: 30 duplicates 322 → 1579 fps, 100 duplicates 165 → 889 fps (1 in 100 frames slower than 1.9 ms, slowest 3.9 ms).
+- Headless with 100 duplicates, before → after: all mutants 222 → 822, the Mire 230 → 590, the Bulwark 285 → 808, the Umbra 226 → 755. HUNT, whose drawing is unchanged: 1514 → 1294.
+- `npm test`: 363 pass (5 new for the effects, the resolution tests removed with their feature). By script: every old key does nothing in ORIGIN; menus, lab tabs, sliders, jumps, painted look, ending and the ORIGIN edition work; no page errors. Screenshots compared side by side with the old build.
+
+**Not tested:** feel, sound, the look in motion by the owner's eye, any slower PC. With the automatic lowering gone, a slow PC drops frames instead of getting blurry; a resolution option in the menu would be the answer if testers report it.

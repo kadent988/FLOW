@@ -7,49 +7,14 @@ import { AirField, WakeTrails, type Body } from './AirField.js';
 import { drawCell } from './CellRenderer.js';
 import { drawEnemy } from './EnemyRenderer.js';
 import { FISH_DONE, FishTransition } from './FishTransition.js';
-import { OriginSim, isToxic, type Cell, type Enemy, type SimEvent } from './OriginSim.js';
+import { OriginSim, isToxic, type Cell, type Enemy, type Nutrient, type SimEvent } from './OriginSim.js';
 import { fuseFx, stepMote, type Mote } from './Payoff.js';
-import { describeEffect, describeMutation, HYBRIDS, hybridInfo, mutationName, type Mutation, type MutationStat } from './Mutations.js';
+import { hybridInfo, type Mutation } from './Mutations.js';
 
 /** The antidote carrier's and the boss's species seeds (fixed, so they always look the same). */
 const ANTIDOTE_SEED = 0x0a11d07e;
 const BOSS_SEED = 0x0b055eed;
 
-/** Placeholder icons for every mutation effect (owner: one icon each). */
-const ICONS: Record<MutationStat, string> = {
-  speed: '»',
-  hunger: '◔',
-  drift: '∿',
-  reach: '⇔',
-  appetite: '✚',
-  spikes: '✶',
-  armour: '⬢',
-  immunity: '◎',
-  extraLife: '♥',
-  cleanse: '✧',
-  slow: '⧗',
-  growth: '⬆',
-  purify: '☼',
-  frailty: '✕',
-  contagion: '☣',
-  attraction: '⊙',
-  freeze: '❄',
-  erosion: '⌫',
-  thorns: '✷',
-  fetch: '↯',
-  anchor: '⚓',
-  lure: '✺',
-  spore: '❀',
-  magnet: '⋒',
-  camo: '◌',
-  leech: '♁',
-  tendril: '⌇',
-  bloat: '◯',
-  parasite: '⊛',
-  loose: '⇢',
-  frenzy: '⚡',
-  plague: '⁂',
-};
 import { CellLibrary, loadCellSeeds } from './CellSeeds.js';
 import { GeneBubbles } from './liquid/GeneBubbles.js';
 import { LiquidPanel, loadLiquidSettings } from './liquid/LiquidPanel.js';
@@ -59,6 +24,9 @@ import { Opening } from './Opening.js';
 import { OPENING } from './OriginConfig.js';
 import type { BackdropFrame, ZoneGrid } from './Backdrop.js';
 import { LOOK } from './LookConfig.js';
+import { Fx, type FxBatch } from './FxBatch.js';
+import { fxCarrierShell, fxTrap } from './FxShapes.js';
+import { CanvasPen, curve, type Pen } from './Pen.js';
 import { DEFAULT_LIQUID, type LiquidSettings } from './liquid/LiquidConfig.js';
 import type { LiquidFrame } from './liquid/LiquidLayer.js';
 import { GROUP, LiquidMotion, type LiquidBody } from './liquid/LiquidMotion.js';
@@ -79,8 +47,7 @@ interface Ring {
   to: number;
   alpha: number;
   width: number;
-  /** "r,g,b" */
-  rgb: string;
+  rgb: Rgb;
 }
 
 /** Ink plumes (0.7, owner: subtle): murky colour a toxic cell leaks into the water, spreading and fading. */
@@ -112,10 +79,14 @@ interface Speck {
   age: number;
   duration: number;
   size: number;
-  /** "r,g,b"; absent = the old pale colour. */
-  rgb?: string;
+  /** Absent = the old pale colour. */
+  rgb?: Rgb;
   seed?: number;
 }
+
+const PALE: Rgb = [170, 240, 225];
+const AIR: Rgb = [190, 235, 235];
+const SHADOW: Rgb = [2, 4, 12];
 
 /** Cheap deterministic hash to [0, 1) for placing background specks on an endless grid. */
 function hash2(ix: number, iy: number, k: number): number {
@@ -194,22 +165,6 @@ export class OriginStage implements PlayableStage {
   readonly camera: CameraSettings;
   /** Set to 'hunt' when the player clicks after the ending. */
   nextStage: StageId | null = null;
-  private keyHandler = (e: KeyboardEvent): void => this.onKey(e);
-  /** Holding Tab labels the mutation icons (only while they are shown). */
-  private tabHeld = false;
-  private tabHandler = (e: KeyboardEvent): void => {
-    if (e.key !== 'Tab') return;
-    e.preventDefault(); // keep focus on the game
-    const held = e.type === 'keydown';
-    if (held !== this.tabHeld) {
-      this.tabHeld = held;
-      this.iconsTimer = 0;
-    }
-  };
-  private blurHandler = (): void => {
-    this.tabHeld = false;
-    this.iconsTimer = 0;
-  };
   private removeClick: () => void;
   private lastPointerX = NaN;
   private lastPointerY = NaN;
@@ -217,7 +172,7 @@ export class OriginStage implements PlayableStage {
   private steerY = 0;
   readonly handling: HandlingModel;
   readonly sim: OriginSim;
-  static readonly help: string[] = ['<b>Hold</b> left click to reorganize once the group is ready (little electrons orbit your cell as the duplicates eat; all eight, spinning fast, means ready) · a short <b>click</b> calls wandering duplicates back', '<b>R</b> restart · <b>G</b> debug text · <b>M</b> pointer marker · <b>P</b> liquid / painted / old look', '<b>H</b> hide this panel · add <b>?stage=sandbox</b> to the address for the handling test bed'];
+  static readonly help: string[] = ['<b>Hold</b> left click to reorganize once the group is ready (little electrons orbit your cell as the duplicates eat; all eight, spinning fast, means ready) · a short <b>click</b> calls wandering duplicates back'];
 
   private rings: Ring[] = [];
   private specks: Speck[] = [];
@@ -271,30 +226,25 @@ export class OriginStage implements PlayableStage {
   private readonly geneBubbles = new GeneBubbles();
   private zoneTimer = 0;
   /** Faint streaks drifting along currents (world space). */
-  private streaks: { x: number; y: number; px: number; py: number; life: number; max: number }[] = [];
+  private streaks: { x: number; y: number; vx: number; vy: number; strength: number; life: number; max: number }[] = [];
   /** The ending animation (cells flow into a fish while the camera pulls out); null until ORIGIN is complete. */
   private ending: FishTransition | null = null;
   private endZoom = 1;
   private time = 0;
   private orbitPhase = 0;
-  private showMarker = false; // the cursor circle is off by default (M toggles it)
-  private showDebug = false;
-  /** Developer panel listing mutations and toxic genes (Y). */
-  /** Y cycles: 0 nothing, 1 mutation icons on the left, 2 icons and the full panel. */
-  private mutationView = 0;
-  private iconsEl: HTMLDivElement | null = null;
-  private iconsTimer = 0;
+  /** A ring round the pointer (a lab tool). */
+  showMarker = false;
   /**
-   * P cycles the looks: liquid (GPU cells, when the host has a GPU view) -> painted (Canvas 2D) -> old.
+   * The looks: liquid (GPU cells, when the host has a GPU view) -> painted (Canvas 2D) -> old.
    * `painted` is also true in the liquid look: everything that is not a cell is still painted.
    */
   private painted = true;
   private liquid = true;
   /** Set by the host when it can show `renderLiquid` (OriginView). */
   gpuReady = false;
-  /** Saved panel values (L) on top of the defaults. */
+  /** The lab's saved slider values on top of the defaults. */
   readonly liquidSettings: LiquidSettings = { ...DEFAULT_LIQUID, ...loadLiquidSettings() };
-  private readonly liquidPanel = new LiquidPanel(this.liquidSettings);
+  readonly liquidPanel = new LiquidPanel(this.liquidSettings);
   private motion = new LiquidMotion(this.liquidSettings);
   /** The painted species, from the seeds locked in CellSeeds.ts or saved by the cell designer. */
   private cells = new CellLibrary(loadCellSeeds());
@@ -341,10 +291,6 @@ export class OriginStage implements PlayableStage {
       // (Reorganizing is a hold and gathering a press: both are read every frame in update.)
       if (this.ending && this.ending.textAlpha >= 0.99) this.nextStage = 'hunt';
     });
-    window.addEventListener('keydown', this.keyHandler);
-    window.addEventListener('keydown', this.tabHandler);
-    window.addEventListener('keyup', this.tabHandler);
-    window.addEventListener('blur', this.blurHandler);
     this.audio.playMusic('origin');
   }
 
@@ -356,7 +302,6 @@ export class OriginStage implements PlayableStage {
     this.sim.config.goal = Infinity;
   }
 
-  /** Development shortcut: jump straight to ORIGIN's ending (the cells forming the fish), as if the goal had been reached. */
   /** Behind the title: a small well-fed group in open water, nothing hunting it. */
   showcase(): void {
     this.opening?.skip();
@@ -364,11 +309,10 @@ export class OriginStage implements PlayableStage {
     c.hunterStartLevel = c.mutationStartLevel = 99;
     c.hungerRates = [0];
     c.autoFuseDelay = c.goal = 1e9;
-    this.showing = true;
     for (let i = 0; i < 12; i++) this.sim.spawnExtra(this.sim.main.x + Math.cos(i * 2.4) * (50 + i * 8), this.sim.main.y + Math.sin(i * 2.4) * (50 + i * 8));
   }
-  private showing = false;
 
+  /** A lab shortcut: straight to ORIGIN's ending (the cells forming the fish), as if the goal had been reached. */
   skipToEnding(): void {
     if (this.sim.phase === 'complete') return;
     this.opening?.skip();
@@ -383,14 +327,6 @@ export class OriginStage implements PlayableStage {
   dispose(): void {
     for (const a of this.attached) a.dispose();
     this.liquidPanel.close();
-    this.panelEl?.remove();
-    this.panelEl = null;
-    this.iconsEl?.remove();
-    this.iconsEl = null;
-    window.removeEventListener('keydown', this.keyHandler);
-    window.removeEventListener('keydown', this.tabHandler);
-    window.removeEventListener('keyup', this.tabHandler);
-    window.removeEventListener('blur', this.blurHandler);
     this.removeClick();
   }
 
@@ -720,24 +656,25 @@ export class OriginStage implements PlayableStage {
 
   /** The liquid look: what goes under the cells, what goes over them, and the cells for the GPU to draw. */
   renderLiquid(under: CanvasRenderingContext2D, over: CanvasRenderingContext2D, width: number, height: number, pixelRatio: number): LiquidFrame {
-    // The background is drawn by the GPU (Backdrop): this canvas holds only what lies on it.
-    under.clearRect(0, 0, width, height);
-    this.drawUnder(under, width, height, false);
-    under.save();
-    this.toWorld(under, width, height);
-    for (const e of this.sim.enemies) if (e.kind === 'carrier' && this.visible(e.x, e.y, e.radius * 3)) carrierShell(under, e, this.time, this.carrierDesign(e));
-    this.drawWakes(under);
-    for (const c of this.sim.cells) {
-      if (c.state === 'dying') continue;
-      if (this.hasGlow(c)) this.drawGlow(under, c);
-      else if (c.mutation && !c.mutation.toxic && !c.isMain) this.drawMutantGlow(under, c);
+    // Everything small is a list of numbers the GPU draws (Fx); the two canvases only hold the rare big
+    // things (the toxic arena, fog, the ending), and the view skips them while they are empty.
+    const fx = this.fx;
+    fx.begin(this.camX, this.camY);
+    this.fxUnder(fx);
+    if (this.sim.arena) {
+      under.save();
+      this.toWorld(under, width, height);
+      this.drawArena(under);
+      under.restore();
     }
-    under.restore();
-    over.save();
-    this.toWorld(over, width, height);
-    if (!(this.ending && this.ending.t > 0.45)) for (const c of this.sim.cells) if (c.state !== 'dying' && this.visible(c.x, c.y, c.radius * 3)) this.drawCellExtras(over, c, Math.atan2(c.vy, c.vx));
-    this.drawWorldEffects(over);
-    over.restore();
+    if (!(this.ending && this.ending.t > 0.45)) for (const c of this.sim.cells) if (c.state !== 'dying' && this.visible(c.x, c.y, c.radius * 3)) this.drawCellExtras(fx.over, c, Math.atan2(c.vy, c.vx));
+    this.fxOver(fx);
+    if (this.sim.bossType === 'shielded' && this.sim.shieldUp) {
+      over.save();
+      this.toWorld(over, width, height);
+      this.drawShield(over);
+      over.restore();
+    }
     this.drawScreen(over, width, height);
 
     const bodies = this.liquidBodies();
@@ -745,15 +682,13 @@ export class OriginStage implements PlayableStage {
     // The DNA as bubbles floating in the main cell's liquid (owner 2026-12-04), drawn over the cells.
     const mainBody = bodies.find((b) => b.group === GROUP.player && b.main);
     if (mainBody && this.sim.genes.length > 0 && !this.ending) {
-      over.save();
-      this.toWorld(over, width, height);
-      this.drawGeneBubbles(over, mainBody);
-      over.restore();
+      this.drawGeneBubbles(fx.over, mainBody);
     } else this.geneBubbles.setSizes([]);
     const [sx, sy] = this.sway();
     return {
       backdrop: this.backdropFrame(width, height, pixelRatio),
       finish: opticsOn(),
+      fx,
       bodies,
       bridges,
       view: { camX: this.camX, camY: this.camY, zoom: this.view * pixelRatio, cx: (width / 2 + sx) * pixelRatio, cy: (height / 2 + sy) * pixelRatio, width: width * pixelRatio, height: height * pixelRatio },
@@ -761,6 +696,87 @@ export class OriginStage implements PlayableStage {
       melt: this.motion.melt,
       shade: mix(this.cells.pour.base, [0, 0, 0], 0.45),
     };
+  }
+
+  private readonly fx = new Fx();
+
+  /** Everything small that lies under the cells, for the GPU (drawUnder is the 2D canvas's version). */
+  private fxUnder(fx: Fx): void {
+    const u = fx.under;
+    const scale = this.uiScale;
+    const base = this.cells.pour.base;
+    // A wake takes a pale version of its cell's paint.
+    for (const c of this.sim.cells) {
+      if (c.state === 'dying' || !this.visible(c.x, c.y, c.radius * 12)) continue;
+      fx.wakes.add(this.wake.points(c.id), c.radius, c.isMain ? 0.34 : 0.26, mix(this.cells.individual('player', c.id).body, base, 0.25), this.camX, this.camY);
+    }
+    this.eachStreak((x, y, dx, dy, w, a) => u.streak(x, y, dx, dy, w, a));
+    for (const p of this.air.particles) {
+      const speed = Math.hypot(p.vx, p.vy);
+      if (speed > 25 * scale) u.streak(p.x, p.y, p.vx * 0.16, p.vy * 0.16, p.size * (2 + p.energy), 0.2 + 0.45 * p.energy);
+      else u.disc(p.x, p.y, p.size * 0.8, AIR, 0.12 + 0.4 * p.energy);
+    }
+    const food = this.sim.config.nutrientRadius * scale;
+    if (opticsOn()) {
+      const stamp = (x: number, y: number, r: number, a: number): void => {
+        if (r > 0 && a > 0.02 && this.visible(x, y, r * 2)) u.soft(x + r * 0.14, y + r * 0.2, r * 1.5, SHADOW, 0.55 * a);
+      };
+      for (const c of this.sim.cells) if (c.state !== 'dying') stamp(c.x, c.y, c.radius, c.alpha);
+      for (const e of this.sim.enemies) if (e.kind !== 'boss') stamp(e.x, e.y, e.radius, e.alpha * (e.dying ? 0.5 : 1));
+      for (const n of this.sim.nutrients) stamp(n.x, n.y, food * (n.size ?? 1) * 1.2, 0.8);
+    }
+    const bit = (x: number, y: number, r: number, phase: number, id: number): void => {
+      const d = this.cells.individual('food', id);
+      u.food(x, y, r * 1.5 * (1 + 0.12 * Math.sin(phase * 3)), d.skin, d.body, this.time + id * 3.7);
+    };
+    for (const n of this.sim.nutrients) {
+      const r = food * (n.size ?? 1);
+      if (this.visible(n.x, n.y, r * 5)) bit(n.x, n.y, r, n.phase, this.foodId(n));
+    }
+    const m = this.sim.main;
+    for (const c of this.sim.cells) {
+      if (c.isMain || c.state !== 'forage') continue;
+      u.thread(m.x, m.y, c.x, c.y, 1 - c.hunger, 1.8 * scale, mix(this.cells.individual('player', c.id).body, base, 0.25), this.time * 2 + c.id);
+    }
+    for (const trap of this.sim.traps) {
+      if (!this.visible(trap.x, trap.y, trap.radius * 1.5)) continue;
+      // The shadow boss's baits look like food (0.9).
+      if (trap.bait) bit(trap.x, trap.y, food * 1.1, 0, 9000 + trap.id);
+      else fxTrap(u, trap, this.time);
+    }
+    this.drawPlumes(u);
+    this.drawToxicClouds(u);
+    for (const e of this.sim.enemies) if (e.kind === 'carrier' && this.visible(e.x, e.y, e.radius * 3)) fxCarrierShell(u, e, this.time, this.carrierDesign(e));
+    for (const c of this.sim.cells) {
+      if (c.state === 'dying') continue;
+      if (this.hasGlow(c)) this.drawGlow(u, c);
+      // A faint halo in the mutation's colour under a healthy mutant duplicate (0.7 step 2).
+      else if (c.mutation && !c.mutation.toxic && !c.isMain) u.soft(c.x, c.y, c.radius * (2.2 + 0.15 * Math.sin(this.time * 2 + c.id)), this.mutationColour(c.mutation), 0.3);
+    }
+  }
+
+  /** The effects over the cells, for the GPU (drawWorldEffects is the 2D canvas's version). */
+  private fxOver(fx: Fx): void {
+    const u = fx.over;
+    const scale = this.uiScale;
+    this.drawFuseGlows(u);
+    for (const ring of this.rings) {
+      if (ring.age < 0) continue;
+      const t = ring.age / ring.duration;
+      const e = 1 - (1 - t) * (1 - t);
+      u.ring(ring.x, ring.y, Math.max(0.5, ring.from + (ring.to - ring.from) * e), ring.width * 2, t, ring.rgb, Math.round(ring.x * 3 + ring.y * 7));
+    }
+    // Drops shrink away instead of fading, like the paint trails.
+    for (const p of this.specks) u.drop(p.x, p.y, p.vx, p.vy, p.size * (1 - p.age / p.duration), p.rgb ?? PALE);
+    for (const p of this.motes) u.drop(p.x, p.y, p.vx, p.vy, p.size, p.rgb);
+    this.drawSpores(u, scale);
+    this.drawBlooms(u, scale);
+    if (this.sim.hasHybrid('purifier')) this.drawPurifierLinks(u, scale);
+    this.eachElectron((x, y, size, c, a) => u.bead(x, y, size, c, a));
+    if (this.sim.mainGrace > 0) {
+      const m = this.sim.main;
+      u.ring(m.x, m.y, m.radius * 1.5, 3.5 * scale, 0.45 - 0.3 * (0.5 + 0.5 * Math.sin(this.time * 10)), this.cells.design('player').skin, 77);
+    }
   }
 
   /** Every cell and enemy in view, as the liquid look draws it (the same designs as the painted look). */
@@ -839,39 +855,22 @@ export class OriginStage implements PlayableStage {
     return out;
   }
 
-  /** A faint halo in the mutation's colour under a healthy mutant duplicate (0.7 step 2, liquid look). */
-  private drawMutantGlow(ctx: CanvasRenderingContext2D, cell: Cell): void {
-    const [cr, cg, cb] = this.mutationColour(cell.mutation as Mutation);
-    const r = cell.radius * (2.2 + 0.15 * Math.sin(this.time * 2 + cell.id));
-    const g = ctx.createRadialGradient(cell.x, cell.y, cell.radius * 0.6, cell.x, cell.y, r);
-    g.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, 0.3)`);
-    g.addColorStop(1, `rgba(${cr}, ${cg}, ${cb}, 0)`);
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(cell.x, cell.y, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
   private hasGlow(cell: Cell): boolean {
     return !cell.isMain && (cell.mutation?.kind === 'glow' || cell.hybrid === 'lantern');
   }
 
   /** What a duplicate wears on top of its body: mutation parts, symbiote feelers, a hybrid's parts and gold rim (both looks). */
-  private drawCellExtras(ctx: CanvasRenderingContext2D, cell: Cell, heading: number): void {
+  private drawCellExtras(pen: Pen, cell: Cell, heading: number): void {
     if (cell.isMain) return;
     const scale = this.uiScale;
     const kind = cell.mutation?.kind ?? null;
     const swell = kind === 'bloat' ? 1 + this.sim.effects(cell).bloat : 1;
-    if (kind) this.drawParts(ctx, cell, kind, heading, swell, scale);
-    if (cell.symbiote) this.drawSymbiote(ctx, cell, scale);
+    if (kind) this.drawParts(pen, cell, kind, heading, swell, scale);
+    if (cell.symbiote) this.drawSymbiote(pen, cell, scale);
     if (cell.hybrid) {
       // A hybrid duplicate wears the parts of its whole recipe, and a gold rim.
-      for (const k of hybridInfo(cell.hybrid).recipe) if (k !== kind) this.drawParts(ctx, cell, k, heading, 1, scale);
-      ctx.strokeStyle = 'rgba(255, 215, 120, 0.9)';
-      ctx.lineWidth = Math.max(1, 1.6 * scale);
-      ctx.beginPath();
-      ctx.arc(cell.x, cell.y, cell.radius * 1.12, 0, Math.PI * 2);
-      ctx.stroke();
+      for (const k of hybridInfo(cell.hybrid).recipe) if (k !== kind) this.drawParts(pen, cell, k, heading, 1, scale);
+      pen.circle(cell.x, cell.y, cell.radius * 1.12, Math.max(1, 1.6 * scale), [255, 215, 120], 0.9);
     }
   }
 
@@ -903,7 +902,8 @@ export class OriginStage implements PlayableStage {
     }
     ctx.save();
     this.toWorld(ctx, width, height);
-    this.drawStreaks(ctx, scale);
+    const pen = new CanvasPen(ctx);
+    this.eachStreak((x, y, dx, dy, w, a) => paintedStreak(ctx, x, y, dx, dy, w, a));
     this.air.draw(ctx, scale, (x, y, dx, dy, width, alpha) => paintedStreak(ctx, x, y, dx, dy, width, alpha));
     if (opticsOn()) this.drawShadows(ctx);
     this.drawNutrients(ctx, scale);
@@ -915,8 +915,8 @@ export class OriginStage implements PlayableStage {
       if (trap.bait) paintedNutrient(ctx, trap, this.sim.config.nutrientRadius * this.uiScale * 1.1, this.time, 9000 + trap.id, this.cells.individual('food', 9000 + trap.id));
       else paintedTrap(ctx, trap, this.time);
     }
-    this.drawPlumes(ctx);
-    this.drawToxicClouds(ctx);
+    this.drawPlumes(pen);
+    this.drawToxicClouds(pen);
     this.drawArena(ctx);
     ctx.restore();
   }
@@ -959,22 +959,12 @@ export class OriginStage implements PlayableStage {
   }
 
   /** The toxic boss's clouds: like the plumes, bigger and stronger (0.9). */
-  private drawToxicClouds(ctx: CanvasRenderingContext2D): void {
+  private drawToxicClouds(pen: Pen): void {
     const life = this.sim.config.toxicCloudLife;
     for (const k of this.sim.toxicClouds) {
       const u = k.t / life;
       const r = k.r * (1 + 0.6 * u);
-      if (!this.visible(k.x, k.y, r)) continue;
-      const a = 0.5 * Math.min(1, u * 5) * (1 - u);
-      if (a < 0.004) continue;
-      const g = ctx.createRadialGradient(k.x, k.y, 0, k.x, k.y, r);
-      g.addColorStop(0, `rgba(160, 205, 70, ${a})`);
-      g.addColorStop(0.6, `rgba(120, 165, 55, ${a * 0.6})`);
-      g.addColorStop(1, 'rgba(70, 100, 40, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(k.x, k.y, r, 0, Math.PI * 2);
-      ctx.fill();
+      if (this.visible(k.x, k.y, r)) pen.soft(k.x, k.y, r, [140, 185, 62], 0.5 * Math.min(1, u * 5) * (1 - u));
     }
   }
 
@@ -1055,22 +1045,12 @@ export class OriginStage implements PlayableStage {
     ctx.restore();
   }
 
-  private drawPlumes(ctx: CanvasRenderingContext2D): void {
+  private drawPlumes(pen: Pen): void {
     for (const p of this.plumes) {
       const k = p.age / p.life;
       const r = p.r0 + (p.r1 - p.r0) * (1 - (1 - k) * (1 - k));
-      if (!this.visible(p.x, p.y, r)) continue;
       // Fades in quickly, then thins out as it spreads.
-      const a = PLUME_ALPHA * Math.min(1, k * 6) * (1 - k) * (1 - k);
-      if (a < 0.004) continue;
-      const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
-      g.addColorStop(0, `rgba(118, 160, 64, ${a})`);
-      g.addColorStop(0.55, `rgba(92, 128, 52, ${a * 0.55})`);
-      g.addColorStop(1, 'rgba(70, 100, 40, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      ctx.fill();
+      if (this.visible(p.x, p.y, r)) pen.soft(p.x, p.y, r, [106, 145, 58], PLUME_ALPHA * Math.min(1, k * 6) * (1 - k) * (1 - k));
     }
   }
 
@@ -1119,6 +1099,7 @@ export class OriginStage implements PlayableStage {
 
   /** Enemies and cells on the 2D canvas (the boss is drawn later, in front). */
   private drawBodies(ctx: CanvasRenderingContext2D): void {
+    const pen = new CanvasPen(ctx);
     const scale = this.uiScale;
     for (const enemy of this.sim.enemies) {
       if (!this.visible(enemy.x, enemy.y, enemy.radius * 3)) continue;
@@ -1152,7 +1133,7 @@ export class OriginStage implements PlayableStage {
       // Named mutations (ORIGIN 0.5): bloat swells, camouflage fades, and each kind gets a small body part.
       const kind = cell.isMain ? null : cell.mutation?.kind ?? null;
       const swell = kind === 'bloat' ? 1 + this.sim.effects(cell).bloat : 1;
-      if (this.hasGlow(cell)) this.drawGlow(ctx, cell);
+      if (this.hasGlow(cell)) this.drawGlow(pen, cell);
       ctx.save();
       if (kind === 'camouflage') ctx.globalAlpha = 0.45;
       if (this.painted || cell.lookSeed !== null || sick) {
@@ -1160,20 +1141,21 @@ export class OriginStage implements PlayableStage {
         paintedCell(ctx, drawn, look, this.cellDesign(cell));
       } else drawCell(ctx, cell, look);
       ctx.restore();
-      this.drawCellExtras(ctx, cell, heading);
+      this.drawCellExtras(pen, cell, heading);
       if (cell.isMain && this.sim.genes.length > 0) paintedFixedGenes(ctx, cell, this.fixedGeneLooks(), this.time);
     }
   }
 
   private drawWorldEffects(ctx: CanvasRenderingContext2D): void {
     const scale = this.uiScale;
-    this.drawFuseGlows(ctx);
+    const pen = new CanvasPen(ctx);
+    this.drawFuseGlows(pen);
     this.drawEffects(ctx);
     this.drawMotes(ctx);
-    this.drawSpores(ctx, scale);
-    this.drawBlooms(ctx, scale);
-    if (this.sim.hasHybrid('purifier')) this.drawPurifierLinks(ctx, scale);
-    this.drawElectrons(ctx, scale);
+    this.drawSpores(pen, scale);
+    this.drawBlooms(pen, scale);
+    if (this.sim.hasHybrid('purifier')) this.drawPurifierLinks(pen, scale);
+    this.drawElectrons(ctx);
     this.drawGraceRing(ctx, scale);
     this.drawShield(ctx);
   }
@@ -1257,12 +1239,6 @@ export class OriginStage implements PlayableStage {
     }
 
     if (this.sim.phase === 'complete') this.drawComplete(ctx, width, height, scale);
-    this.drawPoints(ctx, width, height);
-    if (this.showDebug) this.drawDebug(ctx, height);
-    if (this.mutationView > 0) this.drawMutationIcons();
-    else if (this.iconsEl) this.iconsEl.style.display = 'none';
-    if (this.mutationView === 2) this.drawMutationPanel(ctx);
-    else if (this.panelEl) this.panelEl.style.display = 'none';
   }
 
   // ---------------------------------------------------------------------------------------
@@ -1306,12 +1282,12 @@ export class OriginStage implements PlayableStage {
   }
 
   /** Colour of a mutation: the body paint of its species (toxic ones: a seed-made murky tint). */
-  private mutationColour(m: Mutation): [number, number, number] {
+  mutationColour(m: Mutation): [number, number, number] {
     return m.toxic ? this.cells.toxic(null, m.seed).body : this.cells.mutant(m.seed).body;
   }
 
   /** Step and draw the DNA bubbles inside the main cell's liquid layer. */
-  private drawGeneBubbles(ctx: CanvasRenderingContext2D, body: LiquidBody): void {
+  private drawGeneBubbles(fx: FxBatch, body: LiquidBody): void {
     const looks = this.fixedGeneLooks();
     this.geneBubbles.setSizes(looks.map((g) => 0.06 + 0.015 * g.stacks));
     this.geneBubbles.step(this.frameDt, body.x, body.y, body.r, body.ring);
@@ -1322,136 +1298,12 @@ export class OriginStage implements PlayableStage {
       const p = GeneBubbles.place(b, body.x, body.y, body.r, body.heading, stretch);
       const rr = b.size * body.r * (g.toxic ? 1 + 0.25 * stutter(this.sim.main.id + i, this.time) : 1);
       const c = g.toxic ? mix(g.colour, [70, 110, 40], 0.6) : g.colour;
-      // A bubble: a see-through tint, a darker rim, a small highlight.
-      ctx.fillStyle = rgba(c, 0.55);
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, rr, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = rgba(mix(c, [10, 20, 40], 0.45), 0.85);
-      ctx.lineWidth = Math.max(0.6, rr * 0.22);
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
-      ctx.beginPath();
-      ctx.arc(p.x - rr * 0.35, p.y - rr * 0.35, rr * 0.28, 0, Math.PI * 2);
-      ctx.fill();
+      fx.bubble(p.x, p.y, rr, c);
     }
   }
 
   private fixedGeneLooks(): { colour: [number, number, number]; toxic: boolean; stacks: number }[] {
     return this.sim.genes.map((g) => ({ colour: this.mutationColour(g.mutation), toxic: g.mutation.toxic, stacks: Math.min(3, g.count) }));
-  }
-
-  /**
-   * Developer panel (Y): the mutations the player has and what they do, and toxic genes and their
-   * debuffs. Screen space, left side.
-   */
-  private drawMutationPanel(ctx: CanvasRenderingContext2D): void {
-    const sim = this.sim;
-    const lines: { text: string; colour?: [number, number, number]; head?: boolean; dim?: boolean }[] = [];
-    lines.push({ text: 'MUTATIONS (Y)', head: true });
-    lines.push({ text: `DNA ${sim.genes.length} / ${sim.config.dnaMax} (written by reorganizing; the main cell births ${Math.round(sim.config.mutantChance * 100)}% of its new duplicates as one):`, dim: true });
-    if (sim.genes.length === 0) lines.push({ text: '  empty' });
-    for (const g of sim.genes) {
-      const n = sim.cells.filter((c) => !c.isMain && c.state !== 'dying' && c.mutation?.kind === g.mutation.kind).length;
-      lines.push({ text: `  ${mutationName(g.mutation)}${g.mutation.toxic ? ' (toxic, born infected)' : ''}: ${describeMutation(g.mutation).join(', ')}  (${n} alive)`, colour: this.mutationColour(g.mutation) });
-    }
-    lines.push({ text: 'HYBRIDS (act on every duplicate)', head: true });
-    const dna = new Set(sim.genes.map((g) => g.mutation.kind));
-    for (const h of HYBRIDS) {
-      const on = sim.hasHybrid(h.kind);
-      const missing = h.recipe.filter((k) => !dna.has(k));
-      const n = h.reach === 'cell' ? sim.cells.filter((c) => !c.isMain && c.state !== 'dying' && c.hybrid === h.kind).length : -1;
-      lines.push({ text: `  ${on ? '● ' : '○ '}${h.name}${n >= 0 && on ? ` [${n} alive]` : ''}${h.reach === 'group' ? ' (whole group)' : ''} = ${h.recipe.join(' + ')}${on ? ': ' + h.text : missing.length < h.recipe.length ? '  (needs ' + missing.join(', ') + ')' : ''}`, dim: !on });
-    }
-    lines.push({ text: 'TOXIC', head: true });
-    const infected = sim.cells.filter((c) => !c.isMain && c.state !== 'dying' && isToxic(c.mutation));
-    lines.push({ text: `Infected duplicates now: ${infected.length}`, dim: true });
-    for (const c of infected.slice(0, 8)) lines.push({ text: `  ${mutationName(c.mutation as Mutation)}: ${describeMutation(c.mutation as Mutation).join(', ')}  (${Math.ceil(c.toxicLife)} s left)`, colour: this.mutationColour(c.mutation as Mutation) });
-    const e = sim.engaged;
-    lines.splice(lines.findIndex((l) => l.text === 'TOXIC'), 0, ...this.mutantLines());
-    lines.push({ text: e ? `Feeding on a carrier: ${Math.max(0, e.hp).toFixed(1)} / ${e.maxHp.toFixed(1)} hp, ${e.attackers} attacking` : 'Not feeding on a carrier', dim: true });
-    // An HTML overlay, not canvas text: the canvas can run at a lowered resolution, which blurred it.
-    void ctx;
-    this.panelTimer -= 1;
-    if (this.panelTimer > 0 && this.panelEl) return;
-    this.panelTimer = 10; // refresh every 10 frames
-    const el = this.panelEl ?? this.makePanel();
-    const esc = (t: string): string => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-    el.innerHTML = lines
-      .map((l) => {
-        const dot = l.colour ? `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;background:rgb(${l.colour.join(',')})"></span>` : '';
-        const style = l.head ? 'font-weight:bold;color:#ffe9a8' : l.dim ? 'color:rgba(200,220,230,0.7)' : 'color:#e8f4f2';
-        return `<div style="${style};white-space:pre">${dot}${esc(l.text)}</div>`;
-      })
-      .join('');
-    el.style.display = 'block';
-    el.style.left = this.tabHeld ? '360px' : '58px';
-  }
-
-  private panelEl: HTMLDivElement | null = null;
-  private panelTimer = 0;
-
-  private makePanel(): HTMLDivElement {
-    const el = document.createElement('div');
-    el.style.cssText = 'position:fixed;left:58px;top:10px;max-width:600px;padding:7px 10px;background:rgba(5,10,25,0.72);font:12px/17px system-ui,sans-serif;pointer-events:none;z-index:20';
-    document.body.appendChild(el);
-    this.panelEl = el;
-    return el;
-  }
-
-  /**
-   * Mutation icons (owner, placeholder look): one faint icon on the left of the screen for every buff
-   * and debuff acting now (fused genes, living mutants, infected duplicates), with how many sources.
-   * Debuffs are murky green with a dashed rim, so they do not rely on colour alone.
-   */
-  private drawMutationIcons(): void {
-    this.iconsTimer -= 1;
-    if (this.iconsTimer > 0 && this.iconsEl) return;
-    this.iconsTimer = 10;
-    if (!this.iconsEl) {
-      const el = document.createElement('div');
-      el.style.cssText = 'position:fixed;left:10px;top:10px;display:flex;flex-direction:column;gap:5px;opacity:0.55;pointer-events:none;z-index:20';
-      document.body.appendChild(el);
-      this.iconsEl = el;
-    }
-    const counts = new Map<string, { stat: MutationStat; toxic: boolean; n: number; best: number }>();
-    const add = (m: Mutation, strength: number): void => {
-      for (const [stat, v] of Object.entries(m.effects) as [MutationStat, number][]) {
-        const key = stat + (m.toxic ? '!' : '');
-        const have = counts.get(key);
-        const value = v * strength;
-        if (have) {
-          have.n++;
-          if (Math.abs(value) > Math.abs(have.best)) have.best = value;
-        } else counts.set(key, { stat, toxic: m.toxic, n: 1, best: value });
-      }
-    };
-    for (const c of this.sim.cells) if (!c.isMain && c.state !== 'dying' && c.mutation) add(c.mutation, 1);
-    const items = [...counts.values()].sort((a, b) => Number(a.toxic) - Number(b.toxic) || a.stat.localeCompare(b.stat));
-    this.iconsEl.innerHTML = items
-      .map((i) => {
-        const rim = i.toxic ? 'border:2px dashed rgb(150,170,80);background:rgba(60,70,30,0.85);color:rgb(200,220,120)' : 'border:2px solid rgb(220,240,255);background:rgba(20,40,80,0.8);color:#f4fbff';
-        // Holding Tab shows what it does beside it (the strongest source's wording).
-        const label = this.tabHeld ? `<span style="position:absolute;left:44px;top:50%;transform:translateY(-50%);white-space:nowrap;font:13px system-ui,sans-serif;color:${i.toxic ? 'rgb(210,225,140)' : '#f4fbff'};text-shadow:0 1px 3px #000">${describeEffect(i.stat, i.best)}${i.n > 1 ? ` (${i.n} sources)` : ''}</span>` : '';
-        return `<div title="${i.stat}" style="position:relative;width:34px;height:34px;border-radius:50%;${rim};display:flex;align-items:center;justify-content:center;font:18px/1 system-ui,sans-serif">${ICONS[i.stat] ?? '?'}<span style="position:absolute;right:-6px;bottom:-4px;font:bold 10px system-ui,sans-serif;color:#fff">${i.n}</span>${label}</div>`;
-      })
-      .join('');
-    this.iconsEl.style.display = 'flex';
-  }
-
-  /** Living mutant duplicates, grouped by mutation (shown before any reorganize too). */
-  private mutantLines(): { text: string; colour?: [number, number, number]; dim?: boolean }[] {
-    const groups = new Map<number, { m: Mutation; n: number }>();
-    for (const c of this.sim.cells) {
-      if (c.isMain || c.state === 'dying' || !c.mutation || c.mutation.toxic) continue;
-      const g = groups.get(c.mutation.seed);
-      if (g) g.n++;
-      else groups.set(c.mutation.seed, { m: c.mutation, n: 1 });
-    }
-    const out: { text: string; colour?: [number, number, number]; dim?: boolean }[] = [{ text: 'Mutant duplicates alive now (their line passes it on):', dim: true }];
-    if (groups.size === 0) out.push({ text: '  none' });
-    for (const { m, n } of groups.values()) out.push({ text: `  ${mutationName(m)} x${n}: ${describeMutation(m).join(', ')}`, colour: this.mutationColour(m) });
-    return out;
   }
 
   private onEvent(event: SimEvent, scale: number): void {
@@ -1489,11 +1341,7 @@ export class OriginStage implements PlayableStage {
           g.radius *= f;
         }
         for (const m of this.motes) at(m);
-        for (const s of this.streaks) {
-          at(s);
-          s.px = x + (s.px - x) * f;
-          s.py = y + (s.py - y) * f;
-        }
+        for (const s of this.streaks) at(s);
         for (const p of this.air.particles) at(p);
         this.wake.rescale(f, x, y);
         break;
@@ -1502,7 +1350,7 @@ export class OriginStage implements PlayableStage {
         if (!this.visible(event.x, event.y)) break;
         this.splash(event.x, event.y, 4, 110, 2, this.cells.design('food').skin);
         // Bigger nutrients make a bigger ring.
-        this.addRing(event.x, event.y, 0.35, 4 * scale, 16 * scale * (0.7 + 0.3 * Math.sqrt(event.value)), 0.7, 1.5 * scale, '255,235,150');
+        this.addRing(event.x, event.y, 0.35, 4 * scale, 16 * scale * (0.7 + 0.3 * Math.sqrt(event.value)), 0.7, 1.5 * scale, [255, 235, 150]);
         if (this.time - this.lastEatSound > 0.06) {
           this.lastEatSound = this.time;
           a.playTone({ freq: 640 + Math.random() * 120, endFreq: 900, duration: 0.08, gain: 0.07 });
@@ -1511,7 +1359,7 @@ export class OriginStage implements PlayableStage {
       }
       case 'divide': {
         if (!this.visible(event.x, event.y)) break;
-        this.addRing(event.x, event.y, 0.6, 10 * scale, 70 * scale, 0.8, 2.5 * scale, '170,255,235');
+        this.addRing(event.x, event.y, 0.6, 10 * scale, 70 * scale, 0.8, 2.5 * scale, [170, 255, 235]);
         this.splash(event.x, event.y, 7, 160, 2.6, this.cells.design('player').body);
         this.kick += 0.008;
         a.playTone({ freq: 300, endFreq: 480, duration: 0.2, gain: 0.2 });
@@ -1519,7 +1367,7 @@ export class OriginStage implements PlayableStage {
       }
       case 'eatEnemy': {
         if (!this.visible(event.x, event.y)) break;
-        this.addRing(event.x, event.y, 0.45, 6 * scale, 40 * scale * (0.7 + 0.15 * Math.sqrt(event.value)), 0.9, 2.5 * scale, '255,225,160');
+        this.addRing(event.x, event.y, 0.45, 6 * scale, 40 * scale * (0.7 + 0.15 * Math.sqrt(event.value)), 0.9, 2.5 * scale, [255, 225, 160]);
         this.splash(event.x, event.y, 4, 170, 2.6, this.cells.design('prey').heart);
         this.burstInto(event.x, event.y, Math.min(14, 4 + event.value), this.cells.design('prey').heart);
         a.playTone({ freq: 420, endFreq: 760, duration: 0.18, gain: 0.16 });
@@ -1527,7 +1375,7 @@ export class OriginStage implements PlayableStage {
       }
       case 'cellEaten': {
         if (!this.visible(event.x, event.y, 200)) break;
-        this.addRing(event.x, event.y, 0.5, 6 * scale, 50 * scale, 0.8, 2.5 * scale, '255,110,90');
+        this.addRing(event.x, event.y, 0.5, 6 * scale, 50 * scale, 0.8, 2.5 * scale, [255, 110, 90]);
         this.splash(event.x, event.y, 9, 190, 2.6, this.cells.design('player').body);
         this.shake = Math.max(this.shake, 0.4);
         a.playTone({ freq: 260, endFreq: 110, duration: 0.3, gain: 0.16, type: 'sawtooth' });
@@ -1535,13 +1383,13 @@ export class OriginStage implements PlayableStage {
       }
       case 'antidoteBurst': {
         this.splash(event.x, event.y, 20, 300, 3, [255, 240, 170]);
-        this.addRing(event.x, event.y, 0.8, 20 * scale, 200 * scale, 0.8, 3 * scale, '255,240,170');
+        this.addRing(event.x, event.y, 0.8, 20 * scale, 200 * scale, 0.8, 3 * scale, [255, 240, 170]);
         a.playTone({ freq: 520, endFreq: 260, duration: 0.4, gain: 0.08 });
         break;
       }
       case 'antidote': {
         this.flash = Math.max(this.flash, 0.6);
-        this.addRing(event.x, event.y, 1.2, 20 * scale, 600 * scale, 0.9, 4 * scale, '255,245,200');
+        this.addRing(event.x, event.y, 1.2, 20 * scale, 600 * scale, 0.9, 4 * scale, [255, 245, 200]);
         a.playTone({ freq: 520, endFreq: 1040, duration: 0.6, gain: 0.08 });
         break;
       }
@@ -1560,7 +1408,7 @@ export class OriginStage implements PlayableStage {
       }
       case 'arena': {
         // The arena forms round you: a ring sweeping in to where the toxic water stops.
-        this.addRing(event.x, event.y, 1.6, event.r * 1.6, event.r, 0.7, 6 * scale, '190,225,120');
+        this.addRing(event.x, event.y, 1.6, event.r * 1.6, event.r, 0.7, 6 * scale, [190, 225, 120]);
         a.playTone({ freq: 110, endFreq: 82, duration: 1.8, gain: 0.1, type: 'triangle' });
         break;
       }
@@ -1573,7 +1421,7 @@ export class OriginStage implements PlayableStage {
       case 'shieldDown': {
         // The shield bursts: a bright ring flying outward, and a falling chime.
         const b = this.sim.boss;
-        if (b) this.addRing(b.x, b.y, 0.7, b.radius * this.sim.config.shieldReach, b.radius * 2.4, 0.8, 4 * scale, '190,235,255');
+        if (b) this.addRing(b.x, b.y, 0.7, b.radius * this.sim.config.shieldReach, b.radius * 2.4, 0.8, 4 * scale, [190, 235, 255]);
         a.playTone({ freq: 880, endFreq: 330, duration: 0.9, gain: 0.09, type: 'triangle' });
         break;
       }
@@ -1599,7 +1447,7 @@ export class OriginStage implements PlayableStage {
         this.hurtFlash = 1;
         this.shake = 1;
         this.arrival = 0.6;
-        this.addRing(event.x, event.y, 1.2, 600 * scale, 40 * scale, 0.8, 5 * scale, '120,90,140');
+        this.addRing(event.x, event.y, 1.2, 600 * scale, 40 * scale, 0.8, 5 * scale, [120, 90, 140]);
         for (const [i, f] of [392, 330, 262, 196].entries()) a.playTone({ freq: f, duration: 0.9, gain: 0.08, delay: i * 0.16, type: 'triangle' });
         break;
       }
@@ -1607,7 +1455,7 @@ export class OriginStage implements PlayableStage {
         this.flash = Math.max(this.flash, 0.8);
         this.shake = 1;
         this.splash(event.x, event.y, 30, 400, 4, this.cells.mutant(BOSS_SEED).body);
-        this.addRing(event.x, event.y, 1.4, 40 * scale, 700 * scale, 0.9, 5 * scale, '255,240,210');
+        this.addRing(event.x, event.y, 1.4, 40 * scale, 700 * scale, 0.9, 5 * scale, [255, 240, 210]);
         for (const [i, f] of [330, 440, 554, 659].entries()) a.playTone({ freq: f, duration: 0.7, gain: 0.1, delay: i * 0.09 });
         break;
       }
@@ -1619,13 +1467,13 @@ export class OriginStage implements PlayableStage {
         this.hurtFlash = 1;
         this.shake = 1;
         this.splash(event.x, event.y, 12, 230, 3, [232, 24, 32]);
-        this.addRing(event.x, event.y, 0.7, 10 * scale, 110 * scale, 0.9, 3 * scale, '255,90,80');
+        this.addRing(event.x, event.y, 0.7, 10 * scale, 110 * scale, 0.9, 3 * scale, [255, 90, 80]);
         a.playTone({ freq: 180, endFreq: 60, duration: 0.45, gain: 0.25, type: 'sawtooth' });
         break;
       }
       case 'enemyDivide': {
         if (!this.visible(event.x, event.y, 200)) break;
-        this.addRing(event.x, event.y, 0.6, 10 * scale, 80 * scale, 0.7, 2.5 * scale, '255,110,90');
+        this.addRing(event.x, event.y, 0.6, 10 * scale, 80 * scale, 0.7, 2.5 * scale, [255, 110, 90]);
         a.playTone({ freq: 200, endFreq: 320, duration: 0.25, gain: 0.14, type: 'square' });
         break;
       }
@@ -1641,7 +1489,7 @@ export class OriginStage implements PlayableStage {
       }
       case 'infect': {
         if (!this.visible(event.x, event.y, 200)) break;
-        this.addRing(event.x, event.y, 0.6, 6 * scale, 45 * scale, 0.8, 2.5 * scale, '150,160,90');
+        this.addRing(event.x, event.y, 0.6, 6 * scale, 45 * scale, 0.8, 2.5 * scale, [150, 160, 90]);
         this.splash(event.x, event.y, 6, 120, 2.2, this.cells.toxic(event.lookSeed, event.seed).body);
         // A sour, wavering tone (placeholder).
         a.playTone({ freq: 240, endFreq: 190, duration: 0.35, gain: 0.12, type: 'square' });
@@ -1664,92 +1512,92 @@ export class OriginStage implements PlayableStage {
         this.shake = Math.max(this.shake, 0.35);
         this.splash(event.x, event.y, 10, 260, 3, this.cells.mutant(event.seed).body);
         this.burstInto(event.x, event.y, 30, this.cells.mutant(event.seed).body);
-        this.addRing(event.x, event.y, 0.9, 20 * scale, 220 * scale, 0.9, 3.5 * scale, '255,240,200');
+        this.addRing(event.x, event.y, 0.9, 20 * scale, 220 * scale, 0.9, 3.5 * scale, [255, 240, 200]);
         for (const [i, f] of [440, 554, 659].entries()) a.playTone({ freq: f, duration: 0.5, gain: 0.1, delay: i * 0.07 });
         break;
       }
       case 'saved': {
         if (!this.visible(event.x, event.y, 200)) break;
-        this.addRing(event.x, event.y, 0.7, 8 * scale, 70 * scale, 0.9, 2.5 * scale, '255,250,210');
+        this.addRing(event.x, event.y, 0.7, 8 * scale, 70 * scale, 0.9, 2.5 * scale, [255, 250, 210]);
         a.playTone({ freq: 520, endFreq: 880, duration: 0.3, gain: 0.08 });
         break;
       }
       case 'thorns': {
         if (!this.visible(event.x, event.y, 200)) break;
-        this.addRing(event.x, event.y, 0.35, 6 * scale, 45 * scale, 0.9, 2.5 * scale, '255,240,200');
+        this.addRing(event.x, event.y, 0.35, 6 * scale, 45 * scale, 0.9, 2.5 * scale, [255, 240, 200]);
         a.playTone({ freq: 980, endFreq: 620, duration: 0.1, gain: 0.05, type: 'square' });
         break;
       }
       case 'leech': {
         if (!this.visible(event.x, event.y, 200)) break;
-        this.addRing(event.x, event.y, 0.8, 10 * scale, 160 * scale, 0.6, 2 * scale, '255,140,150');
+        this.addRing(event.x, event.y, 0.8, 10 * scale, 160 * scale, 0.6, 2 * scale, [255, 140, 150]);
         a.playTone({ freq: 330, endFreq: 440, duration: 0.3, gain: 0.05 });
         break;
       }
       case 'spore': {
-        this.addRing(event.x, event.y, 0.5, 4 * scale, 30 * scale, 0.7, 2 * scale, '210,255,170');
+        this.addRing(event.x, event.y, 0.5, 4 * scale, 30 * scale, 0.7, 2 * scale, [210, 255, 170]);
         break;
       }
       case 'bloom': {
-        this.addRing(event.x, event.y, 0.7, 6 * scale, 70 * scale, 0.8, 2.5 * scale, '170,200,90');
+        this.addRing(event.x, event.y, 0.7, 6 * scale, 70 * scale, 0.8, 2.5 * scale, [170, 200, 90]);
         a.playTone({ freq: 260, endFreq: 180, duration: 0.3, gain: 0.05 });
         break;
       }
       case 'bloomKill': {
         if (!this.visible(event.x, event.y, 200)) break;
-        this.addRing(event.x, event.y, 0.5, 4 * scale, 50 * scale, 0.9, 2 * scale, '200,230,110');
+        this.addRing(event.x, event.y, 0.5, 4 * scale, 50 * scale, 0.9, 2 * scale, [200, 230, 110]);
         this.burstInto(event.x, event.y, 6, [200, 230, 110]);
         a.playTone({ freq: 420, endFreq: 300, duration: 0.15, gain: 0.05, type: 'square' });
         break;
       }
       case 'dash': {
         if (!this.visible(event.x, event.y, 200)) break;
-        this.addRing(event.x, event.y, 0.3, 4 * scale, 30 * scale, 0.7, 1.5 * scale, '255,210,180');
+        this.addRing(event.x, event.y, 0.3, 4 * scale, 30 * scale, 0.7, 1.5 * scale, [255, 210, 180]);
         a.playTone({ freq: 520, endFreq: 880, duration: 0.08, gain: 0.04 });
         break;
       }
       case 'symbiote': {
-        this.addRing(event.x, event.y, 0.5, 3 * scale, 26 * scale, 0.8, 1.5 * scale, '150,240,255');
+        this.addRing(event.x, event.y, 0.5, 3 * scale, 26 * scale, 0.8, 1.5 * scale, [150, 240, 255]);
         a.playTone({ freq: 880, endFreq: 1100, duration: 0.12, gain: 0.04 });
         break;
       }
       case 'hatch': {
-        this.addRing(event.x, event.y, 0.6, 6 * scale, 60 * scale, 0.9, 2.5 * scale, '210,255,170');
+        this.addRing(event.x, event.y, 0.6, 6 * scale, 60 * scale, 0.9, 2.5 * scale, [210, 255, 170]);
         a.playTone({ freq: 600, endFreq: 900, duration: 0.2, gain: 0.05 });
         break;
       }
       case 'resist': {
         if (!this.visible(event.x, event.y, 200)) break;
-        this.addRing(event.x, event.y, 0.4, 6 * scale, 40 * scale, 0.7, 2 * scale, '200,255,220');
+        this.addRing(event.x, event.y, 0.4, 6 * scale, 40 * scale, 0.7, 2 * scale, [200, 255, 220]);
         a.playTone({ freq: 700, endFreq: 760, duration: 0.12, gain: 0.05 });
         break;
       }
       case 'cured': {
         if (!this.visible(event.x, event.y, 200)) break;
-        this.addRing(event.x, event.y, 0.6, 8 * scale, 60 * scale, 0.8, 2.5 * scale, '210,255,230');
+        this.addRing(event.x, event.y, 0.6, 8 * scale, 60 * scale, 0.8, 2.5 * scale, [210, 255, 230]);
         a.playTone({ freq: 600, endFreq: 900, duration: 0.25, gain: 0.06 });
         break;
       }
       case 'purified': {
         if (!this.visible(event.x, event.y, 200)) break;
-        this.addRing(event.x, event.y, 0.6, 8 * scale, 60 * scale, 0.8, 2.5 * scale, '255,250,220');
+        this.addRing(event.x, event.y, 0.6, 8 * scale, 60 * scale, 0.8, 2.5 * scale, [255, 250, 220]);
         a.playTone({ freq: 660, endFreq: 990, duration: 0.25, gain: 0.05 });
         break;
       }
       case 'eroded': {
         if (!this.visible(event.x, event.y, 200)) break;
-        this.addRing(event.x, event.y, 0.7, 40 * scale, 8 * scale, 0.6, 2 * scale, '120,140,90');
+        this.addRing(event.x, event.y, 0.7, 40 * scale, 8 * scale, 0.6, 2 * scale, [120, 140, 90]);
         a.playTone({ freq: 300, endFreq: 200, duration: 0.3, gain: 0.05 });
         break;
       }
       case 'freeze': {
         if (!this.visible(event.x, event.y, 200)) break;
-        this.addRing(event.x, event.y, this.sim.config.freezeTime, 30 * scale, 26 * scale, 0.6, 2 * scale, '190,220,255');
+        this.addRing(event.x, event.y, this.sim.config.freezeTime, 30 * scale, 26 * scale, 0.6, 2 * scale, [190, 220, 255]);
         a.playTone({ freq: 900, endFreq: 600, duration: 0.3, gain: 0.04 });
         break;
       }
       case 'engage': {
-        this.addRing(event.x, event.y, 0.6, 30 * scale, 120 * scale, 0.5, 2 * scale, '220,240,255');
+        this.addRing(event.x, event.y, 0.6, 30 * scale, 120 * scale, 0.5, 2 * scale, [220, 240, 255]);
         a.playTone({ freq: 330, endFreq: 440, duration: 0.25, gain: 0.08 });
         break;
       }
@@ -1758,13 +1606,13 @@ export class OriginStage implements PlayableStage {
         break;
       }
       case 'reattach': {
-        this.addRing(event.x, event.y, 0.5, 6 * scale, 40 * scale, 0.7, 2 * scale, '170,255,235');
+        this.addRing(event.x, event.y, 0.5, 6 * scale, 40 * scale, 0.7, 2 * scale, [170, 255, 235]);
         if (this.visible(event.x, event.y)) a.playTone({ freq: 520, endFreq: 780, duration: 0.15, gain: 0.1 });
         break;
       }
       case 'gather': {
         // A soft call: a ring drawn in toward the main cell.
-        this.addRing(event.x, event.y, 0.6, 220 * scale, 20 * scale, 0.35, 2 * scale, '190,255,240');
+        this.addRing(event.x, event.y, 0.6, 220 * scale, 20 * scale, 0.35, 2 * scale, [190, 255, 240]);
         a.playTone({ freq: 660, endFreq: 440, duration: 0.22, gain: 0.06 });
         break;
       }
@@ -1775,7 +1623,7 @@ export class OriginStage implements PlayableStage {
       }
       case 'fuseStart': {
         const m = this.sim.main;
-        this.addRing(m.x, m.y, this.sim.config.fuseDuration, 320 * scale, 10 * scale, 0.5, 3 * scale, '190,255,240');
+        this.addRing(m.x, m.y, this.sim.config.fuseDuration, 320 * scale, 10 * scale, 0.5, 3 * scale, [190, 255, 240]);
         const p = fuseFx(this.sim.duplicateCount).power;
         a.playTone({ freq: 150 - 60 * p, endFreq: 420, duration: this.sim.config.fuseDuration, gain: 0.12 + 0.12 * p });
         break;
@@ -1792,13 +1640,13 @@ export class OriginStage implements PlayableStage {
         this.glows.push({ x: event.x, y: event.y, age: 0, duration: fx.glowTime, radius: fx.glow * scale });
         for (let i = 0; i < fx.waves; i++) {
           const k = (i + 1) / fx.waves;
-          this.addRing(event.x, event.y, 0.9 + 0.6 * k, 20 * scale, fx.reach * k * scale, 0.9 - 0.3 * k, (2 + 3 * fx.power) * scale, i % 2 ? '255,235,170' : '220,255,245', i * fx.waveGap);
+          this.addRing(event.x, event.y, 0.9 + 0.6 * k, 20 * scale, fx.reach * k * scale, 0.9 - 0.3 * k, (2 + 3 * fx.power) * scale, i % 2 ? [255, 235, 170] : [220, 255, 245], i * fx.waveGap);
         }
         for (const [i, f] of fx.notes.entries()) a.playTone({ freq: f, duration: event.final ? 2.2 : fx.noteLength, gain: fx.gain, delay: i * (0.04 + 0.03 * fx.power) });
         if (fx.power > 0.5) a.playTone({ freq: 65, endFreq: 45, duration: 1 + fx.power, gain: 0.15 * fx.power }); // a deep thump for a big fusion
         if (event.hybrids.length > 0) {
           // A new hybrid: a golden ring and a higher chord after the fuse.
-          this.addRing(event.x, event.y, 2, 30 * scale, 520 * scale, 0.9, 5 * scale, '255,215,120');
+          this.addRing(event.x, event.y, 2, 30 * scale, 520 * scale, 0.9, 5 * scale, [255, 215, 120]);
           for (const [i, f] of [784, 988, 1175, 1568].entries()) a.playTone({ freq: f, duration: 1.4, gain: 0.07, delay: 0.45 + i * 0.09 });
         }
         break;
@@ -1820,7 +1668,7 @@ export class OriginStage implements PlayableStage {
       } else if (cue === 'pop') {
         // The new duplicate pops out of you: a swell, a ring and a bright plop.
         this.kick += 0.05;
-        this.addRing(m.x, m.y, 0.9, m.radius * 0.8, m.radius * 5, 0.8, 2.5 * scale, '220,255,245');
+        this.addRing(m.x, m.y, 0.9, m.radius * 0.8, m.radius * 5, 0.8, 2.5 * scale, [220, 255, 245]);
         this.splash(m.x, m.y, 10, 160, 2.4, this.cellDesign(m).skin);
         this.audio.playTone({ freq: 392, endFreq: 784, duration: 0.25, gain: 0.09, type: 'triangle' });
         this.audio.playTone({ freq: 988, duration: 0.4, gain: 0.05, delay: 0.12 });
@@ -1828,7 +1676,7 @@ export class OriginStage implements PlayableStage {
         // The carrier is done: your cells take on their colour.
         this.flash = 0.45;
         this.splash(m.x, m.y, 22, 280, 3, this.cells.design('player').skin);
-        this.addRing(m.x, m.y, 1.4, 20 * scale, 300 * scale, 0.6, 3 * scale, '170,210,255');
+        this.addRing(m.x, m.y, 1.4, 20 * scale, 300 * scale, 0.6, 3 * scale, [170, 210, 255]);
         for (const [i, f] of [392, 494, 587].entries()) this.audio.playTone({ freq: f, duration: 1.8, gain: 0.06, delay: i * 0.08 });
       } else if (cue === 'open') {
         // The fog clears and the map opens.
@@ -1888,7 +1736,7 @@ export class OriginStage implements PlayableStage {
     ctx.restore();
   }
 
-  private addRing(x: number, y: number, duration: number, from: number, to: number, alpha: number, width: number, rgb: string, delay = 0): void {
+  private addRing(x: number, y: number, duration: number, from: number, to: number, alpha: number, width: number, rgb: Rgb, delay = 0): void {
     this.rings.push({ x, y, age: -delay, duration, from, to, alpha, width, rgb });
   }
 
@@ -1919,7 +1767,7 @@ export class OriginStage implements PlayableStage {
       const t = m.target;
       if (stepMote(m, t.x, t.y, t.radius * 0.8, dt, sc)) {
         // Soaked up: a small swell of colour at the cell and, now and then, a soft drink sound.
-        this.addRing(t.x, t.y, 0.3, t.radius * 0.9, t.radius * 1.5, 0.5, 1.5 * sc, m.rgb.join(','));
+        this.addRing(t.x, t.y, 0.3, t.radius * 0.9, t.radius * 1.5, 0.5, 1.5 * sc, m.rgb);
         if (this.time - this.lastSoakSound > 0.05) {
           this.lastSoakSound = this.time;
           this.audio.playTone({ freq: 700 + Math.random() * 500, endFreq: 1300, duration: 0.05, gain: 0.025 });
@@ -1943,18 +1791,12 @@ export class OriginStage implements PlayableStage {
     }
   }
 
-  private drawFuseGlows(ctx: CanvasRenderingContext2D): void {
+  private drawFuseGlows(pen: Pen): void {
     for (const g of this.glows) {
       const t = g.age / g.duration;
       const r = g.radius * (0.6 + 0.4 * t);
-      const grad = ctx.createRadialGradient(g.x, g.y, 0, g.x, g.y, r);
-      grad.addColorStop(0, `rgba(235, 255, 248, ${0.55 * (1 - t)})`);
-      grad.addColorStop(0.4, `rgba(200, 255, 235, ${0.25 * (1 - t)})`);
-      grad.addColorStop(1, 'rgba(200, 255, 235, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(g.x, g.y, r, 0, Math.PI * 2);
-      ctx.fill();
+      pen.soft(g.x, g.y, r, [200, 255, 235], 0.28 * (1 - t));
+      pen.soft(g.x, g.y, r * 0.6, [235, 255, 248], 0.35 * (1 - t));
     }
   }
 
@@ -1962,81 +1804,50 @@ export class OriginStage implements PlayableStage {
   private splash(x: number, y: number, count: number, speed: number, size: number, c: Rgb): void {
     if (!this.painted) return;
     const s = this.uiScale;
-    const rgb = c.map((v) => Math.round(v)).join(',');
     for (let i = 0; i < count; i++) {
       const ang = Math.random() * Math.PI * 2;
       const sp = speed * s * (0.4 + Math.random() * 0.8);
-      this.specks.push({ x, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, age: 0, duration: 0.5 + Math.random() * 0.4, size: size * s * (0.6 + Math.random() * 0.7), rgb, seed: Math.floor(Math.random() * 1e6) });
+      this.specks.push({ x, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, age: 0, duration: 0.5 + Math.random() * 0.4, size: size * s * (0.6 + Math.random() * 0.7), rgb: c, seed: Math.floor(Math.random() * 1e6) });
     }
   }
 
-  /** Developer keys (G debug, M marker, P old look); off in the shareable edition, where only R (restart) works. */
-  devKeys = true;
+  /** Start ORIGIN again where you are (the opening only plays the first time). */
+  restart(): void {
+    const s = this.handling.state;
+    this.sim.reset(s.x, s.y);
+    this.resize(this.width, this.height);
+    this.camX = s.x;
+    this.camY = s.y;
+    this.rings = [];
+    this.specks = [];
+    this.motes = [];
+    this.glows = [];
+    this.flash = 0;
+    this.hurtFlash = 0;
+    this.ending = null;
+    this.zoom = this.sim.config.cameraCloser;
+    this.shake = 0;
+    this.kick = 0;
+    this.speedZoom = 1;
+    this.fishLib = null;
+    this.opening = null;
+    this.motion.reset();
+  }
 
-  private onKey(e: KeyboardEvent): void {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key.toLowerCase() === 'y' && !e.repeat) {
-      this.mutationView = (this.mutationView + 1) % 3; // works in the ORIGIN edition too
-      return;
-    }
-    if (e.key.toLowerCase() === 'l' && !e.repeat) {
-      this.liquidPanel.toggle(); // the liquid settings (build step 5; works in the ORIGIN edition too)
-      return;
-    }
-    if (e.key.toLowerCase() === 'b' && !e.repeat) {
-      // Testing: jump to the boss (random type); pressed again, the next type (works in the ORIGIN edition too).
-      const types = ['toxic', 'shielded', 'shadow'] as const;
-      const t = this.sim.bossType;
-      if (this.sim.boss && !this.sim.boss.dying && t) this.sim.swapBoss(types[(types.indexOf(t) + 1) % types.length]!);
-      else this.sim.skipToBoss();
-      return;
-    }
-    if (e.key.toLowerCase() === 'n' && !e.repeat && this.opening?.running) {
-      this.opening.skip(); // skip the opening (works in the ORIGIN edition too)
-      return;
-    }
-    if (!this.devKeys && e.key.toLowerCase() !== 'r') return;
-    switch (e.key.toLowerCase()) {
-      case 'r': {
-        const s = this.handling.state;
-        this.sim.reset(s.x, s.y);
-        this.resize(this.width, this.height);
-        this.camX = s.x;
-        this.camY = s.y;
-        this.rings = [];
-        this.specks = [];
-        this.motes = [];
-        this.glows = [];
-        this.flash = 0;
-        this.hurtFlash = 0;
-        this.ending = null;
-        this.zoom = this.sim.config.cameraCloser;
-        this.shake = 0;
-        this.kick = 0;
-        this.speedZoom = 1;
-        this.fishLib = null;
-        this.opening = null; // R restarts the game itself; the opening only plays on a fresh start
-        this.motion.reset();
-        break;
-      }
-      case 'g':
-        this.showDebug = !this.showDebug;
-        break;
-      case 'o':
-        // Microscope optics (glass and depth of field) off and on, to compare (0.7).
-        setOptics(!opticsOn());
-        break;
-      case 'k': // was M; M now switches the music
-        this.showMarker = !this.showMarker;
-        break;
-      case 'p':
-        this.nextLook();
-        break;
-    }
+  get inOpening(): boolean {
+    return this.opening?.running ?? false;
+  }
+
+  skipOpening(): void {
+    if (this.inOpening) this.opening?.skip();
+  }
+
+  get look(): string {
+    return this.usesGpu ? 'liquid' : this.painted ? 'painted' : 'old';
   }
 
   /** Liquid (GPU) -> painted -> old -> liquid. */
-  private nextLook(): void {
+  nextLook(): void {
     if (this.usesGpu) this.liquid = false;
     else if (this.painted) this.painted = false;
     else {
@@ -2049,288 +1860,166 @@ export class OriginStage implements PlayableStage {
   // --- Drawing ---------------------------------------------------------------------------
 
   /** Glow: a warm halo under the cell (it lures prey). */
-  private drawGlow(ctx: CanvasRenderingContext2D, cell: Cell): void {
-    const r = cell.radius * (3.2 + 0.3 * Math.sin(this.time * 3 + cell.id));
-    const g = ctx.createRadialGradient(cell.x, cell.y, cell.radius * 0.5, cell.x, cell.y, r);
-    g.addColorStop(0, 'rgba(255, 230, 140, 0.35)');
-    g.addColorStop(1, 'rgba(255, 230, 140, 0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(cell.x, cell.y, r, 0, Math.PI * 2);
-    ctx.fill();
+  private drawGlow(pen: Pen, cell: Cell): void {
+    pen.soft(cell.x, cell.y, cell.radius * (3.2 + 0.3 * Math.sin(this.time * 3 + cell.id)), [255, 230, 140], 0.36);
   }
 
   /** Hybrid Bloom: infected spores, spiky and throbbing, with a faint lure halo. */
-  private drawBlooms(ctx: CanvasRenderingContext2D, scale: number): void {
+  private drawBlooms(pen: Pen, scale: number): void {
     const c = this.sim.config;
     for (const b of this.sim.blooms) {
-      const fade = Math.min(1, (c.bloomLife - b.t) / 2);
+      const fade = Math.max(0, Math.min(1, (c.bloomLife - b.t) / 2));
       const r = 6 * scale * (1 + 0.2 * Math.sin(this.time * 7 + b.x));
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, fade);
-      ctx.strokeStyle = 'rgba(180, 210, 90, 0.18)';
-      ctx.lineWidth = 2 * scale;
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, c.bloomLure * this.sim.scale * (0.6 + 0.4 * ((this.time * 0.7) % 1)), 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(120, 140, 40, 0.95)';
-      ctx.lineWidth = 1.5 * scale;
+      pen.circle(b.x, b.y, c.bloomLure * this.sim.scale * (0.6 + 0.4 * ((this.time * 0.7) % 1)), 2 * scale, [180, 210, 90], 0.18 * fade);
       for (let i = 0; i < 7; i++) {
         const a = (i / 7) * Math.PI * 2 + this.time;
-        ctx.beginPath();
-        ctx.moveTo(b.x + Math.cos(a) * r, b.y + Math.sin(a) * r);
-        ctx.lineTo(b.x + Math.cos(a) * r * 1.9, b.y + Math.sin(a) * r * 1.9);
-        ctx.stroke();
+        const ux = Math.cos(a) * r;
+        const uy = Math.sin(a) * r;
+        pen.line(b.x + ux, b.y + uy, b.x + ux * 1.9, b.y + uy * 1.9, 1.5 * scale, [120, 140, 40], 0.95 * fade);
       }
-      ctx.fillStyle = 'rgba(165, 190, 70, 0.95)';
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      pen.disc(b.x, b.y, r, [165, 190, 70], 0.95 * fade);
     }
   }
 
   /** Hybrid Purifier: soft threads between linked duplicates (each to its nearest linked neighbour). */
-  private drawPurifierLinks(ctx: CanvasRenderingContext2D, scale: number): void {
+  private drawPurifierLinks(pen: Pen, scale: number): void {
     const list = [...this.sim.tethered];
-    ctx.save();
-    ctx.strokeStyle = 'rgba(220, 255, 240, 0.4)';
-    ctx.lineWidth = Math.max(1, 1.3 * scale);
     for (const a of list) {
       let best = null;
       let bestD = Infinity;
       for (const b of list) {
         if (b === a) continue;
-        const d = Math.hypot(b.x - a.x, b.y - a.y);
+        const d = (b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y);
         if (d < bestD) {
           bestD = d;
           best = b;
         }
       }
-      if (!best) continue;
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.quadraticCurveTo((a.x + best.x) / 2 + Math.sin(this.time * 2 + a.id) * 5 * scale, (a.y + best.y) / 2 + Math.cos(this.time * 2 + a.id) * 5 * scale, best.x, best.y);
-      ctx.stroke();
+      if (best) curve(pen, a.x, a.y, (a.x + best.x) / 2 + Math.sin(this.time * 2 + a.id) * 5 * scale, (a.y + best.y) / 2 + Math.cos(this.time * 2 + a.id) * 5 * scale, best.x, best.y, Math.max(1, 1.3 * scale), [220, 255, 240], 0.4);
     }
-    ctx.restore();
   }
 
   /** Hybrid Symbiote: a tiny bright cell with a bright solid rim and feelers into its host. */
-  private drawSymbiote(ctx: CanvasRenderingContext2D, cell: Cell, scale: number): void {
+  private drawSymbiote(pen: Pen, cell: Cell, scale: number): void {
     const r = cell.radius;
-    ctx.save();
-    ctx.strokeStyle = 'rgba(160, 245, 255, 0.95)';
-    ctx.lineWidth = Math.max(1, 1.5 * scale);
-    ctx.beginPath();
-    ctx.arc(cell.x, cell.y, r * 1.25, 0, Math.PI * 2);
-    ctx.stroke();
+    const w = Math.max(1, 1.5 * scale);
+    const c: Rgb = [160, 245, 255];
+    pen.circle(cell.x, cell.y, r * 1.25, w, c, 0.95);
     const h = cell.host;
-    if (h && h.state !== 'dying') {
-      const a = Math.atan2(h.y - cell.y, h.x - cell.x);
-      for (const k of [-0.4, 0.4]) {
-        ctx.beginPath();
-        ctx.moveTo(cell.x + Math.cos(a + k) * r, cell.y + Math.sin(a + k) * r);
-        ctx.lineTo(cell.x + Math.cos(a + k * 0.5) * r * 2.2, cell.y + Math.sin(a + k * 0.5) * r * 2.2);
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
+    if (!h || h.state === 'dying') return;
+    const a = Math.atan2(h.y - cell.y, h.x - cell.x);
+    for (const k of [-0.4, 0.4]) pen.line(cell.x + Math.cos(a + k) * r, cell.y + Math.sin(a + k) * r, cell.x + Math.cos(a + k * 0.5) * r * 2.2, cell.y + Math.sin(a + k * 0.5) * r * 2.2, w, c, 0.95);
   }
 
   /** Spores waiting to hatch: small pale seeds that swell and throb faster as they get close. */
-  private drawSpores(ctx: CanvasRenderingContext2D, scale: number): void {
+  private drawSpores(pen: Pen, scale: number): void {
     const hatch = this.sim.config.sporeHatch;
     for (const sp of this.sim.spores) {
       const k = Math.min(1, sp.t / hatch);
       const r = (3 + 4 * k) * scale * (1 + 0.15 * Math.sin(this.time * (4 + 10 * k)));
-      ctx.fillStyle = 'rgba(215, 255, 175, 0.85)';
-      ctx.strokeStyle = 'rgba(90, 140, 60, 0.9)';
-      ctx.lineWidth = 1.2 * scale;
-      ctx.beginPath();
-      ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      pen.disc(sp.x, sp.y, r + 0.6 * scale, [90, 140, 60], 0.9);
+      pen.disc(sp.x, sp.y, r - 0.6 * scale, [215, 255, 175], 0.95);
     }
   }
 
   /** A small body part for each named mutation, so the group shows its DNA (ORIGIN 0.5; looks are proposals). */
-  private drawParts(ctx: CanvasRenderingContext2D, cell: Cell, kind: string, heading: number, swell: number, scale: number): void {
+  private drawParts(pen: Pen, cell: Cell, kind: string, heading: number, swell: number, scale: number): void {
     const r = cell.radius * swell;
     const x = cell.x;
     const y = cell.y;
     const t = this.time + cell.id * 0.37;
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
+    // A short stroke pointing out from the cell, from `d0` to `d1` radii.
+    const ray = (a: number, d0: number, d1: number, width: number, c: Rgb, alpha: number, a1 = a): void => pen.line(x + Math.cos(a) * r * d0, y + Math.sin(a) * r * d0, x + Math.cos(a1) * r * d1, y + Math.sin(a1) * r * d1, width, c, alpha);
+    const dot = (a: number, d: number, size: number, c: Rgb, alpha: number): void => pen.disc(x + Math.cos(a) * r * d, y + Math.sin(a) * r * d, size, c, alpha);
     switch (kind) {
-      case 'spikes': {
-        ctx.fillStyle = 'rgba(250, 240, 215, 0.95)';
+      case 'spikes':
         for (let i = 0; i < 9; i++) {
           const a = (i / 9) * Math.PI * 2 + t * 0.3;
-          ctx.beginPath();
-          ctx.moveTo(x + Math.cos(a - 0.16) * r * 0.92, y + Math.sin(a - 0.16) * r * 0.92);
-          ctx.lineTo(x + Math.cos(a) * r * 1.45, y + Math.sin(a) * r * 1.45);
-          ctx.lineTo(x + Math.cos(a + 0.16) * r * 0.92, y + Math.sin(a + 0.16) * r * 0.92);
-          ctx.fill();
+          const ux = Math.cos(a) * r;
+          const uy = Math.sin(a) * r;
+          pen.spike(x + ux * 0.91, y + uy * 0.91, x + ux * 1.45, y + uy * 1.45, r * 0.3, [250, 240, 215], 0.95);
         }
         break;
-      }
       case 'flagella': {
-        ctx.strokeStyle = 'rgba(230, 250, 255, 0.85)';
-        ctx.lineWidth = Math.max(1, r * 0.18);
         const back = heading + Math.PI;
-        ctx.beginPath();
+        const bx = Math.cos(back);
+        const by = Math.sin(back);
+        const w = Math.max(1, r * 0.18);
+        let px = 0;
+        let py = 0;
         for (let i = 0; i <= 12; i++) {
           const d = r * (0.9 + i * 0.22);
           const wave = Math.sin(t * 14 - i * 0.9) * r * 0.25 * (i / 12);
-          const px = x + Math.cos(back) * d + Math.cos(back + Math.PI / 2) * wave;
-          const py = y + Math.sin(back) * d + Math.sin(back + Math.PI / 2) * wave;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.stroke();
-        break;
-      }
-      case 'spores': {
-        ctx.fillStyle = 'rgba(215, 255, 175, 0.95)';
-        for (let i = 0; i < 4; i++) {
-          const a = t * 0.8 + (i / 4) * Math.PI * 2;
-          ctx.beginPath();
-          ctx.arc(x + Math.cos(a) * r * 0.85, y + Math.sin(a) * r * 0.85, Math.max(1.2, r * 0.16), 0, Math.PI * 2);
-          ctx.fill();
+          const qx = x + bx * d - by * wave;
+          const qy = y + by * d + bx * wave;
+          if (i > 0) pen.line(px, py, qx, qy, w, [230, 250, 255], 0.9);
+          px = qx;
+          py = qy;
         }
         break;
       }
-      case 'magnet': {
-        ctx.strokeStyle = 'rgba(170, 200, 255, 0.8)';
-        ctx.lineWidth = Math.max(1, r * 0.12);
+      case 'spores':
+        for (let i = 0; i < 4; i++) dot(t * 0.8 + (i / 4) * Math.PI * 2, 0.85, Math.max(1.2, r * 0.16), [215, 255, 175], 0.95);
+        break;
+      case 'magnet':
         for (let i = 0; i < 2; i++) {
-          const rr = r * (1.35 + 0.35 * ((t * 0.9 + i * 0.5) % 1));
-          ctx.globalAlpha = 1 - ((t * 0.9 + i * 0.5) % 1);
-          ctx.beginPath();
-          ctx.arc(x, y, rr, 0, Math.PI * 2);
-          ctx.stroke();
+          const k = (t * 0.9 + i * 0.5) % 1;
+          pen.circle(x, y, r * (1.35 + 0.35 * k), Math.max(1, r * 0.12), [170, 200, 255], 0.8 * (1 - k));
         }
         break;
-      }
-      case 'leech': {
-        ctx.fillStyle = 'rgba(150, 20, 40, 0.9)';
-        ctx.beginPath();
-        ctx.arc(x + Math.cos(heading) * r * 0.75, y + Math.sin(heading) * r * 0.75, Math.max(1.5, r * 0.28), 0, Math.PI * 2);
-        ctx.fill();
+      case 'leech':
+        dot(heading, 0.75, Math.max(1.5, r * 0.28), [150, 20, 40], 0.9);
         break;
-      }
       case 'shell': {
         const whole = cell.lifeCharge >= 1;
-        ctx.strokeStyle = whole ? 'rgba(235, 225, 200, 0.95)' : 'rgba(235, 225, 200, 0.35)';
-        ctx.lineWidth = Math.max(1.5, r * 0.22);
-        ctx.setLineDash(whole ? [] : [r * 0.3, r * 0.4]);
-        ctx.beginPath();
-        ctx.arc(x, y, r * 1.12, 0, Math.PI * 2 * (whole ? 1 : Math.max(0.05, cell.lifeCharge)));
-        ctx.stroke();
+        // Spent, it grows back round the cell, thin and faint until it is whole.
+        pen.circle(x, y, r * 1.12, whole ? Math.max(1.5, r * 0.22) : Math.max(1, r * 0.12), [235, 225, 200], whole ? 0.95 : 0.35, whole ? 1 : Math.max(0.05, cell.lifeCharge));
         break;
       }
       case 'tendrils': {
         // Threads to every duplicate linked to it (they ignore temptation while linked).
-        ctx.strokeStyle = 'rgba(200, 255, 230, 0.45)';
-        ctx.lineWidth = Math.max(1, 1.4 * scale);
+        const reach = this.sim.config.tendrilLink * this.sim.scale;
         let n = 0;
         for (const o of this.sim.tethered) {
-          if (o === cell || n >= 8) continue;
-          const d = Math.hypot(o.x - x, o.y - y);
-          if (d > this.sim.config.tendrilLink * this.sim.scale) continue;
+          if (n >= 8) break;
+          if (o === cell || Math.abs(o.x - x) > reach || Math.hypot(o.x - x, o.y - y) > reach) continue;
           n++;
-          const mx = (x + o.x) / 2 + Math.sin(t * 2 + n) * 6 * scale;
-          const my = (y + o.y) / 2 + Math.cos(t * 2 + n) * 6 * scale;
-          ctx.beginPath();
-          ctx.moveTo(x, y);
-          ctx.quadraticCurveTo(mx, my, o.x, o.y);
-          ctx.stroke();
+          curve(pen, x, y, (x + o.x) / 2 + Math.sin(t * 2 + n) * 6 * scale, (y + o.y) / 2 + Math.cos(t * 2 + n) * 6 * scale, o.x, o.y, Math.max(1, 1.4 * scale), [200, 255, 230], 0.45);
         }
         break;
       }
       case 'cleanser': {
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
-        ctx.lineWidth = Math.max(1, r * 0.1);
+        const w = Math.max(1, r * 0.1);
+        const k = r * 0.22;
         for (let i = 0; i < 4; i++) {
           const a = t * 1.5 + (i / 4) * Math.PI * 2;
           const px = x + Math.cos(a) * r * 1.3;
           const py = y + Math.sin(a) * r * 1.3;
-          const k = r * 0.22;
-          ctx.beginPath();
-          ctx.moveTo(px - k, py);
-          ctx.lineTo(px + k, py);
-          ctx.moveTo(px, py - k);
-          ctx.lineTo(px, py + k);
-          ctx.stroke();
+          pen.line(px - k, py, px + k, py, w, [255, 255, 255], 0.8);
+          pen.line(px, py - k, px, py + k, w, [255, 255, 255], 0.8);
         }
         break;
       }
-      case 'frenzy': {
-        ctx.strokeStyle = 'rgba(255, 90, 60, 0.85)';
-        ctx.lineWidth = Math.max(1, r * 0.12);
-        for (let i = 0; i < 6; i++) {
-          const a = (i / 6) * Math.PI * 2 + Math.sin(t * 30 + i) * 0.4;
-          ctx.beginPath();
-          ctx.moveTo(x + Math.cos(a) * r * 1.05, y + Math.sin(a) * r * 1.05);
-          ctx.lineTo(x + Math.cos(a) * r * 1.35, y + Math.sin(a) * r * 1.35);
-          ctx.stroke();
-        }
+      case 'frenzy':
+        for (let i = 0; i < 6; i++) ray((i / 6) * Math.PI * 2 + Math.sin(t * 30 + i) * 0.4, 1.05, 1.35, Math.max(1, r * 0.12), [255, 90, 60], 0.85);
         break;
-      }
-      case 'plague': {
-        ctx.fillStyle = 'rgba(120, 10, 30, 0.85)';
-        for (let i = 0; i < 7; i++) {
-          const a = i * 0.9 + cell.id;
-          const rr = r * (0.3 + 0.12 * (i % 3)) * (1 + 0.2 * Math.sin(t * 5 + i));
-          ctx.beginPath();
-          ctx.arc(x + Math.cos(a) * r * 0.55, y + Math.sin(a) * r * 0.55, Math.max(1, rr * 0.35), 0, Math.PI * 2);
-          ctx.fill();
-        }
+      case 'plague':
+        for (let i = 0; i < 7; i++) dot(i * 0.9 + cell.id, 0.55, Math.max(1, r * (0.3 + 0.12 * (i % 3)) * (1 + 0.2 * Math.sin(t * 5 + i)) * 0.35), [120, 10, 30], 0.85);
         break;
-      }
-      case 'contagion': {
-        ctx.fillStyle = 'rgba(60, 45, 20, 0.7)';
-        for (let i = 0; i < 4; i++) {
-          const a = i * 2.4 + cell.id;
-          ctx.beginPath();
-          ctx.arc(x + Math.cos(a) * r * 0.45, y + Math.sin(a) * r * 0.45, r * (0.14 + 0.05 * i), 0, Math.PI * 2);
-          ctx.fill();
-        }
+      case 'contagion':
+        for (let i = 0; i < 4; i++) dot(i * 2.4 + cell.id, 0.45, r * (0.14 + 0.05 * i), [60, 45, 20], 0.7);
         break;
-      }
       case 'parasite': {
         // Tiny; hooks reaching into its host.
         const h = cell.host;
-        ctx.strokeStyle = 'rgba(190, 210, 80, 0.9)';
-        ctx.lineWidth = Math.max(1, r * 0.25);
+        const w = Math.max(1, r * 0.25);
         if (h && h.state !== 'dying') {
           const a = Math.atan2(h.y - y, h.x - x);
-          for (const k of [-0.5, 0, 0.5]) {
-            ctx.beginPath();
-            ctx.moveTo(x + Math.cos(a + k) * r, y + Math.sin(a + k) * r);
-            ctx.lineTo(x + Math.cos(a + k * 0.6) * r * 2.4, y + Math.sin(a + k * 0.6) * r * 2.4);
-            ctx.stroke();
-          }
-        } else {
-          for (let i = 0; i < 5; i++) {
-            const a = (i / 5) * Math.PI * 2 + Math.sin(t * 8 + i);
-            ctx.beginPath();
-            ctx.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
-            ctx.lineTo(x + Math.cos(a) * r * 1.8, y + Math.sin(a) * r * 1.8);
-            ctx.stroke();
-          }
-        }
+          for (const k of [-0.5, 0, 0.5]) ray(a + k, 1, 2.4, w, [190, 210, 80], 0.9, a + k * 0.6);
+        } else for (let i = 0; i < 5; i++) ray((i / 5) * Math.PI * 2 + Math.sin(t * 8 + i), 1, 1.8, w, [190, 210, 80], 0.9);
         break;
       }
     }
-    ctx.restore();
-  }
-
-  private zoneLabel(): string {
-    const z = this.sim.zoneAt(this.sim.main.x, this.sim.main.y);
-    return z ? `L${z.light.toFixed(2)} D${z.dark.toFixed(2)} T${z.toxic.toFixed(2)}` : 'off';
   }
 
   /**
@@ -2405,8 +2094,9 @@ export class OriginStage implements PlayableStage {
     for (const p of this.streaks) {
       p.life += dt;
       const cur = sim.currentAt(p.x, p.y);
-      p.px = p.x;
-      p.py = p.y;
+      p.vx = cur.vx;
+      p.vy = cur.vy;
+      p.strength = cur.strength;
       p.x += cur.vx * dt * 1.6;
       p.y += cur.vy * dt * 1.6;
       if (cur.strength < 0.05) p.life = Math.max(p.life, p.max - 0.4);
@@ -2416,15 +2106,15 @@ export class OriginStage implements PlayableStage {
     for (let t = 0; t < 30 && this.streaks.length < 90; t++) {
       const x = this.camX + (Math.random() * 2 - 1) * halfW;
       const y = this.camY + (Math.random() * 2 - 1) * halfH;
-      if (sim.currentAt(x, y).strength > 0.2) this.streaks.push({ x, y, px: x, py: y, life: 0, max: 1.5 + Math.random() * 2 });
+      const cur = sim.currentAt(x, y);
+      if (cur.strength > 0.2) this.streaks.push({ x, y, vx: cur.vx, vy: cur.vy, strength: cur.strength, life: 0, max: 1.5 + Math.random() * 2 });
     }
   }
 
-  private drawStreaks(ctx: CanvasRenderingContext2D, scale: number): void {
+  private eachStreak(draw: (x: number, y: number, dx: number, dy: number, width: number, alpha: number) => void): void {
     for (const p of this.streaks) {
-      const cur = this.sim.currentAt(p.x, p.y);
       const fade = Math.min(1, p.life / 0.5, (p.max - p.life) / 0.5);
-      paintedStreak(ctx, p.x, p.y, cur.vx * 0.6, cur.vy * 0.6, 7 * scale, Math.max(0, 0.42 * fade * Math.min(1, cur.strength * 1.5)));
+      draw(p.x, p.y, p.vx * 0.6, p.vy * 0.6, 7 * this.uiScale, Math.max(0, 0.42 * fade * Math.min(1, p.strength * 1.5)));
     }
   }
 
@@ -2539,6 +2229,16 @@ export class OriginStage implements PlayableStage {
     }
   }
 
+  /** Which of the food designs a bit of food wears (it keeps it). */
+  private foodId(n: Nutrient): number {
+    let id = this.foodIds.get(n);
+    if (id === undefined) {
+      id = this.nextFoodId++;
+      this.foodIds.set(n, id);
+    }
+    return id;
+  }
+
   private drawNutrients(ctx: CanvasRenderingContext2D, scale: number): void {
     const base = this.sim.config.nutrientRadius * scale;
     for (const n of this.sim.nutrients) {
@@ -2546,11 +2246,7 @@ export class OriginStage implements PlayableStage {
       // The margin covers the whole halo, so nutrients slide in from the edge instead of popping in.
       if (!this.visible(n.x, n.y, r * 5)) continue;
       if (this.painted) {
-        let id = this.foodIds.get(n);
-        if (id === undefined) {
-          id = this.nextFoodId++;
-          this.foodIds.set(n, id);
-        }
+        const id = this.foodId(n);
         paintedNutrient(ctx, n, r, this.time, id, this.cells.individual('food', id));
         continue;
       }
@@ -2597,14 +2293,12 @@ export class OriginStage implements PlayableStage {
         if (ring.age < 0) continue;
         const t = ring.age / ring.duration;
         const e = 1 - (1 - t) * (1 - t);
-        const c = ring.rgb.split(',').map(Number) as Rgb;
-        paintedRing(ctx, ring.x, ring.y, Math.max(0.5, ring.from + (ring.to - ring.from) * e), ring.width * 2, t, c, Math.round(ring.x * 3 + ring.y * 7));
+        paintedRing(ctx, ring.x, ring.y, Math.max(0.5, ring.from + (ring.to - ring.from) * e), ring.width * 2, t, ring.rgb, Math.round(ring.x * 3 + ring.y * 7));
       }
       for (const p of this.specks) {
         const t = p.age / p.duration;
-        const c = (p.rgb ?? '170,240,225').split(',').map(Number) as Rgb;
         // Drops shrink away instead of fading, like the paint trails.
-        paintedDrop(ctx, p.x, p.y, p.vx, p.vy, p.size * (1 - t), c, p.seed ?? 1, this.time);
+        paintedDrop(ctx, p.x, p.y, p.vx, p.vy, p.size * (1 - t), p.rgb ?? PALE, p.seed ?? 1, this.time);
       }
       return;
     }
@@ -2613,7 +2307,7 @@ export class OriginStage implements PlayableStage {
       const t = ring.age / ring.duration;
       const e = 1 - (1 - t) * (1 - t);
       const radius = ring.from + (ring.to - ring.from) * e;
-      ctx.strokeStyle = `rgba(${ring.rgb}, ${ring.alpha * (1 - t)})`;
+      ctx.strokeStyle = rgba(ring.rgb, ring.alpha * (1 - t));
       ctx.lineWidth = ring.width * (1 - 0.5 * t);
       ctx.beginPath();
       ctx.arc(ring.x, ring.y, Math.max(0.5, radius), 0, Math.PI * 2);
@@ -2626,17 +2320,6 @@ export class OriginStage implements PlayableStage {
       ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
       ctx.fill();
     }
-  }
-
-  /** TEMPORARY (development): the score at the bottom of the screen. The finished game should not show it. */
-  private drawPoints(ctx: CanvasRenderingContext2D, w: number, h: number): void {
-    if (this.sim.banked <= 0 || this.showing) return;
-    ctx.save();
-    ctx.font = `${Math.round(13 * this.uiScale)}px system-ui, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(200, 235, 230, 0.45)';
-    ctx.fillText(String(this.sim.banked), w / 2, h - 14 * this.uiScale);
-    ctx.restore();
   }
 
   /** A faint pulsing ring while the main cell cannot be hurt again (after a bite). */
@@ -2662,54 +2345,48 @@ export class OriginStage implements PlayableStage {
    * each eighth of the reorganize meter; each duplicate carries a few smaller, fainter ones. When
    * the group is ready they all speed up and pulse. (Proposal.)
    */
-  private drawElectrons(ctx: CanvasRenderingContext2D, scale: number): void {
+  private eachElectron(draw: (x: number, y: number, size: number, c: Rgb, alpha: number, seed: number) => void): void {
     const sim = this.sim;
     if (sim.phase !== 'playing' || sim.aliveCount < 2) return;
     const meter = sim.reorganizeMeter;
     if (meter <= 0) return;
-    const ready = sim.groupReady;
+    // When ready, all electrons flash gently together.
+    const pulse = sim.groupReady ? Math.pow(0.5 + 0.5 * Math.sin(this.time * 5), 3) : 0;
+    const d = this.cells.design('player');
+    const colour = pulse > 0.3 ? mix(d.skin, d.partA, pulse) : d.skin;
+    const scale = this.uiScale;
+    const squeeze = 1 - 0.4 * sim.charge;
     for (const cell of sim.cells) {
-      if (cell.state === 'dying') continue;
-      if (cell.isMain) this.drawOrbit(ctx, cell, ELECTRONS, meter, ready, scale, 1);
-      else this.drawOrbit(ctx, cell, 4, meter, ready, scale, 0.55);
+      if (cell.state === 'dying' || !this.visible(cell.x, cell.y, cell.radius * 3)) continue;
+      // A duplicate's are smaller and fainter than the main cell's.
+      const count = cell.isMain ? ELECTRONS : 4;
+      const strength = cell.isMain ? 1 : 0.55;
+      for (let i = 0; i < count; i++) {
+        const fill = Math.min(1, Math.max(0, meter * count - i)); // 0 = not yet, 1 = fully arrived
+        if (fill <= 0) continue;
+        const tilt = (i / count) * Math.PI + 0.3 + cell.id * 0.7;
+        const rx = (cell.radius * (1.6 + 0.18 * (i % 3)) + 2 * scale) * squeeze;
+        const ang = this.orbitPhase * (i % 2 === 0 ? 1 : -1) + i * 2.1 + cell.id;
+        const ex = Math.cos(ang) * rx;
+        const ey = Math.sin(ang) * rx * 0.5;
+        const ct = Math.cos(tilt);
+        const st = Math.sin(tilt);
+        const size = (1.5 + pulse) * scale * (0.5 + 0.5 * fill) * (0.6 + 0.4 * strength) * 1.3;
+        draw(cell.x + ex * ct - ey * st, cell.y + ex * st + ey * ct, size, colour, Math.min(1, (0.6 + 0.4 * fill) * (0.5 + strength * 0.5)), i + cell.id * 13);
+      }
     }
   }
 
-  /** Electrons on tilted orbits around one cell. `strength` scales their size and brightness (1 = main cell). */
-  private drawOrbit(ctx: CanvasRenderingContext2D, cell: Cell, count: number, meter: number, ready: boolean, scale: number, strength: number): void {
-    // When ready, all electrons flash gently together.
-    const pulse = ready ? Math.pow(0.5 + 0.5 * Math.sin(this.time * 5), 3) : 0;
-    const charge = this.sim.charge;
-    for (let i = 0; i < count; i++) {
-      const fill = Math.min(1, Math.max(0, meter * count - i)); // 0 = not yet, 1 = fully arrived
-      if (fill <= 0) continue;
-      const tilt = (i / count) * Math.PI + 0.3 + cell.id * 0.7;
-      const rx = (cell.radius * (1.6 + 0.18 * (i % 3)) + 2 * scale) * (1 - 0.4 * charge);
-      const ry = rx * 0.5;
-      const ang = this.orbitPhase * (i % 2 === 0 ? 1 : -1) + i * 2.1 + cell.id;
-      const ex = Math.cos(ang) * rx;
-      const ey = Math.sin(ang) * ry;
-      const x = cell.x + ex * Math.cos(tilt) - ey * Math.sin(tilt);
-      const y = cell.y + ex * Math.sin(tilt) + ey * Math.cos(tilt);
-      const size = (1.5 + 1.0 * pulse) * scale * (0.5 + 0.5 * fill) * (0.6 + 0.4 * strength);
-      const bright = strength * 0.7;
-      if (this.painted) {
-        const d = this.cells.design('player');
-        paintedElectron(ctx, x, y, size * 1.3, pulse > 0.3 ? mix(d.skin, d.partA, pulse) : d.skin, Math.min(1, (0.6 + 0.4 * fill) * (0.5 + strength * 0.5)), i + cell.id * 13);
-        continue;
+  private drawElectrons(ctx: CanvasRenderingContext2D): void {
+    this.eachElectron((x, y, size, c, alpha, seed) => {
+      if (this.painted) paintedElectron(ctx, x, y, size, c, alpha, seed);
+      else {
+        ctx.fillStyle = `rgba(225, 255, 248, ${0.6 * alpha})`;
+        ctx.beginPath();
+        ctx.arc(x, y, size, 0, Math.PI * 2);
+        ctx.fill();
       }
-      const glow = ctx.createRadialGradient(x, y, 0, x, y, size * 3.2);
-      glow.addColorStop(0, `rgba(210, 255, 245, ${(0.35 + 0.55 * pulse) * fill * bright})`);
-      glow.addColorStop(1, 'rgba(210, 255, 245, 0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(x, y, size * 3.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = `rgba(235, 255, 250, ${(0.5 + 0.4 * fill) * bright})`;
-      ctx.beginPath();
-      ctx.arc(x, y, size, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    });
   }
 
   /**
@@ -2748,21 +2425,8 @@ export class OriginStage implements PlayableStage {
     ctx.fillText('HUNT', w / 2, h * 0.84);
     ctx.fillStyle = `rgba(220, 245, 240, ${0.45 * alpha})`;
     ctx.font = `${Math.round(13 * Math.max(0.8, scale))}px system-ui, sans-serif`;
-    ctx.fillText('Click to dive in  ·  R to play ORIGIN again', w / 2, h * 0.84 + 26 * Math.max(0.8, scale));
+    ctx.fillText('Click to dive in', w / 2, h * 0.84 + 26 * Math.max(0.8, scale));
     ctx.restore();
   }
 
-  private drawDebug(ctx: CanvasRenderingContext2D, h: number): void {
-    const sim = this.sim;
-    const extras = sim.cells.filter((c) => !c.isMain && c.state !== 'dying');
-    const lines = [
-      `level ${sim.level} · cells ${sim.aliveCount}/${sim.config.maxCells} · banked ${sim.banked} · meter ${sim.extraEaten}/${sim.reorganizeNeed} · ${sim.phase}${sim.groupReady ? ' · READY' : ''}`,
-      `world (${Math.round(sim.main.x)}, ${Math.round(sim.main.y)}) · nutrients loaded ${sim.nutrients.length} · weight ${this.handling.state.weight.toFixed(2)} · zone ${this.zoneLabel()}`,
-      `hunger: ${extras.map((c) => `${c.hunger.toFixed(2)}${c.state === 'forage' ? 'w' : ''}`).join(' ') || '-'}`,
-    ];
-    ctx.fillStyle = 'rgba(220, 245, 240, 0.7)';
-    ctx.font = '12px ui-monospace, Consolas, monospace';
-    ctx.textAlign = 'left';
-    lines.forEach((line, i) => ctx.fillText(line, 14, h - 56 + i * 16));
-  }
 }

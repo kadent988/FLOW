@@ -60,7 +60,7 @@ import {
  * vibrancy. Rules live in HuntSim; this class draws, plays sounds, moves the camera, and handles the
  * leap, the idle swimming and the ending. The ocean itself is drawn by OceanRenderer.
  *
- * Keys: R restart, G debug text, M pointer marker.
+ * Keys, only when opened from the lab or with ?stage=hunt (`devKeys`): G debug text, K pointer marker, P old fish.
  */
 
 interface Ring {
@@ -145,8 +145,7 @@ export class HuntStage implements PlayableStage {
   static readonly help: string[] = [
     'Swim into small fish to eat them and evolve. Predators wind up, then lunge in a straight line: swerve.',
     'After the first evolution: <b>left click</b> = burst (the outline brightens when it is ready). Swim up through the surface to leap.',
-    'At the top step: leap out of the water and click in mid-air. Dev keys: 3 HUNT, 4 HUNT ending.',
-    '<b>R</b> restart · <b>G</b> debug text · <b>M</b> pointer marker · <b>P</b> painted / old fish',
+    'At the top step: leap out of the water and click in mid-air.',
   ];
   readonly handling: HandlingModel;
   readonly sim: HuntSim;
@@ -1663,7 +1662,7 @@ export class HuntStage implements PlayableStage {
     ctx.fillText('BREATHE', w / 2, h * 0.9);
     ctx.fillStyle = `rgba(230, 240, 250, ${0.45 * a})`;
     ctx.font = `${Math.round(13 * s)}px system-ui, sans-serif`;
-    ctx.fillText('(placeholder: the next stage is not built yet)  ·  R to play HUNT again', w / 2, h * 0.9 + 24 * s);
+    ctx.fillText('(placeholder: the next stage is not built yet)', w / 2, h * 0.9 + 24 * s);
     ctx.restore();
   }
 
@@ -1801,33 +1800,37 @@ export class HuntStage implements PlayableStage {
     this.specks.push({ x, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, age: 0, duration, size: (0.6 + 0.8 * Math.random()) * size * scale, rgb, falls: false });
   }
 
+  /** Start HUNT again. */
+  restart(): void {
+    const y = this.sim.startY;
+    this.handling.reset(this.handling.state.x, y);
+    this.sim.reset(this.handling.state.x, y);
+    this.zoom = 1;
+    this.rings = [];
+    this.specks = [];
+    this.bubbles = [];
+    this.airborne = false;
+    this.sinceSplash = 99;
+    this.ending = null;
+    this.autoEnd = false;
+    this.idleFor = 0;
+    this.predatorBodies.clear();
+    this.trails.clear();
+    this.playerTrail.clear();
+    this.camY = y;
+    this.fish.reset(this.handling.state.x, y, 0, this.sim.fishLength);
+  }
+
+  /** Developer keys work (opened from the lab or by its address). */
+  devKeys = false;
+
   private onKey(e: KeyboardEvent): void {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!this.devKeys || e.ctrlKey || e.metaKey || e.altKey) return;
     switch (e.key.toLowerCase()) {
-      case 'r': {
-        const y = this.sim.startY;
-        this.handling.reset(this.handling.state.x, y);
-        this.sim.reset(this.handling.state.x, y);
-        this.zoom = 1;
-        this.rings = [];
-        this.specks = [];
-        this.bubbles = [];
-        this.airborne = false;
-        this.sinceSplash = 99;
-        this.ending = null;
-        this.autoEnd = false;
-        this.idleFor = 0;
-        this.predatorBodies.clear();
-        this.trails.clear();
-        this.playerTrail.clear();
-        this.camY = y;
-        this.fish.reset(this.handling.state.x, y, 0, this.sim.fishLength);
-        break;
-      }
       case 'g':
         this.showDebug = !this.showDebug;
         break;
-      case 'm':
+      case 'k':
         this.showMarker = !this.showMarker;
         break;
       case 'p':

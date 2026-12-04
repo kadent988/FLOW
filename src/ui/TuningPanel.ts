@@ -154,8 +154,16 @@ export class TuningPanel {
     this.sync();
   }
 
-  toggle(): void {
-    this.root.style.display = this.root.style.display === 'none' ? 'block' : 'none';
+  /** Show or hide it (no argument = the other way round); returns whether it is showing now. */
+  toggle(show = this.root.style.display === 'none'): boolean {
+    this.root.style.display = show ? 'block' : 'none';
+    return show;
+  }
+
+  /** The lab's own panel is on the right, so there it opens on the left. */
+  setSide(side: 'left' | 'right'): void {
+    this.root.style.left = side === 'left' ? '12px' : 'auto';
+    this.root.style.right = side === 'right' ? '12px' : 'auto';
   }
 
   /** Show the current handling weight (0 to 1). Cheap enough to call every frame. */

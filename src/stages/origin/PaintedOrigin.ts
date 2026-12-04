@@ -807,7 +807,7 @@ export function paintedEndingCell(ctx: CanvasRenderingContext2D, x: number, y: n
 // toxic version (CellDesign.toxicCell) of whatever they looked like. Traps are toxic puddles.
 
 /** The shared sick palette (traps). */
-const SICK = {
+export const SICK = {
   body: mix(P('moss'), P('slate'), 0.35),
   skin: mix(P('moss'), P('ink'), 0.45),
   blotch: mix(P('ink'), P('plum'), 0.35),

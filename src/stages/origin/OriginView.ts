@@ -8,17 +8,48 @@
 import { CanvasSource, Container, RenderTexture, Sprite, Texture, WebGLRenderer } from 'pixi.js';
 import { BackdropLayerView } from './Backdrop.js';
 import { Finish } from './Finish.js';
+import type { Fx } from './FxBatch.js';
+import { fxMesh, wakeMesh, type FxMesh } from './FxLayer.js';
 import type { LiquidSettings } from './liquid/LiquidConfig.js';
 import { LiquidLayer, type LiquidFrame } from './liquid/LiquidLayer.js';
 
-/** A 2D canvas shown as part of the picture, uploaded again every frame. */
+/**
+ * A 2D canvas shown as part of the picture. Copying a full-screen canvas to the GPU is slow, so it
+ * notices whether anything was drawn on it, and an empty one is neither cleared, copied nor shown.
+ */
 class CanvasLayer {
   readonly sprite = new Sprite();
   private source: CanvasSource | null = null;
+  private drawn = true;
 
-  constructor(readonly canvas: HTMLCanvasElement) {}
+  constructor(
+    readonly canvas: HTMLCanvasElement,
+    private readonly ctx: CanvasRenderingContext2D,
+  ) {
+    const c = ctx as unknown as Record<string, (...args: unknown[]) => unknown>;
+    for (const name of ['fill', 'stroke', 'fillRect', 'strokeRect', 'drawImage', 'fillText', 'strokeText', 'putImageData']) {
+      const plain = c[name]!;
+      c[name] = (...args) => {
+        this.drawn = true;
+        return plain.apply(ctx, args);
+      };
+    }
+  }
+
+  /** Clear it if the last frame left anything, and start watching. */
+  begin(): void {
+    if (this.drawn) {
+      this.ctx.save();
+      this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+      this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+      this.ctx.restore();
+    }
+    this.drawn = false;
+  }
 
   upload(): void {
+    this.sprite.visible = this.drawn;
+    if (!this.drawn) return;
     if (this.source && this.source.pixelWidth === this.canvas.width && this.source.pixelHeight === this.canvas.height) {
       this.source.update();
       return;
@@ -45,6 +76,8 @@ export class OriginView {
    */
   private readonly picture: RenderTexture;
   private readonly backdrop = new BackdropLayerView();
+  /** Draws the stage's lists of small things (made again when a new stage brings its own). */
+  private fx: { wakes: FxMesh; under: FxMesh; over: FxMesh; from: Fx } | null = null;
   private readonly finish: Finish;
   private active = false;
   /** Draws the last frame again (for `snapshot`). */
@@ -77,8 +110,10 @@ export class OriginView {
     const ctx = overCanvas.getContext('2d');
     if (!ctx) throw new Error('no 2D canvas');
     this.over = ctx;
-    this.underLayer = new CanvasLayer(source);
-    this.overLayer = new CanvasLayer(overCanvas);
+    const sourceCtx = source.getContext('2d');
+    if (!sourceCtx) throw new Error('no 2D canvas');
+    this.underLayer = new CanvasLayer(source, sourceCtx);
+    this.overLayer = new CanvasLayer(overCanvas, ctx);
     this.liquid = new LiquidLayer(width, height);
     this.scene.addChild(this.backdrop.mesh, this.underLayer.sprite, this.liquid.view, this.overLayer.sprite);
     // dynamic: the sprite showing it must follow when the automatic resolution or the window resizes it,
@@ -87,15 +122,15 @@ export class OriginView {
     this.finish = new Finish(this.picture, width, height);
   }
 
-  /** The see-through canvas for this frame, cleared, drawing in CSS pixels like the game's own. */
+  /** Both canvases cleared for this frame; returns the see-through one, drawing in CSS pixels like the game's own. */
   beginOver(pixelRatio: number): CanvasRenderingContext2D {
     const c = this.over.canvas;
     if (c.width !== this.source.width || c.height !== this.source.height) {
       c.width = this.source.width;
       c.height = this.source.height;
     }
-    this.over.setTransform(1, 0, 0, 1, 0, 0);
-    this.over.clearRect(0, 0, c.width, c.height);
+    this.underLayer.begin();
+    this.overLayer.begin();
     this.over.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     return this.over;
   }
@@ -122,19 +157,33 @@ export class OriginView {
       this.finish.resize(width, height);
     }
     this.underLayer.upload();
-    this.overLayer.sprite.visible = this.liquid.view.visible = frame !== null;
+    this.liquid.view.visible = frame !== null;
     this.backdrop.mesh.visible = frame !== null;
     this.finish.prepare(frame !== null && frame.finish);
     if (frame) {
       this.backdrop.prepare(frame.backdrop, frame.view, frame.pixelRatio);
       this.overLayer.upload();
       this.liquid.prepare(this.renderer, frame, settings);
+      const fx = this.fxLayers(frame.fx);
+      for (const m of [fx.wakes, fx.under, fx.over]) m.prepare(frame.view);
     }
     this.again = () => {
       this.renderer.render({ container: this.scene, target: this.picture, clear: true });
       this.finish.render(this.renderer);
     };
     this.again();
+  }
+
+  /** The meshes that draw these lists, put in their places in the picture the first time. */
+  private fxLayers(from: Fx): { wakes: FxMesh; under: FxMesh; over: FxMesh } {
+    if (this.fx?.from === from) return this.fx;
+    if (this.fx) for (const m of [this.fx.wakes, this.fx.under, this.fx.over]) m.destroy();
+    const fx = { wakes: wakeMesh(from.wakes), under: fxMesh(from.under), over: fxMesh(from.over), from };
+    this.scene.addChildAt(fx.wakes.mesh, this.scene.getChildIndex(this.underLayer.sprite));
+    this.scene.addChildAt(fx.under.mesh, this.scene.getChildIndex(this.underLayer.sprite));
+    this.scene.addChildAt(fx.over.mesh, this.scene.getChildIndex(this.overLayer.sprite));
+    this.fx = fx;
+    return fx;
   }
 
   /** The picture on screen now, as a 2D canvas (for cross-fading between stages). */

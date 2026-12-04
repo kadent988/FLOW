@@ -1,4 +1,5 @@
 /** ORIGIN's liquid cells as PixiJS meshes: feeds the table (LiquidPack) to the shaders (LiquidShaders). */
+import type { Fx } from '../FxBatch.js';
 import { BufferImageSource, Container, Geometry, GlProgram, Mesh, RenderTexture, Shader, type WebGLRenderer } from 'pixi.js';
 import type { Rgb } from '../../../core/painting/Palette.js';
 import type { BackdropFrame } from '../Backdrop.js';
@@ -8,6 +9,8 @@ import { LiquidPack, MAX_ROWS, ROW, type View } from './LiquidPack.js';
 import { CUT_FRAG, FIELD_FRAG, QUAD_VERT, SCREEN_VERT, SHADE_FRAG } from './LiquidShaders.js';
 
 export interface LiquidFrame {
+  /** The small things drawn under and over the cells. */
+  fx: Fx;
   backdrop: BackdropFrame;
   /** Glow, contrast and darker edges on the finished picture (O switches it off). */
   finish: boolean;

@@ -2,7 +2,7 @@
 
 FLOW is a 2D, mouse-controlled, stage-based browser game about the progression of life, civilization, and creation. You are the project's designer-collaborator and implementer. Read this file first, then `Documents/GAME_DESIGN.md` (design source of truth), `Documents/ORIGIN_ROADMAP.md` (the versioned plan for ORIGIN's next milestones; bump its version and changelog when it changes), `Documents/DEVELOPMENT_ROADMAP.md` (plan), and `Documents/DEVELOPMENT_LOG.md` (what was built, tested, decided, and what is open). `Documents/CLAUDE.md` is the older project-instruction document; this file supersedes it and contains the same rules.
 
-Last updated: 2026-12-03. ORIGIN work now follows `Documents/ORIGIN_ROADMAP.md` milestone by milestone, one branch each; milestones 1–5 (ORIGIN 0.2 controls, 0.3 opening, 0.4 zones and currents, 0.5 mutations with DNA and hybrids, 0.6 reorganize payoff) are built on chained branches ending in `origin-0.6-payoff` (not yet merged into `main`); 0.7 (GPU visuals, mass growth, scope optics) is complete on `origin-0.7-gpu`, 0.8 (music driven by group size) is built on `origin-0.8-music`, and 0.9 (the boss as an event: three boss types) is built on `origin-0.9-boss` (made from it; log entry 90). `origin-visual-polish` (made from that; log entry 96) is a visual polish pass. State: Phase 0 and 1 done; Phase 2 ORIGIN done (owner playtested and approved 2026-12-02) and extended with mutations, antidotes and a boss (entries 35–50, merged into `main`); Phase 3 HUNT milestone 1 built and painted. Work is on `main`.
+Last updated: 2026-12-04. ORIGIN work now follows `Documents/ORIGIN_ROADMAP.md` milestone by milestone, one branch each; milestones 1–5 (ORIGIN 0.2 controls, 0.3 opening, 0.4 zones and currents, 0.5 mutations with DNA and hybrids, 0.6 reorganize payoff) are built on chained branches ending in `origin-0.6-payoff` (not yet merged into `main`); 0.7 (GPU visuals, mass growth, scope optics) is complete on `origin-0.7-gpu`, 0.8 (music driven by group size) is built on `origin-0.8-music`, and 0.9 (the boss as an event: three boss types) is built on `origin-0.9-boss` (made from it; log entry 90). `origin-visual-polish` (made from that; log entry 96) is a visual polish pass, and `origin-optimize` (made from that; log entry 97) is the optimization pass that also moved every developer tool into the lab. State: Phase 0 and 1 done; Phase 2 ORIGIN done (owner playtested and approved 2026-12-02) and extended with mutations, antidotes and a boss (entries 35–50, merged into `main`); Phase 3 HUNT milestone 1 built and painted. Work is on `main`.
 
 ---
 
@@ -70,7 +70,9 @@ BREATHE + CIVILIZATION form one "Earth chapter" (BREATHE is the prologue; its ve
 | `npm run build:desktop` | The full game as a Windows desktop program: `build/FLOW-win32-x64/FLOW.exe` (ship the whole folder; Electron, log entry 82) |
 | `npm run build:origin` | Shareable ORIGIN-only, endless test build: `build/FLOW-ORIGIN.exe` (Node 25.5+ `--build-sea`, no dependencies; see log entry 33) |
 
-The page opens a quick menu (ORIGIN or Mutation lab; Escape brings it back). `?stage=hunt` opens HUNT directly; `?stage=sandbox` opens the handling test bed; `?stage=painter` opens the fish designer and `?stage=cells` the cell designer (procedural painter test modes); `?stage=lab` opens the mutation lab (ORIGIN with a panel to give duplicates any mutation and spawn hunters, prey, food, traps, toxic cells, carriers, a current, each boss type). ORIGIN's ending moves into HUNT on a click. Dev keys: `1` ORIGIN, `2` ORIGIN's ending, `3` HUNT, `4` HUNT's ending (stages cross-fade). `H` toggles the tuning panel (hidden by default in ORIGIN). `M` music on/off (remembered), `K` pointer marker, `P` liquid (GPU) / painted / old cells (ORIGIN). ORIGIN (also in the exe): `Y` cycles mutation icons → icons + panel, hold `Tab` to label icons, `B` spawns the boss (random type; again = next type), `L` liquid settings panel (saved in the browser), `O` microscope optics (depth of field, darker veil, contact shadows, glow and contrast) on/off. `F` shows the frame rate (hidden at first).
+The page opens the title menu; Escape pauses (Continue, Skip the intro, Restart, ORIGIN, Lab). `?stage=hunt` opens HUNT directly; `?stage=sandbox` opens the handling test bed; `?stage=painter` opens the fish designer and `?stage=cells` the cell designer (procedural painter test modes); `?stage=lab` opens the lab. ORIGIN's ending moves into HUNT on a click.
+
+**Developer tools live only in the lab** (owner, 2026-12-04, entry 97): the game itself has only Escape and `M` (music, remembered). Never add a dev key to a stage; add a control to `MutationLab.ts`. Its panel has three tabs (`Tab` hides it): **Play** (mutations, DNA and hybrids, spawning, each boss type, world), **Info** (frames, group, world, DNA, mutants, infected, hybrids; replaces the old Y panel, G text and F counter) and **Tools** (`P` liquid / painted / old cells, `O` optics, `K` pointer mark, `L` liquid sliders, `H` handling and camera sliders, jumps `1` ORIGIN, `2` its ending, `3` HUNT, `4` its ending). HUNT's G/K/P work only from the lab or `?stage=hunt`. Older notes below that mention Y, B, G, L, O, P or R keys predate this.
 
 ## 4. File structure (actual)
 
@@ -82,7 +84,7 @@ package.json, tsconfig.json, .gitignore, .gitattributes
 scripts/dev.mjs, serve.mjs      dev command and small static server
 Documents/                      GAME_DESIGN.md, DEVELOPMENT_ROADMAP.md, ORIGIN_ROADMAP.md, DEVELOPMENT_LOG.md, CLAUDE.md (older)
 assets/audio/{sfx,music}/       empty (.gitkeep); music slots are set in AudioManager.ts MUSIC_TRACKS
-src/editions/origin.ts          ORIGIN-only endless edition entry point (no dev tools); scripts/build-origin.mjs + scripts/origin-launcher.cjs package it as an .exe
+src/editions/origin.ts          ORIGIN-only endless edition entry point (Esc menu and M only); scripts/build-origin.mjs + scripts/origin-launcher.cjs package it as an .exe
 src/main.ts                     entry point, game loop (dt capped 0.1 s), stage selection, panel, audio unlock on first pointerdown
 src/core/handling/HandlingModel.ts   THE shared handling model (see section 5)
 src/core/input/MouseInput.ts    pointer x/y, buttons, onClick, contextmenu suppressed
@@ -90,8 +92,7 @@ src/core/trails/Trail.ts        reusable trails: 'fade' | 'persist' | 'off' (off
 src/core/expression/Form.ts     expression interface (how a form reacts to handling)
 src/core/audio/MusicLayers.ts   ORIGIN 0.8: music layers by duplicates (1, 5, 15, 30, 50) and LayerGate smoothing (pure)
 src/core/audio/AudioManager.ts  Web Audio: unlock, loadSfx/playSfx, playTone (synth placeholder SFX), per-stage music slots with crossfade; SoftMusic.ts placeholder generative music (M toggles)
-src/core/rendering/Renderer.ts  canvas setup, DPR (capped at 2), resize, resolution scale
-src/core/rendering/ResolutionGovernor.ts  lowers the resolution when frames drop (all stages)
+src/core/rendering/Renderer.ts  canvas setup, resize; always the screen's own resolution (DPR capped at 2)
 src/core/painting/              procedural painter: Random.ts (seeds, noise), Palette.ts (paint box), FishDesign.ts (pure species/individual designs + hand-drawn outlines, `striking` predator pose), Painter.ts (baked grainy painted textures, kelp, coral, backdrop, drawBent along a spine), PaintTrail.ts (ribbons of paint and the short trail behind a fish), CellDesign.ts (pure cell species/individuals, liquid morphing outlines, background pour designs)
 src/core/painting/Brush.ts     brush stamping (0.7 build step 4): bristle dabs made in code, tinted and cached; dab() and stroke()
 src/core/painting/Creatures.ts  painted seahorse and seabed creatures (crab, shrimp, flatfish, snail, starfish, urchin, stargazer)
@@ -100,7 +101,7 @@ src/stages/hunt/HuntSeabed.ts   rules for eels in dens and seabed creatures (no 
 src/stages/origin/OriginView.ts  puts ORIGIN on screen with Pixi: 2D canvas, liquid cells, 2D canvas on top, look filters
 src/stages/origin/liquid/        GPU liquid cells (entry 52): LiquidConfig.ts (all numbers), LiquidMotion.ts and LiquidPack.ts (pure), LiquidShaders.ts, LiquidLayer.ts
 src/stages/painter/FishDesigner.ts  ?stage=painter: reroll/lock species seeds, view individuals, worn paint
-src/stages/origin/MutationLab.ts  ?stage=lab: mutation playtest panel over ORIGIN (quiet world, no hunger by default)
+src/stages/origin/MutationLab.ts  ?stage=lab: the one home of all developer tools (tabs Play, Info, Tools) over ORIGIN (quiet world, no hunger by default)
 src/stages/painter/CellDesigner.ts  ?stage=cells: reroll/lock ORIGIN's cell, prey, hunter, food and background seeds
 src/stages/origin/Opening.ts    ORIGIN opening (pure step controller; the stage draws the fog of war)
 src/stages/origin/CellSeeds.ts  ORIGIN's locked cell seeds (DEFAULT_CELL_SEEDS), browser overrides, CellLibrary; mutant(seed), mutantIndividual, toxic() designs for mutations
@@ -109,11 +110,13 @@ src/stages/origin/OriginView.ts  PixiJS view: 2D canvas under, liquid cells (GPU
 src/stages/origin/liquid/       LiquidConfig, LiquidMotion (bridges, melt), LiquidPack (data table for shaders), LiquidShaders, LiquidLayer
 src/stages/origin/LookConfig.ts  numbers of the finished look (zone colours, light, glow, contrast)
 src/stages/origin/Backdrop.ts    the background on the GPU: PaintedOrigin's tiles, sub-pixel, lit, zone colours
-src/stages/origin/Finish.ts      last pass: tight glow, contrast, darker edges, dither (O switches it off)
+src/stages/origin/Finish.ts      last pass: tight glow, contrast, darker edges, dither (O in the lab)
+src/stages/origin/Pen.ts         small drawing interface (soft, disc, line, circle, spike) for a 2D canvas or the GPU batch
+src/stages/origin/FxBatch.ts     pure per-frame lists of effect shapes; FxLayer.ts draws them as instanced GPU meshes; FxShapes.ts traps and carrier armour
 src/core/rendering/FrameClock.ts even time steps for the game loop (pure)
 src/ui/Menu.ts                  title screen / pause menu (Escape pauses)
 src/stages/origin/liquid/GeneBubbles.ts  DNA bubbles with physics in the main cell's liquid layer (pure)
-src/stages/origin/liquid/LiquidPanel.ts  L: live liquid settings sliders, saved in the browser
+src/stages/origin/liquid/LiquidPanel.ts  live liquid settings sliders, saved in the browser
 src/stages/origin/Payoff.ts     ORIGIN 0.6: fusion payoff scaled by duplicates fused (fuseFx), kill motes that home into your cells (stepMote)
 src/stages/origin/Mutations.ts  procedural mutations (seed -> random bonuses/debuff), descriptions for the Y panel
 src/stages/hunt/PaintedFish.ts  HUNT's locked seeds (DEFAULT_SEEDS), browser overrides, texture cache
@@ -142,7 +145,7 @@ tests/hunt.test.mjs             HUNT rules
 tests/hunt-motion.test.mjs      HUNT side view: water band, leaps, idle, fish body, ending timing, seabed, crabs, waves
 tests/ripples.test.mjs          HUNT surface ripples and swaying plants
 tests/seabed.test.mjs           leap dive, eels, sharks, seabed creatures, grouper and seahorse rules
-tests/resolution.test.mjs       automatic resolution steps
+tests/fx.test.mjs               ORIGIN GPU effects: batches of shapes, wakes
 tests/upgrades.test.mjs         HUNT upgrades, abilities, kill abilities, nippers, swimming eels, stingrays
 tests/painting.test.mjs         painter seeds, designs, variation, outlines, predator silhouette, paint trails
 tests/cells.test.mjs            cell designs, liquid outlines that keep morphing
@@ -173,7 +176,7 @@ Owner's goal: small movements almost pinpoint and easy; fast, far movements heav
 
 Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts`. The development log (entries 1–9 and 20–26) has the history; this is the state as of 2026-12-02.
 
-**Owner-confirmed:** small start cell; endless procedural map; enemies (prey and hunters) from level 0, constantly around the player (also ahead when travelling), of many sizes, dividing fairly easily, sometimes in clumps; giants always giant on screen; reorganizing is **never automatic**; duplicates gently flash ("electrons") when it is possible; a reorganization scores **(duplicates alive)²**; the goal is **1000** points and is not shown (a small number at the bottom is allowed for now); up to **100 duplicates** (`maxCells` 101, owner 2026-12-04; was 51, before that 21); the camera zoom changes only when you reorganize; nutrients never appear on screen; hungry duplicates wander, die, rejoin if they eat, reattach if the main cell comes close; painted look (procedural liquid cells from `?stage=cells`, three-layer pour background) replaces the old one (P shows the old one).
+**Owner-confirmed:** small start cell; endless procedural map; enemies (prey and hunters) from level 0, constantly around the player (also ahead when travelling), of many sizes, dividing fairly easily, sometimes in clumps; giants always giant on screen; reorganizing is **never automatic**; duplicates gently flash ("electrons") when it is possible; a reorganization scores **(duplicates alive)²**; the goal is **1000** points and is not shown (the small number at the bottom was removed in entry 97; the lab shows it); up to **100 duplicates** (`maxCells` 101, owner 2026-12-04; was 51, before that 21); the camera zoom changes only when you reorganize; nutrients never appear on screen; hungry duplicates wander, die, rejoin if they eat, reattach if the main cell comes close; painted look (procedural liquid cells from `?stage=cells`, three-layer pour background) replaces the old one (P shows the old one).
 
 **Mechanics as built (numbers are proposals unless confirmed above)**
 - Eating/dividing: cells absorb nutrients and smaller enemies (`eatRatio` 1.15); a full cell divides; followers sit in a formation behind the main cell.

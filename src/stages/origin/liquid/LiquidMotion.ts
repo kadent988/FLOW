@@ -49,6 +49,18 @@ export interface LiquidBody {
 
 /** Points on a soft-body rim. */
 export const RING = 48;
+/** Cosine and sine of 1..5 times each ring point's angle (100 cells: tens of thousands of trig calls a frame saved). */
+export const TRIG = (() => {
+  const of = (f: (a: number) => number, k: number): Float32Array => Float32Array.from({ length: RING }, (_, i) => f(((k * i) / RING) * Math.PI * 2));
+  return {
+    c1: of(Math.cos, 1), s1: of(Math.sin, 1), c2: of(Math.cos, 2), s2: of(Math.sin, 2), c3: of(Math.cos, 3), s3: of(Math.sin, 3),
+    c4: of(Math.cos, 4), s4: of(Math.sin, 4), c5: of(Math.cos, 5), s5: of(Math.sin, 5),
+  };
+})();
+/** Seconds between new resting shapes of one cell. */
+const REST_EVERY = 1 / 30;
+/** The rim's springs take at most 1 / this long a step: one a frame from 100 frames a second up. */
+const RING_HZ = 98;
 
 export interface Bridge {
   a: string;
@@ -106,6 +118,10 @@ interface Slosh {
   /** Soft-body rim: each point's reach (radii) and its speed, by world angle. */
   h: Float32Array;
   hv: Float32Array;
+  /** The resting shape, its squared sum, and the time until the next one. */
+  rest: Float32Array;
+  rest2: number;
+  restIn: number;
   /** The wandering resting shape: low waves whose sizes and phases drift. */
   seed: number;
 }
@@ -279,7 +295,7 @@ export class LiquidMotion {
       now.add(b.key);
       let st = this.slosh.get(b.key);
       if (!st) {
-        st = { x: b.x, y: b.y, vx: 0, vy: 0, ox: 0, oy: 0, wx: 0, wy: 0, churn: 0, drunk: 0, h: new Float32Array(RING).fill(-1), hv: new Float32Array(RING), seed: (b.id * 2654435761) % 1000 };
+        st = { x: b.x, y: b.y, vx: 0, vy: 0, ox: 0, oy: 0, wx: 0, wy: 0, churn: 0, drunk: 0, h: new Float32Array(RING).fill(-1), hv: new Float32Array(RING), rest: new Float32Array(RING), rest2: RING, restIn: 0, seed: (b.id * 2654435761) % 1000 };
         this.slosh.set(b.key, st);
       }
       if (dt > 0 && b.r > 0) {
@@ -336,23 +352,6 @@ export class LiquidMotion {
   }
 
   private profile = new Float32Array(RING);
-  /** Angle tables for the ring samples: cos/sin of a, 2a, 3a and 5a (100 cells: tens of thousands of trig calls a frame saved). */
-  private static readonly TRIG = (() => {
-    const t = { c1: new Float32Array(RING), s1: new Float32Array(RING), c2: new Float32Array(RING), s2: new Float32Array(RING), c3: new Float32Array(RING), s3: new Float32Array(RING), c5: new Float32Array(RING), s5: new Float32Array(RING) };
-    for (let i = 0; i < RING; i++) {
-      const a = (i / RING) * Math.PI * 2;
-      t.c1[i] = Math.cos(a);
-      t.s1[i] = Math.sin(a);
-      t.c2[i] = Math.cos(2 * a);
-      t.s2[i] = Math.sin(2 * a);
-      t.c3[i] = Math.cos(3 * a);
-      t.s3[i] = Math.sin(3 * a);
-      t.c5[i] = Math.cos(5 * a);
-      t.s5[i] = Math.sin(5 * a);
-    }
-    return t;
-  })();
-  private target = new Float32Array(RING);
 
   /**
    * The soft-body rim: every point is a spring toward a resting shape that keeps wandering, pulled level
@@ -361,13 +360,67 @@ export class LiquidMotion {
    */
   private stepRing(st: Slosh, b: LiquidBody, dt: number, kx: number, ky: number): void {
     const s = this.settings;
-    // The resting shape: some of the design's own outline, plus slow waves that never repeat.
+    const h = st.h;
+    const hv = st.hv;
+    const rest = st.rest;
+    // The resting shape wanders slowly, so it is worked out about 30 times a second, not every frame
+    // (each cell at its own moment: 100 cells were a quarter of the frame).
+    st.restIn -= dt;
+    if (st.restIn <= 0) {
+      st.restIn = h[0]! < 0 ? REST_EVERY * ((b.id * 0.618) % 1) : REST_EVERY;
+      this.restingShape(st, b);
+    }
+    if (h[0]! < 0) {
+      h.set(rest);
+      return;
+    }
+    // A change of speed throws the liquid against it: the side it is thrown toward reaches out.
+    if (kx !== 0 || ky !== 0) {
+      const { c1, s1 } = TRIG;
+      const tx = kx * s.ringKick;
+      const ty = ky * s.ringKick;
+      for (let i = 0; i < RING; i++) hv[i] = hv[i]! - (tx * c1[i]! + ty * s1[i]!);
+    }
+    const n = Math.max(1, Math.ceil(dt * RING_HZ));
+    const step = dt / n;
+    const stiff = s.ringStiff * step;
+    const tension = s.ringTension * step;
+    const keep = 1 - s.ringDamp * step;
+    const floor = s.ringFloor;
+    for (let k = 0; k < n; k++) {
+      const first = h[0]!;
+      let left = h[RING - 1]!;
+      let at = first;
+      let area = 0;
+      for (let i = 0; i < RING; i++) {
+        const right = i + 1 < RING ? h[i + 1]! : first;
+        const v = hv[i]! * keep + stiff * (rest[i]! - at) + tension * (left + right - 2 * at);
+        hv[i] = v;
+        let to = at + v * step;
+        if (to < floor) to = floor;
+        h[i] = to;
+        area += to * to;
+        left = at;
+        at = right;
+      }
+      // Liquid does not appear or vanish: keep the area of the resting shape.
+      const fix = Math.sqrt(st.rest2 / Math.max(1e-6, area));
+      for (let i = 0; i < RING; i++) {
+        const to = h[i]! * fix;
+        h[i] = to < floor ? floor : to;
+      }
+    }
+  }
+
+  /** Where the rim would settle now: some of the design's own outline, plus slow waves that never repeat. */
+  private restingShape(st: Slosh, b: LiquidBody): void {
+    const s = this.settings;
     rimProfile(b.design, b.t, this.profile);
     const T = b.t * s.wanderRate;
     const sd = st.seed;
-    const G = LiquidMotion.TRIG;
+    const G = TRIG;
     // The three waves are sin(k a + phase): with the phases fixed for this frame, sin(ka + p) =
-    // sin(ka) cos(p) + cos(ka) sin(p), so the angles come from tables (the same numbers as before).
+    // sin(ka) cos(p) + cos(ka) sin(p), so the angles come from tables.
     const p2 = sd + 1.3 * Math.sin(T * 0.7 + sd);
     const p3 = -sd * 1.7 + 1.1 * Math.sin(T * 0.41 + sd * 3);
     const p5 = sd * 0.3 + T * 0.9;
@@ -381,38 +434,14 @@ export class LiquidMotion {
     for (let i = 0; i < RING; i++) {
       // The design is drawn along the heading; look it up in the body's own frame.
       let la = i / RING - turn;
-      la = ((la % 1) + 1) % 1;
+      la -= Math.floor(la);
       const p = this.profile[Math.floor(la * RING) % RING]!;
       const wv = G.s2[i]! * cp2 + G.c2[i]! * sp2 + (G.s3[i]! * cp3 + G.c3[i]! * sp3) + (G.s5[i]! * cp5 + G.c5[i]! * sp5);
       const t = 1 + (p - 1) * s.shape * s.ringDesign + wv * s.wander * 0.5;
-      this.target[i] = t;
+      st.rest[i] = t;
       rest2 += t * t;
     }
-    if (st.h[0]! < 0) {
-      st.h.set(this.target);
-      return;
-    }
-    const n = Math.max(1, Math.ceil(dt / (1 / 120)));
-    const step = dt / n;
-    for (let k = 0; k < n; k++) {
-      for (let i = 0; i < RING; i++) {
-        const h = st.h[i]!;
-        const left = st.h[(i + RING - 1) % RING]!;
-        const right = st.h[(i + 1) % RING]!;
-        // A change of speed throws the liquid against it: the side it is thrown toward reaches out.
-        const throwIn = k === 0 ? (-(kx * G.c1[i]! + ky * G.s1[i]!) * s.ringKick) / step : 0;
-        const acc = s.ringStiff * (this.target[i]! - h) + s.ringTension * (left + right - 2 * h) - s.ringDamp * st.hv[i]!;
-        st.hv[i] = st.hv[i]! + (acc + throwIn) * step;
-      }
-      let area = 0;
-      for (let i = 0; i < RING; i++) {
-        st.h[i] = Math.max(s.ringFloor, st.h[i]! + st.hv[i]! * step);
-        area += st.h[i]! * st.h[i]!;
-      }
-      // Liquid does not appear or vanish: keep the area of the resting shape.
-      const fix = Math.sqrt(rest2 / Math.max(1e-6, area));
-      for (let i = 0; i < RING; i++) st.h[i] = Math.max(s.ringFloor, st.h[i]! * fix);
-    }
+    st.rest2 = rest2;
   }
 
   /**
@@ -429,7 +458,7 @@ export class LiquidMotion {
       const R = b.r * 0.92;
       if (D < 1e-6 || D > a.r * 1.6 + R) return;
       let squashed = 0;
-      const G = LiquidMotion.TRIG;
+      const G = TRIG;
       for (let i = 0; i < RING; i++) {
         const ux = G.c1[i]!;
         const uy = G.s1[i]!;

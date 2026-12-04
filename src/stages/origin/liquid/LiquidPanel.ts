@@ -1,5 +1,5 @@
 /**
- * The liquid settings panel (visual upgrade build step 5; key L in ORIGIN and the lab). Live sliders
+ * The liquid settings panel (visual upgrade build step 5; key L in the lab). Live sliders
  * for the main numbers of the liquid look, saved in this browser (ORIGIN loads them on start), with
  * Copy (to paste into LiquidConfig.ts) and Reset. A developer tool. The slider list is a proposal.
  *

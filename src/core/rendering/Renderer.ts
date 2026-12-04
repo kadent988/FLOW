@@ -6,9 +6,7 @@ export class Renderer {
   /** Height in CSS pixels. */
   height = 0;
   private onResizeCallbacks: Array<(w: number, h: number) => void> = [];
-  /** Resolution multiplier (1 = full sharpness). Lowered automatically when the frame rate drops. */
-  private scale = 1;
-  /** Device pixels per CSS pixel actually used for the canvas. */
+  /** Device pixels per CSS pixel: always the screen's own (owner 2026-12-04: 100% resolution), at most 2 on very sharp screens. */
   pixelRatio = 1;
 
   constructor(readonly canvas: HTMLCanvasElement) {
@@ -23,28 +21,8 @@ export class Renderer {
     this.onResizeCallbacks.push(callback);
   }
 
-  /** Device pixels per CSS pixel for a screen and a resolution scale (very sharp screens are capped at 2). */
-  static ratioFor(devicePixelRatio: number, scale: number): number {
-    return Math.max(0.5, Math.min(2, Math.max(1, devicePixelRatio)) * scale);
-  }
-
-  get resolutionScale(): number {
-    return this.scale;
-  }
-
-  /** Change the resolution scale; the canvas keeps its size on screen. */
-  setResolutionScale(scale: number): void {
-    if (Math.abs(scale - this.scale) < 1e-3) return;
-    this.scale = scale;
-    const dpr = Renderer.ratioFor(window.devicePixelRatio || 1, scale);
-    this.pixelRatio = dpr;
-    this.canvas.width = Math.round(this.width * dpr);
-    this.canvas.height = Math.round(this.height * dpr);
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
-
   resize(): void {
-    const dpr = Renderer.ratioFor(window.devicePixelRatio || 1, this.scale);
+    const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
     this.pixelRatio = dpr;
     this.width = Math.max(1, window.innerWidth);
     this.height = Math.max(1, window.innerHeight);

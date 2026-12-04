@@ -23,20 +23,18 @@ Move the mouse to steer your cell through an endless world. Cells eat nutrients 
 
 | Key | Action |
 |---|---|
-| `R` | Restart |
-| `G` | Debug text |
-| `K` | Show or hide the pointer marker |
+| `Esc` | Pause menu: Continue, Skip the intro (during the opening), Restart, ORIGIN, Lab |
 | `M` | Background music on or off (remembered) |
-| `H` | Show or hide the tuning panel (hidden by default here) |
-| `F` | Show or hide the frame-rate counter |
-| `Y` | Mutations: off → icons → icons and full panel |
-| `Tab` (hold) | Label the mutation icons (while they are shown) |
-| `N` | Skip the opening |
-| `B` | Testing: spawn the boss now (a random one of the three types; pressed again: the next type) |
-| `L` | Liquid settings panel: live sliders for the liquid look, saved in this browser (Copy values, Reset) |
-| `O` | Optics on/off (depth of field on the background, darker veil, shadows under cells, glow and contrast) |
-| `P` | Cells: liquid (GPU) → painted Canvas → old |
-| `1` / `2` / `3` / `4` | Development: ORIGIN from the start / ORIGIN's ending (click to dive into HUNT) / HUNT / HUNT's ending |
+
+### The Lab (all developer tools)
+
+Choose **Lab** in the menu, or open `?stage=lab`. The panel on the right has three tabs; `Tab` hides it.
+
+- **Play**: give duplicates any mutation, fill the group, DNA and hybrids, spawn anything, the bosses, world settings.
+- **Info**: frame rate, the group, the world, DNA, living mutants, infections and hybrids.
+- **Tools**: the cell look (`P`), optics (`O`), pointer mark (`K`), liquid sliders (`L`), handling and camera sliders (`H`), and jumps to ORIGIN (`1`), ORIGIN's ending (`2`), HUNT (`3`) and HUNT's ending (`4`).
+
+These keys do nothing in the normal game. HUNT's test keys (`G` debug, `K` pointer, `P` old fish) work when it is opened from the Lab or with `?stage=hunt`.
 
 Enemies, mutations (carriers, toxic cells, traps, antidotes) and a boss (after 30 minutes of play or a full DNA; three types: the Mire, the Bulwark, the Umbra) are in; see `Documents/GAME_DESIGN.md`.
 
@@ -86,7 +84,7 @@ src/core/errors/        error reporting
 src/stages/             stage contract and stages
 src/stages/origin/      ORIGIN: rules (OriginSim), config, drawing, stage
 src/stages/sandbox/     the Phase 1 handling test bed
-src/ui/                 developer tuning panel
+src/ui/                 title and pause menu, developer sliders
 tests/                  automated tests (node:test)
 scripts/                dev and static-server scripts
 assets/audio/           sfx/ and music/ (music slots per stage are set in AudioManager.ts)

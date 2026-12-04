@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 4.6** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 4.7** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -314,6 +314,7 @@ Redo the sizing of everything around **mass**. **Built together with the liquid 
 - **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.
 - **2.4** (2026-12-03): infected mutations fuse into the DNA like healthy ones (one slot each); names Bloom and Symbiote proposed; DNA and hybrids built (log entry 66).
 - **2.5** (2026-12-03): milestone 5 (reorganize payoff, kill motes) built.
+- **4.7** (2026-12-04): optimization pass (owner asked; log entry 97): effects drawn on the GPU, always full resolution, developer tools only in the lab.
 - **4.6** (2026-12-04): visual polish pass on its own branch (owner asked; log entry 96): lit GPU background, finish pass, cells with volume, smoother effects, title and pause menu, even frame steps.
 - **4.5** (2026-12-04): the boss's 5 duplicates are your own; the Umbra never lunges at the group (owner, log entry 95).
 - **4.4** (2026-12-04): boss round 3 (owner, log entry 94): the Mire's arena has no wall (outside is all toxic), its clock waits until it finds you; the Umbra's wave, lure and lunge cycle; losing cures infections too.

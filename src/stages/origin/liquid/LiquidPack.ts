@@ -7,13 +7,13 @@ import { drift, rimProfile } from '../../../core/painting/CellDesign.js';
 import { mix, type Rgb } from '../../../core/painting/Palette.js';
 import { mixSeed, noise1 } from '../../../core/painting/Random.js';
 import type { LiquidSettings } from './LiquidConfig.js';
-import { GROUP, type Bridge, type LiquidBody } from './LiquidMotion.js';
+import { GROUP, RING, TRIG, type Bridge, type LiquidBody } from './LiquidMotion.js';
 
 /** Texels (4 numbers) per row, and the most rows. */
 export const ROW = 40;
 export const MAX_ROWS = 512; // 100 duplicates (owner 2026-12-04) plus enemies and bridges
 /** Rim samples, from texel RIM_AT on (4 per texel). */
-export const RIM = 48;
+export const RIM = RING;
 /** Thinnest a neck between cells is drawn (half its width, device pixels). */
 const NECK_MIN_PX = 1.5;
 export const RIM_AT = 28;
@@ -86,37 +86,55 @@ export class LiquidPack {
     const lx = (b.sloshX ?? 0) * hc + (b.sloshY ?? 0) * hs;
     const ly = -(b.sloshX ?? 0) * hs + (b.sloshY ?? 0) * hc;
     const so = Math.hypot(lx, ly);
-    const sa = Math.atan2(ly, lx);
     const ch = b.churn ?? 0;
     const gone = b.dissolve ?? 0;
-    // The rim, rounder than the painted cells by `shape`, with the drop shape of moving liquid.
-    // Only needed without a soft-body rim (its first frame); the rim already holds the shape (100 duplicates: this was the top cost).
-    if (!b.ring) rimProfile(d, b.t, this.rim);
+    const rim = this.rim;
+    if (b.ring) {
+      // The soft-body rim, stored by world angle: turned into the body's own frame. (Its shape already holds the design's.)
+      let u = (b.heading / (Math.PI * 2)) * RIM;
+      u -= Math.floor(u / RIM) * RIM;
+      let j = Math.floor(u) % RIM;
+      const f = u - Math.floor(u);
+      for (let i = 0; i < RIM; i++) {
+        const next = j + 1 === RIM ? 0 : j + 1;
+        rim[i] = b.ring[j]! * (1 - f) + b.ring[next]! * f;
+        j = next;
+      }
+    } else {
+      rimProfile(d, b.t, rim);
+      for (let i = 0; i < RIM; i++) rim[i] = 1 + (rim[i]! - 1) * s.shape;
+    }
+    // Waves running round the rim, the drop shape of moving liquid, and thrown liquid piling up on one
+    // side. sin(k a + p) comes from tables: sin(ka) cos(p) + cos(ka) sin(p).
+    const { c1, s1, c2, s2, c3, s3, c4, s4, c5, s5 } = TRIG;
+    const ph = (b.id % 97) * 0.71;
+    const w3 = s.slosh * (0.5 + b.stretch + 2 * so);
+    const w5 = s.slosh * 0.5;
+    const A3 = w3 * Math.cos(ph - b.t * 2.3), B3 = w3 * Math.sin(ph - b.t * 2.3);
+    const A5 = w5 * Math.cos(b.t * 3.1 + ph * 2), B5 = w5 * Math.sin(b.t * 3.1 + ph * 2);
+    const drop = s.drop * b.stretch;
+    const shA = b.shiver > 0 ? b.shiver * Math.cos(b.t * 13) : 0, shB = b.shiver > 0 ? b.shiver * Math.sin(b.t * 13) : 0;
+    const thrown = so > 0.001;
     let most = 1;
     for (let i = 0; i < RIM; i++) {
-      const a = (i / RIM) * Math.PI * 2;
-      let w: number;
-      if (b.ring) {
-        // The soft-body rim, stored by world angle: turn this direction into the world's.
-        let u = ((a + b.heading) / (Math.PI * 2)) * b.ring.length;
-        u = ((u % b.ring.length) + b.ring.length) % b.ring.length;
-        const j = Math.floor(u);
-        const f = u - j;
-        w = (b.ring[j] as number) * (1 - f) + (b.ring[(j + 1) % b.ring.length] as number) * f;
-      } else w = 1 + ((this.rim[i] as number) - 1) * s.shape;
-      if (b.shiver > 0) w += b.shiver * Math.sin(b.t * 13 + a * 5);
-      // Slosh: two waves running round the rim, stronger with speed (pure function of time and the body's id).
-      const ph = (b.id % 97) * 0.71;
-      w *= 1 + s.slosh * (0.5 + b.stretch + 2 * so) * Math.sin(3 * a - b.t * 2.3 + ph) + s.slosh * 0.5 * Math.sin(5 * a + b.t * 3.1 + ph * 2);
-      w *= 1 - s.drop * b.stretch * Math.cos(a);
-      // Thrown liquid piles up on one side and thins on the other; the rim churns while a group pours in.
-      if (so > 0.001) {
-        const c = Math.cos(a - sa);
-        w *= 1 + so * (0.75 * c + 0.55 * Math.max(0, c) * Math.max(0, c));
+      let w = rim[i]! + shA * s5[i]! + shB * c5[i]!;
+      w *= 1 + A3 * s3[i]! + B3 * c3[i]! + A5 * s5[i]! + B5 * c5[i]!;
+      w *= 1 - drop * c1[i]!;
+      if (thrown) {
+        const c = lx * c1[i]! + ly * s1[i]!;
+        w *= 1 + 0.75 * c + (c > 0 ? (0.55 * c * c) / so : 0);
       }
-      if (ch > 0.001) w *= 1 + s.churn * ch * (0.5 * Math.sin(2 * a + b.t * 4.1 + ph) + 0.35 * Math.sin(3 * a - b.t * 5.3 + ph) + 0.25 * Math.sin(4 * a + b.t * 6.7));
-      this.rim[i] = w;
-      most = Math.max(most, w);
+      rim[i] = w;
+      if (w > most) most = w;
+    }
+    // The rim churns while a group pours in.
+    if (ch > 0.001) {
+      const q2 = b.t * 4.1 + ph, q3 = ph - b.t * 5.3, q4 = b.t * 6.7;
+      const a2 = 0.5 * Math.cos(q2), b2 = 0.5 * Math.sin(q2), a3 = 0.35 * Math.cos(q3), b3 = 0.35 * Math.sin(q3), a4 = 0.25 * Math.cos(q4), b4 = 0.25 * Math.sin(q4);
+      for (let i = 0; i < RIM; i++) {
+        rim[i] = rim[i]! * (1 + s.churn * ch * (a2 * s2[i]! + b2 * c2[i]! + a3 * s3[i]! + b3 * c3[i]! + a4 * s4[i]! + b4 * c4[i]!));
+        if (rim[i]! > most) most = rim[i]!;
+      }
     }
     const extent = r * (most + spike) * stretch + k * 4.5 + 2;
     if (x + extent < 0 || y + extent < 0 || x - extent > v.width || y - extent > v.height) return;

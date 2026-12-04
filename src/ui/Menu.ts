@@ -18,12 +18,15 @@ const CSS = `
 export interface MenuItem {
   label: string;
   pick: () => void;
+  /** Shown only while this is true (checked each time the menu opens). */
+  when?: () => boolean;
 }
 
 export class Menu {
   private readonly root = document.createElement('div');
   private readonly resume = document.createElement('button');
   private shown = false;
+  private readonly optional: { b: HTMLButtonElement; when: () => boolean }[] = [];
 
   constructor(items: readonly MenuItem[], footer: string, onResume: () => void) {
     const style = document.createElement('style');
@@ -39,6 +42,7 @@ export class Menu {
       const b = document.createElement('button');
       b.textContent = item.label;
       b.addEventListener('click', () => item.pick());
+      if (item.when) this.optional.push({ b, when: item.when });
       this.root.appendChild(b);
     }
     const foot = document.createElement('footer');
@@ -57,6 +61,7 @@ export class Menu {
   show(canResume: boolean): void {
     this.shown = true;
     this.resume.hidden = !canResume;
+    for (const { b, when } of this.optional) b.hidden = !when();
     this.root.classList.add('open');
   }
 
