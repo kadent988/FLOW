@@ -21,6 +21,8 @@ const MUSIC_KEY = 'flow.music';
  */
 const SFX_VOLUME = 0.3;
 const SFX_LOWPASS_HZ = 1600;
+/** Everything's level at full master volume (as before the volume settings). */
+const MASTER_LEVEL = 0.8;
 
 /**
  * Audio layer: sound effects plus one music slot per stage.
@@ -56,6 +58,10 @@ export class AudioManager {
   private musicTracks: Record<StageId, string | null> = { ...MUSIC_TRACKS };
   private currentMusic: { stage: StageId; element: HTMLAudioElement } | null = null;
   private sfx: AudioNode | null = null;
+  /** Volume settings (log entry 105): the music bus and the sound-effect bus, under the master. */
+  private musicBus: GainNode | null = null;
+  private sfxLevel: GainNode | null = null;
+  private volume = { master: 1, music: 1, sounds: 1 };
   /** The music engine playing now, and every one made so far (made when first needed). */
   private soft: MusicEngine | null = null;
   private readonly engines = new Map<MusicName, MusicEngine>();
@@ -84,10 +90,14 @@ export class AudioManager {
       if (!Ctor) throw new Error('Web Audio is not available in this browser.');
       this.ctx = new Ctor();
       this.master = this.ctx.createGain();
-      this.master.gain.value = 0.8;
+      this.master.gain.value = MASTER_LEVEL * this.volume.master;
       this.master.connect(this.ctx.destination);
+      this.musicBus = this.ctx.createGain();
+      this.musicBus.gain.value = this.volume.music;
+      this.musicBus.connect(this.master);
       const sfxGain = this.ctx.createGain();
-      sfxGain.gain.value = SFX_VOLUME;
+      sfxGain.gain.value = SFX_VOLUME * this.volume.sounds;
+      this.sfxLevel = sfxGain;
       const muffle = this.ctx.createBiquadFilter();
       muffle.type = 'lowpass';
       muffle.frequency.value = SFX_LOWPASS_HZ;
@@ -142,7 +152,7 @@ export class AudioManager {
   private engineFor(name: MusicName): MusicEngine {
     let e = this.engines.get(name);
     if (!e) {
-      e = name === 'soft' ? new SoftMusic(this.ctx!, this.master!) : new PocketMusic(this.ctx!, this.master!, SONG[name]);
+      e = name === 'soft' ? new SoftMusic(this.ctx!, this.musicBus!) : new PocketMusic(this.ctx!, this.musicBus!, SONG[name]);
       this.engines.set(name, e);
     }
     return e;
@@ -164,7 +174,7 @@ export class AudioManager {
         const g = ctx.createGain();
         g.gain.setValueAtTime(0.0001, at);
         g.gain.linearRampToValueAtTime(i <= this.layerCount ? 0.6 : 0.0001, at + MUSIC_FADE_SECONDS);
-        g.connect(this.master!);
+        g.connect(this.musicBus ?? this.master!);
         return g;
       });
       const sources = buffers.map((b, i) => {
@@ -193,6 +203,19 @@ export class AudioManager {
       g.gain.linearRampToValueAtTime(0.0001, now + MUSIC_FADE_SECONDS);
     }
     for (const s of l.sources) s.stop(now + MUSIC_FADE_SECONDS + 0.1);
+  }
+
+  /** Volume settings, each 0..1 (log entry 105). Applied at once, with a short glide so nothing clicks. */
+  setVolumes(v: { master: number; music: number; sounds: number }): void {
+    this.volume = { ...v };
+    const ctx = this.ctx;
+    if (ctx) {
+      const at = ctx.currentTime;
+      this.master?.gain.setTargetAtTime(MASTER_LEVEL * v.master, at, 0.03);
+      this.musicBus?.gain.setTargetAtTime(v.music, at, 0.03);
+      this.sfxLevel?.gain.setTargetAtTime(SFX_VOLUME * v.sounds, at, 0.03);
+    }
+    if (this.currentMusic) this.currentMusic.element.volume = 0.6 * v.music * v.master;
   }
 
   /** Switch the background music on or off. Returns whether it is now on. */
@@ -275,7 +298,7 @@ export class AudioManager {
     const gain = this.ctx.createGain();
     gain.gain.value = volume;
     source.buffer = buffer;
-    source.connect(gain).connect(this.master);
+    source.connect(gain).connect(this.sfxLevel ?? this.master);
     source.start();
   }
 
@@ -309,7 +332,7 @@ export class AudioManager {
     element.volume = 0;
     element.play().catch((err) => console.warn(`[flow] Could not play music for "${stage}":`, err));
     this.currentMusic = { stage, element };
-    fadeVolume(element, 0.6, MUSIC_FADE_SECONDS);
+    fadeVolume(element, 0.6 * this.volume.music * this.volume.master, MUSIC_FADE_SECONDS);
   }
 
   stopMusic(): void {

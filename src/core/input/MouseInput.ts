@@ -16,6 +16,8 @@ export class MouseInput {
   buttons = 0;
   /** Capture the mouse on a click inside the game, so the cursor cannot leave the window. */
   lockPointer = false;
+  /** Mouse speed setting (log entry 105): how far the game's pointer moves per mouse movement while captured. */
+  sensitivity = 1;
   private clickHandlers: Array<(button: number) => void> = [];
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -25,8 +27,8 @@ export class MouseInput {
     window.addEventListener('pointermove', (e) => {
       if (this.locked) {
         // Locked: the mouse reports only how far it moved; keep the game's pointer inside the window.
-        this.x = Math.min(window.innerWidth - 1, Math.max(0, this.x + e.movementX));
-        this.y = Math.min(window.innerHeight - 1, Math.max(0, this.y + e.movementY));
+        this.x = Math.min(window.innerWidth - 1, Math.max(0, this.x + e.movementX * this.sensitivity));
+        this.y = Math.min(window.innerHeight - 1, Math.max(0, this.y + e.movementY * this.sensitivity));
       } else {
         this.x = e.clientX;
         this.y = e.clientY;

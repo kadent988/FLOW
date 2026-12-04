@@ -1,6 +1,6 @@
 // FLOW desktop shell (Electron). Serves the game's files from inside the app through the app:// protocol
 // (the page uses absolute paths like /dist/main.js, which file:// cannot resolve), in its own window.
-// F11 toggles fullscreen. Used by `npm run desktop` (from the repo) and the packaged FLOW.exe.
+// It opens fullscreen; the page's settings (F11 or the menu) switch it, and its Quit closes the window. Used by `npm run desktop` (from the repo) and the packaged FLOW.exe.
 const { app, BrowserWindow, protocol, net, Menu } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -35,10 +35,27 @@ async function saveRun(name, req) {
   return new Response('Could not save', { status: 500 });
 }
 
+let win = null;
+function setFullScreen(on) {
+  if (!win || win.isFullScreen() === on) return;
+  // Leaving fullscreen: fill the screen as a normal (maximized) window.
+  if (!on) win.once('leave-full-screen', () => win?.maximize());
+  win.setFullScreen(on);
+}
+
 app.whenReady().then(() => {
   protocol.handle('app', (req) => {
     const url = new URL(req.url);
     if (req.method === 'PUT' && url.pathname.startsWith('/runs/')) return saveRun(url.pathname.slice(6), req);
+    // The menu's fullscreen setting and Quit (log entry 105).
+    if (req.method === 'POST' && url.pathname === '/__window/fullscreen') {
+      setFullScreen(url.searchParams.get('on') === '1');
+      return new Response(null, { status: 204 });
+    }
+    if (req.method === 'POST' && url.pathname === '/__window/quit') {
+      setTimeout(() => win?.close(), 0);
+      return new Response(null, { status: 204 });
+    }
     let rel = decodeURIComponent(url.pathname);
     if (rel === '/' || rel === '') rel = '/index.html';
     const file = path.normalize(path.join(root, rel));
@@ -46,24 +63,16 @@ app.whenReady().then(() => {
     return net.fetch(pathToFileURL(file).toString());
   });
   Menu.setApplicationMenu(null);
-  const win = new BrowserWindow({
+  win = new BrowserWindow({
     width: 1600,
     height: 900,
     backgroundColor: '#05070d',
     title: 'FLOW',
     show: false,
+    fullscreen: true,
     webPreferences: { backgroundThrottling: false },
   });
-  win.once('ready-to-show', () => {
-    win.maximize();
-    win.show();
-  });
-  win.webContents.on('before-input-event', (e, input) => {
-    if (input.type === 'keyDown' && input.key === 'F11') {
-      win.setFullScreen(!win.isFullScreen());
-      e.preventDefault();
-    }
-  });
+  win.once('ready-to-show', () => win.show());
   // Closing: let the page save the run it is logging first (at most 1.5 s), then close.
   let closing = false;
   win.on('close', (e) => {

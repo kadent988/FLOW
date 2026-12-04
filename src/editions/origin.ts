@@ -1,6 +1,7 @@
 /**
  * FLOW: ORIGIN edition. A shareable test build with only ORIGIN, played endlessly (no ending, no
- * move into HUNT), and none of the developer tools or the lab. Esc opens a small menu; M is the music.
+ * move into HUNT), and none of the developer tools or the lab. It opens on the title menu (log entry 105);
+ * Esc pauses; M is the music.
  * Built and packaged by `npm run build:origin` (scripts/build-origin.mjs), which copies only the
  * files this entry point imports.
  */
@@ -13,7 +14,9 @@ import { DEFAULT_HANDLING } from '../core/handling/HandlingModel.js';
 import { OriginStage } from '../stages/origin/OriginStage.js';
 import { OriginView } from '../stages/origin/OriginView.js';
 import { RunWatch } from '../stages/origin/RunStore.js';
+import { Fullscreen } from '../ui/Fullscreen.js';
 import { Menu } from '../ui/Menu.js';
+import { SettingsStore } from '../ui/Settings.js';
 
 const MAX_FRAME_SECONDS = 0.1;
 
@@ -37,41 +40,72 @@ function start(): void {
     files: window.location.hostname === '127.0.0.1',
     size: () => ({ width: canvas.width, height: canvas.height, pixelRatio: renderer.pixelRatio }),
   });
-  runs.begin(stage);
 
-  window.addEventListener('pointerdown', () => audio.unlock().catch((err) => reportError(err, 'Audio')), { once: true });
+  window.addEventListener('pointerdown', () => audio.unlock().catch((err) => reportError(err, 'Audio')), { once: true, capture: true });
+  // Settings (log entry 105), applied live and saved; fullscreen on the first click.
+  const settings = new SettingsStore();
+  settings.watch((v) => {
+    audio.setVolumes(v);
+    renderer.resolutionScale = v.resolution;
+    input.sensitivity = v.mouseSpeed;
+  });
+  new Fullscreen(settings);
   // M switches the background music on or off.
   window.addEventListener('keydown', (e) => {
     if (e.key.toLowerCase() === 'm' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) audio.toggleMusic();
   });
 
-  // Esc (which also frees the mouse) opens the menu; the game waits.
-  const close = (): void => {
+  // The menu, drawn on the canvas (log entry 105): the title first, then Esc (which also frees the mouse)
+  // pauses. The game waits behind it, unseen.
+  let title = true;
+  let fade: { image: HTMLCanvasElement; t: number; seconds: number } | null = null;
+  const snapshot = (): HTMLCanvasElement => {
+    if (view?.isActive) return view.snapshot();
+    const c = document.createElement('canvas');
+    c.width = canvas.width;
+    c.height = canvas.height;
+    c.getContext('2d')?.drawImage(canvas, 0, 0);
+    return c;
+  };
+  const close = (seconds = 0.45): void => {
+    fade = { image: snapshot(), t: 0, seconds };
     menu.hide();
     clock.reset();
   };
-  const menu = new Menu(
-    [
-      { label: 'Skip the intro', when: () => stage.inOpening, pick: () => {
+  const menu = new Menu({
+    input,
+    settings,
+    subtitle: 'origin',
+    footer: 'Esc  back    ·    M  music',
+    items: [
+      { label: 'Play', when: () => title, pick: () => {
+        title = false;
+        runs.begin(stage);
+        close(1.5);
+      } },
+      { label: 'Continue', when: () => !title, pick: () => close() },
+      { label: 'Skip the intro', when: () => !title && stage.inOpening, pick: () => {
         stage.skipOpening();
         close();
       } },
-      { label: 'Restart', pick: () => {
+      { label: 'Restart', when: () => !title, pick: () => {
         void runs.stop('restart');
         stage.restart();
         runs.begin(stage);
         close();
       } },
+      { label: 'Settings', pick: () => menu.openSettings() },
     ],
-    'Esc menu  ·  M music',
-    close,
-  );
+  });
+  menu.show();
   const open = (): void => {
-    menu.show(true);
     if (document.pointerLockElement) document.exitPointerLock();
+    if (!menu.open) menu.show(snapshot());
   };
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') (menu.open ? close : open)();
+    if (e.key !== 'Escape') return;
+    if (!menu.open) open();
+    else if (!menu.back() && !title) close();
   });
   // While the mouse is captured the browser eats the Escape press: open the menu when it is let go.
   document.addEventListener('pointerlockchange', () => {
@@ -94,13 +128,36 @@ function start(): void {
     if (!menu.open) runs.frame((now - last) / 1000);
     last = now;
     try {
-      if (!menu.open) stage.update(dt);
-      if (view) {
+      if (menu.open) {
+        view?.setActive(false);
         const px = renderer.pixelRatio;
-        const frame = stage.renderLiquid(renderer.ctx, view.beginOver(px), renderer.width, renderer.height, px);
+        renderer.ctx.setTransform(px, 0, 0, px, 0, 0);
+        menu.render(renderer.ctx, renderer.width, renderer.height, dt);
+        requestAnimationFrame(frame);
+        return;
+      }
+      stage.update(dt);
+      const px = renderer.pixelRatio;
+      const over = view ? view.beginOver(px) : null;
+      const liquid = view && over ? stage.renderLiquid(renderer.ctx, over, renderer.width, renderer.height, px) : null;
+      if (!view) stage.render(renderer.ctx, renderer.width, renderer.height);
+      // Cross-fade from the menu.
+      if (fade) {
+        fade.t += dt / fade.seconds;
+        if (fade.t >= 1) fade = null;
+        else {
+          const c = over ?? renderer.ctx;
+          c.save();
+          c.setTransform(1, 0, 0, 1, 0, 0);
+          c.globalAlpha = 1 - fade.t * fade.t * (3 - 2 * fade.t);
+          c.drawImage(fade.image, 0, 0, canvas.width, canvas.height);
+          c.restore();
+        }
+      }
+      if (view) {
         view.setActive(true);
-        view.show(frame, stage.liquidSettings);
-      } else stage.render(renderer.ctx, renderer.width, renderer.height);
+        view.show(liquid, stage.liquidSettings);
+      }
     } catch (err) {
       running = false;
       reportError(err, 'Game loop');

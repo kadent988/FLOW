@@ -13,7 +13,9 @@ import { FishDesigner } from './stages/painter/FishDesigner.js';
 import { HandlingSandbox } from './stages/sandbox/HandlingSandbox.js';
 import type { PlayableStage } from './stages/Stage.js';
 import { addCameraControls } from './ui/CameraControls.js';
+import { Fullscreen, isDesktop } from './ui/Fullscreen.js';
 import { Menu } from './ui/Menu.js';
+import { SettingsStore } from './ui/Settings.js';
 import { TuningPanel, loadSavedParams } from './ui/TuningPanel.js';
 
 const MAX_FRAME_SECONDS = 0.1;
@@ -112,19 +114,30 @@ function start(): void {
     { once: true, capture: true }, // capture: the menu keeps its clicks from the game
   );
 
+  // Settings (log entry 105): volumes, resolution, mouse speed and fullscreen, applied live and saved.
+  const settings = new SettingsStore();
+  settings.watch((v) => {
+    audio.setVolumes(v);
+    renderer.resolutionScale = v.resolution;
+    input.sensitivity = v.mouseSpeed;
+  });
+  const fullscreen = new Fullscreen(settings);
+
+  // The picture on screen now, as a 2D canvas (for cross-fades).
+  const snapshot = (): HTMLCanvasElement => {
+    if (view?.isActive) return view.snapshot();
+    const snap = document.createElement('canvas');
+    snap.width = canvas.width;
+    snap.height = canvas.height;
+    snap.getContext('2d')?.drawImage(canvas, 0, 0);
+    return snap;
+  };
+
   // Switching stages: the old stage's last frame fades out over the new one.
   const FADE_SECONDS = 1.5;
-  let fade: { image: HTMLCanvasElement; t: number } | null = null;
+  let fade: { image: HTMLCanvasElement; t: number; seconds: number } | null = null;
   const switchTo = (id: string, afterCreate?: (s: PlayableStage) => void): void => {
-    let snap: HTMLCanvasElement;
-    if (view?.isActive) snap = view.snapshot();
-    else {
-      snap = document.createElement('canvas');
-      snap.width = canvas.width;
-      snap.height = canvas.height;
-      snap.getContext('2d')?.drawImage(canvas, 0, 0);
-    }
-    fade = { image: snap, t: 0 };
+    fade = { image: snapshot(), t: 0, seconds: FADE_SECONDS };
     if (runs.isWatching(stage)) void runs.stop(stage.nextStage === 'hunt' ? 'ending' : 'quit');
     stage.dispose?.();
     stage = makeStage(id);
@@ -136,24 +149,32 @@ function start(): void {
     debugHandle.stage = stage;
   };
 
-  // Quick menu (owner 2026-12-03): shown at launch (no ?stage) and on Escape; pick ORIGIN or the lab.
-  // At launch a small group of cells swims behind it; on Escape the game waits (proposals).
-  let attract = !new URLSearchParams(window.location.search).has('stage');
+  // The menu (owner 2026-12-04, log entry 105): drawn on the canvas with a handling-driven cell as the
+  // cursor and nothing of the game behind it. The title screen at launch (no ?stage) and on Main menu;
+  // the pause menu on Escape. Items are proposals.
+  let title = !new URLSearchParams(window.location.search).has('stage');
   const pick = (id: string): void => {
-    attract = false;
-    hideMenu();
+    title = false;
+    menu.hide();
+    clock.reset();
     devHunt = false;
     input.lockPointer = id !== 'lab';
     logNext = id === 'origin';
     switchTo(id);
   };
-  const menu = new Menu(
-    [
-      { label: 'Skip the intro', when: () => !attract && stage instanceof OriginStage && stage.inOpening, pick: () => {
+  const menu = new Menu({
+    input,
+    settings,
+    subtitle: 'the progression of life',
+    footer: 'Esc  back    ·    M  music',
+    items: [
+      { label: 'Play', when: () => title, pick: () => pick('origin') },
+      { label: 'Continue', when: () => !title, pick: () => hideMenu() },
+      { label: 'Skip the intro', when: () => !title && stage instanceof OriginStage && stage.inOpening, pick: () => {
         (stage as OriginStage).skipOpening();
         hideMenu();
       } },
-      { label: 'Restart', when: () => !attract && (stage instanceof OriginStage || stage instanceof HuntStage), pick: () => {
+      { label: 'Restart', when: () => !title && (stage instanceof OriginStage || stage instanceof HuntStage), pick: () => {
         // The lab restarts as the lab; a stage starts again without its opening.
         if (stage instanceof OriginStage && stage.attached.length > 0) pick('lab');
         else {
@@ -161,31 +182,35 @@ function start(): void {
           if (logged) void runs.stop('restart');
           (stage as OriginStage | HuntStage).restart();
           if (logged && stage instanceof OriginStage) runs.begin(stage);
+          hideMenu();
         }
-        hideMenu();
       } },
-      { label: 'ORIGIN', pick: () => pick('origin') },
-      { label: 'Lab', pick: () => pick('lab') },
+      { label: 'Settings', pick: () => menu.openSettings() },
+      { label: 'Lab', when: () => title, pick: () => pick('lab') },
+      { label: 'Main menu', when: () => !title, pick: () => {
+        if (runs.isWatching(stage)) void runs.stop('quit');
+        title = true;
+        menu.show();
+      } },
+      { label: 'Quit', when: isDesktop, pick: () => fullscreen.quit() },
     ],
-    'Esc menu  ·  M music',
-    () => hideMenu(),
-  );
+  });
   const showMenu = (): void => {
-    menu.show(!attract);
     if (document.pointerLockElement) document.exitPointerLock();
+    if (menu.open) return;
+    menu.show(snapshot());
   };
   const hideMenu = (): void => {
+    // The menu dissolves back into the game.
+    fade = { image: snapshot(), t: 0, seconds: 0.45 };
     menu.hide();
     clock.reset();
   };
-  if (attract) {
-    (stage as OriginStage).showcase();
-    showMenu();
-  }
+  if (title) menu.show();
   window.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || attract) return;
-    if (menu.open) hideMenu();
-    else showMenu();
+    if (e.key !== 'Escape') return;
+    if (!menu.open) showMenu();
+    else if (!menu.back() && !title) hideMenu();
   });
   // Escape while the cursor is captured only releases it (the browser eats that key press): open the menu then too.
   document.addEventListener('pointerlockchange', () => {
@@ -222,13 +247,18 @@ function start(): void {
     }
     const began = performance.now();
     try {
-      if (attract) {
-        // Nobody is steering yet: the cells wander in slow loops.
-        const t = now / 1000;
-        input.x = renderer.width * (0.5 + 0.3 * Math.sin(t * 0.43));
-        input.y = renderer.height * (0.5 + 0.28 * Math.sin(t * 0.61 + 1));
+      if (menu.open) {
+        // The menu alone: no game behind it. The title has the soft music.
+        if (title) audio.setSong('soft');
+        view?.setActive(false);
+        const px = renderer.pixelRatio;
+        renderer.ctx.setTransform(px, 0, 0, px, 0, 0);
+        menu.render(renderer.ctx, renderer.width, renderer.height, dt);
+        work += performance.now() - began;
+        requestAnimationFrame(frame);
+        return;
       }
-      if (attract || !menu.open) stage.update(dt);
+      stage.update(dt);
       const origin = stage instanceof OriginStage ? stage : null;
       if (origin) origin.gpuReady = view !== null;
       const over = view && origin?.usesGpu ? view.beginOver(renderer.pixelRatio) : null;
@@ -239,7 +269,7 @@ function start(): void {
       if (stage.nextStage) switchTo(stage.nextStage);
       // Cross-fade from the previous stage's last frame.
       if (fade) {
-        fade.t += dt / FADE_SECONDS;
+        fade.t += dt / fade.seconds;
         if (fade.t >= 1) fade = null;
         else {
           const c = over ?? renderer.ctx;
