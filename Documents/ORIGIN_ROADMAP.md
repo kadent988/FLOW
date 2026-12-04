@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 1.1** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 1.2** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -28,6 +28,8 @@ This is the plan for the next round of ORIGIN work. Each milestone is a separate
 
 ## 1. Controls and group behaviour (ORIGIN 0.2)
 
+**Status:** built on branch `origin-0.2-controls` (log entry 53), with the proposals below as written. Waiting for the owner's playtest.
+
 **Decided**
 - **Hold left click to reorganize.** A short click **gathers the group**: wandering duplicates return to the main cell.
 - **Hunters ignore groups of fewer than 3 duplicates** (the main cell does not count).
@@ -36,6 +38,7 @@ This is the plan for the next round of ORIGIN work. Each milestone is a separate
 **Proposal**
 - The hold takes about 0.6 s, with a visible charge on the main cell (the group draws in), so a gather click never triggers a reorganize by accident.
 - Gathering has a short cooldown, so it can't be spammed to escape every threat.
+- *(As built, proposals)* the hold charge also shows on the electrons (they tighten and spin faster). Holding before the group is ready draws it in only a little (35%) and relaxes on release. A press gathers at once, so holding also gathers. The cooldown is 4 s and only starts when the click called someone back; it also frees duplicates lured by a trap. Boss minions still hunt small groups. Idle foraging starts after 0.6 s nearly still and reaches 320 units, one duplicate per bit of food, nutrients only (not prey).
 
 ## 2. The opening: the haze (ORIGIN 0.3)
 
@@ -119,6 +122,18 @@ Replaces the current procedural stat-boost mutations.
 
 ## 6. Visual upgrade on the GPU (ORIGIN 0.7)
 
+**Status and plan (2026-12-03):** work started early on branch `pixi-origin` and is **paused until this milestone**, so it is not redone while mutations and zones change. What exists there:
+- Log entry 51: the post-processing presets (to be removed, as decided below), with the L panel and V key.
+- Log entry 52: PixiJS v8 installed (no bundler, import map) and **build step 1 of 5 done**: metaball cells and enemies on the GPU, divisions that pinch, a reorganize that melts the group into one cell. 51 duplicates plus about 150 enemies ran at about 730 fps on the owner's RTX 5060 Ti. P cycles liquid, painted and old.
+- A fix for the picture zooming in when the automatic resolution changes.
+
+**When this milestone starts:** bring `pixi-origin` up to date with `main` (expect conflicts in `OriginStage.ts`, whose drawing was split into layers there), remove the presets, then continue with the remaining build steps, showing the owner screenshots after each:
+2. Cell surface: wet highlights, darker rim, a membrane that slightly lenses the background, drifting organelles, glow for mutants, murk for toxic cells; painterly, not 3D slime.
+3. Living background: a flowing shader in place of the baked pour tiles. It becomes the zone backgrounds from milestone 3 and gets the depth-of-field blur.
+4. Brush stamping: tethers, trails, splashes and rings stamped from brush textures (`assets/textures/`, CC0 or self-made, listed in `SOURCES.md`).
+5. The cell designer (`?stage=cells`) tunes the new settings live.
+Then: microscope glass, depth of field by layer, subtle ink plumes, and looks for the mutations from milestone 4.
+
 **Decided**
 - Make it feel like looking **through a microscope**, with a **slight glass effect**.
 - **Remove the current post-processing presets** (Ink & wash, Lit specimen, Deep gloss); the owner does not like them.
@@ -130,8 +145,7 @@ Replaces the current procedural stat-boost mutations.
 - Follow the step-2 plan already written (PixiJS, cells drawn on the GPU, flowing shader background, brush stamping), dropping the presets and starting from a clean, minimal microscope look.
 - Zone backgrounds from milestone 3 become shader backgrounds here.
 
-**Open**
-- Do duplicates melt into each other when they touch, or only when reorganizing? (The score depends on being able to count your group roughly.)
+**Decided (owner, 2026-12-03):** duplicates that touch join by **short sticky bridges**, a small wet neck that stretches and snaps. Each keeps its own body, rim and nucleus, so the group stays countable. Only reorganizing melts them into one. (Built in `pixi-origin`, step 1.)
 
 ## 7. Music driven by group size (ORIGIN 0.8)
 
@@ -167,5 +181,6 @@ Replaces the current procedural stat-boost mutations.
 
 ## Changelog
 
+- **1.2** (2026-12-03): milestone 1 built (as-built details added). Milestone 6 gets the plan for the paused `pixi-origin` work, which waits until then; the sticky-bridges decision replaces its open question.
 - **1.1** (2026-12-03): hunters ignore fewer than 3 duplicates (main cell not counted); the opening's hold-to-reorganize prompt is a world cue, not text.
 - **1.0** (2026-12-03): first version, from the owner's decisions on the opening, controls, zones, mutations, visuals, audio and the boss.

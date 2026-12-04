@@ -1235,3 +1235,27 @@ The saved camera and handling settings already matched the code defaults. The ex
 - Killed minions count toward "all minions killed" (the boss buds).
 
 **Tested:** `npm test`, 241 pass. The new test: a 1.5× minion is swarmed to death and wears down the duplicates; the swarm slot sits on its rim. **Not tested:** play.
+
+---
+
+## 53. ORIGIN 0.2: controls and group behaviour (2026-12-03, branch `origin-0.2-controls`)
+
+**Owner request:** start ORIGIN_ROADMAP.md (v1.1) with its first milestone, and decide whether to finish the GPU visual upgrade now or at milestone 6 (0.7).
+**Decision (mine, owner may overrule):** wait. The roadmap already places the visual upgrade after mutations and zones so their looks are only built once, and this milestone barely touches drawing. `pixi-origin` is paused as it is; the roadmap (v1.2) records what is there and the plan.
+**Branch:** `origin-0.2-controls`, made from `origin-roadmap` (= `main` + the roadmap).
+
+**Implemented (rules owner-decided; every number a proposal, in `OriginConfig.ts`)**
+- **Hold to reorganize:** holding left click for `holdTime` 0.6 s fuses a ready group. As it charges, the group draws in (`holdDrawIn` 45%) and the electrons tighten and spin faster. Before the group is ready, a hold only charges to `holdTease` 0.35 and relaxes when released. A hold that fused must be released before the next counts. The old instant click no longer reorganizes.
+- **Click to gather:** pressing the button turns every wandering duplicate back to the main cell, lured ones included, with a soft ring and tone. `gatherCooldown` 4 s, only spent when someone was called back.
+- **Hunters ignore groups of fewer than 3 duplicates** (`hunterIgnoreBelow` 3; the main cell does not count): no chase, no bite, no eating duplicates. Boss minions and antidote shards are not affected. You can still eat hunters.
+- **Idle foraging:** once the main cell has been nearly still (`idleSpeed` 40) for `idleDelay` 0.6 s, each following duplicate fetches the nearest free nutrient within `idleForageRange` 320, at `idleForageSpeed` 260, then returns to formation. Nutrients only, not prey.
+- Help panel, README and GAME_DESIGN wording updated.
+
+**Tested**
+- `npm test`: 253 pass. 12 new in `controls.test.mjs`.
+- 6 existing tests set `hunterIgnoreBelow: 0` (they test hunting with 1–2 duplicates, which the new rule switches off).
+- 1 existing test sets `idleForageRange: 0`: its still main cell would send the duplicate to eat and grow.
+- Headless Chrome with real mouse events: a held press charged, did not fuse before the group was ready, and relaxed on release. Once ready, a tap did not fuse but a 0.6 s hold did, and the group banked. A press gathered two hungry wanderers and started the cooldown. No page errors.
+
+**Not tested:** feel (is 0.6 s right? does the draw-in read as "keep holding"? is gathering too strong?); balance with hunters ignoring small groups (the start is now much safer, which may answer the earlier "level 0 too hard" finding, or make it too easy); whether idle foraging looks natural; sounds.
+**Next:** owner playtest; then milestone 2, the opening ("the haze").

@@ -123,7 +123,7 @@ Every stage ends with a **moment the player chooses**, typically a click, follow
 1. **Grow.** The cell absorbs nutrients and grows.
 2. **Divide.** At a growth threshold, the cell divides automatically.
 3. **Hold the group together.** The player steers the group as a whole. Extra cells (all except the main cell) get hungry over time. Hungry cells drift away from the main cell to forage on their own and rejoin the group once they have eaten.
-4. **Reorganize.** The player clicks to reorganize, and the cells fuse into a single larger, more complex cell. This permanently banks progress.
+4. **Reorganize.** The player holds the mouse button to reorganize (a short click instead gathers wandering duplicates; see `ORIGIN_ROADMAP.md` milestone 1), and the cells fuse into a single larger, more complex cell. This permanently banks progress.
 5. **Repeat.** The new cell grows and divides again.
 
 ### Losing cells
@@ -147,7 +147,7 @@ Staying grouped covers more ground but leaves cells exposed to hunger and enemie
 - **Proposed:** A drifting cell shows how far it has wandered and how hungry it is by dimming and by a thinning connection to the group.
 
 ### Teaching (proposed)
-No tutorial text. The first reorganization happens automatically so the player sees what it looks like. After that, the cells pulse in sync or drift toward each other when ready, as an invitation to click. If the player never clicks, the group eventually consolidates on its own so no one gets stuck.
+No tutorial text. The first reorganization happens automatically so the player sees what it looks like. After that, the cells pulse in sync or drift toward each other when ready, as an invitation to hold the button. If the player never does, the group eventually consolidates on its own so no one gets stuck.
 
 ### Mutations (owner, 2026-12-02)
 The player wants healthy mutations and avoids toxic ones. All effects are passive (no new controls) and act mostly on the duplicates, not the main cell. Nothing carries over into HUNT.

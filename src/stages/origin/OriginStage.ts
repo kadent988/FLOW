@@ -164,7 +164,7 @@ export class OriginStage implements PlayableStage {
   private steerY = 0;
   readonly handling: HandlingModel;
   readonly sim: OriginSim;
-  static readonly help: string[] = ['Click to reorganize once the group is ready (little electrons orbit your cell as the duplicates eat; all eight, spinning fast, means ready)', '<b>R</b> restart · <b>G</b> debug text · <b>M</b> pointer marker · <b>P</b> painted / old look', '<b>H</b> hide this panel · add <b>?stage=sandbox</b> to the address for the handling test bed'];
+  static readonly help: string[] = ['<b>Hold</b> left click to reorganize once the group is ready (little electrons orbit your cell as the duplicates eat; all eight, spinning fast, means ready) · a short <b>click</b> calls wandering duplicates back', '<b>R</b> restart · <b>G</b> debug text · <b>M</b> pointer marker · <b>P</b> painted / old look', '<b>H</b> hide this panel · add <b>?stage=sandbox</b> to the address for the handling test bed'];
 
   private rings: Ring[] = [];
   private specks: Speck[] = [];
@@ -178,6 +178,8 @@ export class OriginStage implements PlayableStage {
   private readonly air = new AirField();
   private readonly wake = new WakeTrails();
   private hurtFlash = 0;
+  /** Left button held last frame (to spot a press). */
+  private wasDown = false;
   private vignetteCanvas: HTMLCanvasElement | null = null;
   /** The ending animation (cells flow into a fish while the camera pulls out); null until ORIGIN is complete. */
   private ending: FishTransition | null = null;
@@ -233,8 +235,8 @@ export class OriginStage implements PlayableStage {
     this.removeClick = input.onClick((button) => {
       if (button !== 0) return;
       // After the ending, a click is the player's moment to move on into HUNT.
+      // (Reorganizing is a hold and gathering a press: both are read every frame in update.)
       if (this.ending && this.ending.textAlpha >= 0.99) this.nextStage = 'hunt';
-      else this.sim.requestFuse();
     });
     window.addEventListener('keydown', this.keyHandler);
     window.addEventListener('keydown', this.tabHandler);
@@ -316,6 +318,12 @@ export class OriginStage implements PlayableStage {
       this.steerY = this.handling.state.y;
     }
     this.handling.update(dt, this.steerX, this.steerY);
+
+    // Left button: a press gathers wandering duplicates, holding it reorganizes (roadmap milestone 1).
+    const down = this.input.isDown(0) && !this.ending;
+    if (down && !this.wasDown) this.sim.gather();
+    this.wasDown = down;
+    this.sim.holding = down;
 
     const s = this.handling.state;
     this.sim.step(dt, { x: s.x, y: s.y, vx: s.vx, vy: s.vy, speedNorm: s.speedNorm, heading: s.heading });
@@ -951,6 +959,12 @@ export class OriginStage implements PlayableStage {
         if (this.visible(event.x, event.y)) a.playTone({ freq: 520, endFreq: 780, duration: 0.15, gain: 0.1 });
         break;
       }
+      case 'gather': {
+        // A soft call: a ring drawn in toward the main cell.
+        this.addRing(event.x, event.y, 0.6, 220 * scale, 20 * scale, 0.35, 2 * scale, '190,255,240');
+        a.playTone({ freq: 660, endFreq: 440, duration: 0.22, gain: 0.06 });
+        break;
+      }
       case 'ready': {
         a.playTone({ freq: 880, duration: 0.14, gain: 0.08 });
         a.playTone({ freq: 1320, duration: 0.18, gain: 0.06, delay: 0.1 });
@@ -1221,12 +1235,13 @@ export class OriginStage implements PlayableStage {
   private drawOrbit(ctx: CanvasRenderingContext2D, cell: Cell, count: number, meter: number, ready: boolean, scale: number, strength: number): void {
     // When ready, all electrons flash gently together.
     const pulse = ready ? Math.pow(0.5 + 0.5 * Math.sin(this.time * 5), 3) : 0;
-    const speed = ready ? 3.2 : 1.4;
+    const charge = this.sim.charge;
+    const speed = (ready ? 3.2 : 1.4) + 7 * charge;
     for (let i = 0; i < count; i++) {
       const fill = Math.min(1, Math.max(0, meter * count - i)); // 0 = not yet, 1 = fully arrived
       if (fill <= 0) continue;
       const tilt = (i / count) * Math.PI + 0.3 + cell.id * 0.7;
-      const rx = cell.radius * (1.6 + 0.18 * (i % 3)) + 2 * scale;
+      const rx = (cell.radius * (1.6 + 0.18 * (i % 3)) + 2 * scale) * (1 - 0.4 * charge);
       const ry = rx * 0.5;
       const ang = this.time * speed * (i % 2 === 0 ? 1 : -1) + i * 2.1 + cell.id;
       const ex = Math.cos(ang) * rx;

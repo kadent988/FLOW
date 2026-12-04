@@ -2,7 +2,7 @@
 
 FLOW is a 2D, mouse-controlled, stage-based browser game about the progression of life, civilization, and creation. You are the project's designer-collaborator and implementer. Read this file first, then `Documents/GAME_DESIGN.md` (design source of truth), `Documents/ORIGIN_ROADMAP.md` (the versioned plan for ORIGIN's next milestones; bump its version and changelog when it changes), `Documents/DEVELOPMENT_ROADMAP.md` (plan), and `Documents/DEVELOPMENT_LOG.md` (what was built, tested, decided, and what is open). `Documents/CLAUDE.md` is the older project-instruction document; this file supersedes it and contains the same rules.
 
-Last updated: 2026-12-02. State: Phase 0 and 1 done; Phase 2 ORIGIN done (owner playtested and approved 2026-12-02) and extended with mutations, antidotes and a boss (entries 35–50, merged into `main`); Phase 3 HUNT milestone 1 built and painted. Work is on `main`.
+Last updated: 2026-12-03. ORIGIN work now follows `Documents/ORIGIN_ROADMAP.md` milestone by milestone, one branch each; milestone 1 (controls, ORIGIN 0.2) is built on `origin-0.2-controls`. State: Phase 0 and 1 done; Phase 2 ORIGIN done (owner playtested and approved 2026-12-02) and extended with mutations, antidotes and a boss (entries 35–50, merged into `main`); Phase 3 HUNT milestone 1 built and painted. Work is on `main`.
 
 ---
 
@@ -107,6 +107,7 @@ src/stages/BootStage.ts         UNUSED Phase 0 placeholder; safe to delete
 src/ui/TuningPanel.ts           developer slider panel (saved in localStorage), "Weight now" bar, Copy values, loadSavedParams()
 tests/handling.test.mjs         15 tests
 tests/origin.test.mjs           ORIGIN rules (incl. balance and mutations)
+tests/controls.test.mjs         ORIGIN controls: hold to reorganize, gather, hunters ignore small groups, idle foraging
 tests/fish.test.mjs             ORIGIN ending (cell-to-fish) timing and shape
 tests/hunt.test.mjs             HUNT rules
 tests/hunt-motion.test.mjs      HUNT side view: water band, leaps, idle, fish body, ending timing, seabed, crabs, waves
@@ -146,7 +147,8 @@ Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts`. The dev
 **Mechanics as built (numbers are proposals unless confirmed above)**
 - Eating/dividing: cells absorb nutrients and smaller enemies (`eatRatio` 1.15); a full cell divides; followers sit in a formation behind the main cell.
 - Hunger (duplicates only): rates by level `[0, 1/56, 1/40, 1/32, 1/28]`; wandering starts at 0.4 hunger; reattach within 110 units after 2.5 s of wandering.
-- Reorganize: possible once duplicates have eaten `25 + 15·level` (the meter); a click fuses the group (0.9 s); level +1, size grows (cap `sizeLevelCap` 6), more complex cell visuals (0–4).
+- **Controls (roadmap milestone 1, entry 53; owner-decided, numbers proposals):** **hold** left click 0.6 s to reorganize (the group draws in and the electrons tighten as it charges); a short **click** gathers wandering duplicates (4 s cooldown); **hunters ignore groups of fewer than 3 duplicates** (`hunterIgnoreBelow`; minions do not); when the main cell is still, duplicates fetch nearby food and come back.
+- Reorganize: possible once duplicates have eaten `25 + 15·level` (the meter); a hold fuses the group (0.9 s); level +1, size grows (cap `sizeLevelCap` 6), more complex cell visuals (0–4).
 - Hunters chase within 420 units; reaching the main cell halves the meter (`hurtLoss` 0.5, 3 s grace); they eat duplicates and divide after 2 meals.
 - Ending (2F): the final cell bursts into small cells that flow into HUNT's painted fish while the camera pulls far out; click continues into HUNT.
 - Camera effects (proposals): kick on divide/reorganize, shake on hurt/cell eaten/reorganize, slight pull-out at speed.

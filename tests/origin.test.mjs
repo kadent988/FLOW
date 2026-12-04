@@ -498,6 +498,8 @@ test('sporadic followers hop to new spots from time to time', () => {
 // ---- Enemies (proposals) ----
 
 const WITH_ENEMIES = { ...QUIET, enemyStartLevel: 0, hunterStartLevel: 0 };
+/** Hunters normally leave groups of fewer than 3 duplicates alone (roadmap 1.1); these tests check the hunting itself. */
+const HUNTED = { hunterIgnoreBelow: 0 };
 
 test('enemies appear from level 0, outside the screen, up to their limits', () => {
   const s = makeSim(WITH_ENEMIES);
@@ -536,7 +538,7 @@ test('prey flee from a cell that could eat them', () => {
 });
 
 test('a hunter reaching the main cell costs unbanked progress once, then backs off', () => {
-  const s = makeSim({ ...QUIET, enemyStartLevel: 99 });
+  const s = makeSim({ ...QUIET, enemyStartLevel: 99, ...HUNTED });
   s.spawnExtra(900, 900);
   s.extraEaten = 20;
   const hunter = s.spawnEnemy('hunter', 500, 500, s.main.radius * 2);
@@ -550,7 +552,7 @@ test('a hunter reaching the main cell costs unbanked progress once, then backs o
 });
 
 test('a hunter eats duplicates and divides after eating enough', () => {
-  const s = makeSim({ ...QUIET, enemyStartLevel: 99, hunterDivideAfter: 2 });
+  const s = makeSim({ ...QUIET, enemyStartLevel: 99, ...HUNTED, hunterDivideAfter: 2 });
   const hunter = s.spawnEnemy('hunter', 1500, 1500, 40, true); // a breeder (chasers need more meals)
   const a = s.spawnExtra(1500, 1500);
   const b = s.spawnExtra(1505, 1500);
@@ -562,11 +564,11 @@ test('a hunter eats duplicates and divides after eating enough', () => {
 });
 
 test('a hunter chases a cell it can eat but not one that is bigger than it', () => {
-  const s = makeSim({ ...QUIET, enemyStartLevel: 99, despawnDistance: 1e9 });
+  const s = makeSim({ ...QUIET, enemyStartLevel: 99, ...HUNTED, despawnDistance: 1e9 });
   const hunter = s.spawnEnemy('hunter', 800, 500, 40);
   run(s, 1);
   assert.ok(hunter.x < 800 - 100, 'chases the small main cell');
-  const t = makeSim({ ...QUIET, enemyStartLevel: 99, despawnDistance: 1e9 });
+  const t = makeSim({ ...QUIET, enemyStartLevel: 99, despawnDistance: 1e9, ...HUNTED });
   t.main.growth = 1;
   t.level = 4; // the main cell is now large
   run(t, 1);
@@ -1365,7 +1367,7 @@ test('mutations: toxic genes never end the stage, even many fully stacked', () =
 });
 
 test('mutations: spiked duplicates eat enemies closer to their size, and hurt what eats them', () => {
-  const s = mutationSim(1);
+  const s = mutationSim(1, HUNTED);
   const d = extras(s)[0];
   d.mutation = { seed: 1, toxic: false, effects: { spikes: 0.12 } };
   assert.ok(s.eatRatioFor(d) < s.config.eatRatio);
@@ -1419,7 +1421,7 @@ test('mutations: a duplicate that avoids toxicity resists infections and is draw
 });
 
 test('mutations: an extra life saves a duplicate once, then needs to recharge', () => {
-  const s = mutationSim(1);
+  const s = mutationSim(1, HUNTED);
   const d = extras(s)[0];
   d.mutation = { seed: 4, toxic: false, effects: { extraLife: 1 / 20 } };
   run(s, 21);
@@ -1656,7 +1658,8 @@ test('boss: appears at bossPoints, kills what it touches and buds (shrinking), o
 });
 
 test('duplicates are smaller than the main cell by default', () => {
-  const s = new OriginSim(1000, 1000, 1, { duplicateSizeVariety: 0, enemyStartLevel: 99, hunterStartLevel: 99 });
+  // (idleForageRange 0: a still main cell would otherwise send the duplicate to eat, and it would grow.)
+  const s = new OriginSim(1000, 1000, 1, { duplicateSizeVariety: 0, enemyStartLevel: 99, hunterStartLevel: 99, idleForageRange: 0 });
   s.resize(1000, 1000, 1);
   s.step(1 / 60, MAIN);
   const d = s.spawnExtra(520, 500);

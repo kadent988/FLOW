@@ -247,6 +247,7 @@ export type SimEvent =
   | { type: 'carrierKilled'; x: number; y: number; seed: number }
   | { type: 'toxicPopped'; x: number; y: number }
   | { type: 'fuseStart'; auto: boolean }
+  | { type: 'gather'; x: number; y: number; count: number }
   | { type: 'fuse'; x: number; y: number; count: number; value: number; level: number; banked: number; final: boolean; genes: Mutation[] };
 
 /** State of the main cell, from the shared handling model. */
@@ -336,6 +337,18 @@ export class OriginSim {
   private fxVersion = 0;
   /** The carrier the duplicates are surrounding and feeding on, if any. */
   engaged: Enemy | null = null;
+  /** Left button held (set by the stage each frame). Holding charges a reorganize. */
+  holding = false;
+  /** Reorganize charge, 0..1: the group draws in as it rises; at 1 (and ready) the group fuses. */
+  charge = 0;
+  /** A hold that has fused must be released before the next one counts. */
+  private holdSpent = false;
+  /** Seconds until a gather click works again. */
+  gatherCooldown = 0;
+  /** Seconds the main cell has been (nearly) still. */
+  idleTime = 0;
+  /** Idle foraging this frame: which nutrient each duplicate is fetching. */
+  private fetching = new Map<Cell, Nutrient>();
   traps: Trap[] = [];
 
   private scale = 1;
@@ -415,6 +428,12 @@ export class OriginSim {
     this.bossSpawned = false;
     this.shardsLeft.clear();
     this.engaged = null;
+    this.holding = false;
+    this.charge = 0;
+    this.holdSpent = false;
+    this.gatherCooldown = 0;
+    this.idleTime = 0;
+    this.fetching.clear();
     this.mainGrace = 0;
     this.enemyTimer = 0;
     this.startClusterDone = false;
@@ -459,6 +478,37 @@ export class OriginSim {
     if (this.phase !== 'playing' || !this.groupReady) return false;
     this.startFuse(false);
     return true;
+  }
+
+  /**
+   * A short click: every wandering duplicate turns back to the main cell (lured ones too). Returns how
+   * many were called back; the cooldown only starts when someone was.
+   */
+  gather(): number {
+    if (this.phase !== 'playing' || this.gatherCooldown > 0) return 0;
+    let n = 0;
+    for (const cell of this.cells) {
+      if (cell.isMain || cell.state !== 'forage') continue;
+      this.rejoin(cell, false);
+      n++;
+    }
+    if (n > 0) {
+      this.gatherCooldown = this.config.gatherCooldown;
+      this.events.push({ type: 'gather', x: this.main.x, y: this.main.y, count: n });
+    }
+    return n;
+  }
+
+  /** Living duplicates (the main cell not counted). */
+  get duplicateCount(): number {
+    let n = 0;
+    for (const cell of this.cells) if (!cell.isMain && cell.state !== 'dying') n++;
+    return n;
+  }
+
+  /** Hunters leave a group this small alone (owner, roadmap 1.1). Boss minions are not hunters here. */
+  private ignoredBy(e: Enemy): boolean {
+    return e.kind === 'hunter' && !e.minion && e.shardGroup === 0 && this.duplicateCount < this.config.hunterIgnoreBelow;
   }
 
   /** Add a follower cell. Used for divisions, and by tests. */
@@ -532,6 +582,8 @@ export class OriginSim {
       return;
     }
 
+    this.gatherCooldown = Math.max(0, this.gatherCooldown - dt);
+    this.stepCharge(dt);
     if (this.phase === 'fusing') {
       this.stepFusing(dt);
       this.updateRadii(dt);
@@ -545,6 +597,8 @@ export class OriginSim {
     for (const cell of followers) cell.slot = followerIndex++;
     this.followerCount = followerIndex;
     this.updateEngagement(main);
+    this.idleTime = Math.hypot(main.vx, main.vy) < c.idleSpeed * this.scale ? this.idleTime + dt : 0;
+    this.planFetching(followers);
 
     const hungerRate = c.hungerRates[Math.min(this.level, c.hungerRates.length - 1)] ?? 0;
 
@@ -894,7 +948,15 @@ export class OriginSim {
       ox += Math.cos(a) * d * r;
       oy += Math.sin(a) * d * r;
     }
-    return { x: main.x + ox, y: main.y + oy };
+    // Holding to reorganize draws the group in.
+    const pull = 1 - c.holdDrawIn * this.charge;
+    return { x: main.x + ox * pull, y: main.y + oy * pull };
+  }
+
+  /** Where an idle duplicate goes to fetch its food, if it is fetching. */
+  private fetchSlot(cell: Cell): { x: number; y: number } | null {
+    const n = this.fetching.get(cell);
+    return n ? { x: n.x, y: n.y } : null;
   }
 
   private moveFollower(cell: Cell, main: MainInput, dt: number): void {
@@ -915,7 +977,7 @@ export class OriginSim {
             const r = e.radius + cell.radius * 0.45;
             return { x: e.x + Math.cos(a) * r, y: e.y + Math.sin(a) * r };
           })()
-        : this.swarmSlot(cell) ?? this.slotPosition(cell, main);
+        : this.swarmSlot(cell) ?? this.fetchSlot(cell) ?? this.slotPosition(cell, main);
       // A trap close by draws the duplicate's place toward it, more the closer it gets (owner, 2026-12-02).
       const lure = this.trapLure(cell);
       if (lure) {
@@ -942,7 +1004,7 @@ export class OriginSim {
       const damping = 2 * Math.sqrt(k) * (cell.springMul < 1 ? 0.55 : 1); // laggards are loosely damped, so they swing
       cell.vx += (k * (slot.x - cell.x) - damping * cell.vx) * dt;
       cell.vy += (k * (slot.y - cell.y) - damping * cell.vy) * dt;
-      const cap = (c.followCap * gs * this.scale) / Math.max(0.2, this.viewZoom);
+      const cap = ((this.fetching.has(cell) ? c.idleForageSpeed : c.followCap) * gs * this.scale) / Math.max(0.2, this.viewZoom);
       const sp = Math.hypot(cell.vx, cell.vy);
       if (sp > cap) {
         cell.vx *= cap / sp;
@@ -1251,10 +1313,10 @@ export class OriginSim {
       wantX = Math.cos(a) * s;
       wantY = Math.sin(a) * s;
     } else {
-      // Chase the nearest cell it can eat, if one is in sight.
+      // Chase the nearest cell it can eat, if one is in sight (a small group is left alone).
       let best: Cell | undefined;
       let bestD = c.hunterSight * this.scale;
-      for (const p of players) {
+      for (const p of this.ignoredBy(e) ? [] : players) {
         if (e.radius < p.radius * c.eatRatio) continue;
         const d = Math.hypot(p.x - e.x, p.y - e.y);
         if (d < bestD) {
@@ -1335,7 +1397,7 @@ export class OriginSim {
         }
         this.events.push({ type: 'eatEnemy', x: e.x, y: e.y, value });
         if (e.shardGroup > 0) this.shardDown(e.shardGroup, e.x, e.y);
-      } else if (e.radius >= p.radius * c.eatRatio && d <= e.radius) {
+      } else if (e.radius >= p.radius * c.eatRatio && d <= e.radius && !this.ignoredBy(e)) {
         if (p.isMain) {
           if (this.mainGrace > 0) continue;
           this.mainGrace = c.hurtGrace;
@@ -2175,6 +2237,53 @@ export class OriginSim {
     }
     // Slow fallback so no one gets stuck with a huge, starving group.
     if (this.readyTime >= c.autoFuseDelay) this.startFuse(true);
+  }
+
+  /** Holding the button charges a reorganize; letting go relaxes it. */
+  private stepCharge(dt: number): void {
+    const c = this.config;
+    if (!this.holding) this.holdSpent = false;
+    if (this.phase !== 'playing' || !this.holding || this.holdSpent) {
+      this.charge = Math.max(0, this.charge - dt * 3);
+      return;
+    }
+    const cap = this.groupReady ? 1 : this.duplicateCount > 0 ? c.holdTease : 0;
+    this.charge = this.charge > cap ? Math.max(cap, this.charge - dt * 3) : Math.min(cap, this.charge + dt / c.holdTime);
+    if (this.groupReady && this.charge >= 1) {
+      this.holdSpent = true;
+      this.charge = 0;
+      this.startFuse(false);
+    }
+  }
+
+  /**
+   * Idle foraging: while the main cell is still, each following duplicate fetches the nearest free bit of
+   * food close by, then comes back (owner, roadmap 1.0).
+   */
+  private planFetching(followers: Cell[]): void {
+    const c = this.config;
+    this.fetching.clear();
+    if (this.idleTime < c.idleDelay || this.charge > 0) return;
+    const m = this.main;
+    const range = c.idleForageRange * this.scale;
+    const near = this.nutrients.filter((n) => Math.hypot(n.x - m.x, n.y - m.y) <= range);
+    const taken = new Set<Nutrient>();
+    for (const cell of followers) {
+      if (cell.state !== 'follow' || cell.frozen > 0) continue;
+      let best: Nutrient | null = null;
+      let bestD = Infinity;
+      for (const n of near) {
+        if (taken.has(n)) continue;
+        const d = Math.hypot(n.x - cell.x, n.y - cell.y);
+        if (d < bestD) {
+          bestD = d;
+          best = n;
+        }
+      }
+      if (!best) break;
+      taken.add(best);
+      this.fetching.set(cell, best);
+    }
   }
 
   private startFuse(auto: boolean): void {

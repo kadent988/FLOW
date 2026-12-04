@@ -103,6 +103,27 @@ export interface OriginConfig {
   autoFirstFuse: boolean;
   /** Fallback: reorganize automatically this long after it became possible, so no one is stuck with a huge starving group. */
   autoFuseDelay: number;
+  /**
+   * Controls (ORIGIN roadmap milestone 1, ORIGIN 0.2). Owner-decided: holding left click reorganizes, a
+   * short click gathers wandering duplicates, hunters ignore small groups, idle duplicates forage.
+   * The numbers are proposals.
+   */
+  /** Seconds the button must be held to reorganize. */
+  holdTime: number;
+  /** How far a hold charges when the group is not ready yet (0..1): the group draws in a little, then relaxes. */
+  holdTease: number;
+  /** How much the group draws in toward the main cell at full charge (0.45 = 45% closer). */
+  holdDrawIn: number;
+  /** Seconds before another gather click works (only spent when it called someone back). */
+  gatherCooldown: number;
+  /** Hunters ignore the group while it has fewer duplicates than this (the main cell does not count). Owner-decided: 3. */
+  hunterIgnoreBelow: number;
+  /** The main cell counts as still below this speed (screen units/s), after this many seconds. */
+  idleSpeed: number;
+  idleDelay: number;
+  /** Idle duplicates fetch food within this distance of the main cell, at this speed (screen units). */
+  idleForageRange: number;
+  idleForageSpeed: number;
   fuseDuration: number;
   /** Points needed in total to finish ORIGIN. A reorganization with d duplicates alive is worth d x d points. */
   goal: number;
@@ -402,6 +423,15 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   reorganizeNeedPerLevel: 15,
   autoFirstFuse: false,
   autoFuseDelay: Infinity,
+  holdTime: 0.6,
+  holdTease: 0.35,
+  holdDrawIn: 0.45,
+  gatherCooldown: 4,
+  hunterIgnoreBelow: 3,
+  idleSpeed: 40,
+  idleDelay: 0.6,
+  idleForageRange: 320,
+  idleForageSpeed: 260,
   fuseDuration: 0.9,
   goal: 1000,
   sizeLevelCap: 6,
