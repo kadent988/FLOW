@@ -248,8 +248,8 @@ test('boss stage: the fight has a clock; while it runs no ordinary enemies or mu
   assert.equal(s.config.bossTimeLimit.toxic > s.config.bossTimeLimit.shielded, true, 'the slow, big toxic boss gets longer');
 });
 
-test('boss stage: out of time you lose the meter, the group and a level, shrink back, and the boss leaves for a while', () => {
-  const s = makeSim({ bossTimeLimit: { toxic: 2, shielded: 2, shadow: 2 } });
+test('boss stage: out of time you lose your mutations and shrink a level; the group stays; it comes back later', () => {
+  const s = makeSim({ bossTimeLimit: { toxic: 2, shielded: 2, shadow: 2 }, bossGift: 0 });
   // Two reorganizes, so there is a growth step to undo.
   for (let k = 0; k < 2; k++) {
     for (let i = 0; i < 6; i++) s.spawnExtra(480 + i * 6, 520);
@@ -259,34 +259,99 @@ test('boss stage: out of time you lose the meter, the group and a level, shrink 
     run(s, 2);
   }
   assert.equal(s.level, 2);
-  for (let i = 0; i < 5; i++) s.spawnExtra(480 + i * 6, 520);
+  const cells = [];
+  for (let i = 0; i < 5; i++) cells.push(s.spawnExtra(480 + i * 6, 520));
+  s.setMutation(cells[0], s.mutationFor(123, false));
+  s.genes.push({ mutation: s.mutationFor(456, false), count: 1 });
   s.extraEaten = 7;
-  s.skipToBoss('toxic');
+  s.skipToBoss('shielded');
   const banked = s.banked;
-  const food = s.spawnEnemy('prey', s.main.x + 300, s.main.y, 20);
-  food.vx = food.vy = 0;
+  s.drainEvents();
   const events = [];
   for (let i = 0; i < 60 * 3; i++) {
     s.step(1 / 60, { ...MAIN, x: s.main.x, y: s.main.y });
     events.push(...s.drainEvents());
   }
-  const failed = events.find((e) => e.type === 'bossFailed');
-  assert.ok(failed, 'failed');
+  assert.ok(events.find((e) => e.type === 'bossFailed'), 'failed');
   assert.equal(s.level, 1);
   assert.equal(s.extraEaten, 0);
-  assert.equal(s.duplicateCount, 0, 'the group is lost');
+  assert.equal(s.genes.length, 0, 'DNA gone');
+  assert.equal(s.hybrids.length, 0);
+  assert.equal(cells[0].mutation, null, 'duplicates lose their mutations');
+  assert.ok(s.duplicateCount >= 1, 'the group stays');
   assert.equal(s.banked, banked, 'banked points stay');
   const grow = events.findLast((e) => e.type === 'rescale');
   assert.ok(grow && grow.f > 1, 'the world grows back: you are smaller');
   assert.equal(s.boss, null);
-  assert.equal(s.bossFight, false);
   assert.equal(s.enemies.filter((e) => e.minion && !e.dying).length, 0, 'minions withdraw');
-  assert.equal(s.bossDueAt, banked + s.config.bossReturnPoints);
-  // It comes back once enough more is banked.
-  s.banked = s.bossDueAt;
-  s.config.enemyStartLevel = 0;
+  assert.ok(Math.abs(s.bossDueTime - (s.playTime + s.config.bossAfter)) < 3.1);
+});
+
+test('the boss comes after 30 minutes of play, or as soon as the DNA is full, whichever is first', () => {
+  const s = makeSim({ enemyStartLevel: 0, hunterStartLevel: 0 });
+  assert.equal(s.config.bossAfter, 1800);
+  run(s, 2);
+  assert.equal(s.boss, null);
+  s.playTime = 1800;
   run(s, 0.1);
-  assert.ok(s.boss && !s.boss.dying, 'back again');
+  assert.ok(s.boss, 'after 30 minutes');
+  const d = makeSim({ enemyStartLevel: 0, hunterStartLevel: 0 });
+  for (let i = 0; i < d.config.dnaMax; i++) d.genes.push({ mutation: d.mutationFor(1000 + i, false), count: 1 });
+  run(d, 0.1);
+  assert.ok(d.boss, 'full DNA');
+});
+
+test('a boss brings you five duplicates with random healthy mutations', () => {
+  const s = makeSim();
+  const before = s.duplicateCount;
+  s.skipToBoss('shielded');
+  const gifts = s.cells.filter((c) => !c.isMain).slice(before);
+  assert.equal(s.duplicateCount - before, 5);
+  assert.ok(gifts.every((c) => c.mutation && !c.mutation.toxic));
+});
+
+test('toxic boss: you are shut in an arena; its ring dooms duplicates even with a cure; it searches, then hunts', () => {
+  const s = makeSim({ bossGift: 0 });
+  s.skipToBoss('toxic');
+  const A = s.arena;
+  assert.ok(A && A.r > A.inner);
+  const p = { x: A.x + A.r * 2, y: A.y, vx: 300, vy: 0 };
+  s.clampToArena(p, 5);
+  assert.ok(Math.hypot(p.x - A.x, p.y - A.y) <= A.r - 5 + 1e-6 && p.vx <= 0, 'the wall holds you in');
+  const d = s.spawnExtra(A.x + (A.inner + A.r) / 2, A.y);
+  run(s, 0.1);
+  assert.ok(isToxic(d.mutation) && d.doom > 0, 'infected and doomed');
+  s.setMutation(d, null); // a cure
+  run(s, s.config.arenaWither + 0.5);
+  assert.equal(d.state, 'dying', 'it withers anyway');
+  // It starts away from you, not knowing where you are.
+  const b = s.boss;
+  assert.ok(Math.hypot(b.x - s.main.x, b.y - s.main.y) > A.r * 0.5);
+  b.x = s.main.x + 200; b.y = s.main.y;
+  run(s, 0.5);
+  assert.equal(b.orbiting, true, 'it has found you');
+});
+
+test('the brute, once it has found you, cannot be escaped; the shadow boss keeps up with you too', () => {
+  for (const type of ['shielded', 'shadow']) {
+    const s = makeSim({ bossGift: 0 });
+    s.skipToBoss(type);
+    const b = s.boss;
+    if (type === 'shielded') { b.x = s.main.x + 300; b.y = s.main.y; }
+    run(s, 2);
+    assert.equal(b.orbiting, true, type + ' found you');
+    // Flee at top speed for 10 s.
+    let x = s.main.x;
+    for (let i = 0; i < 600; i++) {
+      x += 1000 / 60;
+      s.step(1 / 60, { ...MAIN, x, y: s.main.y, vx: 1000, vy: 0 });
+    }
+    const far = Math.hypot(b.x - s.main.x, b.y - s.main.y);
+    const z = Math.max(0.2, s.viewZoom);
+    const diag = Math.hypot(s.viewHalfW, s.viewHalfH) * s.scale / z;
+    assert.ok(far < diag * 2, `${type} still with you (${far.toFixed(0)} vs ${diag.toFixed(0)})`);
+    assert.equal(b.orbiting, true);
+  }
 });
 
 test('boss stage: beating it in time ends the fight and the clock', () => {

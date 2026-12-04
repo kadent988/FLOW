@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 4.2** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 4.3** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -233,6 +233,14 @@ Then: microscope glass, depth of field by layer, subtle ink plumes, and looks fo
 - **Decided (owner 2026-12-04):** sizes by type: toxic the biggest, shielded in the middle, shadow slightly smaller. The toxic boss and its minions are really slow. (Built: 1.3x, 1x, 0.8x the boss size; toxic and its minions at 0.4x speed; numbers proposals.)
 - **Decided (owner 2026-12-04):** the boss event is almost a boss stage: kill the boss within a time limit or you lose. **Losing = your unbanked progress and one level** (owner).
 - **Built (log entry 92; details proposals):** a time limit per type (toxic 150 s, others 120 s); no ordinary enemies, carriers, toxic cells or traps spawn during the fight (food does). The clock is shown in the world, not a HUD: the dark at the screen's edge closes in, and a heartbeat thumps in the last 20 s. Out of time: the meter empties, the group dissolves (counted as unbanked progress), you drop a level and the world grows back by your last growth step (you are smaller again); banked points stay. The boss withdraws and comes back after 2000 more banked points (a new random type).
+- **Decided (owner 2026-12-04, round 2; replaces earlier details where they differ):**
+  - **When:** the boss comes after 30 minutes of play or once your DNA is full, whichever is first (replaces 5000 points).
+  - **Arrival:** it brings you 5 random duplicates. Once it is out, only food spawns: no ordinary enemies, prey or traps.
+  - **Toxic boss:** you are trapped in a large circular arena, where it spawns and searches for you. The arena's outer ring is toxic: duplicates that enter turn toxic and wither, even with a cleanser.
+  - **Shadow boss:** it knows where you are at once, and you cannot outrun it.
+  - **Brute (shielded) boss:** it hunts you down, and once it has found you, you cannot escape it.
+  - **Losing:** you lose your mutations and shrink.
+  - **Names** (owner asked Claude): **the Mire** (toxic), **the Bulwark** (brute, shielded), **the Umbra** (shadow).
 - All three: the screen darkens as it arrives; it always sees you; which one comes is random each run.
 - **Open:** names.
 
@@ -299,6 +307,7 @@ Redo the sizing of everything around **mass**. **Built together with the liquid 
 - **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.
 - **2.4** (2026-12-03): infected mutations fuse into the DNA like healthy ones (one slot each); names Bloom and Symbiote proposed; DNA and hybrids built (log entry 66).
 - **2.5** (2026-12-03): milestone 5 (reorganize payoff, kill motes) built.
+- **4.3** (2026-12-04): boss round 2 (owner, log entry 93): 30 minutes or full DNA, 5 gift duplicates, only food during the fight, toxic arena, shadow and brute inescapable, losing costs mutations and size; names.
 - **4.2** (2026-12-04): boss stage with a time limit; losing costs unbanked progress and a level (owner); details proposed and built.
 - **4.1** (2026-12-04): boss sizes and toxic slowness (owner, log entry 91); the boss-stage idea with a time limit recorded as under discussion.
 - **4.0** (2026-12-04): 0.9 first version built (log entry 90): the three boss types, arrival darkening, lab buttons; shadow and toxic details adjusted so every type can be beaten.

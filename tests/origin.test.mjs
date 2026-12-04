@@ -1630,14 +1630,14 @@ test('antidote: killing one bursts into shards; eating them all cures toxic dupl
   assert.ok(s.drainEvents().some((e) => e.type === 'antidote'));
 });
 
-test('boss: appears at bossPoints, kills what it touches and buds (shrinking), orbits, can be absorbed', () => {
+test('boss: kills what it touches and buds (shrinking), orbits, can be absorbed', () => {
   const s = makeSim({ bossBudCooldown: 0 });
   s.banked = 4999;
   s.step(1 / 60, MAIN);
   assert.equal(s.boss, null);
   s.skipToBoss('toxic'); // the rules all three types share (0.9); the shielded one cannot bud behind its shield
   const b = s.boss;
-  assert.ok(b && b.kind === 'boss' && s.banked >= 5000);
+  assert.ok(b && b.kind === 'boss');
   assert.ok(b.radius > s.main.radius * 3, 'very large');
   const prey = s.spawnEnemy('prey', b.x, b.y, 10);
   const hp = b.hp;

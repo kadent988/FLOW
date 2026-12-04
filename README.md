@@ -32,13 +32,13 @@ Move the mouse to steer your cell through an endless world. Cells eat nutrients 
 | `Y` | Mutations: off → icons → icons and full panel |
 | `Tab` (hold) | Label the mutation icons (while they are shown) |
 | `N` | Skip the opening |
-| `B` | Testing: spawn the boss now (banks up to 5000 points; a random one of the three types, pressed again: the next type) |
+| `B` | Testing: spawn the boss now (a random one of the three types; pressed again: the next type) |
 | `L` | Liquid settings panel: live sliders for the liquid look, saved in this browser (Copy values, Reset) |
 | `O` | Microscope optics (depth of field on the background, darker veil, shadows under cells) on/off |
 | `P` | Cells: liquid (GPU) → painted Canvas → old |
 | `1` / `2` / `3` / `4` | Development: ORIGIN from the start / ORIGIN's ending (click to dive into HUNT) / HUNT / HUNT's ending |
 
-Enemies, mutations (carriers, toxic cells, traps, antidotes) and a boss at 5000 points are in; see `Documents/GAME_DESIGN.md`.
+Enemies, mutations (carriers, toxic cells, traps, antidotes) and a boss (after 30 minutes of play or a full DNA; three types: the Mire, the Bulwark, the Umbra) are in; see `Documents/GAME_DESIGN.md`.
 
 ## Handling sandbox (Phase 1)
 

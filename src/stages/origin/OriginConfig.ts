@@ -1,6 +1,8 @@
 
 /** The three boss types (ORIGIN 0.9, owner 2026-12-04). */
 export type BossType = 'toxic' | 'shielded' | 'shadow';
+/** The bosses' names (owner asked Claude to name them, 2026-12-04): the toxic one, the brute with the shield, the shadow one. */
+export const BOSS_NAMES: Record<BossType, string> = { toxic: 'the Mire', shielded: 'the Bulwark', shadow: 'the Umbra' };
 /**
  * ORIGIN tuning values. Distances and speeds are in "screen units" (1/1000 of the shorter screen
  * side), so the stage plays the same on different screens. Times are in seconds.
@@ -360,14 +362,31 @@ export interface OriginConfig {
   bossTypeSize: Record<BossType, number>;
   /**
    * The boss fight as a stage (owner 2026-12-04): beat the boss within bossTimeLimit s (per type) or
-   * you lose: your unbanked progress (the meter, and the group if bossFailLoseGroup) and one level (the
-   * world grows back by the last growth step). The boss then leaves and comes back once you have banked
-   * bossReturnPoints more. While the fight is on, no ordinary enemies or mutation things spawn
-   * (food still does). The numbers and the calm world are proposals.
+   * you lose: your mutations (DNA, hybrids, every duplicate's healthy mutation), the meter, and you shrink
+   * (one level; the world grows back by the last growth step). The group too if bossFailLoseGroup. While
+   * the boss is out only food spawns (owner).
    */
   bossTimeLimit: Record<BossType, number>;
   bossFailLoseGroup: boolean;
-  bossReturnPoints: number;
+  /**
+   * When the boss comes (owner 2026-12-04): after bossAfter s of play or once the DNA is full (dnaMax),
+   * whichever is first; after a loss, the same again from then. It brings bossGift duplicates with
+   * random healthy mutations.
+   */
+  bossAfter: number;
+  bossGift: number;
+  /**
+   * The toxic boss's arena (owner 2026-12-04): you are shut in a circle (radius arenaSize x the screen's
+   * half diagonal) whose outer arenaBand is toxic: a duplicate that enters is infected and withers after
+   * arenaWither s, whatever cures it. The boss searches the arena and hunts you once you are within
+   * bossSearchSight x the screen's half diagonal.
+   */
+  arenaSize: number;
+  arenaBand: number;
+  arenaWither: number;
+  bossSearchSight: number;
+  /** How much of your own velocity the brute carries once it has found you (1 = you cannot escape it). */
+  bruteCarry: number;
   bossTypeSpeed: Record<BossType, number>;
   bossTypeMinionSpeed: Record<BossType, number>;
   /** Toxic boss: drops a toxic cloud every toxicCloudEvery s (radius toxicCloudSize x its radius, lasting toxicCloudLife s); a duplicate inside is infected at toxicCloudInfect a second. Its minions infect what they touch, and so does the boss (instead of killing). */
@@ -726,8 +745,14 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   bossTypes: ['toxic', 'shielded', 'shadow'],
   bossTypeSize: { toxic: 1.3, shielded: 1, shadow: 0.8 },
   bossTimeLimit: { toxic: 150, shielded: 120, shadow: 120 },
-  bossFailLoseGroup: true,
-  bossReturnPoints: 2000,
+  bossFailLoseGroup: false,
+  bossAfter: 1800,
+  bossGift: 5,
+  arenaSize: 2.2,
+  arenaBand: 0.18,
+  arenaWither: 4,
+  bossSearchSight: 0.9,
+  bruteCarry: 1,
   bossTypeSpeed: { toxic: 0.4, shielded: 1, shadow: 1 },
   bossTypeMinionSpeed: { toxic: 0.4, shielded: 1, shadow: 1 },
   toxicCloudEvery: 0.8,
@@ -745,7 +770,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   shadowBaitMax: 4,
   shadowBaitRange: 180,
   shadowStray: 240,
-  shadowDartSpeed: 620,
+  shadowDartSpeed: 1400, // owner: you cannot outrun it (top speed 1060)
   shadowDartTime: 2.6,
   shadowRest: 3.5,
   breederChance: 0.35,

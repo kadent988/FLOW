@@ -446,6 +446,8 @@ export class OriginStage implements PlayableStage {
       const push = this.sim.config.currentPushMain * dt;
       hs.x += cur.vx * push;
       hs.y += cur.vy * push;
+      // The toxic boss's arena holds you in (owner).
+      this.sim.clampToArena(hs, this.sim.main.radius);
     }
 
     // Left button: a press gathers wandering duplicates, holding it reorganizes (roadmap milestone 1).
@@ -896,6 +898,7 @@ export class OriginStage implements PlayableStage {
     }
     this.drawPlumes(ctx);
     this.drawToxicClouds(ctx);
+    this.drawArena(ctx);
     ctx.restore();
   }
 
@@ -954,6 +957,57 @@ export class OriginStage implements PlayableStage {
       ctx.arc(k.x, k.y, r, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+
+  /**
+   * The toxic boss's arena (owner): outside its wall the world is dim; the outer ring inside it is a
+   * toxic haze (sickly green, and it churns, so it reads by motion and brightness, not colour alone).
+   */
+  private drawArena(ctx: CanvasRenderingContext2D): void {
+    const A = this.sim.arena;
+    if (!A) return;
+    const px = 1 / Math.max(1e-6, this.view);
+    ctx.save();
+    // Outside the wall: dimmed.
+    ctx.beginPath();
+    ctx.arc(A.x, A.y, A.r, 0, Math.PI * 2);
+    ctx.rect(A.x - A.r * 6, A.y - A.r * 6, A.r * 12, A.r * 12);
+    ctx.fillStyle = 'rgba(2, 4, 3, 0.62)';
+    ctx.fill('evenodd');
+    // The toxic ring, breathing.
+    const pulse = 0.85 + 0.15 * Math.sin(this.time * 1.7);
+    const g = ctx.createRadialGradient(A.x, A.y, A.inner * 0.97, A.x, A.y, A.r);
+    g.addColorStop(0, 'rgba(120, 170, 50, 0)');
+    g.addColorStop(0.35, `rgba(130, 180, 55, ${0.22 * pulse})`);
+    g.addColorStop(1, `rgba(150, 200, 60, ${0.42 * pulse})`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(A.x, A.y, A.r, 0, Math.PI * 2);
+    ctx.arc(A.x, A.y, A.inner * 0.97, 0, Math.PI * 2, true);
+    ctx.fill();
+    // Slow drifting blotches in the ring.
+    for (let i = 0; i < 28; i++) {
+      const a = (i / 28) * Math.PI * 2 + this.time * 0.05 * (i % 2 ? 1 : -1);
+      const rr = A.inner + (A.r - A.inner) * (0.35 + 0.3 * Math.sin(this.time * 0.6 + i * 1.7));
+      const x = A.x + Math.cos(a) * rr;
+      const y = A.y + Math.sin(a) * rr;
+      if (!this.visible(x, y, A.r - A.inner)) continue;
+      const s = (A.r - A.inner) * (0.35 + 0.15 * Math.sin(i * 2.3 + this.time));
+      const b = ctx.createRadialGradient(x, y, 0, x, y, s);
+      b.addColorStop(0, `rgba(170, 215, 70, ${0.16 * pulse})`);
+      b.addColorStop(1, 'rgba(170, 215, 70, 0)');
+      ctx.fillStyle = b;
+      ctx.beginPath();
+      ctx.arc(x, y, s, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // The wall.
+    ctx.lineWidth = 3 * px;
+    ctx.strokeStyle = `rgba(200, 235, 140, ${0.55 * pulse})`;
+    ctx.beginPath();
+    ctx.arc(A.x, A.y, A.r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
   }
 
   /** The shielded boss's shield: a glowing ring that flickers just before it lets its wave out (0.9). */
@@ -1468,6 +1522,12 @@ export class OriginStage implements PlayableStage {
         this.flash = Math.max(this.flash, 0.6);
         this.addRing(event.x, event.y, 1.2, 20 * scale, 600 * scale, 0.9, 4 * scale, '255,245,200');
         a.playTone({ freq: 520, endFreq: 1040, duration: 0.6, gain: 0.08 });
+        break;
+      }
+      case 'arena': {
+        // The wall closes round you: a ring sweeping in to where it stands.
+        this.addRing(event.x, event.y, 1.6, event.r * 1.6, event.r, 0.7, 6 * scale, '190,225,120');
+        a.playTone({ freq: 110, endFreq: 82, duration: 1.8, gain: 0.1, type: 'triangle' });
         break;
       }
       case 'bossSpawn': {

@@ -139,6 +139,8 @@ export class Cell {
   symbiote = false;
   /** A hybrid duplicate (Predator, Lantern swarm, Berserker, Bloom): only it acts on that hybrid. */
   hybrid: HybridKind | null = null;
+  /** Seconds until it withers, once the toxic arena's ring has touched it (cures do not stop it); -1 = none. */
+  doom = -1;
 
   constructor(
     readonly id: number,
@@ -263,6 +265,8 @@ export type SimEvent =
   | { type: 'bossDefeated'; x: number; y: number }
   /** The boss fight's time ran out: you lost the meter, the group and a level; the boss withdraws. */
   | { type: 'bossFailed'; x: number; y: number; level: number }
+  /** The toxic boss shut you in its arena (centre and radius). */
+  | { type: 'arena'; x: number; y: number; r: number }
   | { type: 'shieldDown'; x: number; y: number }
   | { type: 'shieldUp'; x: number; y: number }
   | { type: 'bossDart'; x: number; y: number }
@@ -380,8 +384,15 @@ export class OriginSim {
   /** Seconds left to beat the boss (0 when no fight is on), and the fight's full length. */
   bossClock = 0;
   bossLimit = 0;
-  /** Banked points at which the (next) boss comes. */
-  bossDueAt = 0;
+  /** Seconds of play (not counting the calm opening), and when the (next) boss comes. */
+  playTime = 0;
+  bossDueTime = 0;
+  /** The toxic boss's arena while it lives: centre, radius, and where the toxic ring begins. */
+  arena: { x: number; y: number; r: number; inner: number } | null = null;
+  /** Where the toxic boss is searching, and seconds left before it picks somewhere else. */
+  private searchX = 0;
+  private searchY = 0;
+  private searchTime = 0;
   /** Each reorganize's world shrink factor, so a lost level can grow the world back by the last one. */
   private growthSteps: number[] = [];
   private bossBase = 0;
@@ -533,7 +544,9 @@ export class OriginSim {
     this.bossSpawned = false;
     this.bossClock = 0;
     this.bossLimit = 0;
-    this.bossDueAt = this.config.bossPoints;
+    this.playTime = 0;
+    this.bossDueTime = this.config.bossAfter;
+    this.arena = null;
     this.growthSteps = [];
     this.bossType = null;
     this.shieldUp = false;
@@ -701,6 +714,7 @@ export class OriginSim {
     this.fxVersion++;
     if (!(dt > 0)) return;
     this.time += dt;
+    if (!this.calm) this.playTime += dt;
     const c = this.config;
     const mainCell = this.main;
     mainCell.x = main.x;
@@ -1359,7 +1373,7 @@ export class OriginSim {
         this.enemyContacts(e, players, dt);
         // Enemies also divide on their own, fairly often, while they are near the player (carriers and toxic cells never do).
         e.divideTimer -= dt;
-        if (this.calm || e.kind === 'carrier' || e.kind === 'toxic' || e.kind === 'boss' || e.minion || e.shardGroup > 0) e.divideTimer = this.nextDivideTimeFixed();
+        if (this.calm || this.bossFight || e.kind === 'carrier' || e.kind === 'toxic' || e.kind === 'boss' || e.minion || e.shardGroup > 0) e.divideTimer = this.nextDivideTimeFixed();
         else if (!e.dying && e.divideTimer <= 0 && Math.hypot(e.x - m.x, e.y - m.y) < activeRange) this.divideEnemy(e);
         else if (e.divideTimer <= 0) e.divideTimer = this.divideTime(e);
       }
@@ -1869,9 +1883,8 @@ export class OriginSim {
 
   // --- The boss (owner, round 5) -------------------------------------------------------------------
 
-  /** Spawn the boss now (also the test key), banking up to bossPoints if needed. */
+  /** Spawn the boss now (the B key, the lab and tests). */
   skipToBoss(type?: BossType): void {
-    this.banked = Math.max(this.banked, this.bossDueAt || this.config.bossPoints);
     if (!this.bossSpawned) this.spawnBoss(type);
   }
 
@@ -1880,6 +1893,7 @@ export class OriginSim {
     this.enemies = this.enemies.filter((e) => e !== this.boss && !e.minion);
     this.traps = this.traps.filter((t) => !t.bait);
     this.toxicClouds.length = 0;
+    this.arena = null;
     this.boss = null;
     this.bossSpawned = false;
     this.skipToBoss(type);
@@ -1891,9 +1905,9 @@ export class OriginSim {
   }
 
   /**
-   * Out of time (owner: you lose): the meter empties, the group dissolves (bossFailLoseGroup), you drop
-   * a level and the world grows back by your last growth step (you are smaller again). The boss and its
-   * minions withdraw into the dark; it comes back after bossReturnPoints more banked points.
+   * Out of time (owner: you lose your mutations and shrink): the DNA, hybrids and mutations go, the meter
+   * empties, you drop a level and the world grows back by your last growth step. The boss and its minions
+   * withdraw into the dark; it comes back after bossAfter s more, or when the DNA is full again.
    */
   private failBoss(b: Enemy): void {
     const c = this.config;
@@ -1911,7 +1925,18 @@ export class OriginSim {
       e.deathTime = 0;
     }
     this.extraEaten = 0;
-    if (c.bossFailLoseGroup) for (const cell of this.cells) if (!cell.isMain && cell.state !== 'dying') this.kill(cell, 'wither');
+    this.arena = null;
+    // Owner: you lose your mutations. The DNA, the hybrids and every healthy mutation a duplicate carries.
+    this.genes = [];
+    this.unlocked = [];
+    this.hybrids = [];
+    for (const cell of this.cells) {
+      if (cell.isMain || cell.state === 'dying') continue;
+      cell.hybrid = null;
+      if (cell.mutation && !isToxic(cell.mutation)) this.setMutation(cell, null);
+      if (c.bossFailLoseGroup) this.kill(cell, 'wither');
+    }
+    this.fxVersion++;
     this.level = Math.max(0, this.level - 1);
     const f = this.growthSteps.pop();
     if (f !== undefined && f > 0 && f < 1) {
@@ -1920,7 +1945,7 @@ export class OriginSim {
     }
     this.bossSpawned = false;
     this.boss = null;
-    this.bossDueAt = this.banked + c.bossReturnPoints;
+    this.bossDueTime = this.playTime + c.bossAfter;
     this.events.push({ type: 'bossFailed', x: b.x, y: b.y, level: this.level });
   }
 
@@ -1940,15 +1965,99 @@ export class OriginSim {
     this.restTime = c.shadowRest;
     this.baitTimer = c.shadowBaitEvery * 0.5;
     this.dartTarget = null;
-    const p = this.ringPoint();
+    const m = this.main;
+    const diag = this.viewDiag();
+    let p = this.ringPoint();
+    this.arena = null;
+    if (this.bossType === 'toxic') {
+      // Owner: you are shut in a large arena with it; it starts on the far side and searches for you.
+      const r = diag * c.arenaSize;
+      this.arena = { x: m.x, y: m.y, r, inner: r * (1 - c.arenaBand) };
+      const a = this.rng() * Math.PI * 2;
+      p = { x: m.x + Math.cos(a) * r * 0.62, y: m.y + Math.sin(a) * r * 0.62 };
+      this.searchX = m.x + Math.cos(a + Math.PI * 0.5) * r * 0.4;
+      this.searchY = m.y + Math.sin(a + Math.PI * 0.5) * r * 0.4;
+      this.searchTime = 6;
+      this.events.push({ type: 'arena', x: m.x, y: m.y, r });
+    } else if (this.bossType === 'shadow') {
+      // Owner: it knows where you are at once; it starts already out there in the dark around you.
+      const a = this.rng() * Math.PI * 2;
+      const hide = diag * c.shadowHide;
+      p = { x: m.x + Math.cos(a) * hide, y: m.y + Math.sin(a) * hide };
+    }
     this.bossBase = this.enemyBaseUnits(this.maxStage) * this.config.bossSize * (c.bossTypeSize[this.bossType] ?? 1);
     const b = this.spawnEnemy('boss', p.x, p.y, this.bossBase);
     b.stage = this.maxStage;
     b.hp = b.maxHp = this.config.bossHp;
+    if (this.bossType === 'shadow') b.orbiting = true;
     this.boss = b;
     this.bossSpawned = true;
     this.bossLimit = this.bossClock = c.bossTimeLimit[this.bossType] ?? 120;
+    // Owner: it brings you bossGift duplicates with random healthy mutations.
+    for (let i = 0; i < c.bossGift && this.cells.length < c.maxCells; i++) {
+      const a = (i / Math.max(1, c.bossGift)) * Math.PI * 2;
+      const d = this.spawnExtra(m.x + Math.cos(a) * m.radius * 3, m.y + Math.sin(a) * m.radius * 3);
+      this.setMutation(d, this.mutationFor(Math.floor(this.rng() * 2 ** 31), false));
+    }
     this.events.push({ type: 'bossSpawn', x: b.x, y: b.y });
+  }
+
+  /** Half the screen's diagonal, in world pixels at the camera's zoom. */
+  private viewDiag(): number {
+    return (Math.hypot(this.viewHalfW, this.viewHalfH) * this.scale) / Math.max(0.2, this.viewZoom);
+  }
+
+  /**
+   * The toxic arena's wall (used by the stage on the handling, and here on everything else): keeps a
+   * point of radius r inside the circle and takes away its outward speed.
+   */
+  clampToArena(p: { x: number; y: number; vx: number; vy: number }, r = 0): void {
+    const A = this.arena;
+    if (!A) return;
+    const dx = p.x - A.x;
+    const dy = p.y - A.y;
+    const d = Math.hypot(dx, dy);
+    const max = Math.max(1, A.r - r);
+    if (d <= max) return;
+    const ux = dx / d;
+    const uy = dy / d;
+    p.x = A.x + ux * max;
+    p.y = A.y + uy * max;
+    const out = p.vx * ux + p.vy * uy;
+    if (out > 0) {
+      p.vx -= out * ux;
+      p.vy -= out * uy;
+    }
+  }
+
+  /** Whether a point is in the arena's toxic ring. */
+  inArenaRing(x: number, y: number): boolean {
+    const A = this.arena;
+    return !!A && Math.hypot(x - A.x, y - A.y) > A.inner;
+  }
+
+  /**
+   * The arena (owner): its wall holds your cells and the boss in; a duplicate in its toxic ring is
+   * infected and withers after arenaWither s, cleanser or not. A doomed cell withers even after the
+   * arena is gone.
+   */
+  private stepArena(dt: number): void {
+    const c = this.config;
+    for (const cell of this.cells) {
+      if (cell.isMain || cell.state === 'dying') continue;
+      if (this.arena) {
+        this.clampToArena(cell, cell.radius);
+        if (cell.doom < 0 && this.inArenaRing(cell.x, cell.y)) {
+          cell.doom = c.arenaWither;
+          if (!isToxic(cell.mutation)) this.setMutation(cell, this.mutationFor(Math.floor(this.rng() * 2 ** 31), true));
+        }
+      }
+      if (cell.doom >= 0) {
+        cell.doom -= dt;
+        if (cell.doom <= 0) this.kill(cell, 'wither');
+      }
+    }
+    if (this.arena && this.boss && !this.boss.dying) this.clampToArena(this.boss, this.boss.radius * 0.5);
   }
 
   /** The three types' own rules, each step while the boss lives (ORIGIN 0.9). */
@@ -2015,8 +2124,9 @@ export class OriginSim {
 
   private updateBoss(dt: number): void {
     const c = this.config;
-    if (!this.bossSpawned && this.banked >= (this.bossDueAt || c.bossPoints)) this.spawnBoss();
+    if (!this.bossSpawned && (this.playTime >= this.bossDueTime || this.genes.length >= c.dnaMax)) this.spawnBoss();
     this.stepToxicClouds(dt);
+    this.stepArena(dt);
     const b = this.boss;
     // The shadow boss darkens the level while it lives (eased in and out).
     const dark = b && !b.dying && this.bossType === 'shadow' ? 1 : 0;
@@ -2043,6 +2153,7 @@ export class OriginSim {
     if (!this.shieldUp && m.radius >= b.radius * this.eatRatioFor(m) && Math.hypot(m.x - b.x, m.y - b.y) <= m.radius) {
       b.dying = true;
       this.bossClock = 0;
+      this.arena = null;
       this.shieldUp = false;
       this.dartTarget = null;
       this.traps = this.traps.filter((t) => !t.bait);
@@ -2088,6 +2199,10 @@ export class OriginSim {
   /** Hunts the main cell; once there, circles it at a distance. */
   private moveBoss(b: Enemy, dt: number): void {
     if (this.bossType === 'shadow' && this.moveShadow(b, dt)) return;
+    if (this.bossType === 'toxic') {
+      this.moveToxic(b, dt);
+      return;
+    }
     const c = this.config;
     const m = this.main;
     const dx = m.x - b.x;
@@ -2101,7 +2216,8 @@ export class OriginSim {
     // It finds you as soon as any of it is on your screen (owner).
     const onScreen = Math.abs(dx) - b.radius < halfW && Math.abs(dy) - b.radius < halfH;
     if (!b.orbiting && onScreen) b.orbiting = true;
-    else if (b.orbiting && d > orbitR * c.bossLoseAt) b.orbiting = false;
+    // Owner: once the brute (shielded) has found you, you cannot escape it.
+    else if (b.orbiting && this.bossType !== 'shielded' && d > orbitR * c.bossLoseAt) b.orbiting = false;
     let wantX: number;
     let wantY: number;
     if (b.orbiting) {
@@ -2117,9 +2233,10 @@ export class OriginSim {
       const around = c.bossOrbitSpeed * k * this.scale * (0.85 + 0.15 * Math.sin(t * 0.23));
       const radial = (radius - d) * c.bossFollowGain;
       const yourSpeed = Math.hypot(m.vx, m.vy);
-      const top = (c.bossFollowBase * this.scale + c.bossFollowMatch * yourSpeed) * k;
-      wantX = -uy * around + ux * radial + m.vx * c.bossFollowCarry * k;
-      wantY = ux * around + uy * radial + m.vy * c.bossFollowCarry * k;
+      const top = (c.bossFollowBase * this.scale + c.bossFollowMatch * yourSpeed) * (this.bossType === 'shielded' ? Math.max(1, k) : k);
+      const carry = this.bossType === 'shielded' ? c.bruteCarry : c.bossFollowCarry * k;
+      wantX = -uy * around + ux * radial + m.vx * carry;
+      wantY = ux * around + uy * radial + m.vy * carry;
       const w = Math.hypot(wantX, wantY);
       if (w > top) {
         wantX *= top / w;
@@ -2142,6 +2259,50 @@ export class OriginSim {
     const blend = 1 - Math.exp(-(b.orbiting ? c.bossFollowAccel : 3) * dt);
     b.vx += (wantX - b.vx) * blend;
     b.vy += (wantY - b.vy) * blend;
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+  }
+
+  /**
+   * The toxic boss in its arena (owner): it searches (slow lurches toward a spot it picks in the arena)
+   * until you are within bossSearchSight x the screen's half diagonal, then hunts you, slowly.
+   */
+  private moveToxic(b: Enemy, dt: number): void {
+    const c = this.config;
+    const m = this.main;
+    const seen = Math.hypot(m.x - b.x, m.y - b.y) < this.viewDiag() * c.bossSearchSight + b.radius;
+    let tx = m.x;
+    let ty = m.y;
+    if (!seen) {
+      this.searchTime -= dt;
+      const A = this.arena;
+      if (A && (this.searchTime <= 0 || Math.hypot(this.searchX - b.x, this.searchY - b.y) < b.radius)) {
+        const a = this.rng() * Math.PI * 2;
+        const r = Math.sqrt(this.rng()) * A.inner * 0.8;
+        this.searchX = A.x + Math.cos(a) * r;
+        this.searchY = A.y + Math.sin(a) * r;
+        this.searchTime = 8;
+      }
+      tx = A ? this.searchX : m.x;
+      ty = A ? this.searchY : m.y;
+    }
+    b.orbiting = seen;
+    const dx = tx - b.x;
+    const dy = ty - b.y;
+    const d = Math.max(1e-6, Math.hypot(dx, dy));
+    const before = this.stompPhase;
+    this.stompPhase += c.bossStompRate * dt;
+    if (Math.floor(this.stompPhase) !== Math.floor(before)) {
+      const near = Math.max(0, 1 - Math.hypot(m.x - b.x, m.y - b.y) / (this.spawnRadius() * 2));
+      this.events.push({ type: 'stomp', x: b.x, y: b.y, near });
+      b.pulse = 1;
+    }
+    const f = this.stompPhase % 1;
+    const lurch = c.bossStompLow + (1 - c.bossStompLow) * Math.pow(Math.sin(Math.PI * Math.min(1, f * 1.6)), 2) * 1.6;
+    const sp = c.bossSpeed * this.typeOf(c.bossTypeSpeed) * this.scale * lurch * Math.min(1, d / b.radius);
+    const blend = 1 - Math.exp(-3 * dt);
+    b.vx += ((dx / d) * sp - b.vx) * blend;
+    b.vy += ((dy / d) * sp - b.vy) * blend;
     b.x += b.vx * dt;
     b.y += b.vy * dt;
   }
@@ -2216,8 +2377,9 @@ export class OriginSim {
     const want = Math.min(speed, dd * 3);
     // It turns hard when darting, and when backing out of sight again after one.
     const blend = 1 - Math.exp(-(this.dartTarget || d < hide * 0.8 ? 5 : 2.2) * dt);
-    b.vx += ((dx / dd) * want + (this.dartTarget ? 0 : m.vx * 0.9) - b.vx) * blend;
-    b.vy += ((dy / dd) * want + (this.dartTarget ? 0 : m.vy * 0.9) - b.vy) * blend;
+    // It carries all of your speed: you cannot outrun it (owner).
+    b.vx += ((dx / dd) * want + (this.dartTarget ? 0 : m.vx) - b.vx) * blend;
+    b.vy += ((dy / dd) * want + (this.dartTarget ? 0 : m.vy) - b.vy) * blend;
     b.x += b.vx * dt;
     b.y += b.vy * dt;
     return true;

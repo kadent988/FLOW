@@ -5,6 +5,7 @@
  */
 import { describeMutation, HEALTHY_KINDS, HYBRIDS, kindSeed, mutationOfKind, TOXIC_KINDS, type MutationKind } from './Mutations.js';
 import type { OriginStage } from './OriginStage.js';
+import { BOSS_NAMES } from './OriginConfig.js';
 
 /** What to try with each mutation to see it work. */
 const TRY: Record<MutationKind, string> = {
@@ -185,7 +186,7 @@ export class MutationLab {
       car.antidote = true;
     });
     for (const type of ['toxic', 'shielded', 'shadow'] as const) {
-      button(spawn, `Boss: ${type}`, () => this.stage.sim.swapBoss(type));
+      button(spawn, `Boss: ${BOSS_NAMES[type]} (${type})`, () => this.stage.sim.swapBoss(type));
     }
     button(spawn, 'Clear enemies', () => {
       this.stage.sim.enemies.length = 0;

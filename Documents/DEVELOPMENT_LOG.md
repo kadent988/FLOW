@@ -2318,3 +2318,54 @@ The lag did not reproduce, so nothing was changed for it. Open: ask the owner wh
 - whether losing should keep the group;
 - the boss names;
 - what ends ORIGIN.
+
+### 93. ORIGIN 0.9: boss round 2 (arena, inescapable bosses, new trigger, names) (2026-12-04)
+
+**Owner:**
+- **Toxic boss:** you are trapped in a large circle (arena) where it spawns and searches for you. The outer circle is a toxic zone: duplicates that enter turn toxic, then wither, even with a cleanser.
+- **Shadow boss:** it knows where you are immediately, and you cannot outrun it.
+- **Brute (the shielded one):** it hunts you down, and once it finds you, you cannot escape it.
+- Claude names all three.
+- Once a boss spawns, only food spawns: no normal enemies, prey or traps.
+- The boss gives you 5 random duplicates.
+- The boss spawns after 30 minutes or once you have your final mutation DNA, whichever comes first.
+- If you lose to a boss, you lose your mutations and shrink.
+
+**Built** (numbers are proposals):
+- **Names:** the Mire (toxic), the Bulwark (brute, shielded), the Umbra (shadow), in `BOSS_NAMES`. They show on the lab buttons only; the game shows no text.
+- **Trigger:** `bossAfter` 1800 s of play (`sim.playTime`, not counting the calm opening) or a full DNA (`dnaMax` entries), whichever is first. This replaces the 5000-point trigger. B and the lab no longer bank points. After a loss, the same rule runs again from that moment (your DNA is empty by then).
+- **Gift:** `bossGift` 5 duplicates, each with a random healthy mutation, round you as it arrives, up to the cap. **My reading:** "random" means random healthy mutations.
+- **Only food:** as built in entry 92 (no prey, hunters, carriers, toxic cells or traps). Enemies that are already there also stop dividing now. The shadow boss's baits stay, since they are its own weapon.
+- **The Mire's arena:**
+  - a circle round where you were when it came, radius 2.2× the screen's half diagonal;
+  - the wall holds you (the stage clamps the handling), your duplicates and the boss;
+  - the outer 18% is a toxic ring, drawn as a breathing, churning green haze; outside the wall is dimmed;
+  - a duplicate in the ring is infected and withers 4 s later (`arenaWither`, `Cell.doom`), and a cure does not stop it;
+  - it starts on the far side and lurches toward spots it picks in the arena until you are within 0.9× the screen's half diagonal, then hunts you (still at 0.4 speed);
+  - a ring sweeps in to the wall when it closes, with a low tone.
+- **The Bulwark:** once it has found you it never loses you (no `bossLoseAt`) and carries all of your speed (`bruteCarry` 1).
+- **The Umbra:** starts out of sight already round you and already knows where you are. Its hiding movement now carries all of your speed, and its dart is 1400 (your top speed is 1060).
+- **Losing** (out of time):
+  - the DNA, unlocks and hybrids are cleared, and every duplicate loses its healthy mutation (toxic infections stay);
+  - the meter empties, and you shrink a level (the world grows back by your last growth step);
+  - **the group now stays** (`bossFailLoseGroup` false), since the owner's rule names mutations and shrinking.
+
+**Tested:**
+- `npm test`: 358 pass. New or changed tests:
+  - the loss rule;
+  - 30 minutes or full DNA;
+  - the 5 gifts;
+  - the arena: wall, doom despite a cure, searching then finding you;
+  - the Bulwark and the Umbra still with you after 10 s fleeing at top speed.
+- Headless lab check: the arena edge with the ring haze and wall; 9 duplicates that followed into the ring withered within 5 s. No page errors.
+
+**Not tested:**
+- feel;
+- whether 30 minutes is right, given ORIGIN's ~10-minute target (the full DNA will often come first);
+- whether an inescapable Bulwark plus the clock is fair;
+- the arena on very large screens.
+
+**Open:**
+- time limits;
+- arena size;
+- whether names should ever show in the game.
