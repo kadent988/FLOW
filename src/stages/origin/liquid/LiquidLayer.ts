@@ -1,5 +1,5 @@
 /** ORIGIN's liquid cells as PixiJS meshes: feeds the table (LiquidPack) to the shaders (LiquidShaders). */
-import { BufferImageSource, Container, Geometry, GlProgram, Mesh, RenderTexture, Shader, Texture, type TextureSource, type WebGLRenderer } from 'pixi.js';
+import { BufferImageSource, Container, Geometry, GlProgram, Mesh, RenderTexture, Shader, type WebGLRenderer } from 'pixi.js';
 import type { Rgb } from '../../../core/painting/Palette.js';
 import type { LiquidSettings } from './LiquidConfig.js';
 import { GROUP, type Bridge, type LiquidBody } from './LiquidMotion.js';
@@ -60,7 +60,7 @@ export class LiquidLayer {
       });
       const shade = new Mesh({
         geometry: quad(),
-        shader: new Shader({ glProgram: shadeProgram, resources: { uData: this.table, uField: this.field.source, uBack: Texture.WHITE.source, u: { ...surface, uFirst: f32(0), uMelt: f32(0), uBrush: f32(0), uGrain: f32(0), uGloss: f32(0), uRimDark: f32(0), uLens: f32(0) } } }),
+        shader: new Shader({ glProgram: shadeProgram, resources: { uData: this.table, uField: this.field.source, u: { ...surface, uFirst: f32(0), uMelt: f32(0), uBrush: f32(0), uGrain: f32(0) } } }),
       });
       field.blendMode = 'add';
       shade.blendMode = 'add';
@@ -81,9 +81,7 @@ export class LiquidLayer {
   }
 
   /** Update the table and draw the field; `view` is then ready to be drawn. */
-  prepare(renderer: WebGLRenderer, f: LiquidFrame, s: LiquidSettings, back?: TextureSource): void {
-    // The picture under the cells, for the membrane's lens.
-    if (back) for (const m of this.shades) if (m.shader && m.shader.resources.uBack !== back) m.shader.resources.uBack = back;
+  prepare(renderer: WebGLRenderer, f: LiquidFrame, s: LiquidSettings): void {
     const { pack } = this;
     pack.pack(f.bodies, f.bridges, f.view, s, f.melt);
     if (pack.rows > 0) this.table.update(0, pack.rows * ROW);
@@ -114,9 +112,6 @@ export class LiquidLayer {
           u.uMelt = g === GROUP.player ? f.melt : 0;
           u.uBrush = s.brush;
           u.uGrain = s.grain;
-          u.uGloss = s.gloss;
-          u.uRimDark = s.rimDark;
-          u.uLens = back ? s.lens : 0;
         }
       }
     }

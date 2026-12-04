@@ -35,10 +35,18 @@ export interface LiquidSettings {
   /** Slosh (0.7): waves running round every rim, stronger when the cell moves fast; and how much a moving cell stretches into a drop. */
   slosh: number;
   drop: number;
-  /** Surface (0.7 step 2): wet highlight strength, darkening toward the rim, and how far the membrane bends the background (fraction of the radius). */
-  gloss: number;
-  rimDark: number;
-  lens: number;
+  /**
+   * Solid core, liquid outside (owner 2026-12-04): the core holding the nucleus and marks is a rigid
+   * round body of this radius (fraction of the cell's), and only the outer layer wobbles and sloshes.
+   */
+  core: number;
+  /** How much the liquid outer layer is tinted toward the spot colour (0 = the body colour itself: the player's blue), and how much the thin skin blends into it, so there is no pale border. */
+  outer: number;
+  skinBlend: number;
+  /** Small particles drifting round in the liquid outer layer: how many (up to 6). */
+  drifters: number;
+  /** Toxic cells: how murky (dark mottling, 0..1). */
+  murk: number;
 }
 
 export const DEFAULT_LIQUID: LiquidSettings = {
@@ -59,9 +67,11 @@ export const DEFAULT_LIQUID: LiquidSettings = {
   shade: 0.6,
   brush: 0.16,
   grain: 0.07,
-  slosh: 0.06,
-  drop: 0.22,
-  gloss: 0.8,
-  rimDark: 0.28,
-  lens: 0.35,
+  slosh: 0.09,
+  drop: 0.26,
+  core: 0.52,
+  outer: 0,
+  skinBlend: 0.8,
+  drifters: 5,
+  murk: 0.55,
 };

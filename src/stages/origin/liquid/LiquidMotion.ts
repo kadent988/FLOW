@@ -34,6 +34,8 @@ export interface LiquidBody {
   main: boolean;
   /** Just divided (sim pulse 0..1). */
   pulse: number;
+  /** Toxic: dark, mottled murk (0..1). Optional. */
+  murk?: number;
 }
 
 export interface Bridge {

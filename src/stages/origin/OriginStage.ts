@@ -644,7 +644,11 @@ export class OriginStage implements PlayableStage {
     this.toWorld(under, width, height);
     for (const e of this.sim.enemies) if (e.kind === 'carrier' && this.visible(e.x, e.y, e.radius * 3)) carrierShell(under, e, this.time, this.carrierDesign(e));
     this.drawWakes(under);
-    for (const c of this.sim.cells) if (this.hasGlow(c) && c.state !== 'dying') this.drawGlow(under, c);
+    for (const c of this.sim.cells) {
+      if (c.state === 'dying') continue;
+      if (this.hasGlow(c)) this.drawGlow(under, c);
+      else if (c.mutation && !c.mutation.toxic && !c.isMain) this.drawMutantGlow(under, c);
+    }
     under.restore();
     over.save();
     this.toWorld(over, width, height);
@@ -709,7 +713,7 @@ export class OriginStage implements PlayableStage {
       }
       if (e.kind === 'carrier' || e.kind === 'toxic' || special) t += e.id * 7.3;
       const group = hunter && !special ? GROUP.hunter : special ? GROUP.boss : GROUP.prey;
-      out.push({ key: `e${e.id}`, id: e.id, group, x: e.x, y: e.y, r: r * drain(e.alpha), heading, stretch, t, design, grey, shiver: 0, level, hunter: hunter && !special, main: e.kind === 'boss', pulse: e.pulse });
+      out.push({ key: `e${e.id}`, id: e.id, group, x: e.x, y: e.y, r: r * drain(e.alpha), heading, stretch, t, design, grey, shiver: 0, level, hunter: hunter && !special, main: e.kind === 'boss', pulse: e.pulse, murk: e.kind === 'toxic' ? 1 : 0 });
     }
     if (this.ending && this.ending.t > 0.45) return out;
     const readyPulse = this.sim.groupReady ? 0.5 + 0.5 * Math.sin(this.time * 4) : 0;
@@ -735,9 +739,23 @@ export class OriginStage implements PlayableStage {
         hunter: false,
         main: c.isMain,
         pulse: c.pulse,
+        murk: isToxic(c.mutation) ? 1 : 0,
       });
     }
     return out;
+  }
+
+  /** A faint halo in the mutation's colour under a healthy mutant duplicate (0.7 step 2, liquid look). */
+  private drawMutantGlow(ctx: CanvasRenderingContext2D, cell: Cell): void {
+    const [cr, cg, cb] = this.mutationColour(cell.mutation as Mutation);
+    const r = cell.radius * (2.2 + 0.15 * Math.sin(this.time * 2 + cell.id));
+    const g = ctx.createRadialGradient(cell.x, cell.y, cell.radius * 0.6, cell.x, cell.y, r);
+    g.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, 0.3)`);
+    g.addColorStop(1, `rgba(${cr}, ${cg}, ${cb}, 0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cell.x, cell.y, r, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   private hasGlow(cell: Cell): boolean {

@@ -166,42 +166,14 @@ precision highp float;
 precision highp int;
 uniform sampler2D uData;
 uniform sampler2D uField;
-uniform sampler2D uBack;
 uniform vec4 uChannel;
 uniform vec2 uWorld;
-uniform float uEdge, uRag, uPx, uMelt, uBrush, uGrain, uGloss, uRimDark, uLens;
+uniform float uEdge, uRag, uPx, uMelt, uBrush, uGrain;
 in vec2 vPos;
 flat in int vRow;
 out vec4 outColour;
 ${COMMON}
 ${SURFACE}
-
-/**
- * The wet surface (0.7 step 2): each cell is a low dome of liquid. Light from the upper left gives a
- * soft shading and a sharp highlight; the rim darkens; near the rim the membrane bends the background
- * seen through it.
- */
-vec3 surface(vec3 col, vec2 q, float ang, float l, float r) {
-  vec4 b = row(1);
-  float lr = clamp(l / max(rimAt(ang).x, 0.2), 0.0, 1.0);
-  float nz = sqrt(max(0.0, 1.0 - lr * lr));
-  vec3 n = normalize(vec3((l > 1e-4 ? q / l : vec2(0.0)) * lr * 1.1, nz + 0.1));
-  // The light in the body's own frame (it turns with the heading).
-  vec2 ls = normalize(vec2(-0.55, -0.7));
-  vec3 L = normalize(vec3(dot(ls, b.xy), dot(ls, vec2(-b.y, b.x)), 0.75));
-  float diffuse = max(dot(n, L), 0.0);
-  col *= 0.86 + 0.24 * diffuse;
-  col *= 1.0 - uRimDark * smoothstep(0.62, 1.0, lr);
-  // The background through the membrane, bent outward near the rim.
-  vec2 ns = vec2(n.x * b.x - n.y * b.y, n.x * b.y + n.y * b.x);
-  vec2 size = vec2(textureSize(uBack, 0));
-  vec3 back = texture(uBack, clamp((vPos - ns * r * uLens) / size, vec2(0.0), vec2(1.0))).rgb;
-  col = mix(col, back * mix(vec3(1.0), col * 1.6, 0.5), 0.5 * smoothstep(0.55, 0.97, lr) * step(0.01, uLens));
-  vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
-  float nh = max(dot(n, H), 0.0);
-  float spec = 0.9 * pow(nh, 160.0) + 0.35 * pow(nh, 28.0) + 0.1 * pow(nh, 5.0);
-  return col + vec3(1.0, 0.98, 0.94) * spec * uGloss * smoothstep(2.5, 6.0, r / uPx);
-}
 
 vec3 bodyColour(vec2 p, float d, float f) {
   vec4 a = row(0);
@@ -214,22 +186,50 @@ vec3 bodyColour(vec2 p, float d, float f) {
   float l = length(q);
   float ang = atan(q.y, q.x);
   float seed = body.w;
+  // The solid core (owner 2026-12-04): measured without the stretch, so it stays round and firm.
+  vec2 hb = row(1).xy;
+  vec2 c0 = (p - a.xy) / r;
+  vec2 qc = vec2(dot(c0, hb), dot(c0, vec2(-hb.y, hb.x)));
+  float core = row(10).z;
   float blur = min(0.03, 2.5 * uPx / r); // edges inside stay brush-soft, but never blurry on giants
   // Slow swirls inside the paint bend every edge a little.
   vec2 warp = vec2(vnoise(q * 2.6 + seed), vnoise(q * 2.6 + seed + 31.0)) - 0.5;
-  vec2 w = q + warp * 0.16;
+  vec2 w = qc; // inside the core nothing is warped
 
   // Skin, thicker on one side; while melting, it follows the shared surface instead of each cell's own.
   // (Measured from the round rim, so a hunter's thorns stay all skin and its body stays whole.)
   float depth = mix(row(8).x > 0.5 ? rimAt(ang).x - l : -d / r, f * look.x / r, uMelt);
   float band = skin.w * (1.0 + 0.5 * warp.x * 2.0);
-  vec3 col = mix(skin.rgb, body.rgb, smoothstep(band - soft - blur, band + soft + blur, depth));
+  // The liquid outer layer is the body colour (owner 2026-12-04: the outside is the blue liquid), optionally tinted, and
+  // the thin skin blends into it, so the edge is a continuation of the cell, not a pale border.
+  vec4 outer = row(11);
+  float outerMix = fract(outer.w) > 0.0 ? fract(outer.w) : 0.0;
+  float skinMix = floor(outer.w) / 10.0;
+  vec3 liquid = mix(body.rgb, outer.rgb, outerMix * (0.85 + 0.3 * warp.y));
+  vec3 skinCol = mix(skin.rgb, liquid * 0.92, skinMix);
+  vec3 col = mix(skinCol, liquid, smoothstep(band - soft - blur, band + soft + blur, depth));
+  // The liquid outer layer: particles drifting round between the core and the rim.
+  int drifters = int(row(10).w + 0.5);
+  for (int i = 0; i < 6; i++) {
+    if (i >= drifters) break;
+    float fi = float(i);
+    float dir = mod(fi, 2.0) < 0.5 ? 1.0 : -1.0;
+    float da = seed * 0.37 + fi * 2.1 + dir * row(1).w * (0.25 + 0.06 * fi);
+    float dd = core + (1.0 - core) * (0.35 + 0.3 * sin(row(1).w * 0.4 + fi * 1.7)) * rimAt(da).x;
+    float e = length(q - vec2(cos(da), sin(da)) * dd) - 0.045;
+    col = mix(col, mix(skin.rgb, body.rgb, 0.5) * 1.15, 0.7 * smoothstep(soft + 0.015, -soft - 0.015, e));
+  }
+  // The core: a firm round body, a shade denser than the liquid round it.
+  float lc = length(qc);
+  float coreEdge = core * (1.0 + 0.03 * sin(atan(qc.y, qc.x) * 2.0 + seed));
+  float inCore = smoothstep(coreEdge + soft + 0.02, coreEdge - soft - 0.02, lc);
+  col = mix(col, mix(body.rgb, row(5).rgb, 0.22) * 0.92, inCore);
 
   // Folds curling round the nucleus (complex cells).
   vec4 fold = row(7);
   if (fold.w > 0.5) {
-    float ring = abs(length(w) - 0.52 - 0.06 * sin(ang * 3.0 + seed));
-    float part = smoothstep(0.1, 0.35, sin(ang * 2.0 + seed + row(1).w * 0.15));
+    float ring = abs(length(w) - core * 0.8 - 0.05 * sin(atan(w.y, w.x) * 3.0 + seed));
+    float part = smoothstep(0.1, 0.35, sin(atan(w.y, w.x) * 2.0 + seed + row(1).w * 0.15));
     col = mix(col, fold.rgb, smoothstep(0.045 + soft, 0.045 - soft, ring) * part * 0.9);
   }
   // Marks floating inside.
@@ -237,9 +237,10 @@ vec3 bodyColour(vec2 p, float d, float f) {
   for (int i = 0; i < marks; i++) {
     vec4 m = row(${MARK_AT} + i * 2);
     vec4 mc = row(${MARK_AT} + 1 + i * 2);
-    vec2 o = w - m.xy;
+    // A negative length marks a spot in the liquid layer: it moves with the warped, sloshing paint.
+    vec2 o = (m.w < 0.0 ? q + warp * 0.16 : w) - m.xy;
     vec2 axis = vec2(cos(mc.w), sin(mc.w));
-    float e = length(vec2(dot(o, axis) / m.w, dot(o, vec2(-axis.y, axis.x)))) - m.z * 0.8;
+    float e = length(vec2(dot(o, axis) / abs(m.w), dot(o, vec2(-axis.y, axis.x)))) - m.z * 0.8;
     col = mix(col, mc.rgb, smoothstep(soft + 0.012, -soft - 0.012, e));
   }
   // Nucleus and its heart (or a yolk).
@@ -264,10 +265,16 @@ vec3 bodyColour(vec2 p, float d, float f) {
   float along = l * 9.0 + warp.x * 2.0;
   float drag = mix(vnoise(vec2(turn * 10.0 + seed, along)), vnoise(vec2((turn - 1.0) * 10.0 + seed, along)), turn);
   float streak = drag * 0.6 + vnoise(q * 7.0 + seed) * 0.4 - 0.5;
-  col *= 1.0 + streak * uBrush * 2.0 * smoothstep(3.0, 14.0, r / uPx);
+  col *= 1.0 + streak * uBrush * 2.0 * smoothstep(3.0, 14.0, r / uPx) * (1.0 - inCore);
+  // Toxic murk: dark, mottled, slowly churning.
+  float murk = row(10).y;
+  if (murk > 0.0) {
+    float m = vnoise(q * 4.0 + seed + row(1).w * 0.3) * 0.6 + vnoise(q * 9.0 - seed) * 0.4;
+    col = mix(col, col * vec3(0.45, 0.5, 0.3), murk * smoothstep(0.35, 0.75, m));
+  }
   float g = dot(col, vec3(0.3, 0.59, 0.11));
   col = mix(col, vec3(g) * 0.85 + 0.05, 0.75 * look.z);
-  return surface(col, q, ang, l, r);
+  return col;
 }
 
 void main() {

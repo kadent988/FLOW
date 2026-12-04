@@ -1679,3 +1679,27 @@ Recorded in `ORIGIN_ROADMAP.md` 2.6 as a new unscheduled section, with proposals
 - At normal zoom the cells are only a few pixels across, so the surface shows little there. The necks, slosh and drops carry the liquid feel at that size.
 
 **Not tested:** on the owner's GPU, the feel in motion, and performance (the lens adds one texture read per cell pixel).
+
+### 73. ORIGIN 0.7: solid core, liquid outer layer (wet surface removed) (2026-12-04)
+
+**Owner feedback:** the wet surface read as a white border. The surface should just continue the cell. The core (nucleus, organelles) should be solid, and the outer blue part should be the liquid that wobbles and sloshes.
+
+**Implemented** (numbers are proposals, in `LiquidConfig.ts`):
+- **Wet surface removed:** `surface()`, `gloss`, `rimDark`, `lens` and the background texture passed to `LiquidLayer` are gone.
+- **Solid core:** a round body (`core` 0.52 of the radius) that never stretches or warps, a shade denser than the liquid. The nucleus and organelles sit in it.
+- **Liquid outer layer:** the cell's body colour (the player's teal). `outer` (0 now) can tint it toward the spot colour. The thin skin blends 80% into it (`skinBlend` 0.8), so there is no pale edge. The spots float in the liquid and move with the slosh.
+- **More slosh:** `slosh` 0.06 → 0.09 and `drop` 0.22 → 0.26.
+- **Drifters:** up to 5 small particles circling in the liquid layer (`drifters`).
+- **Rest of step 2:**
+  - toxic enemies and infected cells have a murky, mottled liquid (`murk` 0.55);
+  - healthy mutant duplicates glow faintly in their mutation colour (`drawMutantGlow`).
+- An early attempt tinted the outer layer with the spot colour. The player's spot is orange, so it came out tan. Fixed by using the body colour.
+- **Note:** texel 11 packs `outer` and `skinBlend` together as `outer + 10·skinBlend`. Keep `outer` below 1 and `skinBlend` a multiple of 0.1.
+
+**Tested:**
+- `npm test`: 317 pass.
+- Headless screenshots, zoomed in for checking only: teal liquid cells with no pale border, a darker solid core, and drops and slosh while moving.
+
+**Not tested:** on the owner's GPU, the feel in motion, and how much of it shows at normal zoom.
+
+**Next:** build step 3 (living shader background), then 4 (brush stamping) and 5 (designer settings). After that, the mass and endless-growth redo.

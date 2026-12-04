@@ -105,21 +105,25 @@ export class LiquidPack {
     this.colour(6, d.heart, d.role === 'prey' ? d.nucleusSize * 1.05 : 0);
     this.colour(7, d.fold, b.level >= 3 ? 1 : 0);
     this.set(8, b.hunter ? d.spikes : 0, spike, b.hunter ? 1 : 0, b.pulse);
+    // The liquid outer layer's colour (texel 11): the spot colour, and how strongly it is used.
+    this.colour(11, d.spotColour, s.outer + 10 * Math.round(s.skinBlend * 100) / 100);
     const seed = mixSeed(d.seed, b.id);
     this.set(9, noise1(seed, b.t * 0.2) * 0.08 - 0.05 * b.stretch, noise1(seed + 1, b.t * 0.2) * 0.08, 0, 0);
 
     // What floats inside: only worth it when it is big enough to see.
     let marks = 0;
-    const put = (a: number, dist: number, size: number, c: Rgb, long = 1): void => {
+    // Spots of colour belong to the liquid outer layer and slosh with the rim (stored with a negative
+    // length); organelles float in the solid core (owner 2026-12-04).
+    const put = (a: number, dist: number, size: number, c: Rgb, long = 1, liquid = false): void => {
       if (marks >= MAX_MARKS) return;
       const rim = this.rim[Math.floor((((a / (Math.PI * 2)) % 1) + 1) % 1 * RIM) % RIM] as number;
-      const q = dist * (1 - d.skinWidth) * Math.min(1.15, rim);
-      this.set(MARK_AT + marks * 2, Math.cos(a) * q, Math.sin(a) * q, size, long);
+      const q = liquid ? dist * (1 - d.skinWidth) * Math.min(1.15, rim) : dist * s.core * 0.95;
+      this.set(MARK_AT + marks * 2, Math.cos(a) * q, Math.sin(a) * q, size, liquid ? -long : long);
       this.colour(MARK_AT + marks * 2 + 1, c, a + 1);
       marks++;
     };
     if (r > 9) {
-      for (const [i, p] of d.spots.slice(0, 4).entries()) put(p.a + noise1(mixSeed(d.seed, i, 13), b.t * 0.15) * 0.7, p.d, p.s, d.spotColour);
+      for (const [i, p] of d.spots.slice(0, 4).entries()) put(p.a + noise1(mixSeed(d.seed, i, 13), b.t * 0.15) * 0.7, p.d, p.s, d.spotColour, 1, true);
       if (b.level >= 1) {
         const n = Math.min(4, Math.max(2, Math.round((d.parts * b.level) / 5)));
         for (let i = 0; i < n; i++) {
@@ -133,7 +137,7 @@ export class LiquidPack {
       const glow = 0.55 + 0.45 * Math.sin(b.t * 1.8);
       put(2.2, 0.25, 0.26, d.heart.map((c, i) => (d.body[i] as number) + (c - (d.body[i] as number)) * glow) as Rgb, 2);
     }
-    this.set(10, marks, 0, 0, 0);
+    this.set(10, marks, (b.murk ?? 0) * s.murk, s.core, s.drifters);
     this.rows++;
   }
 

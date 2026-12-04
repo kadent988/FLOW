@@ -121,7 +121,7 @@ export class OriginView {
     this.overLayer.sprite.visible = this.liquid.view.visible = frame !== null;
     if (frame) {
       this.overLayer.upload();
-      this.liquid.prepare(this.renderer, frame, settings, this.underLayer.sprite.texture.source);
+      this.liquid.prepare(this.renderer, frame, settings);
     }
     this.again = () => {
       this.renderer.render({ container: this.scene, target: this.picture, clear: true });
