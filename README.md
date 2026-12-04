@@ -33,6 +33,7 @@ Move the mouse to steer your cell through an endless world. Cells eat nutrients 
 | `Tab` (hold) | Label the mutation icons (while they are shown) |
 | `N` | Skip the opening |
 | `B` | Testing: spawn the boss now (banks up to 5000 points) |
+| `L` | Liquid settings panel: live sliders for the liquid look, saved in this browser (Copy values, Reset) |
 | `P` | Cells: liquid (GPU) → painted Canvas → old |
 | `1` / `2` / `3` / `4` | Development: ORIGIN from the start / ORIGIN's ending (click to dive into HUNT) / HUNT / HUNT's ending |
 

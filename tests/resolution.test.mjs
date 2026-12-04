@@ -39,3 +39,14 @@ test('once there is room again, it climbs back up', () => {
   feed(g, 1 / 120, 60);
   assert.ok(g.scale > low);
 });
+
+test('on a fast screen, 70+ frames a second keeps full resolution; below that it still steps down', () => {
+  const g = new ResolutionGovernor();
+  feed(g, 1 / 144, 3); // a 144 Hz screen
+  feed(g, 1 / 80, 30); // the game runs at 80
+  assert.equal(g.scale, 1);
+  const h = new ResolutionGovernor();
+  feed(h, 1 / 144, 3);
+  feed(h, 1 / 50, 10);
+  assert.ok(h.scale < 1);
+});

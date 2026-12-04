@@ -272,10 +272,13 @@ const CALM = 0.3;
 export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number, h: number, camX: number, camY: number, scale: number, d: PourDesign, shrink = 1, time = 0): void {
   // Device pixels per CSS pixel right now (screen density times the automatic resolution).
   const px = Math.abs(ctx.getTransform().a) || 1;
+  // Tiles are painted once, for full resolution, and scaled when the automatic resolution steps down:
+  // painting a new size took 40-70 ms each time, which showed as lag spikes while it settled.
+  const full = typeof window === 'undefined' ? px : Math.max(px, Math.min(2, window.devicePixelRatio || 1));
   for (const [layer, parallax, size] of LAYERS) {
     const units = (TILES[layer] ?? 1200) * size;
     // Painted at exactly the size it is shown, so the pattern is copied, not stretched.
-    const side = Math.max(64, Math.min(MAX_TILE_PX, Math.round(units * scale * px)));
+    const side = Math.max(64, Math.min(MAX_TILE_PX, Math.round(units * scale * full)));
     const key = `${side}:${d.seed}`;
     const kept = (tiles[layer] ??= new Map());
     let t = kept.get(key);
@@ -308,7 +311,8 @@ export function paintedOriginBackground(ctx: CanvasRenderingContext2D, w: number
     if (!t.pattern) continue;
     // Drawn in raw device pixels with whole-pixel shifts, so it is a straight copy at any resolution
     // (stretched only above the largest tile, or while a new size is being painted).
-    const k = side < MAX_TILE_PX && t.tex.canvas.width === side ? 1 : (units * scale * px) / t.tex.canvas.width;
+    const want = units * scale * px;
+    const k = Math.abs(want - t.tex.canvas.width) < 0.5 ? 1 : want / t.tex.canvas.width;
     const f = shrink >= 1 ? 1 : Math.pow(Math.max(1e-3, shrink), 0.35 + 0.2 * layer);
     const [dx, dy] = DRIFT[layer] ?? [0, 0];
     const tx = Math.round((-camX * parallax + time * dx * scale) * px);

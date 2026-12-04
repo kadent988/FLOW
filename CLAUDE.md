@@ -68,7 +68,7 @@ BREATHE + CIVILIZATION form one "Earth chapter" (BREATHE is the prologue; its ve
 | `npm start` | Serve the existing build |
 | `npm run build:origin` | Shareable ORIGIN-only, endless test build: `build/FLOW-ORIGIN.exe` (Node 25.5+ `--build-sea`, no dependencies; see log entry 33) |
 
-The page opens a quick menu (ORIGIN or Mutation lab; Escape brings it back). `?stage=hunt` opens HUNT directly; `?stage=sandbox` opens the handling test bed; `?stage=painter` opens the fish designer and `?stage=cells` the cell designer (procedural painter test modes); `?stage=lab` opens the mutation lab (ORIGIN with a panel to give duplicates any mutation and spawn hunters, prey, food, traps, toxic cells, carriers, a current). ORIGIN's ending moves into HUNT on a click. Dev keys: `1` ORIGIN, `2` ORIGIN's ending, `3` HUNT, `4` HUNT's ending (stages cross-fade). `H` toggles the tuning panel (hidden by default in ORIGIN). `M` music on/off (remembered), `K` pointer marker, `P` liquid (GPU) / painted / old cells (ORIGIN). ORIGIN (also in the exe): `Y` cycles mutation icons → icons + panel, hold `Tab` to label icons, `B` spawns the boss.
+The page opens a quick menu (ORIGIN or Mutation lab; Escape brings it back). `?stage=hunt` opens HUNT directly; `?stage=sandbox` opens the handling test bed; `?stage=painter` opens the fish designer and `?stage=cells` the cell designer (procedural painter test modes); `?stage=lab` opens the mutation lab (ORIGIN with a panel to give duplicates any mutation and spawn hunters, prey, food, traps, toxic cells, carriers, a current). ORIGIN's ending moves into HUNT on a click. Dev keys: `1` ORIGIN, `2` ORIGIN's ending, `3` HUNT, `4` HUNT's ending (stages cross-fade). `H` toggles the tuning panel (hidden by default in ORIGIN). `M` music on/off (remembered), `K` pointer marker, `P` liquid (GPU) / painted / old cells (ORIGIN). ORIGIN (also in the exe): `Y` cycles mutation icons → icons + panel, hold `Tab` to label icons, `B` spawns the boss, `L` liquid settings panel (saved in the browser).
 
 ## 4. File structure (actual)
 
@@ -104,6 +104,8 @@ src/stages/origin/CellSeeds.ts  ORIGIN's locked cell seeds (DEFAULT_CELL_SEEDS),
 src/stages/origin/World.ts      ORIGIN zones (light/dark/toxic, soft Voronoi map) and currents (pure, seeded)
 src/stages/origin/OriginView.ts  PixiJS view: 2D canvas under, liquid cells (GPU), 2D canvas over, drawn into a texture then shown
 src/stages/origin/liquid/       LiquidConfig, LiquidMotion (bridges, melt), LiquidPack (data table for shaders), LiquidShaders, LiquidLayer
+src/stages/origin/liquid/GeneBubbles.ts  DNA bubbles with physics in the main cell's liquid layer (pure)
+src/stages/origin/liquid/LiquidPanel.ts  L: live liquid settings sliders, saved in the browser
 src/stages/origin/Payoff.ts     ORIGIN 0.6: fusion payoff scaled by duplicates fused (fuseFx), kill motes that home into your cells (stepMote)
 src/stages/origin/Mutations.ts  procedural mutations (seed -> random bonuses/debuff), descriptions for the Y panel
 src/stages/hunt/PaintedFish.ts  HUNT's locked seeds (DEFAULT_SEEDS), browser overrides, texture cache

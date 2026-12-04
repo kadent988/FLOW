@@ -50,6 +50,8 @@ const ICONS: Record<MutationStat, string> = {
   plague: '⁂',
 };
 import { CellLibrary, loadCellSeeds } from './CellSeeds.js';
+import { GeneBubbles } from './liquid/GeneBubbles.js';
+import { LiquidPanel, loadLiquidSettings } from './liquid/LiquidPanel.js';
 import { carrierHealth, carrierRadius, carrierShell, paintedCarrier, paintedFixedGenes, paintedTrap, stutter } from './PaintedOrigin.js';
 import { blankCell, mixDesign, type CellDesign } from '../../core/painting/CellDesign.js';
 import { Opening } from './Opening.js';
@@ -217,6 +219,7 @@ export class OriginStage implements PlayableStage {
   /** Zone tints (milestone 3): a small picture of the zones on screen, stretched over it (one to darken, one to lighten). */
   private zoneShade: HTMLCanvasElement | null = null;
   private zoneGlow: HTMLCanvasElement | null = null;
+  private readonly geneBubbles = new GeneBubbles();
   private zoneTimer = 0;
   /** Faint streaks drifting along currents (world space). */
   private streaks: { x: number; y: number; px: number; py: number; life: number; max: number }[] = [];
@@ -240,7 +243,9 @@ export class OriginStage implements PlayableStage {
   private liquid = true;
   /** Set by the host when it can show `renderLiquid` (OriginView). */
   gpuReady = false;
-  readonly liquidSettings: LiquidSettings = { ...DEFAULT_LIQUID };
+  /** Saved panel values (L) on top of the defaults. */
+  readonly liquidSettings: LiquidSettings = { ...DEFAULT_LIQUID, ...loadLiquidSettings() };
+  private readonly liquidPanel = new LiquidPanel(this.liquidSettings);
   private motion = new LiquidMotion(this.liquidSettings);
   /** The painted species, from the seeds locked in CellSeeds.ts or saved by the cell designer. */
   private cells = new CellLibrary(loadCellSeeds());
@@ -316,6 +321,7 @@ export class OriginStage implements PlayableStage {
 
   dispose(): void {
     for (const a of this.attached) a.dispose();
+    this.liquidPanel.close();
     this.panelEl?.remove();
     this.panelEl = null;
     this.iconsEl?.remove();
@@ -652,7 +658,6 @@ export class OriginStage implements PlayableStage {
     under.restore();
     over.save();
     this.toWorld(over, width, height);
-    if (this.sim.genes.length > 0 && !this.ending) paintedFixedGenes(over, this.sim.main, this.fixedGeneLooks(), this.time);
     if (!(this.ending && this.ending.t > 0.45)) for (const c of this.sim.cells) if (c.state !== 'dying' && this.visible(c.x, c.y, c.radius * 3)) this.drawCellExtras(over, c, Math.atan2(c.vy, c.vx));
     this.drawWorldEffects(over);
     over.restore();
@@ -660,6 +665,14 @@ export class OriginStage implements PlayableStage {
 
     const bodies = this.liquidBodies();
     const bridges = this.motion.step(this.frameDt, bodies, this.sim.phase === 'fusing', this.sim.config.fuseDuration);
+    // The DNA as bubbles floating in the main cell's liquid (owner 2026-12-04), drawn over the cells.
+    const mainBody = bodies.find((b) => b.group === GROUP.player && b.main);
+    if (mainBody && this.sim.genes.length > 0 && !this.ending) {
+      over.save();
+      this.toWorld(over, width, height);
+      this.drawGeneBubbles(over, mainBody);
+      over.restore();
+    } else this.geneBubbles.setSizes([]);
     const [sx, sy] = this.sway();
     return {
       bodies,
@@ -972,6 +985,33 @@ export class OriginStage implements PlayableStage {
   /** Colour of a mutation: the body paint of its species (toxic ones: a seed-made murky tint). */
   private mutationColour(m: Mutation): [number, number, number] {
     return m.toxic ? this.cells.toxic(null, m.seed).body : this.cells.mutant(m.seed).body;
+  }
+
+  /** Step and draw the DNA bubbles inside the main cell's liquid layer. */
+  private drawGeneBubbles(ctx: CanvasRenderingContext2D, body: LiquidBody): void {
+    const looks = this.fixedGeneLooks();
+    this.geneBubbles.setSizes(looks.map((g) => 0.06 + 0.015 * g.stacks));
+    this.geneBubbles.step(this.frameDt, body.x, body.y, body.r, body.ring);
+    const stretch = 1 + 0.7 * body.stretch;
+    for (const [i, b] of this.geneBubbles.bubbles.entries()) {
+      const g = looks[i];
+      if (!g) continue;
+      const p = GeneBubbles.place(b, body.x, body.y, body.r, body.heading, stretch);
+      const rr = b.size * body.r * (g.toxic ? 1 + 0.25 * stutter(this.sim.main.id + i, this.time) : 1);
+      const c = g.toxic ? mix(g.colour, [70, 110, 40], 0.6) : g.colour;
+      // A bubble: a see-through tint, a darker rim, a small highlight.
+      ctx.fillStyle = rgba(c, 0.55);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, rr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = rgba(mix(c, [10, 20, 40], 0.45), 0.85);
+      ctx.lineWidth = Math.max(0.6, rr * 0.22);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+      ctx.beginPath();
+      ctx.arc(p.x - rr * 0.35, p.y - rr * 0.35, rr * 0.28, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   private fixedGeneLooks(): { colour: [number, number, number]; toxic: boolean; stacks: number }[] {
@@ -1526,6 +1566,10 @@ export class OriginStage implements PlayableStage {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key.toLowerCase() === 'y' && !e.repeat) {
       this.mutationView = (this.mutationView + 1) % 3; // works in the ORIGIN edition too
+      return;
+    }
+    if (e.key.toLowerCase() === 'l' && !e.repeat) {
+      this.liquidPanel.toggle(); // the liquid settings (build step 5; works in the ORIGIN edition too)
       return;
     }
     if (e.key.toLowerCase() === 'b' && !e.repeat) {

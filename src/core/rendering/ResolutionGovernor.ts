@@ -8,6 +8,8 @@
  * tries one step up; a level that turned out too slow is not tried again for a while.
  */
 export const RESOLUTION_STEPS: readonly number[] = [1, 0.85, 0.72, 0.6, 0.5];
+/** Frames a second that count as smooth whatever the screen's refresh rate (a proposal). */
+export const SMOOTH_FPS = 70;
 
 export class ResolutionGovernor {
   level = 0;
@@ -52,7 +54,9 @@ export class ResolutionGovernor {
     }
     // The refresh interval: the quickest the screen has shown frames, between 240 Hz and 60 Hz.
     this.bestInterval = Math.max(1 / 240, Math.min(1 / 60, Math.min(this.bestInterval * 1.02, fast)));
-    const dropping = median > this.bestInterval * 1.3;
+    // On a fast screen (120 Hz and up) a game running at 70+ frames a second is smooth enough: keep the
+    // resolution rather than blur the picture chasing every refresh (owner 2026-12-04: 80 fps at 50%).
+    const dropping = median > Math.max(this.bestInterval * 1.3, 1 / SMOOTH_FPS);
     if (dropping) {
       this.smooth = 0;
       if (this.level === this.lastUp) this.blocked[this.level] = 30;

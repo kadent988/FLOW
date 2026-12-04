@@ -1848,3 +1848,54 @@ The lag did not reproduce, so nothing was changed for it. Open: ask the owner wh
 **Not tested:** the owner's view of the look; rings were not caught in a screenshot.
 
 **Next:** build step 5 (liquid settings in the cell designer), then the mass and endless-growth redo.
+
+### 79. ORIGIN 0.7: lag spikes, DNA bubbles with physics, liquid settings panel (build step 5) (2026-12-04)
+
+**Owner feedback:**
+- At launch: about 80 fps at 50% resolution, with spikes down to 40.
+- The little bubbles that mutations add should be bubbles with physics inside the outer blue layer, never escaping the main cell.
+- Continue with step 5.
+
+**Performance:**
+- **Measured here** (headless, GPU synced every frame, 2560×1600, 20 duplicates, 40 enemies): 2.3 ms of GPU work a frame.
+  - The two canvas uploads cost 0.8 ms, the liquid field 0.5, the shade pass 0.5.
+  - No spikes, because headless never lowers the resolution.
+- **Likely cause on the owner's machine:**
+  - The automatic resolution chases the screen's refresh rate (on a 144 Hz screen it wants 7 ms frames), so it steps down from 100% to 50%.
+  - Every step re-painted the three background tiles at the new size, 40–70 ms each: the spikes at launch.
+- **Fixes (proposals):**
+  - The tiles are painted once, at full resolution, and scaled for lower ones, so a resolution change no longer re-paints anything.
+  - The governor counts 70+ fps as smooth on any screen (`SMOOTH_FPS`), so it keeps full resolution at 80 fps on a fast screen.
+- New test: at 80 fps on a 144 Hz screen it keeps full resolution; at 50 fps it still steps down.
+- **Not verified on the owner's machine.**
+
+**DNA bubbles (`liquid/GeneBubbles.ts`, pure, numbers proposals):**
+- The gene dabs that orbited the main cell on a fixed circle (drawn over the liquid, so they poked out of a deformed rim) are replaced in the liquid look by one bubble per DNA entry.
+- The bubbles float in the outer liquid layer:
+  - thrown by changes of the cell's speed (`kick`), slowed by the liquid (`drag`);
+  - a gentle swirl and random drift;
+  - they bump into each other and bounce off the solid core and the rim.
+- The rim is the soft-body ring (with a margin for skin and drop, `rimUse` 0.86). Where the rim is squeezed thinner than a bubble, the rim wins, so a bubble never leaves the cell.
+- Look: a see-through tint of the mutation's colour, a darker rim and a highlight. Toxic genes are murky green and stutter.
+- The painted and old looks (P) keep the old dabs.
+- 3 tests:
+  - they stay inside while the cell is shaken hard for 20 s and do not overlap much;
+  - a sudden stop throws them forward, and at rest they keep drifting;
+  - drawing follows the stretch.
+
+**Build step 5, liquid settings (`liquid/LiquidPanel.ts`, key L):**
+- Live sliders for 33 of the liquid settings in five groups: shape, slosh, soft-body rim, bridges and reorganize, paint.
+- Saved in this browser (`flow.liquid`, only values that differ from the defaults) and loaded when ORIGIN starts. Copy values (to paste into `LiquidConfig.ts`) and Reset.
+- Works in ORIGIN, the lab and the ORIGIN edition.
+- **Change of plan (flagged):** the roadmap put this in the cell designer (`?stage=cells`). The designer draws the old 2D painted cells, not the GPU liquid, so the panel lives in ORIGIN, where the liquid can be seen.
+
+**Tested:**
+- `npm test`: 327 pass.
+- Headless screenshots, zoomed in:
+  - five DNA bubbles inside the liquid layer at rest;
+  - after shaking, they slosh to one side and stay inside.
+- The panel opens on L, a slider changes the live setting and saves it. No page errors.
+
+**Not tested:** the frame rate and spikes on the owner's machine, how the bubbles feel in play, and the ORIGIN .exe (it needs `npm run build:origin` to pick up any of this).
+
+**0.7 build steps 1–5 are done** (step 3 changed to drifting baked pours). **Next:** the mass and endless-growth redo.
