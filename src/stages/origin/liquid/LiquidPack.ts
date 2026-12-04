@@ -78,6 +78,15 @@ export class LiquidPack {
     const stretch = 1 + 0.7 * b.stretch;
     const spike = b.hunter ? d.spikeLength * 1.35 * (1 + 0.3 * b.pulse) : 0;
 
+    // Sloshing, turned into the body's own frame (x along its heading).
+    const hc = Math.cos(b.heading);
+    const hs = Math.sin(b.heading);
+    const lx = (b.sloshX ?? 0) * hc + (b.sloshY ?? 0) * hs;
+    const ly = -(b.sloshX ?? 0) * hs + (b.sloshY ?? 0) * hc;
+    const so = Math.hypot(lx, ly);
+    const sa = Math.atan2(ly, lx);
+    const ch = b.churn ?? 0;
+    const gone = b.dissolve ?? 0;
     // The rim, rounder than the painted cells by `shape`, with the drop shape of moving liquid.
     rimProfile(d, b.t, this.rim);
     let most = 1;
@@ -87,8 +96,14 @@ export class LiquidPack {
       if (b.shiver > 0) w += b.shiver * Math.sin(b.t * 13 + a * 5);
       // Slosh: two waves running round the rim, stronger with speed (pure function of time and the body's id).
       const ph = (b.id % 97) * 0.71;
-      w *= 1 + s.slosh * (0.5 + b.stretch) * Math.sin(3 * a - b.t * 2.3 + ph) + s.slosh * 0.5 * Math.sin(5 * a + b.t * 3.1 + ph * 2);
+      w *= 1 + s.slosh * (0.5 + b.stretch + 2 * so) * Math.sin(3 * a - b.t * 2.3 + ph) + s.slosh * 0.5 * Math.sin(5 * a + b.t * 3.1 + ph * 2);
       w *= 1 - s.drop * b.stretch * Math.cos(a);
+      // Thrown liquid piles up on one side and thins on the other; the rim churns while a group pours in.
+      if (so > 0.001) {
+        const c = Math.cos(a - sa);
+        w *= 1 + so * (0.75 * c + 0.55 * Math.max(0, c) * Math.max(0, c));
+      }
+      if (ch > 0.001) w *= 1 + s.churn * ch * (0.5 * Math.sin(2 * a + b.t * 4.1 + ph) + 0.35 * Math.sin(3 * a - b.t * 5.3 + ph) + 0.25 * Math.sin(4 * a + b.t * 6.7));
       this.rim[i] = w;
       most = Math.max(most, w);
     }
@@ -101,8 +116,8 @@ export class LiquidPack {
     this.set(2, k, extent, b.grey, b.main ? 1 : 0);
     this.colour(3, d.skin, d.skinWidth);
     this.colour(4, d.body, (d.seed % 997) + (b.id % 89));
-    this.colour(5, d.nucleus, b.hunter ? 0 : d.role === 'prey' ? 0 : d.nucleusSize + 0.025 * b.level);
-    this.colour(6, d.heart, d.role === 'prey' ? d.nucleusSize * 1.05 : 0);
+    this.colour(5, d.nucleus, b.hunter ? 0 : d.role === 'prey' ? 0 : (d.nucleusSize + 0.025 * b.level) * (1 - gone));
+    this.colour(6, d.heart, d.role === 'prey' ? d.nucleusSize * 1.05 * (1 - gone) : 0);
     this.colour(7, d.fold, b.level >= 3 ? 1 : 0);
     this.set(8, b.hunter ? d.spikes : 0, spike, b.hunter ? 1 : 0, b.pulse);
     // The liquid outer layer's colour (texel 11): the spot colour, and how strongly it is used.
@@ -118,11 +133,14 @@ export class LiquidPack {
       if (marks >= MAX_MARKS) return;
       const rim = this.rim[Math.floor((((a / (Math.PI * 2)) % 1) + 1) % 1 * RIM) % RIM] as number;
       const q = liquid ? dist * (1 - d.skinWidth) * Math.min(1.15, rim) : dist * s.core * 0.95;
-      this.set(MARK_AT + marks * 2, Math.cos(a) * q, Math.sin(a) * q, size, liquid ? -long : long);
+      // Spots in the liquid are carried along with it when it is thrown.
+      const tx = liquid ? lx * 0.6 : 0;
+      const ty = liquid ? ly * 0.6 : 0;
+      this.set(MARK_AT + marks * 2, Math.cos(a) * q + tx, Math.sin(a) * q + ty, size, liquid ? -long : long);
       this.colour(MARK_AT + marks * 2 + 1, c, a + 1);
       marks++;
     };
-    if (r > 9) {
+    if (r > 9 && gone < 0.6) {
       for (const [i, p] of d.spots.slice(0, 4).entries()) put(p.a + noise1(mixSeed(d.seed, i, 13), b.t * 0.15) * 0.7, p.d, p.s, d.spotColour, 1, true);
       if (b.level >= 1) {
         const n = Math.min(4, Math.max(2, Math.round((d.parts * b.level) / 5)));
@@ -137,7 +155,7 @@ export class LiquidPack {
       const glow = 0.55 + 0.45 * Math.sin(b.t * 1.8);
       put(2.2, 0.25, 0.26, d.heart.map((c, i) => (d.body[i] as number) + (c - (d.body[i] as number)) * glow) as Rgb, 2);
     }
-    this.set(10, marks, (b.murk ?? 0) * s.murk, s.core, s.drifters);
+    this.set(10, marks, (b.murk ?? 0) * s.murk, s.core * (1 - gone), s.drifters);
     this.rows++;
   }
 

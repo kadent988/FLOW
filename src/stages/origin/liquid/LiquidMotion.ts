@@ -36,6 +36,13 @@ export interface LiquidBody {
   pulse: number;
   /** Toxic: dark, mottled murk (0..1). Optional. */
   murk?: number;
+  /** Filled in by LiquidMotion: where the sloshing liquid has been thrown (world direction, fraction of the radius). */
+  sloshX?: number;
+  sloshY?: number;
+  /** Filled in by LiquidMotion: how wildly the rim churns (0..1) while a group pours in. */
+  churn?: number;
+  /** Filled in by LiquidMotion: 0..1 how far this cell has dissolved into liquid (its core and nucleus fade). */
+  dissolve?: number;
 }
 
 export interface Bridge {
@@ -78,6 +85,20 @@ interface Birth {
   parent: string;
   age: number;
 }
+/** One cell's sloshing liquid: last position and velocity, and the spring (offset, its velocity), in radii. */
+interface Slosh {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  ox: number;
+  oy: number;
+  wx: number;
+  wy: number;
+  churn: number;
+  /** How much of this cell the main one has drunk so far (reorganizing). */
+  drunk: number;
+}
 
 const ease = (u: number): number => u * u * (3 - 2 * u);
 
@@ -86,6 +107,7 @@ export class LiquidMotion {
   private births = new Map<string, Birth>();
   private seen = new Set<string>();
   private first = true;
+  private slosh = new Map<string, Slosh>();
   /** 0 = separate cells, 1 = the group is one body of liquid. */
   melt = 0;
   /** How much bigger the main cell is drawn after drinking in the group; it settles after the fusion. */
@@ -97,6 +119,7 @@ export class LiquidMotion {
     this.links.clear();
     this.births.clear();
     this.seen.clear();
+    this.slosh.clear();
     this.first = true;
     this.melt = 0;
     this.swell = 0;
@@ -112,6 +135,7 @@ export class LiquidMotion {
     this.melt = fusing ? Math.min(1, this.melt + dt / (fuseSeconds * 0.6)) : Math.max(0, this.melt - dt / 0.5);
     const byKey = new Map(bodies.map((b) => [b.key, b]));
     this.stepBirths(dt, bodies, byKey);
+    this.stepSlosh(dt, bodies);
     this.absorb(dt, bodies, fusing);
 
     const group = bodies.filter((b) => b.group === GROUP.player);
@@ -160,6 +184,18 @@ export class LiquidMotion {
     }
     const out: Bridge[] = [];
     for (const l of this.links.values()) if (l.width > 0) out.push({ a: l.a, b: l.b, width: l.width, pull: l.pull, hold: 1 - l.snapped / s.retract });
+    // Reorganizing: every cell pours into the main one along a stream, whatever bridges it had.
+    const main = group.find((b) => b.main);
+    if (main && this.melt > 0.05) {
+      for (const b of group) {
+        if (b === main || b.r < 0.5) continue;
+        const gap = Math.hypot(b.x - main.x, b.y - main.y) - b.r - main.r;
+        const reach = main.r * 3;
+        if (gap > reach) continue;
+        const pull = Math.max(0, gap / reach);
+        out.push({ a: b.key, b: main.key, width: b.r * s.neck * 1.5 * Math.min(1, this.melt * 2) * (1 - 0.5 * pull), pull, hold: 1 });
+      }
+    }
     // A dividing enemy is held to its parent by a neck until it has slid out.
     for (const [key, b] of this.births) {
       const child = byKey.get(key);
@@ -181,14 +217,36 @@ export class LiquidMotion {
   private absorb(dt: number, bodies: LiquidBody[], fusing: boolean): void {
     const main = bodies.find((b) => b.group === GROUP.player && b.main);
     if (!main) return;
+    const s = this.settings;
+    const ms = this.slosh.get(main.key);
     if (fusing) {
       let drunk = 0;
       let others = 0;
       for (const b of bodies) {
         if (b.group !== GROUP.player || b.main) continue;
         others++;
-        const near = Math.max(0, 1 - Math.hypot(b.x - main.x, b.y - main.y) / ((main.r + b.r) * 1.2));
+        const dx = main.x - b.x;
+        const dy = main.y - b.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const near = Math.max(0, 1 - dist / ((main.r + b.r) * 1.2));
         const u = ease(Math.min(1, near * 1.3));
+        // Dissolving: it stops being a cell and pours in as a drop of liquid, drawn out toward the main one.
+        b.dissolve = Math.max(this.melt, u);
+        b.heading = Math.atan2(dy, dx);
+        b.stretch = Math.max(b.stretch, this.melt * s.pour);
+        const st = this.slosh.get(b.key);
+        if (st && ms) {
+          // What it brings throws the main cell's liquid onward (in the way it was going) and churns the rim.
+          const du = Math.max(0, u - st.drunk);
+          const share = (b.r * b.r) / Math.max(1, main.r * main.r);
+          const rvx = (st.vx - ms.vx) / Math.max(1, main.r);
+          const rvy = (st.vy - ms.vy) / Math.max(1, main.r);
+          const k = du * share * s.pourPush;
+          ms.wx += k * (dx / dist) * 6 + k * rvx * 0.15;
+          ms.wy += k * (dy / dist) * 6 + k * rvy * 0.15;
+          ms.churn += du * Math.min(1, share * 4) * 1.5;
+          st.drunk = Math.max(st.drunk, u);
+        }
         b.r *= 1 - u;
         drunk += u;
       }
@@ -196,6 +254,67 @@ export class LiquidMotion {
       this.swell += ((others > 0 ? (drunk / others) * full : 0) - this.swell) * (1 - Math.exp(-20 * dt));
     } else this.swell *= Math.exp(-3 * dt);
     main.r *= 1 + this.swell;
+  }
+
+  /**
+   * The liquid's inertia: each cell's outer layer is a damped spring thrown by every change of the
+   * cell's velocity, so it lags when the cell sets off and surges forward when it stops, then sways
+   * back and forth until it settles.
+   */
+  private stepSlosh(dt: number, bodies: LiquidBody[]): void {
+    const s = this.settings;
+    const om = 2 * Math.PI * s.sloshHz;
+    const now = new Set<string>();
+    for (const b of bodies) {
+      now.add(b.key);
+      let st = this.slosh.get(b.key);
+      if (!st) {
+        st = { x: b.x, y: b.y, vx: 0, vy: 0, ox: 0, oy: 0, wx: 0, wy: 0, churn: 0, drunk: 0 };
+        this.slosh.set(b.key, st);
+      }
+      if (dt > 0 && b.r > 0) {
+        const dx = b.x - st.x;
+        const dy = b.y - st.y;
+        // A jump (respawn, wrap) is not movement.
+        const jumped = Math.hypot(dx, dy) > b.r * 4 + 60;
+        const vx = jumped ? 0 : dx / dt;
+        const vy = jumped ? 0 : dy / dt;
+        if (!jumped) {
+          // The liquid keeps going when the cell changes speed: thrown against the change.
+          st.wx -= ((vx - st.vx) / b.r) * s.inertia;
+          st.wy -= ((vy - st.vy) / b.r) * s.inertia;
+        }
+        st.vx = vx;
+        st.vy = vy;
+        // The spring, in small steps so a long frame stays stable.
+        const n = Math.max(1, Math.ceil(dt / (1 / 120)));
+        const h = dt / n;
+        for (let i = 0; i < n; i++) {
+          st.wx += (-om * om * st.ox - 2 * s.sloshDamp * om * st.wx) * h;
+          st.wy += (-om * om * st.oy - 2 * s.sloshDamp * om * st.wy) * h;
+          st.ox += st.wx * h;
+          st.oy += st.wy * h;
+        }
+        const o = Math.hypot(st.ox, st.oy);
+        if (o > s.sloshMax) {
+          // Against the wall of its reach: it stops there and loses most of its swing.
+          st.ox *= s.sloshMax / o;
+          st.oy *= s.sloshMax / o;
+          const out = (st.wx * st.ox + st.wy * st.oy) / s.sloshMax;
+          if (out > 0) {
+            st.wx -= (out * st.ox) / s.sloshMax;
+            st.wy -= (out * st.oy) / s.sloshMax;
+          }
+        }
+        st.churn *= Math.exp(-dt / 0.9);
+      }
+      st.x = b.x;
+      st.y = b.y;
+      b.sloshX = st.ox;
+      b.sloshY = st.oy;
+      b.churn = Math.min(1, st.churn);
+    }
+    for (const k of this.slosh.keys()) if (!now.has(k)) this.slosh.delete(k);
   }
 
   /** Spot enemies that just split off another, and start them inside it. */

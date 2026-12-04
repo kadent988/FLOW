@@ -128,3 +128,84 @@ test('an overfull screen leaves out prey, never the player', () => {
   assert.equal(p.count[GROUP.player], 1);
   assert.equal(p.count[GROUP.prey], MAX_ROWS - 1);
 });
+
+test('sloshing: stop suddenly and the liquid surges forward, swings back and settles', () => {
+  const m = new LiquidMotion(S);
+  let x = 0;
+  const speed = 600;
+  const step = (moving) => {
+    if (moving) x += speed * DT;
+    const b = body(x, 0, 20, { id: 900, main: true });
+    m.step(DT, [b], false, 0.9);
+    return b;
+  };
+  // Cruising: once settled, the liquid is barely thrown.
+  for (let i = 0; i < 120; i++) step(true);
+  assert.ok(Math.abs(step(true).sloshX) < 0.02);
+  // A sudden stop throws it forward (the way it was going)...
+  let most = 0;
+  let back = 0;
+  const after = [];
+  for (let i = 0; i < 180; i++) after.push(step(false).sloshX);
+  for (const o of after) most = Math.max(most, o);
+  for (const o of after) back = Math.min(back, o);
+  assert.ok(most > 0.15 && most <= S.sloshMax + 1e-9, `forward surge ${most.toFixed(3)}`);
+  // ...then it swings back past the middle and settles.
+  assert.ok(back < -0.01, `swing back ${back.toFixed(3)}`);
+  assert.ok(Math.abs(after.at(-1)) < 0.02, `settled ${after.at(-1).toFixed(3)}`);
+});
+
+test('sloshing: setting off leaves the liquid behind; a jump is not movement', () => {
+  const m = new LiquidMotion(S);
+  let x = 0;
+  const at = (dx) => {
+    x += dx;
+    const b = body(x, 0, 20, { id: 901 });
+    m.step(DT, [b], false, 0.9);
+    return b;
+  };
+  for (let i = 0; i < 30; i++) at(0);
+  let least = 0;
+  for (let i = 0; i < 20; i++) least = Math.min(least, at(600 * DT).sloshX);
+  assert.ok(least < -0.1, `lagged ${least.toFixed(3)}`);
+  const m2 = new LiquidMotion(S);
+  m2.step(DT, [body(0, 0, 20, { id: 902 })], false, 0.9);
+  const jumped = body(100000, 0, 20, { id: 902 });
+  m2.step(DT, [jumped], false, 0.9);
+  assert.equal(jumped.sloshX, 0);
+});
+
+test('reorganizing: the cells dissolve and pour in along streams, churning the main cell', () => {
+  const m = new LiquidMotion(S);
+  const main = body(0, 0, 20, { id: 950, main: true });
+  // Six cells come in from one side (a 120° arc), closing in over the fusion.
+  let t = 0;
+  let last = null;
+  let churn = 0;
+  let thrown = 0;
+  for (; t < 0.9; t += DT) {
+    const d = 120 * (1 - t / 0.9);
+    const bodies = [{ ...main }, ...Array.from({ length: 6 }, (_, i) => body(Math.cos(i * 0.4 - 1) * d, Math.sin(i * 0.4 - 1) * d, 12, { id: 960 + i }))];
+    const bridges = m.step(DT, bodies, true, 0.9);
+    churn = Math.max(churn, bodies[0].churn);
+    thrown = Math.max(thrown, Math.hypot(bodies[0].sloshX, bodies[0].sloshY));
+    last = { bodies, bridges };
+    if (t > 0.3 && t < 0.4) {
+      // Mid-way: every cell is dissolving, drawn out toward the main one, and joined to it by a stream.
+      for (const b of bodies.slice(1)) {
+        assert.ok(b.dissolve > 0.3, `dissolve ${b.dissolve}`);
+        assert.ok(Math.abs(Math.cos(b.heading - Math.atan2(-b.y, -b.x)) - 1) < 1e-6);
+      }
+      assert.ok(bridges.filter((l) => l.b === 'c950').length >= 6);
+    }
+  }
+  assert.ok(churn > 0.2, `churn ${churn.toFixed(2)}`);
+  assert.ok(thrown > 0.1, `thrown ${thrown.toFixed(3)}`);
+  // The table hides a dissolved cell's nucleus and core.
+  const p = new LiquidPack();
+  const gone = body(0, 0, 30, { dissolve: 1 });
+  p.pack([gone], [], VIEW, S, 1);
+  assert.equal(p.data[5 * 4 + 3], 0);
+  assert.equal(p.data[10 * 4 + 2], 0);
+  assert.ok(last.bodies.slice(1).every((b) => b.r < 12));
+});

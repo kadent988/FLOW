@@ -1703,3 +1703,32 @@ Recorded in `ORIGIN_ROADMAP.md` 2.6 as a new unscheduled section, with proposals
 **Not tested:** on the owner's GPU, the feel in motion, and how much of it shows at normal zoom.
 
 **Next:** build step 3 (living shader background), then 4 (brush stamping) and 5 (designer settings). After that, the mass and endless-growth redo.
+
+### 74. ORIGIN 0.7: sloshing physics and a pouring reorganize (2026-12-04)
+
+**Owner feedback:**
+- Sloshing should be physics: move fast, stop suddenly, and the outer layer surges forward.
+- In a reorganize, all the liquid should conglomerate. The cells should not keep their form, since liquid is coming in from different places and sloshing around.
+
+**Implemented** (`LiquidMotion.ts`, `LiquidPack.ts`; numbers are proposals in `LiquidConfig.ts`):
+- **Inertia:** each cell's liquid layer is a damped spring (offset in radii, world direction). Every change in the cell's velocity throws it the opposite way.
+  - Setting off leaves the liquid behind; a sudden stop throws it forward. It then sways back and forth and settles.
+  - Settings: `inertia` 0.09, `sloshHz` 1.5, `sloshDamp` 0.22, `sloshMax` 0.4 of the radius.
+  - A jump (respawn) is ignored.
+  - The rim piles up on the thrown side and thins on the other. The spots move with it, the rim waves grow, and the core stays put.
+  - This applies to every cell, so duplicates and enemies slosh too.
+- **Reorganize pour:**
+  - **Dissolving:** during a fusion, duplicates lose their nucleus, core and organelles (`dissolve`).
+  - **Streams:** each duplicate is drawn out into a drop pointing at the main cell (`pour` 0.9), and joins it by a stream (melt bridges that ignore the 3-bridges limit).
+  - **Push and churn:** what each duplicate brings pushes the main cell's liquid in the direction it came (`pourPush` 1.6) and churns its rim with fast waves (`churn` 0.2). Duplicates arriving from one side throw the liquid across; arrivals from all sides mostly churn.
+
+**Tested:**
+- `npm test`: 320 pass. 3 new tests:
+  - a sudden stop surges forward, swings back and settles;
+  - setting off lags, and a jump is not movement;
+  - a reorganize dissolves the cells, makes a stream per cell, and churns and throws the main cell. The packed table hides a dissolved cell's nucleus and core.
+- Headless screenshots, zoomed in for checking only:
+  - after a dash and a stop, the main cell is lopsided, with its core at one end, then swings the other way;
+  - mid-fusion, the group is one star-shaped pool with streams and no separate nuclei.
+
+**Not tested:** the feel in motion on the owner's machine; whether the numbers are too strong or too weak at normal zoom.

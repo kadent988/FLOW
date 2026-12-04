@@ -47,6 +47,24 @@ export interface LiquidSettings {
   drifters: number;
   /** Toxic cells: how murky (dark mottling, 0..1). */
   murk: number;
+  /**
+   * Sloshing (owner 2026-12-04: a physics thing; stop suddenly and the liquid surges forward). The outer
+   * layer is a damped spring that lags behind every change of velocity: how strongly a change in speed
+   * throws it (per radius), how fast it swings back and forth (Hz), how quickly it settles (damping
+   * ratio, 0..1), and the furthest it can be thrown (fraction of the radius).
+   */
+  inertia: number;
+  sloshHz: number;
+  sloshDamp: number;
+  sloshMax: number;
+  /**
+   * Reorganizing (owner 2026-12-04: all the liquid conglomerates, nothing keeps its form): incoming cells
+   * dissolve (nucleus and core fade) and pour toward the main cell as stretched drops along streams; what
+   * they bring throws the main cell's liquid (`pourPush`) and churns its rim (`churn`, how wild).
+   */
+  pour: number;
+  pourPush: number;
+  churn: number;
 }
 
 export const DEFAULT_LIQUID: LiquidSettings = {
@@ -74,4 +92,11 @@ export const DEFAULT_LIQUID: LiquidSettings = {
   skinBlend: 0.8,
   drifters: 5,
   murk: 0.55,
+  inertia: 0.09,
+  sloshHz: 1.5,
+  sloshDamp: 0.22,
+  sloshMax: 0.4,
+  pour: 0.9,
+  pourPush: 1.6,
+  churn: 0.2,
 };
