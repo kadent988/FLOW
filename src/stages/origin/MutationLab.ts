@@ -44,6 +44,7 @@ export class MutationLab {
     c.zonesOn = false;
     c.currentsOn = false;
     c.autoFuseDelay = 1e9;
+    c.goal = 1e9; // the lab never ends ORIGIN
     this.savedHunger = [...c.hungerRates];
     c.hungerRates = [0];
     sim.enemies.length = 0;

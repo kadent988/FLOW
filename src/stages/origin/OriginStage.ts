@@ -7,6 +7,7 @@ import { drawCell } from './CellRenderer.js';
 import { drawEnemy } from './EnemyRenderer.js';
 import { FISH_DONE, FishTransition } from './FishTransition.js';
 import { OriginSim, isToxic, type Cell, type Enemy, type SimEvent } from './OriginSim.js';
+import { fuseFx, stepMote, type Mote } from './Payoff.js';
 import { describeEffect, describeMutation, HYBRIDS, hybridInfo, mutationName, type Mutation, type MutationStat } from './Mutations.js';
 
 /** The antidote carrier's and the boss's species seeds (fixed, so they always look the same). */
@@ -184,6 +185,11 @@ export class OriginStage implements PlayableStage {
 
   private rings: Ring[] = [];
   private specks: Speck[] = [];
+  /** Kill feedback (ORIGIN 0.6): bits of a killed enemy flying to your cells to be soaked up. */
+  private motes: (Mote & { target: Cell; rgb: Rgb; seed: number })[] = [];
+  /** Soft lights at the centre of a fusion (bigger the more were fused). */
+  private glows: { x: number; y: number; age: number; duration: number; radius: number }[] = [];
+  private lastSoakSound = 0;
   /** Camera centre in world coordinates. */
   private camX = 0;
   private camY = 0;
@@ -410,6 +416,9 @@ export class OriginStage implements PlayableStage {
 
     for (const ring of this.rings) ring.age += dt;
     this.rings = this.rings.filter((r) => r.age < r.duration);
+    this.updateMotes(dt);
+    for (const g of this.glows) g.age += dt;
+    this.glows = this.glows.filter((g) => g.age < g.duration);
     for (const p of this.specks) {
       p.age += dt;
       p.x += p.vx * dt;
@@ -671,7 +680,9 @@ export class OriginStage implements PlayableStage {
       if (cell.isMain && this.sim.genes.length > 0) paintedFixedGenes(ctx, cell, this.fixedGeneLooks(), this.time);
     }
 
+    this.drawFuseGlows(ctx);
     this.drawEffects(ctx);
+    this.drawMotes(ctx);
     this.drawSpores(ctx, scale);
     this.drawBlooms(ctx, scale);
     if (this.sim.hasHybrid('purifier')) this.drawPurifierLinks(ctx, scale);
@@ -909,7 +920,8 @@ export class OriginStage implements PlayableStage {
       case 'eatEnemy': {
         if (!this.visible(event.x, event.y)) break;
         this.addRing(event.x, event.y, 0.45, 6 * scale, 40 * scale * (0.7 + 0.15 * Math.sqrt(event.value)), 0.9, 2.5 * scale, '255,225,160');
-        this.splash(event.x, event.y, 7, 170, 2.6, this.cells.design('prey').heart);
+        this.splash(event.x, event.y, 4, 170, 2.6, this.cells.design('prey').heart);
+        this.burstInto(event.x, event.y, Math.min(14, 4 + event.value), this.cells.design('prey').heart);
         a.playTone({ freq: 420, endFreq: 760, duration: 0.18, gain: 0.16 });
         break;
       }
@@ -1006,7 +1018,8 @@ export class OriginStage implements PlayableStage {
       case 'carrierKilled': {
         this.kick += 0.02;
         this.shake = Math.max(this.shake, 0.35);
-        this.splash(event.x, event.y, 18, 260, 3, this.cells.mutant(event.seed).body);
+        this.splash(event.x, event.y, 10, 260, 3, this.cells.mutant(event.seed).body);
+        this.burstInto(event.x, event.y, 30, this.cells.mutant(event.seed).body);
         this.addRing(event.x, event.y, 0.9, 20 * scale, 220 * scale, 0.9, 3.5 * scale, '255,240,200');
         for (const [i, f] of [440, 554, 659].entries()) a.playTone({ freq: f, duration: 0.5, gain: 0.1, delay: i * 0.07 });
         break;
@@ -1041,6 +1054,7 @@ export class OriginStage implements PlayableStage {
       case 'bloomKill': {
         if (!this.visible(event.x, event.y, 200)) break;
         this.addRing(event.x, event.y, 0.5, 4 * scale, 50 * scale, 0.9, 2 * scale, '200,230,110');
+        this.burstInto(event.x, event.y, 6, [200, 230, 110]);
         a.playTone({ freq: 420, endFreq: 300, duration: 0.15, gain: 0.05, type: 'square' });
         break;
       }
@@ -1118,17 +1132,24 @@ export class OriginStage implements PlayableStage {
       case 'fuseStart': {
         const m = this.sim.main;
         this.addRing(m.x, m.y, this.sim.config.fuseDuration, 320 * scale, 10 * scale, 0.5, 3 * scale, '190,255,240');
-        a.playTone({ freq: 150, endFreq: 420, duration: this.sim.config.fuseDuration, gain: 0.2 });
+        const p = fuseFx(this.sim.duplicateCount).power;
+        a.playTone({ freq: 150 - 60 * p, endFreq: 420, duration: this.sim.config.fuseDuration, gain: 0.12 + 0.12 * p });
         break;
       }
       case 'fuse': {
-        this.flash = 1;
-        this.kick += event.final ? 0.05 : 0.08;
-        this.shake = Math.max(this.shake, 0.55);
-        this.splash(event.x, event.y, 22, 320, 3.4, this.cells.design('player').skin);
-        this.addRing(event.x, event.y, 1.1, 20 * scale, 380 * scale, 0.9, 4 * scale, '220,255,245');
-        this.addRing(event.x, event.y, 1.6, 10 * scale, 260 * scale, 0.5, 2 * scale, '255,235,170');
-        for (const [i, f] of [523, 659, 784, 1047].entries()) a.playTone({ freq: f, duration: event.final ? 2.2 : 1.0, gain: 0.1, delay: i * 0.05 });
+        // ORIGIN 0.6 (owner): the payoff grows with the number of duplicates fused.
+        const fx = fuseFx(event.count - 1);
+        this.flash = Math.max(this.flash, fx.flash);
+        this.kick += fx.kick * (event.final ? 0.6 : 1);
+        this.shake = Math.max(this.shake, fx.shake);
+        this.splash(event.x, event.y, fx.drops, 200 + 300 * fx.power, 2.6 + 1.6 * fx.power, this.cells.design('player').skin);
+        this.glows.push({ x: event.x, y: event.y, age: 0, duration: fx.glowTime, radius: fx.glow * scale });
+        for (let i = 0; i < fx.waves; i++) {
+          const k = (i + 1) / fx.waves;
+          this.addRing(event.x, event.y, 0.9 + 0.6 * k, 20 * scale, fx.reach * k * scale, 0.9 - 0.3 * k, (2 + 3 * fx.power) * scale, i % 2 ? '255,235,170' : '220,255,245', i * fx.waveGap);
+        }
+        for (const [i, f] of fx.notes.entries()) a.playTone({ freq: f, duration: event.final ? 2.2 : fx.noteLength, gain: fx.gain, delay: i * (0.04 + 0.03 * fx.power) });
+        if (fx.power > 0.5) a.playTone({ freq: 65, endFreq: 45, duration: 1 + fx.power, gain: 0.15 * fx.power }); // a deep thump for a big fusion
         if (event.hybrids.length > 0) {
           // A new hybrid: a golden ring and a higher chord after the fuse.
           this.addRing(event.x, event.y, 2, 30 * scale, 520 * scale, 0.9, 5 * scale, '255,215,120');
@@ -1220,8 +1241,74 @@ export class OriginStage implements PlayableStage {
     ctx.restore();
   }
 
-  private addRing(x: number, y: number, duration: number, from: number, to: number, alpha: number, width: number, rgb: string): void {
-    this.rings.push({ x, y, age: 0, duration, from, to, alpha, width, rgb });
+  private addRing(x: number, y: number, duration: number, from: number, to: number, alpha: number, width: number, rgb: string, delay = 0): void {
+    this.rings.push({ x, y, age: -delay, duration, from, to, alpha, width, rgb });
+  }
+
+  /**
+   * Kill feedback: the dead enemy bursts into motes that fly to the nearest of your cells (up to four
+   * near it) and are soaked up there.
+   */
+  private burstInto(x: number, y: number, count: number, rgb: Rgb): void {
+    const sc = this.sim.scale;
+    const mine = this.sim.cells.filter((c) => c.state !== 'dying');
+    if (mine.length === 0) return;
+    mine.sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
+    const near = mine.filter((c, i) => i === 0 || Math.hypot(c.x - x, c.y - y) < 260 * sc).slice(0, 4);
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = (140 + Math.random() * 260) * sc;
+      this.motes.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, age: 0, size: (2 + Math.random() * 2.5) * sc, target: near[i % near.length] as Cell, rgb, seed: Math.floor(Math.random() * 1e6) });
+    }
+  }
+
+  private updateMotes(dt: number): void {
+    if (this.motes.length === 0) return;
+    const sc = this.sim.scale;
+    const keep: typeof this.motes = [];
+    for (const m of this.motes) {
+      // A cell that died (or fused) hands its motes to the main cell.
+      if (m.target.state === 'dying' || !this.sim.cells.includes(m.target)) m.target = this.sim.main;
+      const t = m.target;
+      if (stepMote(m, t.x, t.y, t.radius * 0.8, dt, sc)) {
+        // Soaked up: a small swell of colour at the cell and, now and then, a soft drink sound.
+        this.addRing(t.x, t.y, 0.3, t.radius * 0.9, t.radius * 1.5, 0.5, 1.5 * sc, m.rgb.join(','));
+        if (this.time - this.lastSoakSound > 0.05) {
+          this.lastSoakSound = this.time;
+          this.audio.playTone({ freq: 700 + Math.random() * 500, endFreq: 1300, duration: 0.05, gain: 0.025 });
+        }
+        continue;
+      }
+      keep.push(m);
+    }
+    this.motes = keep;
+  }
+
+  private drawMotes(ctx: CanvasRenderingContext2D): void {
+    for (const m of this.motes) {
+      if (this.painted) paintedDrop(ctx, m.x, m.y, m.vx, m.vy, m.size, m.rgb, m.seed, this.time);
+      else {
+        ctx.fillStyle = `rgba(${m.rgb.join(',')}, 0.9)`;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, m.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  private drawFuseGlows(ctx: CanvasRenderingContext2D): void {
+    for (const g of this.glows) {
+      const t = g.age / g.duration;
+      const r = g.radius * (0.6 + 0.4 * t);
+      const grad = ctx.createRadialGradient(g.x, g.y, 0, g.x, g.y, r);
+      grad.addColorStop(0, `rgba(235, 255, 248, ${0.55 * (1 - t)})`);
+      grad.addColorStop(0.4, `rgba(200, 255, 235, ${0.25 * (1 - t)})`);
+      grad.addColorStop(1, 'rgba(200, 255, 235, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(g.x, g.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   /** Drops of paint flung out from a point (painted look only); speeds and sizes in screen units. */
@@ -1263,6 +1350,8 @@ export class OriginStage implements PlayableStage {
         this.camY = s.y;
         this.rings = [];
         this.specks = [];
+        this.motes = [];
+        this.glows = [];
         this.flash = 0;
         this.hurtFlash = 0;
         this.ending = null;
@@ -1779,6 +1868,7 @@ export class OriginStage implements PlayableStage {
   private drawEffects(ctx: CanvasRenderingContext2D): void {
     if (this.painted) {
       for (const ring of this.rings) {
+        if (ring.age < 0) continue;
         const t = ring.age / ring.duration;
         const e = 1 - (1 - t) * (1 - t);
         const c = ring.rgb.split(',').map(Number) as Rgb;
@@ -1793,6 +1883,7 @@ export class OriginStage implements PlayableStage {
       return;
     }
     for (const ring of this.rings) {
+      if (ring.age < 0) continue;
       const t = ring.age / ring.duration;
       const e = 1 - (1 - t) * (1 - t);
       const radius = ring.from + (ring.to - ring.from) * e;

@@ -99,6 +99,7 @@ src/stages/painter/CellDesigner.ts  ?stage=cells: reroll/lock ORIGIN's cell, pre
 src/stages/origin/Opening.ts    ORIGIN opening (pure step controller; the stage draws the fog of war)
 src/stages/origin/CellSeeds.ts  ORIGIN's locked cell seeds (DEFAULT_CELL_SEEDS), browser overrides, CellLibrary; mutant(seed), mutantIndividual, toxic() designs for mutations
 src/stages/origin/World.ts      ORIGIN zones (light/dark/toxic, soft Voronoi map) and currents (pure, seeded)
+src/stages/origin/Payoff.ts     ORIGIN 0.6: fusion payoff scaled by duplicates fused (fuseFx), kill motes that home into your cells (stepMote)
 src/stages/origin/Mutations.ts  procedural mutations (seed -> random bonuses/debuff), descriptions for the Y panel
 src/stages/hunt/PaintedFish.ts  HUNT's locked seeds (DEFAULT_SEEDS), browser overrides, texture cache
 src/core/errors/ErrorHandler.ts window error handlers, visible overlay
@@ -113,6 +114,7 @@ tests/origin.test.mjs           ORIGIN rules (incl. balance and mutations)
 tests/opening.test.mjs          ORIGIN opening: steps in order, calm world, fog, hunter, new duplicate, carrier, skip
 tests/zones.test.mjs            ORIGIN zones and currents: map, soft borders, streams, spawn rules per zone, pushing
 tests/mutations.test.mjs        ORIGIN 0.5 named mutations: one test per behaviour, toxic scaling
+tests/payoff.test.mjs           ORIGIN 0.6 fusion payoff scaling and kill motes
 tests/hybrids.test.mjs          ORIGIN 0.5 DNA (6 slots, toxic births) and the six hybrids
 tests/controls.test.mjs         ORIGIN controls: hold to reorganize, gather, hunters ignore small groups, idle foraging
 tests/fish.test.mjs             ORIGIN ending (cell-to-fish) timing and shape

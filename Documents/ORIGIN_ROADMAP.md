@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 2.4** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 2.5** (2026-12-03). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -164,6 +164,8 @@ Replaces the current procedural stat-boost mutations.
 
 ## 5. Reorganize payoff and kill feedback (ORIGIN 0.6)
 
+**Status:** built on branch `origin-0.6-payoff` (log entry 68), following the proposal below; not yet playtested.
+
 **Decided**
 - **Reorganizing has an effect that grows more prominent the more duplicates you fuse**, so a big fusion looks and feels huge (matches the duplicates² score).
 - **Kill feedback:** when a carrier (or enemy) dies, it bursts, and your cells visibly soak up what's left.
@@ -234,6 +236,7 @@ Then: microscope glass, depth of field by layer, subtle ink plumes, and looks fo
 ## Changelog
 
 - **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.
+- **2.5** (2026-12-03): milestone 5 (reorganize payoff, kill motes) built.
 - **2.4** (2026-12-03): infected mutations fuse into the DNA like healthy ones (one slot each); names Bloom and Symbiote proposed; DNA and hybrids built (log entry 66).
 
 - **2.2** (2026-12-03): owner revisions to frenzy, bloat, parasite, tendrils; rot renamed contagion; plague added; drifter removed.

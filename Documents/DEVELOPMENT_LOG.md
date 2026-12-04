@@ -1518,3 +1518,32 @@ The saved camera and handling settings already matched the code defaults. The ex
 - Headless lab: 3 glow duplicates drew in and ate all 5 prey within 3 s. The hybrid buttons gave hybrid duplicates. No page errors.
 
 **Not tested:** feel, by the owner.
+
+
+## 68. ORIGIN 0.6: reorganize payoff and kill feedback (2026-12-03, branch `origin-0.6-payoff`)
+
+**Owner (roadmap milestone 5):** the reorganize effect grows more prominent the more duplicates are fused. A killed carrier or enemy bursts, and your cells visibly soak up what is left.
+
+**Implemented** (all numbers and looks are proposals):
+- **New `Payoff.ts`** (pure):
+  - `fusePower(duplicates)` = sqrt(n/40), capped at 1.
+  - `fuseFx(n)` gives flash, shake, zoom kick, waves of light (1 to 5, reaching 160 to 1060 units, 0.12 s apart), a centre glow, paint drops, and a rising chord: 2 to 7 notes, a deeper root for big fusions, longer and louder.
+  - `stepMote` handles the kill motes.
+- **Fusion (OriginStage):** uses `fuseFx`.
+  - Above half power it adds a deep thump.
+  - The pull-in tone while holding also starts lower and louder for a big group.
+  - The hybrid ring and chord stay on top.
+- **Kills:** the enemy bursts into motes in its colour that fly out briefly, then home in on the nearest of your cells (up to 4 within 260 units).
+  - On arrival each mote gives a small swell ring and a soft "drink" tick.
+  - Counts: an eaten enemy gives 4 + its value (up to 14), a carrier 30, a Bloom kill 6.
+  - A mote whose cell dies or fuses goes to the main cell.
+  - Every mote lands within 1.2 s, even on a moving cell.
+  - The old splash was halved.
+- **Rings** can now start after a delay (used for the staggered waves).
+- **Lab:** its goal is now 1e9, so a big test fusion no longer ends ORIGIN.
+
+**Tested:**
+- `npm test`: 308 pass. New `tests/payoff.test.mjs`: power grows with every duplicate and tops out; a big fusion beats a small one on every value; motes burst out, then reach a fleeing cell within 1.2 s (50 directions).
+- Headless lab screenshots: a 3-duplicate fusion shows one thin ring; a 42-duplicate fusion shows several thick waves and a centre glow; a carrier kill sends red motes into the duplicates around it. No page errors.
+
+**Not tested:** sound, shake and the feel of the scale, by the owner.
