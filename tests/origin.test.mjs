@@ -9,7 +9,7 @@ const MAIN = { x: 500, y: 500, vx: 0, vy: 0, speedNorm: 0, heading: 0 };
  * No nutrients spawn on their own, so tests place them by hand. Reorganizing never happens by itself,
  * and wanderers walk dead straight (wanderTurn 0) unless a test says otherwise.
  */
-const QUIET = { nutrientDensity: 0, nutrientsPerLevel: 0, autoFirstFuse: false, autoFuseDelay: 1e9, wanderTurn: 0, duplicateScale: 1, antidoteChance: 0, enemyStartLevel: 99, hunterStartLevel: 99, duplicateSizeVariety: 0 };
+const QUIET = { nutrientDensity: 0, nutrientsPerLevel: 0, autoFirstFuse: false, autoFuseDelay: 1e9, wanderTurn: 0, duplicateScale: 1, antidoteChance: 0, enemyStartLevel: 99, hunterStartLevel: 99, duplicateSizeVariety: 0, zonesOn: false, currentsOn: false }; // zones and currents are tested in zones.test.mjs
 
 function makeSim(config = {}, seed = 1) {
   const s = new OriginSim(1000, 1000, seed, { ...QUIET, ...config });
@@ -393,7 +393,7 @@ test('wandering cells far from the main cell still find a world to wander in', (
 });
 
 test('eaten nutrients regrow in their chunk', () => {
-  const s = new OriginSim(1000, 1000, 3, { nutrientDensity: 25, nutrientsPerLevel: 0, autoFirstFuse: false });
+  const s = new OriginSim(1000, 1000, 3, { nutrientDensity: 25, nutrientsPerLevel: 0, autoFirstFuse: false, zonesOn: false, currentsOn: false });
   s.resize(1000, 1000, 1);
   s.step(1 / 60, MAIN);
   const start = s.nutrients.length;

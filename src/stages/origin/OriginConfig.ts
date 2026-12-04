@@ -6,6 +6,7 @@
  * first guesses to be playtested, not confirmed design. See the dev log.
  */
 import { DEFAULT_RANGES, type MutationRanges } from './Mutations.js';
+import type { ZoneMix } from './World.js';
 
 export interface OriginConfig {
   // --- Cell size (screen units) ---
@@ -119,6 +120,33 @@ export interface OriginConfig {
   gatherCooldown: number;
   /** Hunters ignore the group while it has fewer duplicates than this (the main cell does not count). Owner-decided: 1 (2026-12-03; was 3), so hunters only hunt you while you have duplicates. */
   hunterIgnoreBelow: number;
+
+  // Zones and currents (ORIGIN roadmap milestone 3; the three kinds are owner-decided, every number a proposal).
+  /** Zones on (light, dark, toxic regions that change what spawns). */
+  zonesOn: boolean;
+  /** Roughly how wide a zone is (screen units), and how wide the soft border between zones is (fraction). */
+  zoneSize: number;
+  zoneBorder: number;
+  /** How common each kind of zone is. */
+  zoneOdds: ZoneMix;
+  /** Multipliers per zone: food (nutrients per chunk), prey and hunters (around the player), carriers, toxic cells and traps. */
+  zoneFood: ZoneMix;
+  zonePrey: ZoneMix;
+  zoneHunters: ZoneMix;
+  zoneCarriers: ZoneMix;
+  zoneToxic: ZoneMix;
+  /** Points tried when placing an enemy; the one whose zone suits it best wins. */
+  zoneSpawnTries: number;
+  /** Currents on (slow streams that push everything along). */
+  currentsOn: boolean;
+  /** Top speed of a current (screen units/s), how wide a stream is (noise units), how far apart streams wind (screen units), share of lines with a stream. */
+  currentSpeed: number;
+  currentWidth: number;
+  currentScale: number;
+  currentShare: number;
+  /** How much of a current's speed reaches the main cell (0..1), and enemies, food and wandering duplicates. */
+  currentPushMain: number;
+  currentPushOthers: number;
   /** The main cell counts as still below this speed (screen units/s), after this many seconds. */
   idleSpeed: number;
   idleDelay: number;
@@ -430,6 +458,25 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   holdDrawIn: 0.92,
   gatherCooldown: 4,
   hunterIgnoreBelow: 1, // hunters only hunt you while you have duplicates (owner 2026-12-03; was 3)
+
+  // Zones and currents (milestone 3): all numbers are proposals.
+  zonesOn: true,
+  zoneSize: 4000,
+  zoneBorder: 0.18,
+  zoneOdds: { light: 0.3, dark: 0.45, toxic: 0.25 },
+  zoneFood: { light: 2.2, dark: 0.5, toxic: 1 },
+  zonePrey: { light: 0.1, dark: 1.6, toxic: 0.8 },
+  zoneHunters: { light: 0.12, dark: 1.5, toxic: 1.3 },
+  zoneCarriers: { light: 0.1, dark: 0.6, toxic: 1.6 },
+  zoneToxic: { light: 0, dark: 0.15, toxic: 2 },
+  zoneSpawnTries: 3,
+  currentsOn: true,
+  currentSpeed: 150,
+  currentWidth: 0.07,
+  currentScale: 1800,
+  currentShare: 0.55,
+  currentPushMain: 0.8,
+  currentPushOthers: 1,
   idleSpeed: 40,
   idleDelay: 0.6,
   idleForageRange: 320,

@@ -1351,3 +1351,24 @@ The saved camera and handling settings already matched the code defaults. The ex
 **Owner:** the carrier should die a little quicker, and the duplicate it gives should be a normal blue one. Otherwise the opening is approved ("mostly good"); carry on to the next milestone.
 **Changed:** `carrierSeconds` 2 (was 4). When the opening's carrier dies, every cell's mutation is cleared, so the duplicate it gives is an ordinary one and the reorganize fixes no gene.
 **Tested:** `npm test` 266 pass (the carrier test now also checks that no cell carries a mutation afterwards).
+
+## 60. ORIGIN 0.4: zones and currents (2026-12-03, branch `origin-0.4-zones`)
+
+**Owner (roadmap milestone 3):** three kinds of zone (light, dark, toxic), each with its own background and spawn rules (the roadmap table), and currents: slow streams that push everything along.
+
+**Implemented**
+- `src/stages/origin/World.ts` (new, pure, seeded): `zoneAt(x, y)` gives the mix of zones at a point. Zones are regions around jittered points on a 4000-unit grid (a Voronoi map) with soft borders; each region's kind comes from the seed (odds light 0.3, dark 0.45, toxic 0.25). The start is always in the middle of a light zone. `currentAt(x, y)` gives a stream's velocity: streams wind along the zero-lines of a smooth noise (about 1800 units apart), strongest in the middle, fading at their banks; a second noise switches about half of them off so currents come and go.
+- Zone rules (`OriginConfig`, all multipliers): food per chunk (light 2.2, dark 0.5, toxic 1), prey (0.1 / 1.6 / 0.8) and hunters (0.12 / 1.5 / 1.3) around you, carriers (0.1 / 0.6 / 1.6), toxic cells and traps (0 / 0.15 / 2). Enemy targets use the zone you are in; each spawn tries 3 points and favours the one whose zone suits it.
+- Currents carry food, enemies (not the boss) and wandering duplicates in the sim (`applyCurrents`), and the main cell in the stage (80% of the current's speed added to the handling state's position each frame: an environmental push on top of the handling; the model is unchanged). Following duplicates keep their formation around the main cell. No currents during the opening (`calm`).
+- Looks (until the GPU look in 0.7): a coarse picture of the zones on screen is stretched over the background (multiply: dark = deep blue, toxic = murky green; screen: light = pale glow). Currents show as faint streaks drifting along them.
+- `zonesOn` / `currentsOn` switch them off. The debug panel shows the zone mix at the main cell.
+
+**Tested**
+- `npm test`: 276 pass. New `tests/zones.test.mjs` (10): mixes add up to 1, start is light, odds, soft borders (no jumps), seeded map, streams (still water in most places, capped speed, no sharp turns along a stream), dark busier than light, light has over twice the food, toxic zones have the toxic things and light zones none, currents move food and stop when calm, flags off. The older balance tests in `origin.test.mjs` and `controls.test.mjs` run with zones and currents off (they test the base rules; the start's light zone changed their counts).
+- Headless Chrome (opening skipped, cell moved into each kind of zone, 4 s each): light 0 carriers/toxic/traps, about 10 prey; dark about 150 prey, 58 hunters, 3 carriers; toxic 5 carriers, 6 toxic cells, 4 traps; streaks visible on a current; no page errors; about 90–100 fps.
+
+**Not tested:** how it plays and feels (zone size, how strong the tints are, whether the current push on the main cell feels good or annoying, whether streaks read as currents), and balance across a whole run. Owner playtest needed.
+
+**Proposals (flagged):** every number above; the Voronoi layout; the tint colours; streaks as the only current visual; currents push the main cell (the roadmap's assumption); currents leave following duplicates alone.
+**Open:** zone size and how common each kind is (roadmap open question); whether light zones should feel calmer in sound too (music comes in 0.8).
+

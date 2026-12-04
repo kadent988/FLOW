@@ -1,4 +1,5 @@
 import { DEFAULT_ORIGIN, type OriginConfig } from './OriginConfig.js';
+import { byZone, currentAt, zoneAt, type WorldSettings, type ZoneMix } from './World.js';
 import { addEffects, capEffects, EFFECT_LIMITS, makeMutation, noEffects, type Effects, type Mutation } from './Mutations.js';
 
 /**
@@ -586,6 +587,7 @@ export class OriginSim {
 
     this.updateNutrients(dt);
     this.stepEnemies(dt, this.phase === 'playing');
+    this.applyCurrents(dt);
 
     if (this.phase === 'complete') {
       this.updateRadii(dt);
@@ -737,6 +739,7 @@ export class OriginSim {
     const c = this.config;
     const main = this.cells[0];
     const avoid = this.targetRadius(1) * 3;
+    const foodMul = this.zoneMul((cx + 0.5) * this.chunkPx, (cy + 0.5) * this.chunkPx, c.zoneFood);
     const isStartChunk = !!main && !this.startClusterDone && this.chunkExpected() > 0 && Math.floor(main.x / this.chunkPx) === cx && Math.floor(main.y / this.chunkPx) === cy;
     // Some chunks hold just one or two lone nutrients instead of a cluster.
     if (!isStartChunk && this.chunkExpected() > 0 && rng() < c.sparseChunkChance) {
@@ -750,7 +753,7 @@ export class OriginSim {
       return;
     }
     // Nutrients come in clusters: the expected number per chunk is the same as before, but gathered.
-    const clusters = this.chunkExpected() / c.clusterSize;
+    const clusters = (this.chunkExpected() * foodMul) / c.clusterSize;
     let n = Math.floor(clusters) + (rng() < clusters - Math.floor(clusters) ? 1 : 0);
     const spread = c.clusterSpread * this.scale;
     const centers: { x: number; y: number; spread: number }[] = [];
@@ -1100,8 +1103,12 @@ export class OriginSim {
     const c = this.config;
     if (this.tier < c.enemyStartLevel) return { prey: 0, hunters: 0 };
     const area = this.areaShown;
-    const prey = Math.min(c.preyMax, (c.preyBase + c.preyPerLevel * (this.tier - c.enemyStartLevel)) * Math.pow(area, c.preyAreaExponent));
-    const hunters = this.tier < c.hunterStartLevel ? 0 : Math.min(c.hunterMax, (c.hunterBase + c.hunterPerLevel * (this.tier - c.hunterStartLevel) * 0.5) * Math.pow(area, c.hunterAreaExponent));
+    // The zone you are in sets how crowded it is (milestone 3).
+    const m = this.main;
+    const preyMul = m ? this.zoneMul(m.x, m.y, c.zonePrey) : 1;
+    const hunterMul = m ? this.zoneMul(m.x, m.y, c.zoneHunters) : 1;
+    const prey = Math.min(c.preyMax, (c.preyBase + c.preyPerLevel * (this.tier - c.enemyStartLevel)) * Math.pow(area, c.preyAreaExponent) * preyMul);
+    const hunters = this.tier < c.hunterStartLevel ? 0 : Math.min(c.hunterMax, (c.hunterBase + c.hunterPerLevel * (this.tier - c.hunterStartLevel) * 0.5) * Math.pow(area, c.hunterAreaExponent) * hunterMul);
     return { prey: Math.floor(prey), hunters: Math.floor(hunters) };
   }
 
@@ -1226,13 +1233,17 @@ export class OriginSim {
     const speed = Math.hypot(m.vx, m.vy);
     const heading = Math.atan2(m.vy, m.vx);
     const ahead = speed > 150 * this.scale && this.rng() < 0.6;
-    const a = ahead ? heading + (this.rng() - 0.5) * 1.8 : this.rng() * Math.PI * 2;
-    // Anywhere in the ring (uniform by area), not just right at its inner edge.
-    const inner = this.spawnRadius();
-    const outer = inner * c.enemyActiveRange * 0.95;
-    const dist = Math.sqrt(inner * inner + (outer * outer - inner * inner) * this.rng());
-    const cx = m.x + Math.cos(a) * dist;
-    const cy = m.y + Math.sin(a) * dist;
+    const pick = () => {
+      const a = ahead ? heading + (this.rng() - 0.5) * 1.8 : this.rng() * Math.PI * 2;
+      // Anywhere in the ring (uniform by area), not just right at its inner edge.
+      const inner = this.spawnRadius();
+      const outer = inner * c.enemyActiveRange * 0.95;
+      const dist = Math.sqrt(inner * inner + (outer * outer - inner * inner) * this.rng());
+      return { x: m.x + Math.cos(a) * dist, y: m.y + Math.sin(a) * dist };
+    };
+    const at = this.zonedPoint(pick, kind === 'prey' ? c.zonePrey : c.zoneHunters);
+    const cx = at.x;
+    const cy = at.y;
 
     if (kind === 'hunter' && this.rng() < c.giantChance) {
       const [lo, hi] = c.giantSize;
@@ -2089,6 +2100,71 @@ export class OriginSim {
     return t;
   }
 
+  // ---- Zones and currents (milestone 3) ----
+
+  private get world(): WorldSettings {
+    return this.config;
+  }
+
+  /** The mix of zones at a point (pixels), or null while zones are off. */
+  zoneAt(x: number, y: number): ZoneMix | null {
+    if (!this.config.zonesOn) return null;
+    return zoneAt(x / this.scale, y / this.scale, this.seed, this.world);
+  }
+
+  /** A per-zone multiplier at a point (1 while zones are off). */
+  zoneMul(x: number, y: number, values: ZoneMix): number {
+    const mix = this.zoneAt(x, y);
+    return mix ? byZone(mix, values) : 1;
+  }
+
+  /** The current at a point, in pixels per second (none while currents are off or the world is calm). */
+  currentAt(x: number, y: number): { vx: number; vy: number; strength: number } {
+    if (!this.config.currentsOn || this.calm) return { vx: 0, vy: 0, strength: 0 };
+    const cur = currentAt(x / this.scale, y / this.scale, this.seed, this.world);
+    return { vx: cur.vx * this.scale, vy: cur.vy * this.scale, strength: cur.strength };
+  }
+
+  /** Try a few spawn points and pick one, favouring the zones where this kind of thing lives. */
+  private zonedPoint(pick: () => { x: number; y: number }, values: ZoneMix): { x: number; y: number } {
+    const c = this.config;
+    if (!c.zonesOn || c.zoneSpawnTries <= 1) return pick();
+    const options = Array.from({ length: c.zoneSpawnTries }, () => {
+      const p = pick();
+      return { p, w: 0.05 + this.zoneMul(p.x, p.y, values) };
+    });
+    let r = this.rng() * options.reduce((a, o) => a + o.w, 0);
+    for (const o of options) {
+      r -= o.w;
+      if (r <= 0) return o.p;
+    }
+    return options[options.length - 1]!.p;
+  }
+
+  /** Currents carry food, enemies (not the boss) and wandering duplicates along. The stage moves the main cell. */
+  private applyCurrents(dt: number): void {
+    const c = this.config;
+    if (!c.currentsOn || this.calm || c.currentPushOthers <= 0) return;
+    const k = c.currentPushOthers * dt;
+    for (const n of this.nutrients) {
+      const cur = this.currentAt(n.x, n.y);
+      n.x += cur.vx * k;
+      n.y += cur.vy * k;
+    }
+    for (const e of this.enemies) {
+      if (e.dying || e.kind === 'boss') continue;
+      const cur = this.currentAt(e.x, e.y);
+      e.x += cur.vx * k;
+      e.y += cur.vy * k;
+    }
+    for (const cell of this.cells) {
+      if (cell.isMain || cell.state !== 'forage') continue;
+      const cur = this.currentAt(cell.x, cell.y);
+      cell.x += cur.vx * k;
+      cell.y += cur.vy * k;
+    }
+  }
+
   /** A random point in the ring just beyond the screen where enemies spawn. */
   private ringPoint(): { x: number; y: number } {
     const m = this.main;
@@ -2111,20 +2187,21 @@ export class OriginSim {
     const area = Math.pow(this.areaShown, c.preyAreaExponent);
 
     const duplicates = this.aliveCount - 1;
-    const carrierTarget = duplicates >= c.carrierMinGroup ? Math.min(c.carrierMax, Math.floor(c.carrierBase + c.carrierPerLevel * since)) : 0;
+    const carrierTarget = duplicates >= c.carrierMinGroup ? Math.round(Math.min(c.carrierMax, Math.floor(c.carrierBase + c.carrierPerLevel * since)) * this.zoneMul(m.x, m.y, c.zoneCarriers)) : 0;
+    const toxicMul = this.zoneMul(m.x, m.y, c.zoneToxic);
     const carriers = near.filter((e) => e.kind === 'carrier').length;
     // No timer (owner): the area around you is kept at the target, so travelling finds new ones.
     for (let i = carriers; i < carrierTarget; i++) {
-      const p = this.ringPoint();
+      const p = this.zonedPoint(() => this.ringPoint(), c.zoneCarriers);
       const [lo, hi] = c.carrierSize;
       const car = this.spawnCarrier(p.x, p.y, this.enemyBaseUnits(this.maxStage) * (lo + (hi - lo) * this.rng()), this.maxStage);
       car.antidote = this.rng() < c.antidoteChance;
     }
 
-    const toxicTarget = Math.floor(Math.min(c.toxicMax, (c.toxicBase + c.toxicPerLevel * since) * area));
+    const toxicTarget = Math.floor(Math.min(c.toxicMax, (c.toxicBase + c.toxicPerLevel * since) * area * toxicMul));
     let toxic = near.filter((e) => e.kind === 'toxic').length;
     for (let i = 0; i < 3 && toxic < toxicTarget; i++, toxic++) {
-      const p = this.ringPoint();
+      const p = this.zonedPoint(() => this.ringPoint(), c.zoneToxic);
       const stage = Math.min(this.maxStage, Math.floor(this.rng() * (this.maxStage + 1)));
       const [lo, hi] = c.toxicSize;
       const e = this.spawnEnemy('toxic', p.x, p.y, this.enemyBaseUnits(stage) * (lo + (hi - lo) * this.rng()));
@@ -2132,10 +2209,10 @@ export class OriginSim {
     }
 
     const activeR = this.spawnRadius() * c.enemyActiveRange;
-    const trapTarget = Math.floor(Math.min(c.trapMax, (c.trapBase + c.trapPerLevel * since) * area));
+    const trapTarget = Math.floor(Math.min(c.trapMax, (c.trapBase + c.trapPerLevel * since) * area * toxicMul));
     const traps = this.traps.filter((t) => Math.hypot(t.x - m.x, t.y - m.y) < activeR).length;
     if (traps < trapTarget) {
-      const p = this.ringPoint();
+      const p = this.zonedPoint(() => this.ringPoint(), c.zoneToxic);
       const [lo, hi] = c.trapRadius;
       this.spawnTrap(p.x, p.y, (lo + (hi - lo) * this.rng()) * this.stageSize(this.maxStage));
     }

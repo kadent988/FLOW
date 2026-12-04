@@ -1,0 +1,174 @@
+// ORIGIN zones and currents (ORIGIN roadmap milestone 3, ORIGIN 0.4).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { zoneAt, zoneKindOf, currentAt } from '../dist/stages/origin/World.js';
+import { DEFAULT_ORIGIN } from '../dist/stages/origin/OriginConfig.js';
+import { OriginSim } from '../dist/stages/origin/OriginSim.js';
+
+const W = DEFAULT_ORIGIN;
+const STILL = { vx: 0, vy: 0, speedNorm: 0, heading: 0 };
+
+/** The first grid point (screen units) deep inside one kind of zone (pure for 1200 units around). */
+function find(kind, seed = 1) {
+  const pure = (x, y) => zoneAt(x, y, seed, W)[kind] > 0.97;
+  const deep = (x, y) => pure(x, y) && pure(x + 1200, y) && pure(x - 1200, y) && pure(x, y + 1200) && pure(x, y - 1200);
+  for (let r = 1; r < 40; r++) {
+    for (let i = -r; i <= r; i++) {
+      for (const [x, y] of [[i, -r], [i, r], [-r, i], [r, i]]) {
+        const p = { x: x * 1000, y: y * 1000 };
+        if (deep(p.x, p.y)) return p;
+      }
+    }
+  }
+  throw new Error('no ' + kind + ' zone found');
+}
+
+function simAt(p, config = {}, seed = 1) {
+  const s = new OriginSim(1000, 1000, seed, { autoFirstFuse: false, autoFuseDelay: 1e9, ...config });
+  s.resize(1000, 1000, 1);
+  s.reset(p.x, p.y);
+  s.step(1 / 60, { x: p.x, y: p.y, ...STILL });
+  return s;
+}
+
+test('a zone mix always adds up to one, and you start in a light zone', () => {
+  for (let i = 0; i < 200; i++) {
+    const m = zoneAt(Math.sin(i) * 30000, Math.cos(i * 1.7) * 30000, 3, W);
+    assert.ok(Math.abs(m.light + m.dark + m.toxic - 1) < 1e-9);
+  }
+  for (const seed of [1, 2, 3, 77]) assert.ok(zoneAt(0, 0, seed, W).light > 0.99, `seed ${seed}`);
+});
+
+test('all three kinds of zone appear, roughly as often as their odds say', () => {
+  const count = { light: 0, dark: 0, toxic: 0 };
+  for (let gx = -30; gx <= 30; gx++) for (let gy = -30; gy <= 30; gy++) count[zoneKindOf(5, gx, gy, W.zoneOdds)]++;
+  const n = 61 * 61;
+  assert.ok(Math.abs(count.light / n - 0.3) < 0.05, JSON.stringify(count));
+  assert.ok(Math.abs(count.dark / n - 0.45) < 0.05, JSON.stringify(count));
+  assert.ok(Math.abs(count.toxic / n - 0.25) < 0.05, JSON.stringify(count));
+});
+
+test('zones are large and their borders are soft: a small step never changes the mix much', () => {
+  let mixed = 0;
+  for (let i = 0; i < 4000; i++) {
+    const x = i * 20;
+    const a = zoneAt(x, 3333, 1, W);
+    const b = zoneAt(x + 20, 3333, 1, W);
+    assert.ok(Math.abs(a.light - b.light) < 0.1 && Math.abs(a.dark - b.dark) < 0.1 && Math.abs(a.toxic - b.toxic) < 0.1, `jump at ${x}`);
+    if (Math.max(a.light, a.dark, a.toxic) < 0.9) mixed++;
+  }
+  assert.ok(mixed > 50 && mixed < 2000, `blended stretches: ${mixed} of 4000`);
+});
+
+test('the map comes from the seed: same seed, same map; another seed, another map', () => {
+  const a = JSON.stringify(zoneAt(12345, -6789, 4, W));
+  assert.equal(JSON.stringify(zoneAt(12345, -6789, 4, W)), a);
+  let differ = 0;
+  for (let i = 1; i < 30; i++) if (zoneKindOf(4, i, i, W.zoneOdds) !== zoneKindOf(9, i, i, W.zoneOdds)) differ++;
+  assert.ok(differ > 5);
+});
+
+test('currents run in streams: still water in most places, never faster than the top speed, smooth along a stream', () => {
+  let moving = 0;
+  for (let i = 0; i < 4000; i++) {
+    const c = currentAt((i % 63) * 157, Math.floor(i / 63) * 157, 1, W);
+    const sp = Math.hypot(c.vx, c.vy);
+    assert.ok(sp <= W.currentSpeed + 1e-6);
+    if (sp > 1) moving++;
+  }
+  assert.ok(moving > 40 && moving < 2000, `moving water at ${moving} of 4000 points`);
+  // Follow one stream: the direction turns gently, it never flips.
+  let start = null;
+  for (let i = 0; i < 10000 && !start; i++) {
+    const p = { x: i * 7, y: 500 };
+    if (currentAt(p.x, p.y, 1, W).strength > 0.8) start = p;
+  }
+  assert.ok(start, 'found a stream');
+  let p = { ...start };
+  let last = currentAt(p.x, p.y, 1, W);
+  for (let i = 0; i < 40; i++) {
+    p = { x: p.x + last.vx * 0.05, y: p.y + last.vy * 0.05 };
+    const c = currentAt(p.x, p.y, 1, W);
+    if (c.strength < 0.3) break;
+    const dot = (c.vx * last.vx + c.vy * last.vy) / (Math.hypot(c.vx, c.vy) * Math.hypot(last.vx, last.vy));
+    assert.ok(dot > 0.8, `step ${i}: turned too sharply (${dot.toFixed(2)})`);
+    last = c;
+  }
+});
+
+test('dark zones are crowded with prey and hunters, light zones nearly empty', () => {
+  const light = simAt(find('light')).enemyTargets();
+  const dark = simAt(find('dark')).enemyTargets();
+  assert.ok(dark.hunters > light.hunters * 4, `hunters ${light.hunters} vs ${dark.hunters}`);
+  assert.ok(dark.prey > light.prey * 8, `prey ${light.prey} vs ${dark.prey}`);
+  const off = simAt(find('dark'), { zonesOn: false }).enemyTargets();
+  assert.ok(off.hunters < dark.hunters && off.hunters > light.hunters);
+});
+
+test('light zones hold far more food than dark ones', () => {
+  const food = (p) => {
+    const s = simAt(p, { currentsOn: false });
+    const r = 1500;
+    return s.nutrients.filter((n) => Math.hypot(n.x - p.x, n.y - p.y) < r).length;
+  };
+  let light = 0;
+  let dark = 0;
+  for (const seed of [1, 2, 3]) {
+    light += food(find('light', seed));
+    dark += food(find('dark', seed));
+  }
+  assert.ok(light > dark * 2, `light ${light} vs dark ${dark}`);
+});
+
+test('toxic zones are where carriers, toxic cells and traps gather; light zones have none', () => {
+  const things = (p) => {
+    const s = simAt(p, { currentsOn: false, antidoteChance: 0 });
+    for (let i = 0; i < 60 * 3; i++) s.step(1 / 60, { x: p.x, y: p.y, ...STILL });
+    return {
+      carriers: s.enemies.filter((e) => e.kind === 'carrier').length,
+      toxic: s.enemies.filter((e) => e.kind === 'toxic').length,
+      traps: s.traps.length,
+    };
+  };
+  const light = things(find('light'));
+  const toxic = things(find('toxic'));
+  assert.equal(light.toxic, 0);
+  assert.equal(light.traps, 0);
+  assert.ok(toxic.toxic >= 3, JSON.stringify(toxic));
+  assert.ok(toxic.carriers > light.carriers, `${JSON.stringify(light)} vs ${JSON.stringify(toxic)}`);
+});
+
+test('currents carry food, enemies and wandering duplicates, but not while the world is calm', () => {
+  // Find a strong stream point in pixels (scale 1: pixels = screen units).
+  let at = null;
+  for (let i = 0; i < 20000 && !at; i++) {
+    const p = { x: 5000 + i * 3, y: -2000 };
+    if (currentAt(p.x, p.y, 1, W).strength > 0.9) at = p;
+  }
+  assert.ok(at);
+  const quiet = { nutrientDensity: 0, nutrientsPerLevel: 0, enemyStartLevel: 99, hunterStartLevel: 99, idleForageRange: 0 };
+  const s = simAt({ x: at.x + 3000, y: at.y }, quiet);
+  const cur = s.currentAt(at.x, at.y);
+  s.nutrients.push({ x: at.x, y: at.y, vx: 0, vy: 0, phase: 0 });
+  const e = s.spawnEnemy('prey', at.x, at.y, 5);
+  e.speedMul = 0;
+  const n = s.nutrients.at(-1);
+  s.step(0.1, { x: at.x + 3000, y: at.y, ...STILL });
+  const moved = Math.hypot(n.x - at.x, n.y - at.y);
+  assert.ok(moved > Math.hypot(cur.vx, cur.vy) * 0.1 * 0.5, `food moved ${moved.toFixed(1)}`);
+  // Calm: no current at all.
+  s.calm = true;
+  assert.equal(s.currentAt(at.x, at.y).strength, 0);
+  const x0 = n.x;
+  s.nutrients.forEach((q) => { q.vx = 0; q.vy = 0; });
+  s.config.nutrientDrift = 0;
+  s.step(0.1, { x: at.x + 3000, y: at.y, ...STILL });
+  assert.ok(Math.abs(n.x - x0) < 0.5);
+});
+
+test('with zones and currents off, nothing changes from the old rules', () => {
+  const s = simAt(find('toxic'), { zonesOn: false, currentsOn: false });
+  assert.equal(s.zoneAt(0, 0), null);
+  assert.equal(s.zoneMul(0, 0, W.zonePrey), 1);
+  assert.equal(s.currentAt(0, 0).strength, 0);
+});

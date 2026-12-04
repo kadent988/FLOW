@@ -191,6 +191,12 @@ export class OriginStage implements PlayableStage {
   /** How far the hold charge got, in eighths (for the rising tone). */
   private chargeStep = 0;
   private vignetteCanvas: HTMLCanvasElement | null = null;
+  /** Zone tints (milestone 3): a small picture of the zones on screen, stretched over it (one to darken, one to lighten). */
+  private zoneShade: HTMLCanvasElement | null = null;
+  private zoneGlow: HTMLCanvasElement | null = null;
+  private zoneTimer = 0;
+  /** Faint streaks drifting along currents (world space). */
+  private streaks: { x: number; y: number; px: number; py: number; life: number; max: number }[] = [];
   /** The ending animation (cells flow into a fish while the camera pulls out); null until ORIGIN is complete. */
   private ending: FishTransition | null = null;
   private endZoom = 1;
@@ -340,6 +346,13 @@ export class OriginStage implements PlayableStage {
       this.steerY = this.handling.state.y;
     }
     this.handling.update(dt, this.steerX, this.steerY);
+    if (!this.opening?.running && !this.ending) {
+      const hs = this.handling.state;
+      const cur = this.sim.currentAt(hs.x, hs.y);
+      const push = this.sim.config.currentPushMain * dt;
+      hs.x += cur.vx * push;
+      hs.y += cur.vy * push;
+    }
 
     // Left button: a press gathers wandering duplicates, holding it reorganizes (roadmap milestone 1).
     const down = this.input.isDown(0) && !this.ending;
@@ -358,6 +371,7 @@ export class OriginStage implements PlayableStage {
     this.sim.step(dt, { x: s.x, y: s.y, vx: s.vx, vy: s.vy, speedNorm: s.speedNorm, heading: s.heading });
     const events = this.sim.drainEvents();
     for (const event of events) this.onEvent(event, scale);
+    this.updateStreaks(dt);
     if (this.opening) this.updateOpening(dt, events, scale);
 
     if (this.sim.phase === 'complete' && !this.ending) {
@@ -565,12 +579,14 @@ export class OriginStage implements PlayableStage {
   render(ctx: CanvasRenderingContext2D, width: number, height: number): void {
     const scale = this.uiScale;
     this.drawBackground(ctx, width, height);
+    if (!this.ending) this.drawZones(ctx, width, height);
     ctx.save();
     // Shake: a slow, small sway strongest right after a hit (a fast jitter read as the game stuttering).
     const amp = this.shake * this.shake * 6 * scale;
     ctx.translate(width / 2 + noise1(11, this.time * 7) * amp, height / 2 + noise1(12, this.time * 7) * amp);
     ctx.scale(this.view, this.view);
     ctx.translate(-this.camX, -this.camY);
+    this.drawStreaks(ctx, scale);
     this.air.draw(ctx, scale);
     this.drawNutrients(ctx, scale);
     this.drawTethers(ctx);
@@ -1192,6 +1208,116 @@ export class OriginStage implements PlayableStage {
 
   // --- Drawing ---------------------------------------------------------------------------
 
+  private zoneLabel(): string {
+    const z = this.sim.zoneAt(this.sim.main.x, this.sim.main.y);
+    return z ? `L${z.light.toFixed(2)} D${z.dark.toFixed(2)} T${z.toxic.toFixed(2)}` : 'off';
+  }
+
+  /**
+   * Zone looks (milestone 3, proposal until the GPU look in 0.7): dark zones are deeper and bluer,
+   * toxic zones murky green, light zones pale and bright. A coarse grid of the zones on screen is
+   * painted into two small canvases, stretched smoothly over the screen (multiply, then screen).
+   */
+  private drawZones(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+    if (!this.sim.config.zonesOn) return;
+    const gw = 40;
+    const gh = Math.max(8, Math.round((gw * h) / Math.max(1, w)));
+    if (!this.zoneShade || this.zoneShade.width !== gw || this.zoneShade.height !== gh) {
+      this.zoneShade = document.createElement('canvas');
+      this.zoneGlow = document.createElement('canvas');
+      this.zoneShade.width = this.zoneGlow!.width = gw;
+      this.zoneShade.height = this.zoneGlow!.height = gh;
+      this.zoneTimer = 0;
+    }
+    const shade = this.zoneShade;
+    const glow = this.zoneGlow!;
+    // Zones are huge, so the picture only needs refreshing a few times a second... but the camera moves, so keep it smooth.
+    this.zoneTimer -= 1;
+    if (this.zoneTimer <= 0) {
+      this.zoneTimer = 2;
+      const sc = shade.getContext('2d')!;
+      const gc = glow.getContext('2d')!;
+      const a = sc.createImageData(gw, gh);
+      const b = gc.createImageData(gw, gh);
+      // One cell of margin each side so the stretched picture has no hard edge.
+      for (let j = 0; j < gh; j++) {
+        for (let i = 0; i < gw; i++) {
+          const wx = this.camX + ((i + 0.5) / gw - 0.5) * (w / this.view) * 1.1;
+          const wy = this.camY + ((j + 0.5) / gh - 0.5) * (h / this.view) * 1.1;
+          const z = this.sim.zoneAt(wx, wy);
+          if (!z) continue;
+          const k = (j * gw + i) * 4;
+          // Darken: dark -> deep blue, toxic -> murky green (multiply; white = no change).
+          a.data[k] = Math.round(255 - z.dark * 140 - z.toxic * 120);
+          a.data[k + 1] = Math.round(255 - z.dark * 125 - z.toxic * 55);
+          a.data[k + 2] = Math.round(255 - z.dark * 70 - z.toxic * 170);
+          a.data[k + 3] = 255;
+          // Lighten: light -> pale glow (screen; black = no change); toxic gets a faint sickly sheen.
+          b.data[k] = Math.round(z.light * 48 + z.toxic * 20);
+          b.data[k + 1] = Math.round(z.light * 62 + z.toxic * 34);
+          b.data[k + 2] = Math.round(z.light * 60);
+          b.data[k + 3] = 255;
+        }
+      }
+      sc.putImageData(a, 0, 0);
+      gc.putImageData(b, 0, 0);
+    }
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    const ox = -w * 0.05;
+    const oy = -h * 0.05;
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.drawImage(shade, ox, oy, w * 1.1, h * 1.1);
+    ctx.globalCompositeOperation = 'screen';
+    ctx.drawImage(glow, ox, oy, w * 1.1, h * 1.1);
+    ctx.restore();
+  }
+
+  /** Streaks along currents: born where a stream runs, carried by it, faded in and out. */
+  private updateStreaks(dt: number): void {
+    const sim = this.sim;
+    if (!sim.config.currentsOn || sim.calm || this.ending) {
+      this.streaks.length = 0;
+      return;
+    }
+    const halfW = (this.width / 2 / this.view) * 1.1;
+    const halfH = (this.height / 2 / this.view) * 1.1;
+    for (const p of this.streaks) {
+      p.life += dt;
+      const cur = sim.currentAt(p.x, p.y);
+      p.px = p.x;
+      p.py = p.y;
+      p.x += cur.vx * dt * 1.6;
+      p.y += cur.vy * dt * 1.6;
+      if (cur.strength < 0.05) p.life = Math.max(p.life, p.max - 0.4);
+    }
+    this.streaks = this.streaks.filter((p) => p.life < p.max && Math.abs(p.x - this.camX) < halfW * 1.2 && Math.abs(p.y - this.camY) < halfH * 1.2);
+    // Keep about 90 on screen; try a few random spots each frame and keep those inside a stream.
+    for (let t = 0; t < 30 && this.streaks.length < 90; t++) {
+      const x = this.camX + (Math.random() * 2 - 1) * halfW;
+      const y = this.camY + (Math.random() * 2 - 1) * halfH;
+      if (sim.currentAt(x, y).strength > 0.2) this.streaks.push({ x, y, px: x, py: y, life: 0, max: 1.5 + Math.random() * 2 });
+    }
+  }
+
+  private drawStreaks(ctx: CanvasRenderingContext2D, scale: number): void {
+    if (this.streaks.length === 0) return;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgb(200, 230, 240)';
+    ctx.lineWidth = 2.2 * scale;
+    for (const p of this.streaks) {
+      const cur = this.sim.currentAt(p.x, p.y);
+      const fade = Math.min(1, p.life / 0.5, (p.max - p.life) / 0.5);
+      ctx.globalAlpha = Math.max(0, 0.3 * fade * Math.min(1, cur.strength * 1.5));
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x - cur.vx * 0.5, p.y - cur.vy * 0.5);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   /** Screen-space background: a gradient plus out-of-focus specks on two parallax layers, generated endlessly from a grid. */
   private drawBackground(ctx: CanvasRenderingContext2D, w: number, h: number): void {
     if (this.painted) {
@@ -1453,7 +1579,7 @@ export class OriginStage implements PlayableStage {
     const extras = sim.cells.filter((c) => !c.isMain && c.state !== 'dying');
     const lines = [
       `level ${sim.level} · cells ${sim.aliveCount}/${sim.config.maxCells} · banked ${sim.banked}/${sim.config.goal} · meter ${sim.extraEaten}/${sim.reorganizeNeed} · ${sim.phase}${sim.groupReady ? ' · READY' : ''}`,
-      `world (${Math.round(sim.main.x)}, ${Math.round(sim.main.y)}) · nutrients loaded ${sim.nutrients.length} · weight ${this.handling.state.weight.toFixed(2)}`,
+      `world (${Math.round(sim.main.x)}, ${Math.round(sim.main.y)}) · nutrients loaded ${sim.nutrients.length} · weight ${this.handling.state.weight.toFixed(2)} · zone ${this.zoneLabel()}`,
       `hunger: ${extras.map((c) => `${c.hunger.toFixed(2)}${c.state === 'forage' ? 'w' : ''}`).join(' ') || '-'}`,
     ];
     ctx.fillStyle = 'rgba(220, 245, 240, 0.7)';

@@ -97,6 +97,7 @@ src/stages/painter/FishDesigner.ts  ?stage=painter: reroll/lock species seeds, v
 src/stages/painter/CellDesigner.ts  ?stage=cells: reroll/lock ORIGIN's cell, prey, hunter, food and background seeds
 src/stages/origin/Opening.ts    ORIGIN opening (pure step controller; the stage draws the fog of war)
 src/stages/origin/CellSeeds.ts  ORIGIN's locked cell seeds (DEFAULT_CELL_SEEDS), browser overrides, CellLibrary; mutant(seed), mutantIndividual, toxic() designs for mutations
+src/stages/origin/World.ts      ORIGIN zones (light/dark/toxic, soft Voronoi map) and currents (pure, seeded)
 src/stages/origin/Mutations.ts  procedural mutations (seed -> random bonuses/debuff), descriptions for the Y panel
 src/stages/hunt/PaintedFish.ts  HUNT's locked seeds (DEFAULT_SEEDS), browser overrides, texture cache
 src/core/errors/ErrorHandler.ts window error handlers, visible overlay
@@ -109,6 +110,7 @@ src/ui/TuningPanel.ts           developer slider panel (saved in localStorage), 
 tests/handling.test.mjs         15 tests
 tests/origin.test.mjs           ORIGIN rules (incl. balance and mutations)
 tests/opening.test.mjs          ORIGIN opening: steps in order, calm world, fog, hunter, new duplicate, carrier, skip
+tests/zones.test.mjs            ORIGIN zones and currents: map, soft borders, streams, spawn rules per zone, pushing
 tests/controls.test.mjs         ORIGIN controls: hold to reorganize, gather, hunters ignore small groups, idle foraging
 tests/fish.test.mjs             ORIGIN ending (cell-to-fish) timing and shape
 tests/hunt.test.mjs             HUNT rules
@@ -151,6 +153,7 @@ Rules in `src/stages/origin/OriginSim.ts`, numbers in `OriginConfig.ts`. The dev
 - Hunger (duplicates only): rates by level `[0, 1/56, 1/40, 1/32, 1/28]`; wandering starts at 0.4 hunger; reattach within 110 units after 2.5 s of wandering.
 - **Controls (roadmap milestone 1, entry 53; owner-decided, numbers proposals):** **hold** left click to reorganize: after 0.15 s the whole group is pulled in to the main cell over 0.6 s with rising notes, then fuses in 0.35 s (about 1.1 s in all, owner 2026-12-03; a click never stirs the group, and holding does nothing until the group is ready); a short **click** gathers wandering duplicates (4 s cooldown); **hunters only hunt you while you have duplicates** (`hunterIgnoreBelow` 1, owner 2026-12-03; minions do not); when the main cell is still, duplicates fetch nearby food and come back.
 - **Opening (roadmap milestone 2, entries 56–57; steps owner-decided, numbers in `OPENING` proposals):** `Opening.ts` runs in a fog of war (a circle of vision that grows each step, the whole screen at the end): food → prey (first duplicate) → a hunter eats it → you eat the hunter → a new duplicate pops out → a blue carrier (looks like the normal main cell) your duplicate strips (you turn blue) → hold to reorganize (fog clears, map opens). The camera is still and `sim.calm` stops all spawning until then. It plays on a fresh start only (not on R); **N** skips it.
+- **Zones and currents (roadmap milestone 3, entry 60; kinds owner-decided, numbers proposals):** `World.ts` lays out light (lots of food, few enemies), dark (many prey and hunters) and toxic (most carriers, toxic cells, traps) zones about 4000 units wide with soft borders; you start in a light zone. Multipliers `zoneFood/zonePrey/zoneHunters/zoneCarriers/zoneToxic` in `OriginConfig`. Currents (winding streams) carry food, enemies, wandering duplicates and the main cell (80%, pushed by the stage on top of the handling). Background tints and streaks show them. `zonesOn`/`currentsOn` switch them off (older balance tests do).
 - Reorganize: possible once duplicates have eaten `25 + 15·level` (the meter); a hold fuses the group (0.9 s); level +1, size grows (cap `sizeLevelCap` 6), more complex cell visuals (0–4).
 - Hunters chase within 420 units; reaching the main cell halves the meter (`hurtLoss` 0.5, 3 s grace); they eat duplicates and divide after 2 meals.
 - Ending (2F): the final cell bursts into small cells that flow into HUNT's painted fish while the camera pulls far out; click continues into HUNT.
