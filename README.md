@@ -3,7 +3,7 @@
 A 2D mouse-controlled game about the progression of life, civilization, and creation.
 Design and plan live in `Documents/` (start with `CLAUDE.md`, `GAME_DESIGN.md`, `DEVELOPMENT_ROADMAP.md`).
 
-Stack: TypeScript + HTML5 Canvas, no runtime dependencies. TypeScript is the only dev dependency.
+Stack: TypeScript + HTML5 Canvas, with `pixi.js` (WebGL) as the one runtime dependency for ORIGIN. Dev dependencies: TypeScript, and Electron for the desktop program.
 
 ## Run
 
@@ -14,7 +14,7 @@ npm install      # first time only
 npm run dev      # compiles on save and serves http://localhost:5173
 ```
 
-Open http://localhost:5173 (it opens the ORIGIN prototype; add `?stage=hunt` to start in HUNT, or `?stage=sandbox` for the handling test bed). After editing a file under `src/`, wait for the compiler line
+Open http://localhost:5173. It opens the title menu (ORIGIN or Lab). Test modes: `?stage=lab` the lab, `?stage=hunt` HUNT, `?stage=sandbox` the handling test bed, `?stage=painter` the fish designer, `?stage=cells` the cell designer. In a browser, graphics acceleration must be on or ORIGIN runs far slower. After editing a file under `src/`, wait for the compiler line
 "Found 0 errors", then refresh the browser.
 
 ## ORIGIN prototype (Phase 2, in progress)
@@ -79,14 +79,19 @@ src/core/input/         mouse tracking
 src/core/trails/        reusable trail system (fading and permanent)
 src/core/expression/    the Form interface (how a stage's visible self reacts to motion)
 src/core/audio/         sound effects and per-stage music slots
-src/core/rendering/     canvas setup
+src/core/rendering/     canvas setup, frame clock
+src/core/painting/      procedural painter (designs, brushes, painted textures)
 src/core/errors/        error reporting
+src/editions/           the ORIGIN-only edition (build:origin)
 src/stages/             stage contract and stages
-src/stages/origin/      ORIGIN: rules (OriginSim), config, drawing, stage
+src/stages/origin/      ORIGIN: rules (OriginSim), config, GPU view and liquid cells, drawing, the lab (MutationLab)
+src/stages/hunt/        HUNT: rules (HuntSim), config, painted ocean, stage
+src/stages/painter/     fish and cell designers
 src/stages/sandbox/     the Phase 1 handling test bed
-src/ui/                 title and pause menu, developer sliders
+src/ui/                 title and pause menu, developer sliders, camera sliders
 tests/                  automated tests (node:test)
-scripts/                dev and static-server scripts
+scripts/                dev, static-server and build scripts
+desktop/                the Electron desktop program (main.cjs)
 assets/audio/           sfx/ and music/ (music slots per stage are set in AudioManager.ts)
 Documents/              design, roadmap, log, Claude instructions
 ```

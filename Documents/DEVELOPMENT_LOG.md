@@ -120,7 +120,9 @@ Use this file to record meaningful implementation progress and decisions. Keep e
 - Final values set as defaults: maxSpeed 2150, acceleration 16100, arriveRadius 215, drag 1.2, turnRate 30, precision 0.5, heavyRange 600. The owner said they liked them and may return to tune later.
 - One older test pinned `heavyRange: 300` because it depended on the previous default.
 
-### 2026-12-01 — Phase 2 milestone 1: ORIGIN cell loop (built, not playtested)
+### 2026-12-01 — Phase 2 milestone 1: ORIGIN cell loop (built, not playtested) — SUPERSEDED
+
+> **Superseded** by "revision 1" directly below and by later entries (marked 2026-12-04). Kept as history only: its rules (automatic first reorganize, the ring cue, the goal of 45, the 16-cell cap, its keys) are no longer in the game.
 
 **Scope:** roadmap 2A–2D. Enemies/threat ramp (2E) and the cell-to-fish transition (2F) are NOT built. The page now opens ORIGIN; `?stage=sandbox` opens the Phase 1 handling test bed.
 
