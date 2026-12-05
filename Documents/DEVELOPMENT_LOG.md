@@ -3154,3 +3154,48 @@ The looks, colours, growth amounts and the left click also triggering the abilit
 **Known issues**
 - The lineage shows only as many generations as fit on screen (newest first). There is no scrolling yet.
 - **Same day (owner):** the third stage keeps the name BREATHE; the title column now says Breathe (BLOOM was not a rename).
+
+### 119. What's new, the lineage tree, all genes in the game (2026-12-05, branch `menus`; version 0.13.0)
+
+**Owner asked for**
+- Clicking the version number shows what is new in that version.
+- A standing reminder to update the version and the what's-new notes with every update.
+- The Lineage page as an actual drawn tree, stylistically connected and pretty, rather than text.
+- The mutation table inside the game for now, reachable from Lineage. This is temporary.
+
+**Owner rule (new):** every update raises the version and adds its notes. It is written in CLAUDE.md, and a test enforces the match. This replaces "raise it at each merge into `main`".
+
+**Implemented**
+- **Version numbers:** the unmerged work is numbered from `main`'s 0.10.0:
+  - 0.11.0 is the mutation tree (entries 115–117).
+  - 0.12.0 is the menus (entry 118).
+  - 0.13.0 is this entry, and `package.json` is now 0.13.0.
+- **What's new:**
+  - `src/ui/WhatsNew.ts` holds notes for 0.10–0.13.
+  - Clicking the version (title bottom-right, or the pause menu's bottom-left) opens a quiet card with that version's title and lines. Any click or Escape closes it.
+  - The version brightens on hover.
+- **Lineage** (`src/ui/LineageView.ts`, new; all of this is a proposal):
+  - **Generations page:** a softly swaying stem of generations, newest at the top. The wheel scrolls it.
+    - Each bud shows its final's glyph, or its first gene's.
+    - Clicking a bud grows that generation's DNA as a tree. Four leaf nodes sit at the roots, branches curl up to the two hyper-mutation nodes (both parent glyphs inside), and gold branches rise to the final as a glowing crown.
+    - Empty slots show as dashed rings.
+    - Pointing at a node shows a card with what it does.
+  - **All genes page (temporary):** every mutation, final hybrid and hyper-mutation, plus the support pairs, as nodes in the same style, each explained on hover.
+- **Fix:** the lab's DOM panels stayed over the pause menu. They now hide while any menu is open.
+- **Tests:** `menu.test.mjs` +1: the newest what's-new entry equals `package.json`'s version.
+
+**Tested**
+- `npm test`: 450 pass, 0 fail.
+- In a browser:
+  - The version card shows the 0.13.0 notes.
+  - In the lab's pause menu, with three sample generations put in storage (removed afterwards):
+    - Lineage draws the stem and the Spear tree.
+    - Hovering Angler shows its card.
+    - All genes shows every node.
+  - The lab panel hides under the menu.
+  - No console errors.
+
+**Not tested**
+- How it looks with many generations, and scrolling.
+- The version card from the pause menu (only from the title).
+- FLOW.exe.

@@ -199,9 +199,11 @@ function start(): void {
     } else input.capture(() => !menu.open && !labPaused);
   };
   const arrange = (): void => {
-    const room = lab && !title;
+    // The lab's panels go away under the title and the pause menu (entry 119).
+    const away = title || menu.open;
+    const room = lab && !away;
     renderer.setSides(room && (sliders.open || lab!.leftPanel) ? LAB_LEFT : 0, room && lab!.open ? LAB_RIGHT : 0);
-    lab?.arrange(title, canvas.offsetLeft + renderer.width / 2);
+    lab?.arrange(away, canvas.offsetLeft + renderer.width / 2);
   };
   let swallow = false;
   window.addEventListener('pointerdown', (e) => {

@@ -80,3 +80,12 @@ test('holding the left button through the intro skips it; a click or letting go 
   const o = new IntroSkip();
   for (let t = 0; t < 5; t += step) assert.ok(!o.update(step, false, true));
 });
+
+test("every version has what's-new notes: the newest entry is package.json's version", async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { WHATS_NEW, notesFor } = await import('../dist/ui/WhatsNew.js');
+  const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(WHATS_NEW[0].version, pkg.version, 'raise the version and add its notes in src/ui/WhatsNew.ts together');
+  for (const n of WHATS_NEW) assert.ok(n.notes.length > 0 && n.title, n.version);
+  assert.equal(notesFor(`v${pkg.version}`).version, pkg.version);
+});

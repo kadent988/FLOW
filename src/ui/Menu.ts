@@ -13,13 +13,13 @@
  * Look and layout are proposals.
  */
 import type { MouseInput } from '../core/input/MouseInput.js';
-import { finalGlyph, glyph } from '../stages/origin/DnaTree.js';
-import { codex, type LineageEntry } from '../stages/origin/Lineage.js';
-import { FINALS, hyperInfo, KIND_INFO, type MutationKind } from '../stages/origin/Mutations.js';
+import type { LineageEntry } from '../stages/origin/Lineage.js';
 import { MenuBackdrop } from './MenuBackdrop.js';
-import { alongTrack, boxAt, lineageLayout, mainLayout, settingsLayout, sideLayout, titleLayout, unitsPer, type Box } from './MenuLayout.js';
+import { alongTrack, boxAt, mainLayout, settingsLayout, sideLayout, titleLayout, unitsPer, type Box } from './MenuLayout.js';
 import { formatSetting, settingAt, settingPosition, type NumberSettingKey, type SettingKey, type SettingsStore } from './Settings.js';
 import { drawStageArt } from './StageArt.js';
+import { LineageView } from './LineageView.js';
+import { notesFor, type VersionNotes } from './WhatsNew.js';
 
 export interface MenuItem {
   label: string;
@@ -131,12 +131,19 @@ export class Menu {
   /** The lineage page: which generation is chosen. */
   private chosen = 0;
   private lineage: LineageEntry[] = [];
+  private readonly lineageView = new LineageView();
+  /** What's new in this version (entry 119): open after a click on the version number. */
+  private notes: VersionNotes | null = null;
+  private notesA = 0;
 
   constructor(private readonly options: MenuOptions) {
     // While open, the menu takes the clicks: nothing reaches the game (or captures the mouse).
     window.addEventListener('pointerdown', (e) => this.onDown(e), { capture: true });
     window.addEventListener('pointerup', (e) => this.onUp(e), { capture: true });
     window.addEventListener('keydown', (e) => this.onKey(e));
+    window.addEventListener('wheel', (e) => {
+      if (this.shown && this.screen === 'lineage') this.lineageView.wheel(e.deltaY);
+    });
   }
 
   get open(): boolean {
@@ -181,11 +188,16 @@ export class Menu {
   openLineage(): void {
     this.lineage = this.options.lineage?.() ?? [];
     this.chosen = 0;
+    this.lineageView.open(this.lineage);
     this.setScreen(this.screen === 'lineage' ? 'main' : 'lineage');
   }
 
   /** Escape: back from settings or the lineage. Returns false when there was nothing to go back from. */
   back(): boolean {
+    if (this.shown && this.notes) {
+      this.notes = null;
+      return true;
+    }
     if (!this.shown || this.screen === 'main') return false;
     this.setScreen('main');
     return true;
@@ -215,10 +227,7 @@ export class Menu {
       const lay = sideLayout(this.visible.length, w, h);
       this.visible.forEach((item, i) => out.push({ id: `item${i}`, box: lay.rows[i]!, click: () => (this.pending = item.pick) }));
       if (this.screen === 'settings') this.settingTargets(out, settingsLayout(SETTING_ROWS.length, SLIDERS, w, h, lay.content.x, lay.content.w));
-      if (this.screen === 'lineage') {
-        const ll = lineageLayout(this.lineage.length, w, h, lay.content);
-        ll.rows.forEach((box, i) => out.push({ id: `gen${i}`, box, click: () => (this.chosen = i) }));
-      }
+      out.push({ id: 'version', box: { x: 30 * lay.k, y: h - 52 * lay.k, w: 120 * lay.k, h: 40 * lay.k }, click: () => this.openNotes() });
       return out;
     }
     if (this.screen === 'settings') {
@@ -228,6 +237,7 @@ export class Menu {
     if (this.isColumns) {
       if (this.launch) return out;
       const lay = titleLayout(w, h);
+      out.push({ id: 'version', box: { x: w - 140 * lay.k, y: h - 56 * lay.k, w: 130 * lay.k, h: 44 * lay.k }, click: () => this.openNotes() });
       out.push({ id: 'gear', box: lay.gear, click: () => (this.pending = () => this.setScreen('settings')) });
       if (this.options.quit) out.push({ id: 'quit', box: lay.quit, click: () => (this.pending = this.options.quit!) });
       (this.options.stages ?? []).forEach((st, i) => {
@@ -277,6 +287,13 @@ export class Menu {
       this.dragging = -1;
       return;
     }
+    // The what's-new card closes on any click.
+    if (this.notes) {
+      this.notes = null;
+      return;
+    }
+    const { input } = this.options;
+    if (this.isSide && this.screen === 'lineage' && this.lineageView.click(input.x, input.y)) return;
     const t = this.under();
     if (!t) return;
     // A greyed-out stage cannot be picked; it only shivers.
@@ -322,7 +339,7 @@ export class Menu {
     this.leanX = ease(this.leanX, (input.x / w) * 2 - 1, 5, dt);
     this.leanY = ease(this.leanY, (input.y / h) * 2 - 1, 5, dt);
     this.canvas = ctx.canvas;
-    const clickable = over !== null && !(over.id.startsWith('stage') && !this.options.stages?.[Number(over.id.slice(5))]?.open);
+    const clickable = (over !== null && !(over.id.startsWith('stage') && !this.options.stages?.[Number(over.id.slice(5))]?.open)) || (this.isSide && this.screen === 'lineage' && this.lineageView.overClickable(input.x, input.y));
     this.canvas.style.cursor = clickable ? CURSOR_OVER : CURSOR;
     for (const t of this.targets()) if (!this.hover.has(t.id)) this.hover.set(t.id, 0);
     for (const [id, v] of this.hover) this.hover.set(id, ease(v, id === this.hoveredId ? 1 : 0, 9, dt));
@@ -342,6 +359,8 @@ export class Menu {
     if (this.isSide) this.drawSide(ctx, w, h, k, dt);
     else if (this.isColumns) this.drawTitle(ctx, w, h, k, dt);
     else this.drawListTitle(ctx, w, h, k, dt);
+    this.notesA = Math.max(0, Math.min(1, this.notesA + (this.notes ? dt : -dt) / 0.25));
+    if (this.notesA > 0.001 && (this.notes || this.lastNotes)) this.drawNotes(ctx, w, h, k);
     ctx.restore();
 
     // Dissolve from the picture that was on screen when the menu opened.
@@ -400,7 +419,7 @@ export class Menu {
       ctx.font = `300 ${Math.round(12 * k + 3)}px ${FONT}`;
       ctx.textAlign = 'right';
       ctx.textBaseline = 'alphabetic';
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+      ctx.fillStyle = `rgba(255, 255, 255, ${(0.3 + 0.6 * this.hv('version')).toFixed(3)})`;
       spacing(ctx, 2 * k);
       ctx.fillText(version, w - 28 * k, h - 30 * k);
       spacing(ctx, 0);
@@ -693,14 +712,14 @@ export class Menu {
     const version = this.options.version?.() ?? '';
     ctx.font = `300 ${Math.round(11 * k + 2)}px ${FONT}`;
     spacing(ctx, 2 * k);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+    ctx.fillStyle = `rgba(255, 255, 255, ${(0.25 + 0.65 * this.hv('version')).toFixed(3)})`;
     ctx.textBaseline = 'alphabetic';
     if (version) ctx.fillText(version, lx, h - 30 * k);
     spacing(ctx, 0);
 
     ctx.globalAlpha = e * smooth(this.content);
     if (this.screen === 'settings') this.drawSettings(ctx, w, h, k, settingsLayout(SETTING_ROWS.length, SLIDERS, w, h, lay.content.x, lay.content.w), 'white');
-    if (this.screen === 'lineage') this.drawLineage(ctx, w, h, k, lay.content);
+    if (this.screen === 'lineage') this.lineageView.draw(ctx, lay.content, k, input.x, input.y, dt);
     ctx.globalAlpha = 1;
   }
 
@@ -812,130 +831,69 @@ export class Menu {
     ctx.restore();
   }
 
-  // ----- The lineage page -----
+  // ----- What's new (entry 119) -----
 
-  private drawLineage(ctx: CanvasRenderingContext2D, w: number, h: number, k: number, region: Box): void {
-    const list = this.lineage;
-    const lay = lineageLayout(list.length, w, h, region);
-    const x0 = region.x + 40 * k;
+  private lastNotes: VersionNotes | null = null;
+
+  private openNotes(): void {
+    this.notes = notesFor(this.options.version?.() ?? '');
+    this.lastNotes = this.notes;
+  }
+
+  /** A quiet card in the middle: the version, its title and what changed. */
+  private drawNotes(ctx: CanvasRenderingContext2D, w: number, h: number, k: number): void {
+    const n = this.notes ?? this.lastNotes;
+    if (!n) return;
+    const a = smooth(this.notesA);
     ctx.save();
-    ctx.textBaseline = 'middle';
+    ctx.globalAlpha = a;
+    ctx.fillStyle = 'rgba(3, 5, 9, 0.6)';
+    ctx.fillRect(0, 0, w, h);
+    const cw = Math.min(w - 60 * k, 560 * k);
+    ctx.font = `300 ${Math.round(14 * k + 2)}px ${FONT}`;
+    spacing(ctx, 0.5 * k);
+    const lines = n.notes.map((l) => wrap(ctx, l, cw - 80 * k));
+    const ch = 130 * k + lines.reduce((s, l) => s + l.length * 22 * k + 10 * k, 0);
+    const x = w / 2 - cw / 2;
+    const y = h / 2 - ch / 2 + (1 - a) * 12 * k;
+    ctx.beginPath();
+    ctx.roundRect(x, y, cw, ch, 18 * k);
+    ctx.fillStyle = 'rgba(7, 14, 20, 0.95)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.lineWidth = Math.max(1, k);
+    ctx.stroke();
     ctx.textAlign = 'left';
-    ctx.font = `200 ${Math.round(36 * k)}px ${FONT}`;
-    spacing(ctx, 16 * k);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-    ctx.fillText('LINEAGE', x0, lay.headingY);
-    ctx.font = `300 ${Math.round(12 * k + 2)}px ${FONT}`;
-    spacing(ctx, 3 * k);
+    ctx.textBaseline = 'middle';
+    ctx.font = `300 ${Math.round(11 * k + 2)}px ${FONT}`;
+    spacing(ctx, 5 * k);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
-    if (list.length === 0) {
-      ctx.fillText('No generations yet. Every run of ORIGIN you play becomes one, with the genes it wrote.', x0, lay.headingY + 44 * k);
-      ctx.restore();
-      return;
-    }
-    const cx = codex(list);
-    ctx.fillText(`${list.length} generation${list.length === 1 ? '' : 's'}  ·  mutations ${cx.kinds}/${cx.kindsOf}  ·  hyper-mutations ${cx.hypers}/${cx.hypersOf}  ·  finals ${cx.finals}/${cx.finalsOf}`, x0, lay.headingY + 44 * k);
-
-    // The generations, newest first; the one under the cursor shows, a click keeps it.
-    let shown = this.chosen;
-    lay.rows.forEach((row, i) => {
-      const id = `gen${i}`;
-      const hv = this.hv(id);
-      if (this.hoveredId === id) shown = i;
-      const e = list[i]!;
-      const lit = Math.max(hv, i === this.chosen ? 0.7 : 0);
-      const cy = row.y + row.h / 2;
-      if (lit > 0.01) {
-        ctx.fillStyle = `rgba(255, 255, 255, ${(0.05 * lit).toFixed(3)})`;
-        ctx.fillRect(row.x, row.y + 3 * k, row.w, row.h - 6 * k);
+    ctx.fillText(`WHAT'S NEW  ·  V${n.version}  ·  ${n.date}`, x + 40 * k, y + 40 * k);
+    ctx.font = `200 ${Math.round(28 * k)}px ${FONT}`;
+    spacing(ctx, 6 * k);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+    ctx.fillText(n.title.toUpperCase(), x + 40 * k, y + 76 * k);
+    let ly = y + 118 * k;
+    ctx.font = `300 ${Math.round(14 * k + 2)}px ${FONT}`;
+    spacing(ctx, 0.5 * k);
+    for (const l of lines) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.beginPath();
+      ctx.arc(x + 46 * k, ly, 2.2 * k + 0.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+      for (const part of l) {
+        ctx.fillText(part, x + 62 * k, ly);
+        ly += 22 * k;
       }
-      ctx.font = `300 ${Math.round(15 * k)}px ${FONT}`;
-      spacing(ctx, 3 * k);
-      ctx.fillStyle = `rgba(255, 255, 255, ${(0.5 + 0.5 * lit).toFixed(3)})`;
-      ctx.fillText(`GENERATION ${list.length - i}`, row.x + 12 * k, cy - 7 * k);
-      ctx.font = `300 ${Math.round(11 * k + 2)}px ${FONT}`;
-      spacing(ctx, 1 * k);
-      ctx.fillStyle = `rgba(255, 255, 255, ${(0.3 + 0.3 * lit).toFixed(3)})`;
-      ctx.fillText(`${dateOf(e.at)}  ·  ${minutes(e.seconds)}  ·  ${e.final ? e.final.name : `${e.leaves.length} gene${e.leaves.length === 1 ? '' : 's'}`}`, row.x + 12 * k, cy + 11 * k);
-      if (e.final) finalGlyph(ctx, e.final.kind, row.x + row.w - 18 * k, cy, 8 * k, 0.5 + 0.5 * lit, e.final.main);
-    });
-    const e = list[Math.min(shown, list.length - 1)];
-    if (e) this.drawGeneration(ctx, k, lay.detail, e);
-    spacing(ctx, 0);
+      ly += 10 * k;
+    }
     ctx.restore();
   }
-
-  /** One generation's genes, each with what it does. */
-  private drawGeneration(ctx: CanvasRenderingContext2D, k: number, d: Box, e: LineageEntry): void {
-    let y = d.y + 10 * k;
-    const x = d.x;
-    const head = (text: string): void => {
-      ctx.font = `300 ${Math.round(11 * k + 2)}px ${FONT}`;
-      spacing(ctx, 5 * k);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
-      ctx.fillText(text, x, y);
-      y += 28 * k;
-    };
-    const line = (name: string, body: string, icon?: () => void): void => {
-      if (icon) icon();
-      const tx = icon ? x + 30 * k : x;
-      ctx.font = `300 ${Math.round(16 * k)}px ${FONT}`;
-      spacing(ctx, 2 * k);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-      ctx.fillText(name, tx, y);
-      y += 20 * k;
-      ctx.font = `300 ${Math.round(12 * k + 2)}px ${FONT}`;
-      spacing(ctx, 0.5 * k);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
-      for (const l of wrap(ctx, body, d.w - (tx - x))) {
-        ctx.fillText(l, tx, y);
-        y += 18 * k;
-      }
-      y += 12 * k;
-    };
-    if (e.final) {
-      const f = FINALS[e.final.kind];
-      head('FINAL HYBRID');
-      line(e.final.name, `${f.group}. ${f.ability}.`, () => finalGlyph(ctx, e.final!.kind, x + 10 * k, y, 9 * k, 0.9, e.final!.main));
-    }
-    if (e.complexes.length > 0) {
-      head('HYPER-MUTATIONS');
-      for (const c of e.complexes) {
-        const info = hyperInfo(c.pair[0], c.pair[1]);
-        const text = info?.text ? `${c.pair.join(' + ')}: ${info.text}.` : `${c.pair.join(' + ')}: their effects add up.`;
-        line(c.name, text);
-      }
-    }
-    if (e.leaves.length > 0) {
-      head('MUTATIONS');
-      for (const kind of e.leaves) {
-        const info = KIND_INFO[kind as MutationKind];
-        line(cap(kind), info ? `${info.role}. ${info.text}.` : '', () => glyph(ctx, kind, x + 10 * k, y, 8 * k, 0.85));
-      }
-    } else {
-      ctx.font = `300 ${Math.round(13 * k + 2)}px ${FONT}`;
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
-      ctx.fillText('This generation wrote no genes.', x, y);
-      y += 30 * k;
-    }
-    ctx.font = `300 ${Math.round(11 * k + 2)}px ${FONT}`;
-    spacing(ctx, 2 * k);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
-    ctx.fillText(`${e.level} reorganization${e.level === 1 ? '' : 's'}  ·  ${minutes(e.seconds)}`, x, y);
-  }
 }
 
-const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
-function minutes(s: number): string {
-  const m = Math.floor(s / 60);
-  return m > 0 ? `${m} min` : `${Math.round(s)} s`;
-}
 
-function dateOf(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-}
 
 /** Lines of `text` no wider than `max`. */
 function wrap(ctx: CanvasRenderingContext2D, text: string, max: number): string[] {
