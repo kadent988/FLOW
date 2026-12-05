@@ -27,6 +27,13 @@ export function isToxic(m: Mutation | null | undefined): boolean {
   return !!m && m.toxic;
 }
 
+/**
+ * Mass (the dev view, entry 120): every round body's mass is its radius squared (its area), the same
+ * measure `fuse` already sums when a reorganize fuses the group. Pure, so it is the same number in the
+ * sim and the inspector.
+ */
+export const massOf = (radius: number): number => radius * radius;
+
 /** A mutation fixed into the cell by reorganizing (count: duplicates carrying it fused in all; for information only, genes do not stack). */
 export interface FixedGene {
   mutation: Mutation;
@@ -552,6 +559,11 @@ export class OriginSim {
   get mainUnits(): number {
     const c = this.config;
     return c.baseRadius * (1 + c.levelGrowth * this.sizeTier) * (this.minFrac + (1 - this.minFrac) * this.main.growth);
+  }
+
+  /** A nutrient's radius, in the same (scaled) units as every cell and enemy's `radius` (the dev view, entry 120). */
+  nutrientRadius(n: Nutrient): number {
+    return this.config.nutrientRadius * (n.size ?? 1) * this.scale;
   }
 
   /** Entry 117 (owner): how much bigger the main cell looks after its reorganizations (mass growth only). */

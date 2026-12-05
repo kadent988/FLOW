@@ -8,7 +8,8 @@ import { AirField, WakeTrails, type Body } from './AirField.js';
 import { drawCell } from './CellRenderer.js';
 import { drawEnemy } from './EnemyRenderer.js';
 import { FISH_DONE, FishTransition } from './FishTransition.js';
-import { OriginSim, isToxic, type Cell, type Enemy, type Nutrient, type SimEvent } from './OriginSim.js';
+import { OriginSim, isToxic, massOf, type Cell, type Enemy, type Nutrient, type SimEvent } from './OriginSim.js';
+import { cellInfo, drawInfoCard, drawMassTag, enemyInfo, nearestTarget, nutrientInfo, trapInfo, type DevTarget } from './DevView.js';
 import { fuseFx, stepMote, type Mote } from './Payoff.js';
 import { hybridInfo, type Mutation } from './Mutations.js';
 
@@ -211,6 +212,9 @@ export class OriginStage implements PlayableStage {
   private orbitPhase = 0;
   /** A ring round the pointer (a lab tool). */
   showMarker = false;
+  /** The dev view (a lab tool, entry 120): a mass number over everything; a card for what the cursor
+   * points at while the lab is paused (the mouse free, `!this.input.locked`). */
+  devView = false;
   /**
    * The looks: liquid (GPU cells, when the host has a GPU view) -> painted (Canvas 2D) -> old.
    * `painted` is also true in the liquid look: everything that is not a cell is still painted.
@@ -1341,6 +1345,51 @@ export class OriginStage implements PlayableStage {
     }
 
     if (this.sim.phase === 'complete') this.drawComplete(ctx, width, height, scale);
+    if (this.devView) this.drawDevView(ctx, width, height, scale);
+  }
+
+  /**
+   * The dev view (a lab tool, entry 120): a mass number floats over every round body; while the lab is
+   * paused (the mouse free) the body under the cursor gets a full card. See DevView.ts.
+   */
+  private drawDevView(ctx: CanvasRenderingContext2D, width: number, height: number, scale: number): void {
+    const margin = 120 * scale;
+    const onScreen = (x: number, y: number): boolean => x > -margin && x < width + margin && y > -margin && y < height + margin;
+    const targets: DevTarget[] = [];
+    const place = (x: number, y: number, r: number): { x: number; y: number; r: number } | null => {
+      const sx = width / 2 + (x - this.camX) * this.view;
+      const sy = height / 2 + (y - this.camY) * this.view;
+      const sr = r * this.view;
+      return onScreen(sx, sy) ? { x: sx, y: sy, r: sr } : null;
+    };
+    for (const c of this.sim.cells) {
+      if (c.state === 'dying') continue;
+      const p = place(c.x, c.y, c.radius);
+      if (!p) continue;
+      targets.push({ ...p, mass: massOf(c.radius), info: () => cellInfo(c) });
+    }
+    for (const e of this.sim.enemies) {
+      if (e.dying) continue;
+      const p = place(e.x, e.y, e.radius);
+      if (!p) continue;
+      targets.push({ ...p, mass: massOf(e.radius), info: () => enemyInfo(e) });
+    }
+    for (const n of this.sim.nutrients) {
+      const r = this.sim.nutrientRadius(n);
+      const p = place(n.x, n.y, r);
+      if (!p) continue;
+      targets.push({ ...p, mass: massOf(r), info: () => nutrientInfo(n, r) });
+    }
+    for (const t of this.sim.traps) {
+      const p = place(t.x, t.y, t.radius);
+      if (!p) continue;
+      targets.push({ ...p, mass: massOf(t.radius), info: () => trapInfo(t) });
+    }
+    for (const t of targets) drawMassTag(ctx, t.x, t.y, t.r, t.mass, scale);
+    // The full card only while the lab is paused: the mouse is then free and `input.x/y` is where it points.
+    if (this.input.locked) return;
+    const hit = nearestTarget(targets, this.input.x, this.input.y, 10 * scale);
+    if (hit) drawInfoCard(ctx, hit, this.input.x, this.input.y, width, height, scale);
   }
 
   // ---------------------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 5.19** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 5.20** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -336,6 +336,7 @@ Redo the sizing of everything around **mass**. **Built together with the liquid 
 - **5.17** (2026-12-05): no reorganizing after the final, both mouse buttons use its ability; the main cell grows on screen each reorganize and takes a look per final; much larger Leviathan; DNA bubbles and the E key removed; hyper-mutations in the lab; `MUTATION_TABLE.md` (log entry 117).
 - **5.18** (2026-12-05): menus revamped: title in six stage columns (only ORIGIN open), white circle cursor, side pause menu with Settings, Lineage (past runs and their genes), Lab, Restart, Main menu; hold the left button to skip the intro (log entry 118; branch `menus`).
 - **5.19** (2026-12-05): what's new on clicking the version (game version 0.13.0; every update now bumps the version with notes), the Lineage page drawn as a tree, an All genes page in Lineage (temporary) (log entry 119).
+- **5.20** (2026-12-05): the lab's dev view: a mass number (radius squared) over every body in the world, including food now it has a radius; middle-click pause and point at anything for a full card (hunger, mass and more) (log entry 120; game version 0.14.0).
 - **5.7** (2026-12-04): mutation looks round 2 and the pause pop-up (log entry 107).
 - **5.6** (2026-12-04): mutation looks and movement (log entry 106): shaped carriers wearing their parts, ooze, darker plague, jerky frenzy, heavy bloat.
 - **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.

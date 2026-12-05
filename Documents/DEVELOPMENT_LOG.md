@@ -3199,3 +3199,29 @@ The looks, colours, growth amounts and the left click also triggering the abilit
 - How it looks with many generations, and scrolling.
 - The version card from the pause menu (only from the title).
 - FLOW.exe.
+
+### 120. The lab's dev view (2026-12-05, branch `menus`; version 0.14.0)
+
+**Owner asked for**
+- A dev view button in the lab.
+- Mass shown for everything on screen: the main cell, duplicates, enemies, prey, and food too.
+- Middle-click pausing the lab, then hovering anything, should show its information (hunger, mass, etc.).
+
+**Decided by me, flagged as a proposal:** mass is radius squared (`massOf` in `OriginSim.ts`) — the same measure a reorganize already sums when it fuses the group's mass, so it is not a new idea, just exposed. Food (nutrients) had no radius field at all before this; `OriginSim.nutrientRadius(n)` gives it one, in the same scaled units as every cell and enemy's `radius`, so its mass is directly comparable.
+
+**Implemented**
+- `src/stages/origin/DevView.ts` (new, pure and tested): per-kind info text (`cellInfo`, `enemyInfo`, `nutrientInfo`, `trapInfo`) and `nearestTarget`, the hit test for what the cursor points at. Two drawing functions, `drawMassTag` (a small number under a body) and `drawInfoCard` (the hover card), are the only parts that touch a canvas.
+- `OriginStage.devView` (a lab-only flag, like `showMarker`): when on, every frame draws a mass tag under the main cell, every duplicate, every enemy (prey, hunters, carriers, toxic cells, the boss and its minions), every bit of food, and every trap.
+- While the lab is paused (`!this.input.locked`, true once a middle click frees the mouse — see entry 112), whatever the cursor points at also gets a full card: kind, mass, radius, and more by kind (hunger, growth, state and mutation for a duplicate; breeder/chaser, divides-in and generation for a hunter; health and attackers for a carrier; orbiting/minion/venomous for the boss; held, bleeding, plagued, ridden where any apply).
+- Lab: a "Dev view" group in the Tools tab (key `V`) with a note explaining it.
+- Tests: `tests/devview.test.mjs` (2): mass is radius squared, and `nearestTarget`'s hit test (including a minimum touch radius for small bodies like food).
+
+**Tested**
+- `npm test`: 452 pass, 0 fail.
+- In the lab, in a browser: turned Dev view on; mass tags appeared on the main cell, duplicates, spawned food and a spawned hunter. Middle click paused the lab; hovering the hunter and the main cell each showed the right card, with the ring round the hovered body. No console errors.
+- Unpausing hid the card in the running game; in this browser pane, pointer lock did not re-engage after an automated click (`document.pointerLockElement` stayed null), so I could not confirm here that it also hides on a real play click — this is a known limit of driving the browser by script, not a change to the logic (`if (this.input.locked) return;`), which only depends on the pointer actually being captured.
+
+**Not tested**
+- The carrier, toxic cell, prey and boss cards (the hunter and main cell were checked; the others use the same code path).
+- FLOW.exe.
+- Real pointer lock behaviour on unpausing (see above).

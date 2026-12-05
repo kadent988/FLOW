@@ -395,6 +395,15 @@ export class MutationLab {
       { label: () => `Optics: ${opticsOn() ? 'on' : 'off'}`, key: 'o', run: () => setOptics(!opticsOn()) },
       { label: () => `Pointer mark: ${s.showMarker ? 'on' : 'off'}`, key: 'k', run: () => (s.showMarker = !s.showMarker) },
     ]);
+    // The dev view (entry 120): a mass number over everything; middle click pauses the lab, and the body
+    // under the free cursor gets a full card (kind, mass, hunger, and the rest).
+    this.group(page, 'Dev view', [
+      { label: () => `Dev view: ${s.devView ? 'on' : 'off'}`, key: 'v', run: () => (s.devView = !s.devView) },
+    ]);
+    const devNote = document.createElement('p');
+    devNote.className = 'dim';
+    devNote.textContent = 'Shows every mass (the main cell, duplicates, prey, hunters, carriers, the boss, food, traps). Middle click to pause and point at one for its full detail.';
+    page.append(devNote);
     // Both slider panels open on the left, so one closes the other.
     this.group(page, 'Sliders', [
       { label: 'Liquid', key: 'l', run: () => {

@@ -12,6 +12,16 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.14.0',
+    date: '2026-12-05',
+    title: 'Dev view',
+    notes: [
+      'A "Dev view" tool in the lab: a mass number now floats over every body in the world.',
+      'Middle click to pause the lab and point at anything for its full detail (hunger, mass, and more).',
+      'Developer tools only; nothing here changes the game outside the lab.',
+    ],
+  },
+  {
     version: '0.13.0',
     date: '2026-12-05',
     title: 'Lineage tree',
