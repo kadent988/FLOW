@@ -69,6 +69,7 @@ const SETTING_ROWS: readonly SettingRow[] = [
   { key: 'resolution', label: 'Resolution' },
   { key: 'mouseSpeed', label: 'Mouse sensitivity' },
   { key: 'fullscreen', label: 'Fullscreen' },
+  { key: 'showFps', label: 'Show FPS' },
   { key: 'back', label: 'Back' },
 ];
 /** The first five rows are sliders. */
@@ -256,6 +257,7 @@ export class Menu {
       out.push({ id: `set${i}`, box: lay.rows[i]!, click: () => {
         if (row.key === 'back') this.pending = () => this.setScreen('main');
         else if (row.key === 'fullscreen') this.options.settings.set('fullscreen', !this.options.settings.values.fullscreen);
+        else if (row.key === 'showFps') this.options.settings.set('showFps', !this.options.settings.values.showFps);
       } });
     });
   }
@@ -764,10 +766,11 @@ export class Menu {
       const track = lay.tracks[i];
       const valueX = lay.tracks[0]?.x ?? row.x;
       ctx.font = `300 ${Math.round(15 * k)}px ${FONT}`;
-      if (def.key === 'fullscreen') {
-        this.drawToggle(ctx, valueX, cy, k, v.fullscreen, hv, this.fl(id), look);
+      if (def.key === 'fullscreen' || def.key === 'showFps') {
+        const key = def.key;
+        this.drawToggle(ctx, valueX, cy, k, v[key], hv, this.fl(id), look);
         ctx.fillStyle = `rgba(255, 255, 255, ${(0.5 + 0.4 * hv).toFixed(3)})`;
-        ctx.fillText(formatSetting('fullscreen', v.fullscreen), valueX + 76 * k, cy);
+        ctx.fillText(formatSetting(key, v[key]), valueX + 76 * k, cy);
       } else if (track) {
         const key = def.key as NumberSettingKey;
         this.drawSlider(ctx, track, k, settingPosition(key, v[key]), hv, this.dragging === i, look);

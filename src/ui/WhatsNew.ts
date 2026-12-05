@@ -12,6 +12,12 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.15.0',
+    date: '2026-12-05',
+    title: 'Show FPS',
+    notes: ['Settings has a "Show FPS" option: a small frame-rate counter in the corner of the screen.'],
+  },
+  {
     version: '0.14.0',
     date: '2026-12-05',
     title: 'Dev view',

@@ -3225,3 +3225,23 @@ The looks, colours, growth amounts and the left click also triggering the abilit
 - The carrier, toxic cell, prey and boss cards (the hunter and main cell were checked; the others use the same code path).
 - FLOW.exe.
 - Real pointer lock behaviour on unpausing (see above).
+
+### 121. A Mass and Growth design doc, and a Show FPS setting (2026-12-05, branch `menus`; version 0.15.0)
+
+**Owner asked for**
+- A document explaining how mass, growth, duplicates and eating actually work.
+- An option to display FPS in the settings menu.
+
+**Implemented**
+- `Documents/MASS_AND_GROWTH.md` (new): a reference doc tracing mass (`radius²`), per-cell growth and division, the reorganize meter and fuse, the mass-growth world-shrink mechanic (`rescaleWorld`, `mainScale`), and what a duplicate is worth — written from the current `OriginSim.ts`/`OriginConfig.ts` code, not from memory.
+- `Settings.ts`: a new `showFps` boolean setting (default off), alongside `fullscreen` as the second boolean setting; `BooleanSettingKey` added so both are handled generically in `clampSetting`'s complement, `formatSetting`, `parseSettings` and `SettingsStore.set`.
+- `Menu.ts`: a "Show FPS" row in the settings list (toggle, same style as Fullscreen); the fullscreen-only drawing/click branches were generalized to cover any boolean setting key.
+- `main.ts`: a small `drawFps()` draws `${stats.fps} fps` in the top-right corner (the same `stats.fps` the lab's Info tab already computes twice a second) whenever `settings.values.showFps` is on; called after both the menu render and the in-game render, so it shows on the title screen and during play alike.
+
+**Tested**
+- `npx tsc -p .`: clean. `npm test`: 452 pass, 0 fail (no new tests needed; nothing here is a deterministic rule worth a unit test — it is a settings toggle and a draw call).
+- In a browser: opened Settings, saw the new "Show FPS" row (toggle, off by default); turned it on and a "30 fps" counter appeared in the top-right corner immediately. No console errors.
+
+**Not tested**
+- FLOW.exe (rebuilt for this version but not opened).
+- The counter during actual gameplay (only checked on the settings screen itself, where the number still reflects the real frame rate via the same `stats` object the game uses).

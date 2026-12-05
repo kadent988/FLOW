@@ -314,6 +314,23 @@ function start(): void {
     debugHandle.view = v;
   });
 
+  /** Settings → Show FPS: a small counter in the corner, the same number the lab's Info tab already tracks. */
+  const drawFps = (): void => {
+    if (!settings.values.showFps) return;
+    const ctx = renderer.ctx;
+    const text = `${stats.fps} fps`;
+    ctx.save();
+    ctx.font = '600 13px "Consolas", "Segoe UI", monospace';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'top';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+    ctx.strokeText(text, renderer.width - 10, 8);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.fillText(text, renderer.width - 10, 8);
+    ctx.restore();
+  };
+
   const clock = new FrameClock(MAX_FRAME_SECONDS);
   let last = performance.now();
   let running = true;
@@ -344,6 +361,7 @@ function start(): void {
         const px = renderer.pixelRatio;
         renderer.ctx.setTransform(px, 0, 0, px, 0, 0);
         menu.render(renderer.ctx, renderer.width, renderer.height, dt);
+        drawFps();
         work += performance.now() - began;
         requestAnimationFrame(frame);
         return;
@@ -376,6 +394,7 @@ function start(): void {
         view.setActive(on);
         if (on && origin) view.show(liquid, origin.liquidSettings);
       }
+      drawFps();
     } catch (err) {
       running = false; // Stop the loop so one bug does not flood the console.
       reportError(err, 'Game loop');
