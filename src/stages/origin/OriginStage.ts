@@ -866,8 +866,8 @@ export class OriginStage implements PlayableStage {
       case 'bastion': return { form: FORM.bastion, ahead: false, colour: [150, 175, 205], k: 0.5 };
       case 'garden': return { form: FORM.garden, ahead: false, colour: [130, 220, 120], k: 0.45 };
       case 'mirror': return { form: FORM.mirror, ahead: true, colour: [215, 205, 255], k: 0.5 };
-      case 'pandemic': return { form: FORM.pandemic, ahead: false, colour: [150, 195, 60], k: 0.55 };
-      case 'blight': return { form: FORM.blight, ahead: false, colour: [150, 40, 70], k: 0.55 };
+      case 'pandemic': return { form: FORM.blight, ahead: false, colour: [150, 40, 70], k: 0.55 };
+      case 'blight': return { form: FORM.pandemic, ahead: false, colour: [150, 195, 60], k: 0.55 };
       case 'leviathan': {
         // Its version shows in its colour: spikes red, shell steel, cleanser pale.
         const colour: Rgb = f.main === 'spikes' ? [190, 60, 50] : f.main === 'shell' ? [90, 120, 150] : [210, 235, 240];
