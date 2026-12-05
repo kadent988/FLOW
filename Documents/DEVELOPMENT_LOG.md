@@ -3311,3 +3311,26 @@ The looks, colours, growth amounts and the left click also triggering the abilit
 **Open**
 - Whether ALONE should be reachable from the title at all before the other stages exist (it is, so the owner can play it).
 - Total silence vs. the faint tones (the design says to test both).
+
+### 124. ALONE, drawn: hand-drawn look, words, hold to fold away, its own song (2026-12-05, branch `alone`; version 0.18.0)
+
+**Owner asked for:** a more drawn, grainy style, less clean and modern, reminiscent of the SB-129 "alone" art; really pretty; text allowed (letters, numbers, symbols, shapes); the cursor unchanged; holding the left button does a small effect, then zooms out and out until everything drawn is a single pixel in the middle, which becomes the new cursor (a reset); and a new pocket-operator-style song made for ALONE.
+
+**Proposals I made (to playtest):**
+- Look (`AloneInk.ts`): warm off-white paper (mottling, fibres, a soft vignette) instead of pure white; every shape has a wobbly ink outline (with a fainter second pass), an off-register fill, a cel shadow, a few crayon strokes and a small shine; a multiply grain over everything that "boils" at 8 fps, and the shapes still forming boil too, like hand-drawn animation. Lettering in a handwriting font (Ink Free / Segoe Print, falling back to Comic Sans and cursive).
+- Text: now and then (every 1800–4200 units of travel) the trail writes a phrase letter by letter instead of shapes ("hello?", "is anyone there", "still here", "echo echo echo", "1 2 3 4", "∞" ...); 3% stray symbols or numbers in the normal trail; about half of a click's scatter are symbols (★ ♪ ? ! ♥ ∞ # ...).
+- Hold to fold away (`AloneReset.ts`): after 0.3 s of holding the pen lifts and a 1.1 s charge builds (the drawing trembles, ink ticks gather and orbit the pen, rising lydian notes); then the view zooms out in log space (about 2.4 s plus a bit more for big drawings), easing the drawing to the centre, with speed lines, until it is one device pixel; that dot sits for 0.7 s inside a small ink ring; then a fresh page, and the dot grows (with an overshoot) into a 26-unit picture of the whole drawing, which is your pen from then on. The pen's grey outline is otherwise unchanged (owner: do not change the cursor). A short click still scatters. A hold with nothing drawn only puffs.
+- Song "Nowhere" (`PocketSongs.ts` `ALONE_SONG`): F lydian (the raised fourth gives a floaty, wondering, slightly uncanny colour, fitting a void that is eerie but open), 74 bpm with a lazy swing; Fmaj7 → G/F → Em7 → Dm9 over a pedal F; a sparse new "toy" lead (bell plus a slightly detuned octave bell, like a music box) that ends on the raised fourth; soft kick, a rim on three, drip percussion, arpeggio, toms climbing in the last bar; a long echo. The layers grow with the drawing (shapes 40 / 150 / 400 / 900 / 1800, `layersFor`), starting with only the kick and pad. This replaces 0.17's "no music" (`setQuiet` removed); the faint echoing tones stay, now in F lydian.
+
+**Implemented:** `src/stages/alone/AloneInk.ts` (new, the drawing), `AloneReset.ts` (new, pure timing), `AloneSim.ts` (glyph shapes, phrases, symbols, `lift`, `bounds`, `all()`, `layersFor`), `AloneStage.ts` (paper, grain, boil, the hold, a single snapshot canvas of the whole drawing baked over the charge, the zoom and dot, the cursor picture), `PocketSongs.ts` / `PocketMusic.ts` (the song, the toy lead, the alone song's echo send), `AudioManager.ts` (`setQuiet` removed).
+
+**Tested**
+- `npm test`: 474 pass, 0 fail. New: `tests/alone.test.mjs` (phrases, symbols and strays, a lifted pen, bounds and song layers) and `tests/alone-reset.test.mjs` (charge, zoom to one pixel, cursor growth, the song is F lydian with the raised fourth, layer 0 is kick and pad, under 80 bpm).
+- In the browser pane (`?stage=alone`): a scripted 14 s loop wrote phrases and symbols ("is anyone there", "echo echo echo", ♫, ?); screenshots show the paper, the grain and the ink outlines; a scripted hold showed the speed lines during the zoom, then a fresh page with the old drawing as a tiny picture in the pen. No console errors.
+
+**Not tested**
+- The song and all sound (the pane is headless): whether "Nowhere" sounds right, its mix and its layers.
+- Feel and prettiness at full size on a real screen, the boil rate, how the handwriting font looks on the owner's PC; the frame rate with thousands of shapes during the fold (the snapshot is capped at 4096 px); the fold with a very large drawing.
+
+**Open**
+- Whether the reset should also change something lasting (colour, song) or stay a clean page.

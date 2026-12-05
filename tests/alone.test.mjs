@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ALONE, AloneSim, PALETTE, chunkKey, colourAt, kindFor } from '../dist/stages/alone/AloneSim.js';
+import { ALONE, AloneSim, PALETTE, PHRASES, SYMBOLS, chunkKey, colourAt, kindFor, layersFor } from '../dist/stages/alone/AloneSim.js';
 
 /** Move in a straight line at `speedNorm` (of a top speed of 1000 units/s) for `seconds`. */
 function glide(sim, from, seconds, { speedNorm = 0.4, turn = 0, heading = 0, dt = 1 / 60 } = {}) {
@@ -18,6 +18,12 @@ const rest = (sim, at, seconds, dt = 1 / 60) => {
   for (let i = 0; i < Math.round(seconds / dt); i++) sim.step(dt, { x: at.x, y: at.y, speed: 0, speedNorm: 0, heading: 0, turn: 0 });
 };
 const all = (sim) => [...sim.chunks.values()].flat();
+/** A sim that never starts a phrase (letters keep their own spacing). */
+const plain = (seed) => {
+  const sim = new AloneSim(seed);
+  sim.nextPhraseAt = Infinity;
+  return sim;
+};
 
 test('alone: standing still for a moment leaves nothing behind', () => {
   const sim = new AloneSim(1);
@@ -26,7 +32,7 @@ test('alone: standing still for a moment leaves nothing behind', () => {
 });
 
 test('alone: moving lays shapes evenly along the path', () => {
-  const sim = new AloneSim(1);
+  const sim = plain(1);
   glide(sim, { x: 0, y: 0 }, 2, { speedNorm: 0.4 });
   const spacing = ALONE.spacingSlow + (ALONE.spacingFast - ALONE.spacingSlow) * 0.4;
   const expected = sim.travelled / spacing;
@@ -36,7 +42,7 @@ test('alone: moving lays shapes evenly along the path', () => {
 });
 
 test('alone: even a long frame lays every shape on the path, not one big jump', () => {
-  const sim = new AloneSim(1);
+  const sim = plain(1);
   sim.step(0.1, { x: 0, y: 0, speed: 0, speedNorm: 0.5, heading: 0, turn: 0 });
   sim.step(0.1, { x: 300, y: 0, speed: 3000, speedNorm: 0.5, heading: 0, turn: 0 });
   const spacing = ALONE.spacingSlow + (ALONE.spacingFast - ALONE.spacingSlow) * 0.5;
@@ -118,4 +124,55 @@ test('alone: the same seed lays the same trail', () => {
   };
   assert.deepEqual(run(7), run(7));
   assert.notDeepEqual(run(7), run(8));
+});
+
+test('alone (entry 124): now and then the trail writes a phrase along the path, letter by letter, then goes back to shapes', () => {
+  const sim = new AloneSim(4);
+  glide(sim, { x: 0, y: 0 }, 20, { speedNorm: 0.4 });
+  const glyphs = all(sim).filter((s) => s.kind === 'glyph').sort((a, b) => a.id - b.id);
+  assert.ok(glyphs.length > 3, 'some letters');
+  const written = glyphs.map((g) => g.char).join('');
+  const phrases = PHRASES.map((p) => p.replace(/ /g, ''));
+  assert.ok(phrases.some((p) => written.includes(p)), `a whole phrase in "${written}"`);
+  assert.ok(all(sim).some((s) => s.kind === 'square'), 'shapes too');
+  assert.equal(sim.phrase === null || sim.phrase.at < sim.phrase.text.length, true);
+});
+
+test('alone (entry 124): a click scatters symbols among the shapes; stray numbers and symbols turn up', () => {
+  const sim = plain(2);
+  let marks = 0;
+  for (let i = 0; i < 30; i++) {
+    const before = sim.count;
+    sim.step(1 / 60, { x: i * 300, y: 0, speed: 0, speedNorm: 0, heading: 0, turn: 0 }, true);
+    marks += all(sim).filter((s) => s.id > before && s.kind === 'glyph').length;
+  }
+  assert.ok(marks > 30 && marks < 30 * ALONE.burstCount, `${marks} symbols in 30 clicks`);
+  for (const s of all(sim)) if (s.kind === 'glyph') assert.ok(SYMBOLS.includes(s.char));
+  const walker = plain(9);
+  glide(walker, { x: 0, y: 0 }, 60, { speedNorm: 0.4 });
+  const stray = all(walker).filter((s) => s.kind === 'glyph').length / walker.count;
+  assert.ok(stray > 0.01 && stray < 0.06, `stray share ${stray.toFixed(3)}`);
+});
+
+test('alone (entry 124): a lifted pen moves without drawing, and draws on from where it is', () => {
+  const sim = plain(1);
+  glide(sim, { x: 0, y: 0 }, 1, { speedNorm: 0.4 });
+  const n = sim.count;
+  sim.lift(5000, 5000);
+  assert.equal(sim.count, n);
+  glide(sim, { x: 5000, y: 5000 }, 0.5, { speedNorm: 0.4 });
+  const after = all(sim).filter((s) => s.id > n);
+  assert.ok(after.length > 0 && after.every((s) => s.x >= 5000), 'no line drawn across the gap');
+});
+
+test('alone (entry 124): the drawing keeps its bounds, and the song grows with it', () => {
+  const sim = plain(1);
+  assert.equal(sim.bounds, null);
+  glide(sim, { x: 0, y: 0 }, 2, { speedNorm: 0.5, heading: 0.5 });
+  for (const s of all(sim)) {
+    assert.ok(s.x >= sim.bounds.x0 && s.x <= sim.bounds.x1 && s.y >= sim.bounds.y0 && s.y <= sim.bounds.y1);
+  }
+  assert.equal(layersFor(0), 0);
+  assert.equal(layersFor(5000), 5);
+  for (let n = 0; n < 3000; n += 7) assert.ok(layersFor(n + 7) >= layersFor(n));
 });

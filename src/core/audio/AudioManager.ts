@@ -78,8 +78,6 @@ export class AudioManager {
   private stage: StageId | null = null;
   /** Background music on or off (key M); remembered between visits. On by default. */
   musicOn = readMusicChoice();
-  /** A stage that wants no music at all (ALONE): the music stays off while set, whatever M says. */
-  private quiet = false;
   /** The echo for tones played with `echo` (made when first needed). */
   private echo: AudioNode | null = null;
 
@@ -111,7 +109,7 @@ export class AudioManager {
       this.soft = this.engineFor(this.song);
     }
     if (this.ctx.state === 'suspended') await this.ctx.resume();
-    if (this.musicOn && !this.quiet) {
+    if (this.musicOn) {
       const layers = this.stage ? MUSIC_LAYERS[this.stage] : undefined;
       if (layers && this.stage) void this.playLayers(this.stage, layers);
       else this.soft?.start();
@@ -146,7 +144,7 @@ export class AudioManager {
     this.soft?.stop();
     this.soft = this.engineFor(name);
     this.soft.setLayers(this.layerCount);
-    if (!this.quiet && (wasPlaying || (this.musicOn && this.unlocked && !this.layered))) this.soft.start();
+    if (wasPlaying || (this.musicOn && this.unlocked && !this.layered)) this.soft.start();
   }
 
   get currentSong(): MusicName {
@@ -231,22 +229,12 @@ export class AudioManager {
       // storage unavailable: the choice lasts for this visit only
     }
     if (this.musicOn) {
-      if (this.unlocked && !this.quiet) this.soft?.start();
+      if (this.unlocked) this.soft?.start();
     } else {
       this.soft?.stop();
       this.stopLayers();
     }
     return this.musicOn;
-  }
-
-  /** Silence the music while a stage wants none (ALONE), and bring it back after. */
-  setQuiet(on: boolean): void {
-    if (on === this.quiet) return;
-    this.quiet = on;
-    if (on) {
-      this.soft?.stop();
-      this.stopLayers();
-    } else if (this.musicOn && this.unlocked) this.soft?.start();
   }
 
   /** A long, soft echo on the sound-effect bus: a delay feeding back through a muffling filter. */

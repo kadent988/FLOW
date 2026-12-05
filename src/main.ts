@@ -358,10 +358,7 @@ function start(): void {
       arrange();
       if (menu.open) {
         // The menu alone: no game behind it. The title has the soft music.
-        if (title) {
-          audio.setQuiet(false); // ALONE's silence ends at the title
-          audio.setSong('soft');
-        }
+        if (title) audio.setSong('soft');
         view?.setActive(false);
         const px = renderer.pixelRatio;
         renderer.ctx.setTransform(px, 0, 0, px, 0, 0);

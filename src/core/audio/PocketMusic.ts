@@ -101,7 +101,7 @@ export class PocketMusic {
     };
     // How much of each voice goes to the room and the echo.
     const roomSend: Partial<Record<Voice, number>> = { snare: 0.3, clap: 0.35, rim: 0.4, perc: 0.5, tom: 0.3, pad: 0.6, lead: 0.5, pluck: 0.45, openHat: 0.2 };
-    const echoSend: Partial<Record<Voice, number>> = { lead: 0.5, pluck: 0.6, perc: song.name === 'umbra' ? 0.5 : 0.25 };
+    const echoSend: Partial<Record<Voice, number>> = { lead: 0.5, pluck: 0.6, perc: song.name === 'umbra' || song.name === 'alone' ? 0.5 : 0.25 };
     for (const v of Object.keys(into) as Voice[]) {
       const g = ctx.createGain();
       g.gain.value = VOICE_LAYER[v] <= this.layers ? 1 : 0;
@@ -248,6 +248,12 @@ export class PocketMusic {
       }
       case 'lead':
         if (s.lead === 'bell') this.bell(into, hz, t, len * 1.5 + 0.4, h.vel * 0.13, 3.5, 0.9);
+        else if (s.lead === 'toy') {
+          // A toy piano: a struck tine (FM, a bright partial dying fast) a little out of tune, plus a soft octave.
+          const off = 1 + (Math.random() - 0.5) * 0.012;
+          this.bell(into, hz * off, t, len * 0.8 + 1.1, h.vel * 0.15, 4, 1.3);
+          this.bell(into, hz * 2 * off, t, 0.35, h.vel * 0.035, 1, 0.4);
+        }
         else {
           this.synthNote(into, 'triangle', hz, t, len * 0.95, h.vel * 0.16, 0.02, 0.25, undefined, 0, 0, true);
           this.synthNote(into, 'square', hz, t, len * 0.95, h.vel * 0.035, 0.02, 0.25, 1800, 0, 4, true);
