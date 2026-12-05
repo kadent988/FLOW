@@ -189,6 +189,8 @@ export class OriginStage implements PlayableStage {
   private readonly camos = new Map<CellDesign, CellDesign[]>();
   /** Left button held last frame (to spot a press). */
   private wasDown = false;
+  /** The lab's E key stands in for the right button there (a right click pauses the lab). */
+  abilityKey = false;
   /** How far the hold charge got, in eighths (for the rising tone). */
   private chargeStep = 0;
   private vignetteCanvas: HTMLCanvasElement | null = null;
@@ -394,7 +396,14 @@ export class OriginStage implements PlayableStage {
       const push = this.sim.config.currentPushMain * dt;
       hs.x += cur.vx * push;
       hs.y += cur.vy * push;
+      // Bastion closed (entry 116): you slow down inside the shell.
+      if (this.sim.bastionClosed) {
+        hs.x -= hs.vx * dt * 0.6;
+        hs.y -= hs.vy * dt * 0.6;
+      }
     }
+    // Right button: the final hybrid's ability (entry 116), aimed where the pointer steers.
+    this.sim.setAbility((this.input.isDown(1) || this.abilityKey) && !this.ending && !this.opening?.running, steer.x, steer.y);
 
     // Left button: a press gathers wandering duplicates, holding it reorganizes (roadmap milestone 1).
     const down = this.input.isDown(0) && !this.ending;
@@ -417,7 +426,7 @@ export class OriginStage implements PlayableStage {
     this.updateStreaks(dt);
     if (this.opening) this.updateOpening(dt, events, scale);
     this.holdPrompt.update(dt, this.opening?.step === 'hold' && this.sim.phase === 'playing');
-    this.dnaTree.update(dt, this.sim.dna, this.sim.holding);
+    this.dnaTree.update(dt, this.sim.dna, this.sim.holding, this.sim.abilityReady);
 
     if (this.sim.phase === 'complete' && !this.ending) {
       this.ending = new FishTransition();
@@ -645,6 +654,7 @@ export class OriginStage implements PlayableStage {
       under.restore();
     }
     if (!(this.ending && this.ending.t > 0.45)) for (const c of this.sim.cells) if (c.state !== 'dying' && this.visible(c.x, c.y, c.radius * 3)) this.drawCellExtras(fx.over, c, Math.atan2(c.vy, c.vx));
+    if (!this.ending) this.drawFinalFx(fx.over);
     // Carriers wear their mutation's parts too (owner, entry 106), so each kind reads at a glance.
     for (const e of this.sim.enemies) {
       if (e.kind !== 'carrier' || e.dying || e.antidote || !e.mutation || e === this.opening?.carrier || !this.visible(e.x, e.y, e.radius * 3)) continue;
@@ -1708,6 +1718,26 @@ export class OriginStage implements PlayableStage {
         a.playTone({ freq: 150 - 60 * p, endFreq: 420, duration: this.sim.config.fuseDuration, gain: 0.12 + 0.12 * p });
         break;
       }
+      case 'teleport': {
+        // Mirror swap: you jump to your mirror image.
+        const hs = this.handling.state;
+        hs.x = event.x;
+        hs.y = event.y;
+        this.addRing(event.fromX, event.fromY, 0.7, 10 * scale, 160 * scale, 0.8, 3 * scale, [200, 230, 255]);
+        this.addRing(event.x, event.y, 0.7, 160 * scale, 10 * scale, 0.8, 3 * scale, [200, 230, 255]);
+        a.playTone({ freq: 880, endFreq: 440, duration: 0.25, gain: 0.06, type: 'triangle' });
+        break;
+      }
+      case 'ability': {
+        const col: Record<string, [number, number, number]> = { spear: [255, 200, 170], bastion: [190, 220, 255], garden: [190, 255, 200], leviathan: [230, 240, 255], mirror: [200, 230, 255], pandemic: [170, 230, 110], blight: [220, 120, 150] };
+        this.addRing(event.x, event.y, 0.8, 20 * scale, 260 * scale, 0.8, 4 * scale, col[event.final] ?? [255, 255, 255]);
+        a.playTone({ freq: 330, endFreq: 660, duration: 0.3, gain: 0.07, type: 'triangle' });
+        break;
+      }
+      case 'hyper': {
+        this.addRing(event.x, event.y, 0.5, 6 * scale, 70 * scale, 0.6, 2 * scale, [255, 235, 190]);
+        break;
+      }
       case 'fuse': {
         // ORIGIN 0.6 (owner): the payoff grows with the number of duplicates fused.
         const fx = fuseFx(event.count - 1);
@@ -2035,6 +2065,40 @@ export class OriginStage implements PlayableStage {
   }
 
   /** A small body part for each named mutation, so the group shows its DNA (ORIGIN 0.5; looks are proposals). */
+  /** What the final hybrids and hyper-mutations leave in the world (entry 116): plain marks, proposals. */
+  private drawFinalFx(pen: Pen): void {
+    const sim = this.sim;
+    const s = this.uiScale;
+    const m = sim.main;
+    const t = this.time;
+    const pulse = 0.5 + 0.5 * Math.sin(t * 4);
+    if (sim.plant) {
+      pen.circle(sim.plant.x, sim.plant.y, sim.config.gardenRange * sim.scale * 0.35, 2 * s, [190, 255, 200], 0.25 + 0.15 * pulse);
+      pen.soft(sim.plant.x, sim.plant.y, 30 * s, [190, 255, 200], 0.35);
+    }
+    if (sim.mirrorPivot && sim.activeFinal === 'mirror') pen.circle(sim.mirrorPivot.x, sim.mirrorPivot.y, 10 * s, 1.5 * s, [200, 230, 255], 0.35);
+    if (sim.bastionClosed) pen.circle(m.x, m.y, sim.bastionRadius() + m.radius * 0.3, 3 * s, [190, 220, 255], 0.5 + 0.2 * pulse);
+    if (sim.lunge) pen.soft(sim.lunge.x, sim.lunge.y, 40 * s, [255, 200, 170], 0.4);
+    if (sim.engulf > 0) pen.circle(m.x, m.y, m.radius * 1.7, 4 * s, [230, 240, 255], 0.6);
+    for (const d of sim.decoys) pen.soft(d.x, d.y, 26 * s, [255, 240, 170], 0.5 * Math.min(1, d.t));
+    for (const b of sim.burrs) for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + b.t;
+      pen.spike(b.x, b.y, b.x + Math.cos(a) * b.r, b.y + Math.sin(a) * b.r, 2 * s, [230, 230, 210], 0.7 * Math.min(1, b.t));
+    }
+    for (const e of sim.enemies) {
+      if (e.dying) continue;
+      if (e.plagued > 0) pen.soft(e.x, e.y, e.radius * 1.3, [150, 220, 90], 0.35);
+      if (e.held > 0) pen.circle(e.x, e.y, e.radius * 1.15, 2.5 * s, [240, 240, 220], 0.6);
+      if (e.bleed > 0) pen.soft(e.x, e.y, e.radius * 1.1, [200, 40, 50], 0.25);
+      if (e.riders > 0) pen.circle(e.x, e.y, e.radius * 1.1, 1.5 * s, [220, 120, 150], 0.5);
+    }
+    for (const c of sim.cells) {
+      if (c.isMain || c.state === 'dying') continue;
+      if (c.walled > 0) pen.circle(c.x, c.y, c.radius * 2.6, 3 * s, [200, 220, 255], 0.5);
+      if (c.towing && !c.towing.dying) pen.line(c.x, c.y, c.towing.x, c.towing.y, 1.5 * s, [230, 230, 200], 0.4);
+    }
+  }
+
   private drawParts(pen: Pen, cell: Cell, kind: string, heading: number, swell: number, scale: number): void {
     const r = cell.radius * swell;
     const x = cell.x;

@@ -579,6 +579,93 @@ export interface OriginConfig {
   minSpeedMul: number;
   minAppetiteMul: number;
   minStarveAt: number;
+  // --- Final hybrids and hyper-mutations (entry 116; all proposals) ---
+  /** The final hybrid calls the boss at once (entry 115 proposal; the 30-minute timer still applies). */
+  bossOnFinal: boolean;
+  /** Leviathan: most mass it can hold (1 = a normal main cell; size grows with the square root). */
+  leviathanMassMax: number;
+  /** Leviathan: mass a bite takes (scaled by the biter's size). */
+  leviathanBite: number;
+  /** Leviathan: mass lost per second on its own. */
+  leviathanDrain: number;
+  /** Leviathan: mass gained per point of food value eaten. */
+  leviathanEat: number;
+  /** Leviathan right click: seconds the wide mouth stays open. */
+  engulfTime: number;
+  /** Leviathan: seconds between engulfs. */
+  engulfCooldown: number;
+  /** Leviathan: how fast the open mouth draws things in (units/s). */
+  engulfPull: number;
+  /** Spear right click: furthest the wedge lunges (units). */
+  spearReach: number;
+  /** Spear: seconds the lunge lasts before the wedge flows back. */
+  spearTime: number;
+  /** Spear: seconds between lunges. */
+  spearCooldown: number;
+  /** Garden: how far from the planted spot duplicates count as planted (units). */
+  gardenRange: number;
+  /** Garden: hunger removed per second while planted. */
+  gardenFeed: number;
+  /** Garden: cure progress per second for infected duplicates while planted. */
+  gardenCure: number;
+  /** Mirror: how fast the mirror point follows you (per second). */
+  mirrorFollow: number;
+  /** Mirror: furthest the mirror point trails behind you (units). */
+  mirrorMaxLag: number;
+  /** Mirror: seconds between swaps. */
+  mirrorCooldown: number;
+  /** Pandemic right click: how far a burst infects enemies (units). */
+  outbreakRange: number;
+  /** Pandemic: seconds until an infected enemy dies and becomes your duplicate. */
+  outbreakTime: number;
+  /** Pandemic: seconds between outbreaks. */
+  outbreakCooldown: number;
+  /** Blight: hunger removed per second while riding. */
+  blightFeed: number;
+  /** Blight: extra hunger per second without a mount. */
+  blightStarve: number;
+  /** Blight: how far a duplicate looks for an enemy to ride (units). */
+  blightReach: number;
+  /** Blight: how fast ridden enemies are steered toward you (units/s). */
+  blightSteer: number;
+  /** Blight: seconds between harvests. */
+  harvestCooldown: number;
+  /** Hyper-mutation auras (sanctuary, hoard, shelter, mend, rebirth): range (units). */
+  hyperAura: number;
+  /** Fortress: how near a hunter must come before it walls up (units). */
+  wallSense: number;
+  /** Fortress: seconds a wall lasts. */
+  wallTime: number;
+  /** Fortress: seconds between walls. */
+  wallCooldown: number;
+  /** Angler: seconds a decoy lasts. */
+  decoyTime: number;
+  /** Angler: seconds between decoys. */
+  decoyCooldown: number;
+  /** Harpoon: how far it reaches for prey or a carrier (units). */
+  towReach: number;
+  /** Harpoon: how fast it drags (units/s). */
+  towSpeed: number;
+  /** Bloodletter: seconds an enemy bleeds. */
+  bleedTime: number;
+  /** Bloodletter: share of its size a bleeding enemy loses per second. */
+  bleedRate: number;
+  /** Burr: seconds a burr lasts. */
+  burrTime: number;
+  /** Burr: seconds between burrs. */
+  burrCooldown: number;
+  /** Pearl: seconds between feedings. */
+  hoardCooldown: number;
+  /** Coral: how far strays are called home (units). */
+  reefReach: number;
+  /** Clam: seconds a hunter is held. */
+  clampTime: number;
+  /** Clam: seconds between clamps. */
+  clampCooldown: number;
+  /** Mender: seconds between mends. */
+  mendCooldown: number;
+  /** Thornback: quill reach in its own radii. */
+  quillReach: number;
 }
 
 export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
@@ -893,6 +980,50 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   minSpeedMul: 0.5,
   minAppetiteMul: 0.5,
   minStarveAt: 0.6,
+  // Final hybrids and hyper-mutations (entry 116; proposals).
+  bossOnFinal: true,
+  leviathanMassMax: 5,
+  leviathanBite: 0.12,
+  leviathanDrain: 0.012,
+  leviathanEat: 0.015,
+  engulfTime: 1.2,
+  engulfCooldown: 5,
+  engulfPull: 900,
+  spearReach: 700,
+  spearTime: 0.9,
+  spearCooldown: 3.5,
+  gardenRange: 420,
+  gardenFeed: 0.05,
+  gardenCure: 0.12,
+  mirrorFollow: 0.6,
+  mirrorMaxLag: 600,
+  mirrorCooldown: 1.5,
+  outbreakRange: 220,
+  outbreakTime: 5,
+  outbreakCooldown: 8,
+  blightFeed: 0.04,
+  blightStarve: 0.01,
+  blightReach: 420,
+  blightSteer: 70,
+  harvestCooldown: 6,
+  hyperAura: 260,
+  wallSense: 260,
+  wallTime: 3,
+  wallCooldown: 9,
+  decoyTime: 5,
+  decoyCooldown: 10,
+  towReach: 380,
+  towSpeed: 90,
+  bleedTime: 5,
+  bleedRate: 0.06,
+  burrTime: 12,
+  burrCooldown: 6,
+  hoardCooldown: 12,
+  reefReach: 500,
+  clampTime: 2.5,
+  clampCooldown: 6,
+  mendCooldown: 8,
+  quillReach: 5,
 };
 
 /**

@@ -298,7 +298,7 @@ test('the boss comes after 30 minutes of play, or as soon as the final hybrid fo
   run(s, 0.1);
   assert.ok(s.boss, 'after 30 minutes');
   const d = makeSim({ enemyStartLevel: 0, hunterStartLevel: 0 });
-  for (let i = 0; i < 4; i++) d.addToDNA(d.mutationFor(1000 + i, false));
+  for (let i = 0; i < 4; i++) assert.ok(d.addToDNA(d.mutationFor(0x51ed0, false))); // spikes x4
   d.bondDNA();
   run(d, 0.1);
   assert.equal(d.boss, null, 'complexes alone do not call it');

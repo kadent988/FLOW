@@ -29,8 +29,8 @@ function dup(s, kind, x = 530, y = 500) {
 }
 
 test('every named mutation exists with its own seed and look', () => {
-  // Entry 115 (owner): five healthy, three toxic in the world; every kind ever made keeps its own seed.
-  assert.equal(HEALTHY_KINDS.length, 5);
+  // Entry 116 (owner): seven healthy (four of them supports), three toxic in the world; every kind ever made keeps its own seed.
+  assert.equal(HEALTHY_KINDS.length, 7);
   assert.equal(TOXIC_KINDS.length, 3);
   const seeds = new Set(ALL_KINDS.map((k) => mutationOfKind(k).seed));
   assert.equal(seeds.size, 15);

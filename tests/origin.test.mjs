@@ -1208,20 +1208,28 @@ test('mutations (ORIGIN 0.5): a seed stands for one of the named kinds, 10 healt
   }
 });
 
-test('mutations: carriers only ever hold healthy mutations, and healthy mutations only help', () => {
+test('mutations: carriers hold only mains until you have one; then your main, supports and plague (owner, round 4)', () => {
   const s = makeSim({ enemyStartLevel: 0, hunterStartLevel: 0, carrierSpawnInterval: 0, carrierMax: 3 }, 3);
-  const seen = [];
-  for (let round = 0; round < 30; round++) {
-    for (const e of s.enemies) if (e.kind === 'carrier') e.dying = true;
-    run(s, 0.5);
-    for (const e of s.enemies) if (e.kind === 'carrier' && !e.dying) seen.push(e.mutation);
-  }
-  assert.ok(new Set(seen.map((m) => m.seed)).size >= 5, 'many different carriers');
-  const good = { purify: 1, growth: 1, speed: 1, hunger: -1, drift: 1, reach: 1, appetite: 1, spikes: 1, armour: 1, immunity: 1, extraLife: 1, cleanse: 1, slow: 1, thorns: 1, fetch: 1, anchor: 1, lure: 1, spore: 1, magnet: 1, camo: 1, leech: 1, tendril: 1 };
-  for (const m of seen) {
-    assert.equal(m.toxic, false);
-    for (const [k, v] of Object.entries(m.effects)) assert.ok(good[k] !== undefined && Math.sign(v) === good[k], `healthy ${k} ${v}`);
-  }
+  const seen = (n) => {
+    const out = [];
+    for (let round = 0; round < n; round++) {
+      for (const e of s.enemies) if (e.kind === 'carrier') e.dying = true;
+      run(s, 0.5);
+      for (const e of s.enemies) if (e.kind === 'carrier' && !e.dying && !e.antidote) out.push(e.mutation.kind);
+    }
+    return new Set(out);
+  };
+  const before = seen(30);
+  assert.deepEqual([...before].sort(), ['cleanser', 'plague', 'shell', 'spikes']);
+  const shell = s.spawnCarrier(3000, 3000, 40, 0, mutationOfKind('shell').seed);
+  assert.ok(s.addToDNA(mutationOfKind('spikes')));
+  assert.ok(shell.dying, 'the other mains wither');
+  const after = seen(40);
+  assert.ok(!after.has('shell') && !after.has('cleanser'), 'no other main');
+  assert.ok(after.has('spikes') && after.has('glow') && after.has('leech'));
+  // Healthy mutations only help.
+  const good = { speed: 1, spikes: 1, armour: 1, immunity: 1, extraLife: 1, cleanse: 1, thorns: 1, fetch: 1, anchor: 1, lure: 1, spore: 1, magnet: 1, camo: 1, leech: 1, tendril: 1 };
+  for (const k of ['spikes', 'shell', 'cleanser', 'glow', 'tendrils', 'leech', 'spores']) for (const [stat, v] of Object.entries(KIND_EFFECTS[k])) assert.ok(good[stat] !== undefined && Math.sign(v) === good[stat], `${k} ${stat}`);
 });
 
 test('mutations: carriers do not divide and do not hunt the player', () => {

@@ -7,7 +7,7 @@
  *   Tools  looks, liquid and handling sliders, jumps to other stages, with their keys, and the last
  *          logged run (the quiet run log, log entry 98; the lab's own play is never logged)
  */
-import { describeEffect, describeMutation, HEALTHY_KINDS, kindSeed, mutationName, mutationOfKind, TOXIC_KINDS, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
+import { describeEffect, describeMutation, FINALS, kindSeed, MAIN_KINDS, SUPPORT_KINDS, mutationName, mutationOfKind, TOXIC_KINDS, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
 import type { OriginStage } from './OriginStage.js';
 import { isToxic } from './OriginSim.js';
 import { BOSS_NAMES } from './OriginConfig.js';
@@ -101,6 +101,17 @@ interface Command {
 const dot = (c: readonly number[]): string => `<i style="background:rgb(${c.map(Math.round).join(',')})"></i>`;
 const table = (rows: readonly (readonly [string, string])[]): string => `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
 
+/** A tree that makes each final hybrid (MAIN = the picked main, or spikes). */
+const FINAL_TREES: [string, string[]][] = [
+  ['Spear', ['spikes', 'leech', 'spikes', 'glow']],
+  ['Bastion', ['shell', 'tendrils', 'shell', 'spores']],
+  ['Garden', ['cleanser', 'glow', 'cleanser', 'tendrils']],
+  ['Leviathan', ['MAIN', 'MAIN', 'MAIN', 'MAIN']],
+  ['Mirror', ['spikes', 'glow', 'spikes', 'glow']],
+  ['Pandemic', ['plague', 'plague', 'plague', 'plague']],
+  ['Blight', ['spikes', 'parasite', 'spikes', 'frenzy']],
+];
+
 export class MutationLab {
   private readonly style = document.createElement('style');
   private readonly el = document.createElement('div');
@@ -119,6 +130,11 @@ export class MutationLab {
   private selected: MutationKind = 'spikes';
   private hungerOff = true;
   private savedHunger: number[];
+  /** E in the lab is the right button of the game (a right click pauses the lab). */
+  private readonly onAbilityKey = (e: KeyboardEvent): void => {
+    if (e.key.toLowerCase() === 'e') this.stage.abilityKey = e.type === 'keydown';
+  };
+
   private readonly onKey = (e: KeyboardEvent): void => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
     const run = this.keys.get(e.key.toLowerCase());
@@ -134,6 +150,7 @@ export class MutationLab {
   ) {
     const sim = stage.sim;
     stage.skipOpening();
+    sim.config.bossOnFinal = false; // the lab calls bosses with its own buttons
     stage.opening = null;
     // A quiet world: nothing spawns by itself, no zones, no hunger (toggle), so each mutation can be seen alone.
     const c = sim.config;
@@ -181,6 +198,8 @@ export class MutationLab {
     this.pausedNote.hidden = true;
     document.body.append(this.el, this.pausedNote);
     window.addEventListener('keydown', this.onKey);
+    window.addEventListener('keydown', this.onAbilityKey);
+    window.addEventListener('keyup', this.onAbilityKey);
     this.timer = window.setInterval(() => this.refresh(), REFRESH_MS);
     this.refresh();
     stage.attached.push(this);
@@ -189,6 +208,9 @@ export class MutationLab {
   dispose(): void {
     window.clearInterval(this.timer);
     window.removeEventListener('keydown', this.onKey);
+    window.removeEventListener('keydown', this.onAbilityKey);
+    window.removeEventListener('keyup', this.onAbilityKey);
+    this.stage.abilityKey = false;
     this.host.tuneHandling(false);
     // The lab's song and layer picks end with the lab.
     this.stage.audio.songOverride = null;
@@ -266,8 +288,8 @@ export class MutationLab {
       const buttons = this.group(page, title, kinds.map((k) => ({ label: k, tone, run: () => (this.selected = k) })));
       buttons.forEach((b, i) => (b.dataset.kind = kinds[i]));
     };
-    pickers('Healthy', HEALTHY_KINDS, TEAL);
-    pickers('Toxic', TOXIC_KINDS, RED);
+    pickers('Mains (one per run)', MAIN_KINDS, TEAL);
+    pickers('Supports', SUPPORT_KINDS, TEAL);
     this.card.className = 'card';
     page.append(this.card);
 
@@ -297,19 +319,14 @@ export class MutationLab {
     this.group(page, 'DNA tree', [
       { label: 'Add leaf', tone: GOLD, run: () => sim.addToDNA(mutationOfKind(this.selected)) },
       { label: 'Bond (as a reorganize)', tone: GOLD, run: () => sim.bondDNA() },
-      { label: 'Random full tree', tone: GOLD, run: () => {
+      ...FINAL_TREES.map(([name, leaves]) => ({ label: name, tone: GOLD, run: () => {
         sim.clearDNA();
-        const all = [...HEALTHY_KINDS, ...TOXIC_KINDS];
-        for (let i = 0; i < 4; i++) sim.addToDNA(mutationOfKind(all[Math.floor(Math.random() * all.length)] as MutationKind));
+        const main = (['spikes', 'shell', 'cleanser'] as string[]).includes(this.selected) ? this.selected : 'spikes';
+        for (const k of leaves) sim.addToDNA(mutationOfKind(k === 'MAIN' ? main : (k as MutationKind)));
         sim.bondDNA();
         sim.bondDNA();
-      } },
-      { label: '4x picked, full', tone: GOLD, run: () => {
-        sim.clearDNA();
-        for (let i = 0; i < 4; i++) sim.addToDNA(mutationOfKind(this.selected));
-        sim.bondDNA();
-        sim.bondDNA();
-      } },
+        for (let i = sim.aliveCount; i < 16; i++) this.addDuplicate(null);
+      } })),
       { label: '+3 of the top', tone: GOLD, run: () => {
         const pool = sim.unlocked;
         for (let i = 0; i < 3 && pool.length; i++) {
@@ -525,7 +542,7 @@ export class MutationLab {
     const t = sim.dna;
     this.dnaInfo.innerHTML =
       `Leaves: ${t.leaves.join(', ') || 'none'}<br>Complexes: ${t.complexes.map((m) => m?.name ?? '—').join(', ')}<br>` +
-      (t.final ? `<b style="color:#ffe3a0">${t.final.name}</b>` : 'No final hybrid yet.');
+      (t.final ? `<b style="color:#ffe3a0">${t.final.name}</b>: ${FINALS[t.final.kind].group}. Right click (E in the lab): ${FINALS[t.final.kind].ability}` : 'No final hybrid yet. A final button builds its tree (Leviathan uses the picked main).');
   }
 
   // --- Helpers ---------------------------------------------------------------------------------------

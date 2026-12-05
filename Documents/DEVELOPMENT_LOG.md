@@ -2877,3 +2877,144 @@ The full design is in `Documents/MUTATION_TREE.md`. **Everything below is a prop
 **Next**
 - Owner playtest in the lab and in a run.
 - Open questions are in `MUTATION_TREE.md`.
+- **Same day, planning only (owner):** wants only 4–8 final hybrids, each changing how the group is controlled and giving an ability. A proposal was added to `MUTATION_TREE.md`, "A small, fixed set of final hybrids": the final hybrid is the family the four leaves lean toward. There are six families: Spear, Bastion, Lantern, Serpent, Garden and Blight. Each has a formation and a right-click ability, and two toxic leaves give a feral twist. Not built; the current build still makes a "{A} {B}" final.
+- **Planning round 2 (owner, same day):**
+  - **Owner's rules:** plague locks the DNA (only plague after it), and its final is Pandemic (all births plague). Any parasite or frenzy gives Blight. One final is a single massive blob that never duplicates, is swarmed and slowly loses mass. The other finals should come from combinations, not base kinds. Hyper-mutations (the two-kind complexes) should each give a new duplicate ability.
+  - **Proposal in `MUTATION_TREE.md`, "The plan, round 2":** four healthy finals chosen by the tree's shape. Leviathan is the blob (AAAA). Mirror is AB+AB. Chimera is four different kinds. Conductor is everything else.
+  - Each final gets a right-click ability, and each of the 36 hyper-mutations gets its own duplicate ability.
+  - Nothing is built yet.
+- **Planning round 3 (owner, same day):**
+  - **Decided:** keep Pandemic, Blight, Mirror and Leviathan (one per kind); remove Chimera and Conductor.
+  - **Proposed in `MUTATION_TREE.md` "Round 3":** one main per run (spikes, shell, cleanser; plague as the toxic main) with supports (glow, tendrils; parasite and frenzy as toxic supports that lead to Blight). Each main has its own default final (Spear, Bastion, Garden), which fills the gap left by removing Chimera and Conductor. About 15 hyper-mutations instead of 36.
+  - Not built.
+- **Planning round 4 (owner, same day):**
+  - **Decided:** main and support mutations (mains: spikes, shell, cleanser, plague). Only main carriers spawn until you have a main. Leviathan has 3 versions. Plague means only plague can change the DNA after it. The leaf is the kind most of the group carried. Repeats of the main are allowed. The ordinary finals are by category (attack, defence, support). Add a couple of supports.
+  - **Proposed in `MUTATION_TREE.md` "Round 4":** bring back leech (attack) and spores (defence) as supports. The gate opens when a main is written into the DNA. Finals: Pandemic, Blight, Leviathan, Mirror, then by category (Spear, Bastion, Garden). 15 hyper-mutation abilities.
+  - Not built.
+- **Round 4 confirmed (owner):**
+  - One main per run. The other main carriers wither and stop spawning once a main is chosen.
+  - Plague can be caught but never written into the DNA after a healthy main.
+  - Support pairs only add their effects together.
+  - Leech and spores return as supports.
+  - The rest of the round 4 plan is approved.
+  - Next: rebuild the mutation tree on `mutation-tree` to match (not started).
+
+### 116. The mutation tree, round 4 (2026-12-04, branch `mutation-tree`)
+
+Owner asked to build the round 4 plan ("i want you to build it"). **Owner-confirmed:**
+- **Mains:** spikes, shell, cleanser and plague, one per run.
+- **Gating:** only main carriers spawn until a main is written into the DNA. Once you choose a main, the other main carriers wither and stop spawning.
+- **Plague with a healthy main:** plague can still be caught but never enters the DNA.
+- **Plague as the main:** only plague can be written after it, and its final is Pandemic (every birth is plague).
+- **Blight:** any parasite or frenzy leaf.
+- **Leviathan:** all four leaves are the main (3 versions). It has no duplicates, it is swarmed, and it slowly loses mass.
+- **Mirror:** A B + A B.
+- **Otherwise the category decides:** attack makes Spear, defence Bastion, support Garden, and a tie goes to the main's category.
+- **Supports:** leech and spores return as supports.
+- **Hyper-mutations:** main + main and main + support pairs get a new ability; support pairs only add their effects together.
+- **Removed:** Chimera and Conductor.
+
+**Proposals (all abilities, names and numbers):**
+- The 16 hyper-mutation abilities and their names.
+- The names of the support pairs.
+- Each final's formation and right-click ability.
+- Every new number in `OriginConfig` (the entry 116 block).
+- The boss still comes when the final forms (`bossOnFinal`).
+
+**Implemented**
+- `Mutations.ts`:
+  - `HEALTHY_KINDS` is now spikes, shell, cleanser, glow, tendrils, leech and spores.
+  - New: `MAIN_KINDS`, `SUPPORT_KINDS`, `CATEGORY`, `mainOf`, `canWriteLeaf` and `pickLeaf` (the most carried kind among the kinds allowed).
+  - `HYPERS` holds the 16 named abilities, listed in the table below.
+
+    | Pair | Name | Ability |
+    |---|---|---|
+    | spikes + spikes | Thornback | quills |
+    | shell + shell | Fortress | wall |
+    | cleanser + cleanser | Panacea | sanctuary |
+    | plague + plague | Outbreak | outbreak |
+    | spikes + glow | Angler | decoy |
+    | spikes + tendrils | Harpoon | tow |
+    | spikes + leech | Bloodletter | bleed |
+    | spikes + spores | Burr | burrs |
+    | shell + glow | Pearl | hoard |
+    | shell + tendrils | Coral | reef |
+    | shell + leech | Clam | clamp |
+    | shell + spores | Cocoon | shelter |
+    | cleanser + glow | Halo | dawn |
+    | cleanser + tendrils | Mender | mend |
+    | cleanser + leech | Purger | purge |
+    | cleanser + spores | Seedbed | rebirth |
+
+  - Support pairs have names only. A healthy + toxic pair is "Blighted X".
+  - `finalKindOf` checks the finals in the owner's order. `FINALS` holds each final's name, group behaviour and ability.
+  - Under Pandemic, `birthPool` births plague only.
+  - Passives were added for leech and spores.
+- `OriginSim` gates carriers:
+  - `carrierPool` limits which carriers spawn.
+  - `witherOtherMains` makes the other main carriers wither when the main is chosen.
+  - The opening's carrier is always a healthy main (`healthyMainSeed`).
+- `OriginSim` gives each final a formation (`finalSlot`) and a right-click ability (`setAbility`, `stepFinal`):
+
+  | Final | Formation | Right click |
+  |---|---|---|
+  | Spear | wedge ahead of you | lunges to the pointer |
+  | Bastion | ring around you | hold to close into a shell that pushes hunters out and slows you |
+  | Garden | — | plants the group at the pointer, where it feeds and cures; click again to call it home |
+  | Leviathan | — | engulfs everything smaller in a wide mouth |
+  | Mirror | half the group mirrors you through a pivot | swaps you to your mirror image |
+  | Pandemic | — | bursts every plague duplicate; what it infects becomes yours |
+  | Blight | duplicates ride enemies and steer them toward you | bursts every ridden enemy into duplicates |
+
+  - Leviathan has no right-click; in more detail:
+    - All duplicates fuse into mass when it forms, and anything born or gained later does too.
+    - Its mass is capped at 5. Its size grows with sqrt(mass).
+    - Every enemy hunts it, and hits take mass (`hurtMain`).
+    - It drains slowly and gains mass from eating.
+    - The spikes version gets thorns, the shell version armour.
+- `stepHypers` runs the 16 abilities. On death, Thornback fires quills and Seedbed's rebirth brings a duplicate back.
+- `OriginStage`:
+  - Right click (E in the lab) triggers the ability.
+  - New marks are drawn for:
+    - the finals: plant, pivot, ring, lunge target, mouth;
+    - decoys and burrs;
+    - lines to towed prey;
+    - plagued, held, bleeding and ridden enemies;
+    - walled duplicates.
+- `DnaTree.ts`:
+  - New glyphs: one per final kind, a fang for leech, a ring of circles for spores.
+  - When a final is ready, a mouse icon appears with its right button lit.
+  - The tree stays bright for 10 s after the final forms.
+- Lab:
+  - The pickers are now "Mains (one per run)" and "Supports".
+  - Buttons build each final (Spear, Bastion, Garden, Leviathan with the picked main, Mirror, Pandemic, Blight). Each fills the group to 16.
+  - E is the right-click ability, and the Info line shows the final and its ability.
+  - The boss does not come on a final in the lab.
+- Tests:
+  - `tests/hybrids.test.mjs` was rewritten with 16 round 4 tests: leaf rules, final order, withering, births, each final and the hyper abilities.
+  - Carrier, mutation and boss tests were updated.
+
+**Tested**
+- `npm test`: 444 pass, 0 fail.
+- In the lab, in a browser:
+  - Spear lunges.
+  - Leviathan becomes one blob with 0 duplicates.
+  - Mirror forms its mirrored half, and E swaps.
+  - No console errors.
+
+**Not tested**
+- Bastion, Garden, Pandemic and Blight were not watched live (only unit tests).
+- None of the 16 hyper abilities was watched live.
+- How any of it feels or balances in a real run:
+  - whether gating makes the start too narrow;
+  - whether the Leviathan's drain is fair;
+  - whether right click is discovered without text.
+- Audio for the abilities is the existing placeholder.
+
+**Known issues**
+- The old hybrid code, the retired kinds' behaviours and `dnaMax` are still unused. Clean up once the owner approves.
+- The open questions in `MUTATION_TREE.md` (round 4, Open) still stand.
+
+**Next**
+- Owner playtests each final in the lab, then in a run.
+- Merge into `main` only after that.
