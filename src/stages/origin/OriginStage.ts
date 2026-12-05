@@ -40,6 +40,7 @@ import { loadCameraSettings, type CameraSettings } from '../../core/camera/Camer
 import { Pilot, type View } from '../../core/handling/Pilot.js';
 import { MOVEMENTS, type MovementStyle } from '../../core/handling/Movement.js';
 import { HoldPrompt } from './HoldPrompt.js';
+import { DnaTreeView } from './DnaTree.js';
 import { Microscope } from './Microscope.js';
 import { paintedCell, paintedDrop, paintedElectron, paintedEndingCell, paintedEnemy, paintedNutrient, paintedOriginBackground, backdropLayers, backdropVeil, paintedRing, paintedStreak, paintedTether, paintedWake } from './PaintedOrigin.js';
 import { drawBent, simpleSpine } from '../../core/painting/Painter.js';
@@ -178,6 +179,8 @@ export class OriginStage implements PlayableStage {
   private readonly pilot: Pilot;
   /** The opening's "hold the left button" sign (entry 110). */
   private readonly holdPrompt = new HoldPrompt();
+  /** The DNA tree in the bottom-left corner (entry 115). */
+  private readonly dnaTree = new DnaTreeView();
   private openingStep = '';
   /** Fog of war (the opening), at a quarter size. */
   private fogCanvas: HTMLCanvasElement | null = null;
@@ -414,6 +417,7 @@ export class OriginStage implements PlayableStage {
     this.updateStreaks(dt);
     if (this.opening) this.updateOpening(dt, events, scale);
     this.holdPrompt.update(dt, this.opening?.step === 'hold' && this.sim.phase === 'playing');
+    this.dnaTree.update(dt, this.sim.dna, this.sim.holding);
 
     if (this.sim.phase === 'complete' && !this.ending) {
       this.ending = new FishTransition();
@@ -898,6 +902,9 @@ export class OriginStage implements PlayableStage {
     const kind = cell.mutation?.kind ?? null;
     const swell = kind === 'bloat' ? 1 + this.sim.effects(cell).bloat : 1;
     if (kind) this.drawParts(pen, cell, kind, heading, swell, scale);
+    // A complex duplicate (entry 115) wears both its kinds' parts.
+    const second = cell.mutation?.pair?.[1];
+    if (second && second !== kind) this.drawParts(pen, cell, second, heading, 1, scale);
     if (cell.symbiote) this.drawSymbiote(pen, cell, scale);
     if (cell.hybrid) {
       // A hybrid duplicate wears the parts of its whole recipe, and a gold rim.
@@ -1237,6 +1244,7 @@ export class OriginStage implements PlayableStage {
     }
     const me = this.sim.main;
     this.holdPrompt.draw(ctx, width / 2 + (me.x - this.camX) * this.view, height / 2 + (me.y - this.camY) * this.view, me.radius * this.view, scale, height, this.sim.holding, this.sim.charge);
+    if (!this.ending) this.dnaTree.draw(ctx, height, scale, this.sim.dna);
     // ORIGIN 0.9: the shadow boss's dark level, and the darkening that marks any boss's arrival.
     if (this.sim.darkness > 0.01 && !this.ending) this.drawFog(ctx, width, height, { fog: this.sim.darkness, sight: this.sim.config.shadowSight }, 0.45);
     if (this.gloom > 0.005 && !this.ending) {
@@ -1717,9 +1725,12 @@ export class OriginStage implements PlayableStage {
         for (const [i, f] of fx.notes.entries()) a.playTone({ freq: f, duration: event.final ? 2.2 : fx.noteLength, gain: fx.gain, delay: i * (0.04 + 0.03 * fx.power) });
         if (fx.power > 0.5) a.playTone({ freq: 65, endFreq: 45, duration: 1 + fx.power, gain: 0.15 * fx.power }); // a deep thump for a big fusion
         if (event.hybrids.length > 0) {
-          // A new hybrid: a golden ring and a higher chord after the fuse.
-          this.addRing(event.x, event.y, 2, 30 * scale, 520 * scale, 0.9, 5 * scale, [255, 215, 120]);
-          for (const [i, f] of [784, 988, 1175, 1568].entries()) a.playTone({ freq: f, duration: 1.4, gain: 0.07, delay: 0.45 + i * 0.09 });
+          // A bond in the DNA tree (entry 115): a golden ring and a higher chord after the fuse; the final hybrid more so.
+          const big = event.finalHybrid ? 1.8 : 1;
+          this.addRing(event.x, event.y, 2 * big, 30 * scale, 520 * big * scale, 0.9, 5 * big * scale, [255, 215, 120]);
+          if (event.finalHybrid) this.addRing(event.x, event.y, 3, 40 * scale, 1100 * scale, 0.7, 4 * scale, [255, 240, 200], 0.3);
+          const chord = event.finalHybrid ? [523, 659, 784, 988, 1175, 1568] : [784, 988, 1175, 1568];
+          for (const [i, f] of chord.entries()) a.playTone({ freq: f, duration: 1.4 * big, gain: 0.07, delay: 0.45 + i * 0.09 });
         }
         break;
       }

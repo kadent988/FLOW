@@ -2814,3 +2814,66 @@ Owner: "merge it into main and give it an official version number", and a critic
 - `movement` merged into `main` (entries 106–113); it and `origin-mutation-looks` deleted.
 - **Version 0.10.0** (was the placeholder 0.0.2; the number is a proposal: the roadmap milestones ran to 0.9). It shows small in the title screen's corner and is in every run log. Tag `v0.10.0`.
 - `Documents/REVIEW_0.10.md`: critique and ideas, from the run logs, the rules and screenshots. **Nothing in it is decided.**
+
+### 115. The mutation tree (2026-12-04, branch `mutation-tree`)
+
+Owner asked for a large upgrade to mutations, and called it "all just ideas for right now":
+- A cap of about 4 starting mutations.
+- Mutations bond in pairs into complex ones, and the complex ones bond into a final hybrid that affects the main cell.
+- Passives on every mutation.
+- The same kind can be taken more than once.
+- 5 healthy kinds (spikes taking in flagella, shell taking in camouflage, glow taking in magnet, cleanser, tendrils) and 3 toxic (plague, parasite, frenzy).
+- A better way to see the DNA, with icons if needed.
+
+The full design is in `Documents/MUTATION_TREE.md`. **Everything below is a proposal** except the direction above.
+
+**Implemented**
+- `Mutations.ts`:
+  - `ALL_KINDS` keeps the old order, so seeds and looks don't move.
+  - `HEALTHY_KINDS`/`TOXIC_KINDS` are now the 5 + 3 active kinds; `RETIRED_KINDS` lists the 7 that no longer appear in the world.
+  - Spikes, shell and glow carry the merged effects.
+  - The tree: `DNATree`, `treeStep`, `complexOf` (both parents; one kind twice ×1.5; healthy + toxic is tamed, so not infected but keeps the drawback), `COMPLEX_NAMES` (all 36 pairs), `PASSIVES`, `MAIN_POWERS`/`GROUP_POWERS`, `finalPowers` (share of the leaves; four of a kind ×1.5), and `birthPool`.
+- `OriginSim`:
+  - `dna` tree. `genes` is now the leaves listed by kind.
+  - A reorganize bonds what was waiting, then writes one leaf: the kind most of the group carried.
+  - Every duplicate gets the leaves' passive plus the final hybrid's group part.
+  - `effects(main)` is the final hybrid's power:
+    - eats nearer its size, or bigger with frenzy
+    - bites can fail (thorns)
+    - armour softens the meter loss
+    - the main cell lures prey and pulls food
+    - it cleanses duplicates near it
+    - reattach reach
+    - extra births with plague
+    - more meter with parasite
+  - The final hybrid calls the boss; full DNA no longer does.
+  - The old hybrids no longer form.
+  - Purify and erosion remove a leaf that has not bonded yet.
+  - Plague division also works for tamed complexes.
+  - The `fuse` event's `hybrids` now lists the new bonds' names, and `finalHybrid` names the final.
+- Fix found on the way: cached effects did not refresh when `toxicScale` changed. A plague cell could divide by the old strength for a step.
+- `DnaTree.ts` (new): the faint icon tree in the bottom-left corner.
+  - It brightens for 4 s on a change and while holding, and is hidden until the first leaf.
+  - A gold link pulses where a bond is waiting.
+  - Each glyph has its own shape.
+- `OriginStage`:
+  - Complex duplicates wear both kinds' parts.
+  - A bond plays the gold ring and chord; the final hybrid gets a bigger ring and a longer chord.
+- Lab: the "DNA tree" group (Add leaf, Bond, Random full tree, 4× picked full, +3 of the top, Clear DNA); the Info tab shows the leaves, complexes and the final hybrid's powers. The old hybrid buttons are gone.
+- Tests: `tests/hybrids.test.mjs` was rewritten for the tree (10 tests). The DNA tests in boss, mutations and origin were updated for the tree.
+
+**Tested**
+- `npm test`: 438 pass, 0 fail.
+- In the lab, in a browser: a random full tree and births of the top of each branch work; the corner tree draws with its glyphs; no console errors.
+
+**Not tested**
+- How it feels in a real run: pacing (about six reorganizes to a full tree), whether the passives and powers are noticeable or too strong, whether the corner tree reads at a glance, and what calling the boss on the final hybrid does to the run.
+- The tree's look at real screen sizes beyond one check.
+
+**Known issues**
+- Dead code remains for the old hybrids (`HYBRIDS`, `cell.hybrid`, `giveHybrid`) and the retired kinds' behaviours. It is harmless, and can be removed once the owner approves the tree.
+- `dnaMax` in OriginConfig is now unused.
+
+**Next**
+- Owner playtest in the lab and in a run.
+- Open questions are in `MUTATION_TREE.md`.

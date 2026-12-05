@@ -1,6 +1,6 @@
 import { DEFAULT_ORIGIN, type BossType, type OriginConfig } from './OriginConfig.js';
 import { byZone, currentAt, zoneAt, type WorldSettings, type ZoneMix } from './World.js';
-import { addEffects, capEffects, CELL_HYBRIDS, EFFECT_LIMITS, hybridsFor, KIND_EFFECTS, kindOf, kindSeed, makeMutation, noEffects, type Effects, type HybridKind, type Mutation } from './Mutations.js';
+import { addEffects, birthPool, capEffects, DNA_LEAVES, EFFECT_LIMITS, emptyTree, finalPowers, KIND_EFFECTS, kindOf, kindSeed, makeMutation, mutationOfKind, noEffects, passiveEffects, treeStep, type DNATree, type Effects, type HybridKind, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
 
 /**
  * ORIGIN's rules, with no drawing code so they can be tested. The main cell is steered by the
@@ -292,7 +292,7 @@ export type SimEvent =
   | { type: 'dash'; x: number; y: number }
   | { type: 'symbiote'; x: number; y: number }
   | { type: 'rescale'; x: number; y: number; f: number }
-  | { type: 'fuse'; x: number; y: number; count: number; value: number; level: number; banked: number; final: boolean; genes: Mutation[]; hybrids: HybridKind[] };
+  | { type: 'fuse'; x: number; y: number; count: number; value: number; level: number; banked: number; final: boolean; genes: Mutation[]; hybrids: string[]; finalHybrid?: string | null };
 
 /** What a duplicate died of: a hunter, prey big enough to eat it, its toxin, the boss (its body, minions, arena or a lost fight), hunger, a carrier, or anything else. */
 export type LossCause = 'hunter' | 'prey' | 'toxic' | 'boss' | 'hunger' | 'carrier' | 'other';
@@ -376,6 +376,14 @@ export class OriginSim {
    * up to `dnaMax` slots. The main cell births them; full recipes make hybrids. No permanent buffs.
    */
   genes: FixedGene[] = [];
+  /**
+   * The mutation tree (entry 115, owner 2026-12-04): four leaves, two complexes, one final hybrid.
+   * `genes` lists the leaves by kind (with counts) for the looks and the lab.
+   */
+  dna: DNATree = emptyTree();
+  /** The final hybrid's effects on the main cell and on every duplicate, and the leaves' passive (kept by refreshDNA). */
+  power = finalPowers(null);
+  passive: Effects = noEffects();
   /** What the main cell may birth: the DNA's mutations (kept in step with `genes` by refreshDNA). */
   unlocked: Mutation[] = [];
   /** Hybrids the DNA makes now; each acts on every duplicate. */
@@ -556,8 +564,8 @@ export class OriginSim {
     this.enemies = [];
     this.traps = [];
     this.spores = [];
-    this.genes = [];
-    this.unlocked = [];
+    this.dna = emptyTree();
+    this.refreshDNA();
     this.hybrids = [];
     this.blooms = [];
     this.symbioteTime = 0;
@@ -779,7 +787,9 @@ export class OriginSim {
     const hungerRate = (c.hungerRates[Math.min(this.level, c.hungerRates.length - 1)] ?? 0) * this.zoneMul(this.main.x, this.main.y, c.zoneHunger);
     this.toxicWater(followers, dt);
     const infected = followers.filter((x) => isToxic(x.mutation)).length;
-    this.toxicScale = c.toxicScaleBase + (followers.length > 0 ? infected / followers.length : 0) * c.toxicScaleShare;
+    const toxicScale = c.toxicScaleBase + (followers.length > 0 ? infected / followers.length : 0) * c.toxicScaleShare;
+    if (toxicScale !== this.toxicScale) this.fxVersion++; // cached effects scale with it
+    this.toxicScale = toxicScale;
     this.updateTethers(followers);
     this.stepParasites(followers, dt);
     this.stepSymbiotes(followers, dt);
@@ -1091,7 +1101,7 @@ export class OriginSim {
         return;
       }
       const m = this.main;
-      const reach = Math.max(c.reattachRadius * this.scale, m.radius * 4) * (1 + Math.max(0, this.effects(cell).reach));
+      const reach = Math.max(c.reattachRadius * this.scale, m.radius * 4) * (1 + Math.max(0, this.effects(cell).reach, this.power.main.reach));
       if (cell.hunger <= c.rejoinBelow && !cell.lured) this.rejoin(cell, true);
       else if (cell.wanderTime >= c.minWander && !(cell.target && !cell.target.dying) && Math.hypot(cell.x - m.x, cell.y - m.y) <= reach) this.rejoin(cell, false);
     }
@@ -1275,7 +1285,7 @@ export class OriginSim {
           if (chunk) chunk.count = Math.max(0, chunk.count - 1);
         }
         const value = this.nutrientValue(n.size ?? 1);
-        if (!cell.isMain) this.extraEaten += value;
+        if (!cell.isMain) this.extraEaten += this.meterGain(value);
         cell.growth = Math.min(1, cell.growth + (value * this.appetiteMul(cell)) / cost);
         cell.pulse = 1;
         if (!cell.isMain) {
@@ -1658,7 +1668,7 @@ export class OriginSim {
       const mm = this.main;
       if (mm.radius < e.radius * this.eatRatioFor(mm) && Math.hypot(mm.x - e.x, mm.y - e.y) <= mm.radius + e.radius) {
         this.mainGrace = c.hurtGrace;
-        this.extraEaten = Math.floor(this.extraEaten * (1 - c.hurtLoss));
+        this.extraEaten = Math.floor(this.extraEaten * (1 - this.mainHurtLoss()));
         e.backoff = c.hurtGrace;
         e.pulse = 1;
         this.events.push({ type: 'hurt', x: mm.x, y: mm.y });
@@ -1677,7 +1687,7 @@ export class OriginSim {
         const value = Math.max(1, Math.round(((e.kind === 'prey' ? c.preyValue : c.hunterValue) * e.units) / c.baseRadius));
         p.growth = Math.min(1, p.growth + (value * this.appetiteMul(p)) / this.divisionCost());
         if (!p.isMain) {
-          this.extraEaten += value;
+          this.extraEaten += this.meterGain(value);
           const relief = Math.min(1, c.eatRelief * (1 + 0.1 * (value - 1)));
           p.hunger = Math.max(0, p.hunger - relief);
           // Leech: its kills feed every duplicate (Predator: so does every dash kill).
@@ -1705,8 +1715,19 @@ export class OriginSim {
       } else if (e.kind !== 'prey' && e.radius >= p.radius * c.eatRatio && d <= e.radius && !this.ignoredBy(e) && !(e.backoff > 0 && !p.isMain && this.effects(p).frenzy > 0)) {
         if (p.isMain) {
           if (this.mainGrace > 0) continue;
+          if (this.power.main.thorns > 0 && this.rng() < Math.min(0.9, this.power.main.thorns)) {
+            // The final hybrid's spikes: the bite on the main cell fails and the hunter recoils.
+            const a = Math.atan2(e.y - p.y, e.x - p.x);
+            e.x = p.x + Math.cos(a) * (e.radius + p.radius * 1.2);
+            e.y = p.y + Math.sin(a) * (e.radius + p.radius * 1.2);
+            e.backoff = c.hurtGrace;
+            e.pulse = 1;
+            this.mainGrace = 0.5;
+            this.events.push({ type: 'thorns', x: p.x, y: p.y });
+            continue;
+          }
           this.mainGrace = c.hurtGrace;
-          this.extraEaten = Math.floor(this.extraEaten * (1 - c.hurtLoss));
+          this.extraEaten = Math.floor(this.extraEaten * (1 - this.mainHurtLoss()));
           e.backoff = c.hurtGrace;
           e.pulse = 1;
           this.events.push({ type: 'hurt', x: p.x, y: p.y });
@@ -1776,26 +1797,48 @@ export class OriginSim {
 
   /** After the DNA changes: what the main cell births, and which hybrids are active. */
   refreshDNA(): void {
-    this.genes = [...this.genes];
-    this.unlocked = this.genes.map((g) => g.mutation);
-    this.hybrids = hybridsFor(this.genes.map((g) => g.mutation.kind));
+    const genes: FixedGene[] = [];
+    for (const k of this.dna.leaves) {
+      const g = genes.find((x) => x.mutation.kind === k);
+      if (g) g.count++;
+      else genes.push({ mutation: mutationOfKind(k), count: 1 });
+    }
+    this.genes = genes;
+    this.unlocked = birthPool(this.dna);
+    this.power = finalPowers(this.dna.final);
+    this.passive = passiveEffects(this.dna.leaves);
     this.fxVersion++;
   }
 
-  /** Write a mutation into the DNA (a free slot needed; one already there just counts another copy). False when full. */
-  addToDNA(m: Mutation, copies = 1): boolean {
-    const have = this.genes.find((g) => g.mutation.kind === m.kind);
-    if (have) have.count += copies;
-    else if (this.genes.length >= this.config.dnaMax) return false;
-    else this.genes.push({ mutation: m, count: copies });
+  /** Write a leaf into the DNA (the lab, tests). False when all four leaves are full. */
+  addToDNA(m: Mutation): boolean {
+    if (this.dna.leaves.length >= DNA_LEAVES) return false;
+    this.dna.leaves.push(m.kind);
     this.refreshDNA();
     return true;
   }
 
+  /** Bond what waits to bond, as a reorganize would (the lab, tests). */
+  bondDNA(leaf: MutationKind | null = null): ReturnType<typeof treeStep> {
+    const out = treeStep(this.dna, leaf);
+    this.refreshDNA();
+    return out;
+  }
+
   /** Empty the DNA (the mutation lab). */
   clearDNA(): void {
-    this.genes = [];
+    this.dna = emptyTree();
     this.refreshDNA();
+  }
+
+  /** How much of the meter a hit on the main cell takes (the final hybrid's shell softens it). */
+  private mainHurtLoss(): number {
+    return this.config.hurtLoss * (1 - Math.min(0.8, Math.max(0, this.power.main.armour)));
+  }
+
+  /** The meter gained when a duplicate eats (the final hybrid's parasite raises it). */
+  private meterGain(v: number): number {
+    return this.power.main.appetite > 0 ? Math.round(v * (1 + this.power.main.appetite)) : v;
   }
 
   /** The nearest trap, toxic cell or hunter within attractRange of a cell (for the attraction debuff). */
@@ -1982,8 +2025,8 @@ export class OriginSim {
     this.extraEaten = 0;
     this.arena = null;
     // Owner: you lose your mutations. The DNA, the hybrids and every healthy mutation a duplicate carries.
-    this.genes = [];
-    this.unlocked = [];
+    this.dna = emptyTree();
+    this.refreshDNA();
     this.hybrids = [];
     for (const cell of this.cells) {
       if (cell.isMain || cell.state === 'dying') continue;
@@ -2076,14 +2119,10 @@ export class OriginSim {
    */
   private bornOfMain(daughter: Cell): void {
     if (this.unlocked.length === 0 || this.rng() >= this.config.mutantChance) return;
-    const hyb = this.hybrids.filter((h) => CELL_HYBRIDS.includes(h));
-    const i = Math.floor(this.rng() * (this.unlocked.length + hyb.length));
-    if (i >= this.unlocked.length) this.giveHybrid(daughter, hyb[i - this.unlocked.length] as HybridKind);
-    else {
-      const m = this.unlocked[i] as Mutation;
-      if (!m.toxic) this.mutate(daughter, m);
-      else if (!this.hasHybrid('purifier')) this.setMutation(daughter, m);
-    }
+    // Entry 115: the top of each branch of the DNA tree (a complex once its pair bonded), equal odds.
+    const m = this.unlocked[Math.floor(this.rng() * this.unlocked.length)] as Mutation;
+    if (!m.toxic) this.mutate(daughter, m);
+    else this.setMutation(daughter, m);
   }
 
   /** Half the screen's diagonal, in world pixels at the camera's zoom. */
@@ -2205,7 +2244,7 @@ export class OriginSim {
 
   private updateBoss(dt: number): void {
     const c = this.config;
-    if (!this.bossSpawned && (this.playTime >= this.bossDueTime || this.genes.length >= c.dnaMax)) this.spawnBoss();
+    if (!this.bossSpawned && (this.playTime >= this.bossDueTime || this.dna.final !== null)) this.spawnBoss();
     this.stepToxicClouds(dt);
     this.stepArena(dt);
     const b = this.boss;
@@ -2494,7 +2533,7 @@ export class OriginSim {
       if (p.isMain) {
         if (this.mainGrace > 0) continue;
         this.mainGrace = c.hurtGrace;
-        this.extraEaten = Math.floor(this.extraEaten * (1 - c.hurtLoss));
+        this.extraEaten = Math.floor(this.extraEaten * (1 - this.mainHurtLoss()));
         this.events.push({ type: 'hurt', x: p.x, y: p.y });
         continue;
       }
@@ -2522,18 +2561,23 @@ export class OriginSim {
     this.bud(b); // owner: it duplicates when it eats
   }
 
+  /** Remove one leaf (toxic or healthy) that has not bonded yet. False when there is none. */
+  private dropLeaf(toxic: boolean): boolean {
+    const free: number[] = [];
+    for (const [i, k] of this.dna.leaves.entries()) if (!this.dna.complexes[i >> 1] && mutationOfKind(k).toxic === toxic) free.push(i);
+    if (free.length === 0) return false;
+    this.dna.leaves.splice(free[Math.floor(this.rng() * free.length)] as number, 1);
+    this.refreshDNA();
+    return true;
+  }
+
   /** Healthy mutant duplicates with purify now and then remove one fused copy of a toxic permanent debuff. */
   private purifyGenes(dt: number): void {
     for (const s of this.cells) {
       if (s.isMain || s.state === 'dying' || !s.mutation || s.mutation.toxic) continue;
       const v = s.mutation.effects.purify ?? 0;
       if (v <= 0 || this.rng() >= Math.min(EFFECT_LIMITS.purify[1], v) * dt) continue;
-      const toxic = this.genes.filter((g) => g.mutation.toxic);
-      if (toxic.length === 0) return;
-      const g = toxic[Math.floor(this.rng() * toxic.length)] as FixedGene;
-      g.count -= 1;
-      if (g.count <= 0) this.genes = this.genes.filter((x) => x !== g);
-      this.refreshDNA();
+      if (!this.dropLeaf(true)) return;
       this.events.push({ type: 'purified', x: s.x, y: s.y });
     }
   }
@@ -2544,12 +2588,7 @@ export class OriginSim {
       if (s.isMain || s.state === 'dying' || !isToxic(s.mutation)) continue;
       const v = (s.mutation as Mutation).effects.erosion ?? 0;
       if (v <= 0 || this.rng() >= Math.min(EFFECT_LIMITS.erosion[1], v) * dt) continue;
-      const healthy = this.genes.filter((g) => !g.mutation.toxic);
-      if (healthy.length === 0) return;
-      const g = healthy[Math.floor(this.rng() * healthy.length)] as FixedGene;
-      g.count -= 1;
-      if (g.count <= 0) this.genes = this.genes.filter((x) => x !== g);
-      this.refreshDNA();
+      if (!this.dropLeaf(false)) return;
       this.events.push({ type: 'eroded', x: s.x, y: s.y });
     }
   }
@@ -2558,7 +2597,7 @@ export class OriginSim {
   private cleanseToxin(dt: number): void {
     const c = this.config;
     const live = this.cells.filter((x) => !x.isMain && x.state !== 'dying');
-    const healers = live.filter((x) => !isToxic(x.mutation)).map((x) => ({ x, v: this.effects(x).cleanse })).filter((h) => h.v > 0);
+    const healers = [this.main, ...live].filter((x) => !isToxic(x.mutation)).map((x) => ({ x, v: this.effects(x).cleanse })).filter((h) => h.v > 0);
     if (healers.length === 0) return;
     const range = c.cleanseRange * this.scale;
     for (const s of live) {
@@ -2609,9 +2648,14 @@ export class OriginSim {
     cell.fxVer = this.fxVersion;
     cell.fxMutation = cell.mutation;
     cell.fxGenes = this.genes;
-    if (cell.isMain) return e;
+    if (cell.isMain) {
+      // Entry 115: the final hybrid acts on the main cell.
+      for (const k of Object.keys(e) as MutationStat[]) e[k] = this.power.main[k];
+      return capEffects(e);
+    }
     const c0 = this.config;
-    // No weak copies of fused genes any more (owner 2026-12-03): only the cell's own mutation, plus hybrids.
+    // Entry 115: every duplicate has the leaves' weak passive and the final hybrid's group part, plus its own mutation.
+    for (const k of Object.keys(e) as MutationStat[]) e[k] = this.passive[k] + this.power.group[k];
     if (cell.mutation) addEffects(e, cell.mutation, cell.mutation.toxic ? this.toxicScale : 1);
     if (cell.hybrid === 'berserker' && !(e.frenzy > 0)) {
       e.frenzy = 1;
@@ -2647,6 +2691,7 @@ export class OriginSim {
 
   /** Growth from what it eats. */
   appetiteMul(cell: Cell): number {
+    if (cell.isMain) return 1; // the final hybrid's appetite fills the meter (meterGain), not the main cell
     return Math.max(this.config.minAppetiteMul, 1 + this.effects(cell).appetite);
   }
 
@@ -2663,7 +2708,13 @@ export class OriginSim {
 
   /** How much bigger than an enemy a cell must be to eat it: spikes let it take on enemies closer to its size. */
   eatRatioFor(cell: Cell): number {
-    if (this.effects(cell).frenzy > 0) return this.config.frenzyEatRatio;
+    const c = this.config;
+    if (cell.isMain) {
+      // The final hybrid (entry 115): its spikes and frenzy let the main cell eat nearer its size, or bigger.
+      const fx = this.effects(cell);
+      return Math.max(c.frenzyEatRatio, c.eatRatio - Math.max(0, fx.spikes) - Math.min(1, fx.frenzy) * (c.eatRatio - c.frenzyEatRatio));
+    }
+    if (this.effects(cell).frenzy > 0) return c.frenzyEatRatio;
     return Math.max(1, this.config.eatRatio - Math.max(0, this.effects(cell).spikes));
   }
 
@@ -2813,7 +2864,7 @@ export class OriginSim {
     const glows: { x: number; y: number; v: number }[] = [];
     const magnets: { x: number; y: number; v: number }[] = [];
     for (const cell of this.cells) {
-      if (cell.isMain || isDying(cell)) continue;
+      if (isDying(cell)) continue; // the main cell too: the final hybrid's glow
       const fx = this.effects(cell);
       if (fx.lure > 0) glows.push({ x: cell.x, y: cell.y, v: fx.lure });
       if (fx.magnet > 0) magnets.push({ x: cell.x, y: cell.y, v: fx.magnet });
@@ -3425,18 +3476,29 @@ export class OriginSim {
     daughter.sizeMul *= 1 + this.growthFor(cell);
     // A healthy gene passes to the daughter; toxin does not (infection only comes from traps and toxic cells).
     // Only the main cell births mutants from mutations fused by reorganizing (owner, round 4).
-    if (cell.mutation && !isToxic(cell.mutation)) this.mutate(daughter, cell.mutation);
-    else if (cell.mutation?.kind === 'plague') {
-      // Plague (owner): divides into three instead of one, all infected.
-      this.setMutation(daughter, cell.mutation);
-      for (let i = 0; i < Math.round(this.effects(cell).plague) && this.aliveCount < this.config.maxCells; i++) {
-        const a = angle + ((i + 1) * Math.PI * 2) / 3;
+    const plague = Math.round(this.effects(cell).plague);
+    if (!cell.isMain && cell.mutation && plague > 0) {
+      // Plague (owner): divides into three instead of one, all carrying it (infected unless a complex tamed it).
+      const m = cell.mutation;
+      const give = (d: Cell): void => (m.toxic ? this.setMutation(d, m) : this.mutate(d, m));
+      give(daughter);
+      for (let i = 0; i < plague && this.aliveCount < this.config.maxCells; i++) {
+        const a = angle + ((i + 1) * Math.PI * 2) / (plague + 1);
         const extra = this.spawnExtra(cell.x, cell.y, Math.cos(a) * kick, Math.sin(a) * kick);
         extra.radius = cell.radius;
-        this.setMutation(extra, cell.mutation);
+        give(extra);
+      }
+    } else if (cell.mutation && !isToxic(cell.mutation)) this.mutate(daughter, cell.mutation);
+    else if (cell.isMain) {
+      this.bornOfMain(daughter);
+      // The final hybrid's plague: the main cell births extra duplicates.
+      for (let i = 0; i < plague && this.aliveCount < this.config.maxCells; i++) {
+        const a = angle + ((i + 1) * Math.PI * 2) / (plague + 1);
+        const extra = this.spawnExtra(cell.x, cell.y, Math.cos(a) * kick, Math.sin(a) * kick);
+        extra.radius = cell.radius;
+        this.bornOfMain(extra);
       }
     }
-    else if (cell.isMain) this.bornOfMain(daughter);
     if (!cell.isMain && cell.hybrid) daughter.hybrid = cell.hybrid; // a hybrid's line passes it on
     this.events.push({ type: 'divide', x: cell.x, y: cell.y });
   }
@@ -3675,22 +3737,18 @@ export class OriginSim {
     this.level += 1;
     this.extraEaten = 0;
     const mainCell = this.main;
-    // Every mutation the reorganized group carried, healthy or toxic, is written into the DNA (owner
-    // 2026-12-03): the main cell births it from now on. At most dnaMax entries; once full, new ones are lost.
-    const fixed = new Map<string, { m: Mutation; n: number }>();
+    // The mutation tree (entry 115): what waited bonds, then the kind most of the fused group carried
+    // (healthy or toxic; a complex duplicate counts for both its kinds) is written as a new leaf.
+    const tally = new Map<MutationKind, number>();
     for (const cell of this.cells) {
       if (cell.isMain || cell.state === 'dying' || !cell.mutation) continue;
-      const f = fixed.get(cell.mutation.kind);
-      if (f) f.n++;
-      else fixed.set(cell.mutation.kind, { m: cell.mutation, n: 1 });
+      for (const k of cell.mutation.pair ?? [cell.mutation.kind]) tally.set(k, (tally.get(k) ?? 0) + 1);
     }
-    const before = new Set(this.hybrids);
-    const written: Mutation[] = [];
-    for (const { m, n } of fixed.values()) {
-      const isNew = !this.genes.some((g) => g.mutation.kind === m.kind);
-      if (this.addToDNA(m, n) && isNew) written.push(m);
-    }
-    const newHybrids = this.hybrids.filter((h) => !before.has(h));
+    let leaf: MutationKind | null = null;
+    for (const [k, n] of tally) if (leaf === null || n > (tally.get(leaf) ?? 0)) leaf = k;
+    const step = this.bondDNA(leaf);
+    const written: Mutation[] = step.leaf ? [mutationOfKind(step.leaf)] : [];
+    const newHybrids = [...step.complexes.map((m) => m.name ?? m.kind), ...(step.final ? [step.final.name] : [])];
     this.engaged = null;
     // Mass adds up: the new main cell holds the area of every cell fused (pixels squared).
     let mass = 0;
@@ -3715,6 +3773,6 @@ export class OriginSim {
     this.readyTime = 0;
     const final = this.banked >= this.config.goal;
     this.phase = final ? 'complete' : 'playing';
-    this.events.push({ type: 'fuse', x: mainCell.x, y: mainCell.y, count, value, level: this.level, banked: this.banked, final, genes: written, hybrids: newHybrids });
+    this.events.push({ type: 'fuse', x: mainCell.x, y: mainCell.y, count, value, level: this.level, banked: this.banked, final, genes: written, hybrids: newHybrids, finalHybrid: step.final?.name ?? null });
   }
 }

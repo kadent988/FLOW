@@ -7,7 +7,7 @@
  *   Tools  looks, liquid and handling sliders, jumps to other stages, with their keys, and the last
  *          logged run (the quiet run log, log entry 98; the lab's own play is never logged)
  */
-import { describeMutation, HEALTHY_KINDS, HYBRIDS, kindSeed, mutationName, mutationOfKind, TOXIC_KINDS, type Mutation, type MutationKind } from './Mutations.js';
+import { describeEffect, describeMutation, HEALTHY_KINDS, kindSeed, mutationName, mutationOfKind, TOXIC_KINDS, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
 import type { OriginStage } from './OriginStage.js';
 import { isToxic } from './OriginSim.js';
 import { BOSS_NAMES } from './OriginConfig.js';
@@ -280,7 +280,7 @@ export class MutationLab {
       { label: '+3 plain', run: three(() => null) },
       { label: 'Fill the group', run: () => { for (let i = sim.aliveCount; i < sim.config.maxCells; i++) this.addDuplicate(null); } },
       { label: 'Whole group gets it', run: () => { for (const cell of this.dups()) sim.setMutation(cell, mutationOfKind(this.selected)); } },
-      { label: 'Infect 2 plain ones', run: () => { for (const cell of this.dups().filter((c) => c.mutation === null).slice(0, 2)) sim.setMutation(cell, mutationOfKind(toxicPicked() ? this.selected : 'contagion')); } },
+      { label: 'Infect 2 plain ones', run: () => { for (const cell of this.dups().filter((c) => c.mutation === null).slice(0, 2)) sim.setMutation(cell, mutationOfKind(toxicPicked() ? this.selected : 'plague')); } },
       { label: 'Kill one', run: () => {
         const list = this.dups();
         const victim = list.find((c) => c.mutation?.kind === this.selected) ?? list[0];
@@ -293,17 +293,33 @@ export class MutationLab {
       { label: 'Group ready', run: () => (sim.extraEaten = sim.reorganizeNeed) },
     ]);
 
-    this.group(page, 'DNA and hybrids', [
-      { label: 'Add to DNA', tone: GOLD, run: () => sim.addToDNA(mutationOfKind(this.selected)) },
-      { label: 'Clear DNA', tone: GOLD, run: () => sim.clearDNA() },
-      ...HYBRIDS.map((h) => ({ label: h.name, tone: GOLD, run: () => {
+    // The mutation tree (entry 115): leaves, bonds as a reorganize would, and the births of each branch.
+    this.group(page, 'DNA tree', [
+      { label: 'Add leaf', tone: GOLD, run: () => sim.addToDNA(mutationOfKind(this.selected)) },
+      { label: 'Bond (as a reorganize)', tone: GOLD, run: () => sim.bondDNA() },
+      { label: 'Random full tree', tone: GOLD, run: () => {
         sim.clearDNA();
-        for (const k of h.recipe) sim.addToDNA(mutationOfKind(k));
-        if (h.reach !== 'cell') return;
-        // Per-duplicate hybrids: give it to three duplicates at once to see it.
-        for (let i = 0; i < 3; i++) this.addDuplicate(null);
-        for (const c of this.dups().filter((d) => !d.hybrid && !d.mutation).slice(0, 3)) sim.giveHybrid(c, h.kind);
-      } })),
+        const all = [...HEALTHY_KINDS, ...TOXIC_KINDS];
+        for (let i = 0; i < 4; i++) sim.addToDNA(mutationOfKind(all[Math.floor(Math.random() * all.length)] as MutationKind));
+        sim.bondDNA();
+        sim.bondDNA();
+      } },
+      { label: '4x picked, full', tone: GOLD, run: () => {
+        sim.clearDNA();
+        for (let i = 0; i < 4; i++) sim.addToDNA(mutationOfKind(this.selected));
+        sim.bondDNA();
+        sim.bondDNA();
+      } },
+      { label: '+3 of the top', tone: GOLD, run: () => {
+        const pool = sim.unlocked;
+        for (let i = 0; i < 3 && pool.length; i++) {
+          const m = pool[i % pool.length] as Mutation;
+          const c = sim.spawnExtra(sim.main.x + 30, sim.main.y);
+          sim.setMutation(c, m);
+          if (m.toxic) c.toxicLife = 1e6;
+        }
+      } },
+      { label: 'Clear DNA', tone: GOLD, run: () => sim.clearDNA() },
     ]);
     this.dnaInfo.style.cssText = 'margin-top:4px;opacity:.85';
     page.append(this.dnaInfo);
@@ -467,7 +483,11 @@ export class MutationLab {
       ['Carrier', fed ? `${Math.max(0, fed.hp).toFixed(1)} / ${fed.maxHp.toFixed(1)} health, ${fed.attackers} feeding` : 'none being fed on'],
     ]));
 
-    part(`DNA ${sim.genes.length} / ${sim.config.dnaMax}`, sim.genes.map((g) => `<div>${colour(g.mutation)}<b>${mutationName(g.mutation)}</b> ×${alive((c) => c.mutation?.kind === g.mutation.kind)} ${does(g.mutation)}</div>`).join('') || '<div class="dim">empty: a reorganize writes the mutations the group carries</div>');
+    const t = sim.dna;
+    part(`DNA tree: ${t.leaves.length} / 4 leaves`,
+      (t.leaves.length ? `<div>Leaves: <b>${t.leaves.join(', ')}</b> <span class="dim">(each gives every duplicate a weak passive)</span></div>` : '<div class="dim">empty: each reorganize writes the kind most of the group carries</div>') +
+      t.complexes.map((m, i) => m ? `<div>${colour(m)}<b>${mutationName(m)}</b> ×${alive((c) => c.mutation === m || c.mutation?.name === m.name)} ${does(m)}</div>` : `<div class="dim">Pair ${i + 1}: ${t.leaves.length >= 2 * i + 2 ? 'bonds at the next reorganize' : 'not full'}</div>`).join('') +
+      (t.final ? `<div><b style="color:#ffe3a0">${t.final.name}</b> (final hybrid, on the main cell): ${(Object.entries(sim.power.main) as [MutationStat, number][]).filter(([, v]) => v > 0).map(([k, v]) => describeEffect(k, v)).join('; ')}</div>` : '<div class="dim">Final hybrid: after both pairs bond</div>'));
     const kinds = new Map<string, { m: Mutation; n: number }>();
     for (const c of dups) {
       if (!c.mutation || isToxic(c.mutation)) continue;
@@ -478,13 +498,6 @@ export class MutationLab {
     part('Mutants alive', [...kinds].map(([name, { m, n }]) => `<div>${colour(m)}<b>${name}</b> ×${n} ${sim.genes.some((g) => g.mutation.kind === m.kind) ? '' : does(m)}</div>`).join('') || '<div class="dim">none</div>');
     const sick = dups.filter((c) => isToxic(c.mutation));
     part(`Infected ${sick.length}`, sick.slice(0, 8).map((c) => `<div>${colour(c.mutation!)}<b>${mutationName(c.mutation!)}</b> ${Math.ceil(c.toxicLife)} s left ${does(c.mutation!)}</div>`).join('') || '<div class="dim">none</div>');
-    const dna = new Set(sim.genes.map((g) => g.mutation.kind));
-    part('Hybrids', HYBRIDS.map((h) => {
-      const on = sim.hasHybrid(h.kind);
-      const missing = h.recipe.filter((k) => !dna.has(k));
-      const n = h.reach === 'cell' ? ` ×${alive((c) => c.hybrid === h.kind)}` : ' (whole group)';
-      return on ? `<div>● <b>${h.name}</b>${n} <span class="dim">${h.text}</span></div>` : `<div class="dim">○ ${h.name}: needs ${missing.join(', ')}</div>`;
-    }).join(''));
     return out.join('');
   }
 
@@ -509,10 +522,10 @@ export class MutationLab {
     if (this.card.dataset.kind !== this.selected) this.card.innerHTML = card;
     this.card.dataset.kind = this.selected;
     for (const b of this.el.querySelectorAll<HTMLButtonElement>('button[data-kind]')) b.classList.toggle('on', b.dataset.kind === this.selected);
-    const active = HYBRIDS.filter((h) => sim.hasHybrid(h.kind));
+    const t = sim.dna;
     this.dnaInfo.innerHTML =
-      `DNA ${sim.genes.length}/${sim.config.dnaMax}: ${sim.genes.map((g) => g.mutation.kind).join(', ') || 'empty'}<br>` +
-      (active.length ? active.map((h) => `<b style="color:#ffe3a0">${h.name}</b>: ${h.text}`).join('<br>') : 'No hybrid active. A hybrid button sets the DNA to its recipe.');
+      `Leaves: ${t.leaves.join(', ') || 'none'}<br>Complexes: ${t.complexes.map((m) => m?.name ?? '—').join(', ')}<br>` +
+      (t.final ? `<b style="color:#ffe3a0">${t.final.name}</b>` : 'No final hybrid yet.');
   }
 
   // --- Helpers ---------------------------------------------------------------------------------------

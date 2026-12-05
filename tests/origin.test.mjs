@@ -1318,25 +1318,26 @@ test('mutations: a mutation bonus acts only on the duplicates that carry it', ()
   assert.equal(s.speedMul(b), 1, 'losing the mutant loses the bonus');
 });
 
-test('mutations: reorganizing writes each mutation, healthy or toxic, into the DNA; no permanent buff (owner 2026-12-03)', () => {
+test('mutations: a reorganize writes one leaf, the kind most of the group carried (entry 115)', () => {
   const s = mutationSim(3);
   const [a, b, c] = extras(s);
-  s.setMutation(a, mutationOfKind('flagella'));
-  s.setMutation(c, mutationOfKind('flagella'));
-  s.setMutation(b, mutationOfKind('bloat'));
+  s.setMutation(a, mutationOfKind('shell'));
+  s.setMutation(c, mutationOfKind('shell'));
+  s.setMutation(b, mutationOfKind('plague'));
   fillMeter(s);
   s.step(1 / 60, MAIN);
   assert.equal(s.requestFuse(), true);
   run(s, 1.2);
-  assert.equal(s.genes.length, 2);
-  assert.equal(s.genes.find((g) => g.mutation.kind === 'flagella').count, 2, 'both copies count');
-  assert.ok(s.unlocked.some((m) => m.kind === 'bloat'), 'a toxic one is born too');
+  assert.deepEqual(s.dna.leaves, ['shell']);
+  assert.equal(s.genes.length, 1);
+  assert.equal(s.unlocked.length, 1);
   const fuse = s.drainEvents().find((e) => e.type === 'fuse');
-  assert.equal(fuse.genes.length, 2);
-  // No weak copies: a plain later duplicate is not helped or hurt.
+  assert.equal(fuse.genes.length, 1);
+  // A plain later duplicate only gets the leaf's weak passive (shell: armour), no speed or hunger.
   const d = s.spawnExtra(520, 500);
   assert.equal(s.speedMul(d), 1);
   assert.equal(s.hungerMul(d), 1);
+  assert.ok(s.effects(d).armour > 0);
 });
 
 test('mutations: healthy mutations are stronger than toxic ones', () => {
@@ -1609,13 +1610,13 @@ test('mutations: growth makes newborn duplicates bigger; erosion wears away a pe
   assert.equal(t.growthFor(null), 0, 'no weak copies from the DNA');
   const s = mutationSim(1);
   const buff = { seed: 2, toxic: false, effects: { speed: 0.2 } };
-  s.genes = [{ mutation: buff, count: 2 }];
-  s.unlocked = [buff];
+  s.dna.leaves = ['spikes', 'spikes'];
+  s.refreshDNA();
   const sick = extras(s)[0];
   sick.mutation = { seed: 3, toxic: true, effects: { erosion: 1 / 30 } };
   sick.toxicLife = 1e6;
   for (let i = 0; i < 60 * 200 && s.genes.length > 0; i++) s.step(1 / 60, MAIN);
-  assert.equal(s.genes.length, 0, 'both copies worn away');
+  assert.equal(s.genes.length, 0, 'both leaves worn away (they had not bonded yet)');
   assert.equal(s.unlocked.length, 0);
 });
 
@@ -1625,7 +1626,7 @@ test('antidote: killing one bursts into shards; eating them all cures toxic dupl
   s.infect(sick);
   assert.ok(sick.mutation.toxic);
   const bad = { seed: 9, toxic: true, effects: { hunger: 0.1 } };
-  s.genes = [{ mutation: bad, count: 1 }];
+  s.addToDNA(mutationOfKind('plague'));
   const car = s.spawnCarrier(3000, 3000, 40);
   car.antidote = true;
   car.hp = 0.0001;

@@ -167,6 +167,8 @@ The player wants healthy mutations and avoids toxic ones. All effects are passiv
 
 **Proposals (not confirmed):** every number and range in `OriginConfig.ts` and `Mutations.ts`; the looks of carriers, traps, toxic cells and the antidote.
 
+**Mutation tree (2026-12-04, entry 115; owner direction, "all just ideas for right now"; every detail a proposal):** 5 healthy kinds (spikes, shell, glow, cleanser, tendrils) and 3 toxic (plague, parasite, frenzy). Four leaves (one per reorganize, repeats allowed) bond in pairs into complex mutations, and those into a final hybrid that acts on the main cell. Every leaf gives all duplicates a weak passive. A faint icon tree in the corner shows the DNA. This replaces the older DNA and hybrids. Full design and open questions: `MUTATION_TREE.md`.
+
 **Developer views (owner):** Y cycles nothing → a faint icon per active buff/debuff on the left → icons plus a full panel. Holding Tab labels the icons.
 
 **Open questions (asked one at a time)**

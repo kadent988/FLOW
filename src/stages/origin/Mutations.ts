@@ -79,23 +79,39 @@ export type MutationStat =
   | 'loose';
 export type Effects = Record<MutationStat, number>;
 
-/** The named mutations (owner, 2026-12-03). */
-export const HEALTHY_KINDS = ['spikes', 'flagella', 'glow', 'spores', 'magnet', 'camouflage', 'leech', 'shell', 'tendrils', 'cleanser'] as const;
-export const TOXIC_KINDS = ['frenzy', 'bloat', 'contagion', 'plague', 'parasite'] as const;
+/**
+ * Every kind ever made, in a fixed order: a kind's seed (its look) comes from its place here, so this
+ * order must never change. Since the mutation tree (entry 115, owner 2026-12-04) only the active kinds
+ * below are found in the world; the retired ones stay for the lab, old tests and old behaviours.
+ */
+export const ALL_KINDS = ['spikes', 'flagella', 'glow', 'spores', 'magnet', 'camouflage', 'leech', 'shell', 'tendrils', 'cleanser', 'frenzy', 'bloat', 'contagion', 'plague', 'parasite'] as const;
+export type MutationKind = (typeof ALL_KINDS)[number];
+/**
+ * The active kinds (owner, 2026-12-04): five healthy, three toxic. Spikes took in flagella, shell took
+ * in camouflage, glow took in magnet.
+ */
+export const HEALTHY_KINDS = ['spikes', 'shell', 'glow', 'cleanser', 'tendrils'] as const;
+export const TOXIC_KINDS = ['plague', 'parasite', 'frenzy'] as const;
+/** Kinds no longer found in the world (entry 115). */
+export const RETIRED_KINDS = ['flagella', 'spores', 'magnet', 'camouflage', 'leech', 'bloat', 'contagion'] as const;
 export type HealthyKind = (typeof HEALTHY_KINDS)[number];
 export type ToxicKind = (typeof TOXIC_KINDS)[number];
-export type MutationKind = HealthyKind | ToxicKind;
+const TOXIC_SET: ReadonlySet<string> = new Set(['frenzy', 'bloat', 'contagion', 'plague', 'parasite']);
+export function isToxicKind(k: MutationKind): boolean {
+  return TOXIC_SET.has(k);
+}
 
 /** What each kind does (proposals approved by the owner 2026-12-03; numbers are proposals). */
 export const KIND_EFFECTS: Record<MutationKind, Partial<Effects>> = {
-  spikes: { spikes: 0.15, thorns: 0.5 },
+  // Entry 115 (owner): spikes = spikes + flagella, shell = shell + camouflage, glow = glow + magnet.
+  spikes: { spikes: 0.15, thorns: 0.5, speed: 0.3, fetch: 1, anchor: 0.6 },
   flagella: { speed: 0.3, fetch: 1, anchor: 0.6 },
-  glow: { lure: 1 },
+  glow: { lure: 1, magnet: 1 },
   spores: { spore: 1 },
   magnet: { magnet: 1 },
   camouflage: { camo: 0.65 },
   leech: { leech: 0.2 },
-  shell: { extraLife: 1 / 20 },
+  shell: { extraLife: 1 / 20, camo: 0.65 },
   tendrils: { tendril: 0.8 }, // owner 2026-12-03: everything linked to it ignores temptation, and the more are linked the less hungry they get (sim)
   cleanser: { immunity: 1, cleanse: 1 / 8 },
   // Toxic list revised by the owner 2026-12-03 (rot renamed contagion; plague added; drifter removed).
@@ -108,14 +124,13 @@ export const KIND_EFFECTS: Record<MutationKind, Partial<Effects>> = {
 
 /** The one seed of each kind (its look). */
 export function kindSeed(kind: MutationKind): number {
-  const all: readonly MutationKind[] = [...HEALTHY_KINDS, ...TOXIC_KINDS];
-  return 0x51ed0 + all.indexOf(kind) * 7919;
+  return 0x51ed0 + ALL_KINDS.indexOf(kind) * 7919;
 }
 
-/** The kind a seed stands for: a kind's own seed, or (any other seed) one picked from it. */
+/** The kind a seed stands for: a kind's own seed, or (any other seed) one of the active kinds picked from it. */
 export function kindOf(seed: number, toxic: boolean): MutationKind {
+  for (const k of ALL_KINDS) if (kindSeed(k) === seed && isToxicKind(k) === toxic) return k;
   const list: readonly MutationKind[] = toxic ? TOXIC_KINDS : HEALTHY_KINDS;
-  for (const k of list) if (kindSeed(k) === seed) return k;
   return list[Math.floor(rng(seed ^ 0x2545f491)() * list.length)] as MutationKind;
 }
 
@@ -125,6 +140,10 @@ export interface Mutation {
   /** Which named mutation it is (ORIGIN 0.5). */
   kind: MutationKind;
   effects: Partial<Effects>;
+  /** A complex mutation (entry 115): the two kinds that bonded, `kind` being the first. */
+  pair?: readonly [MutationKind, MutationKind];
+  /** A complex mutation's name. */
+  name?: string;
 }
 
 /** Ranges a mutation's effects are drawn from: healthy bonuses and toxic debuffs. */
@@ -238,8 +257,7 @@ export function makeMutation(seed: number, toxic: boolean): Mutation {
 
 /** A mutation of one named kind (with that kind's seed and look). */
 export function mutationOfKind(kind: MutationKind): Mutation {
-  const toxic = (TOXIC_KINDS as readonly string[]).includes(kind);
-  return makeMutation(kindSeed(kind), toxic);
+  return makeMutation(kindSeed(kind), isToxicKind(kind));
 }
 
 /** The old procedural mutation (before ORIGIN 0.5): random bonuses from ranges. Kept for reference and tests. */
@@ -267,6 +285,7 @@ export function addEffects(into: Effects, m: Mutation, times = 1): Effects {
 
 /** A mutation's name (for the developer panel). */
 export function mutationName(m: Mutation): string {
+  if (m.name) return m.name;
   return m.kind.charAt(0).toUpperCase() + m.kind.slice(1);
 }
 
@@ -381,4 +400,198 @@ export const CELL_HYBRIDS: readonly HybridKind[] = HYBRIDS.filter((h) => h.reach
 
 export function hybridInfo(kind: HybridKind): Hybrid {
   return HYBRIDS.find((h) => h.kind === kind) as Hybrid;
+}
+
+// --- The mutation tree (entry 115, owner 2026-12-04; structure the owner's idea, details proposals) ---
+// Each reorganize writes one leaf (the kind most of the fused group carried) into four slots; the same
+// kind may fill several. A full pair (leaves 1+2, 3+4) bonds into a complex mutation at the next
+// reorganize; two complexes bond into the final hybrid at the one after. Every leaf gives all duplicates
+// a weak passive; the main cell births the top of each branch; the final hybrid acts on the main cell.
+
+/** Leaf slots in the DNA (owner: "maybe 4"). */
+export const DNA_LEAVES = 4;
+
+/** Names of every pair of active kinds (proposals). Keyed by the two kinds in ALL_KINDS order. */
+export const COMPLEX_NAMES: Readonly<Record<string, string>> = {
+  'spikes+spikes': 'Thornback', 'spikes+shell': 'Urchin', 'spikes+glow': 'Angler', 'spikes+cleanser': 'Scalpel', 'spikes+tendrils': 'Harpoon',
+  'shell+shell': 'Fortress', 'glow+shell': 'Pearl', 'shell+cleanser': 'Sanctum', 'shell+tendrils': 'Coral',
+  'glow+glow': 'Beacon', 'glow+cleanser': 'Halo', 'glow+tendrils': 'Siren',
+  'cleanser+cleanser': 'Panacea', 'tendrils+cleanser': 'Mender', 'tendrils+tendrils': 'Weaver',
+  'spikes+plague': 'Bramble', 'spikes+parasite': 'Tick', 'spikes+frenzy': 'Berserker',
+  'shell+plague': 'Cyst', 'shell+parasite': 'Hermit', 'shell+frenzy': 'Juggernaut',
+  'glow+plague': 'Wisp', 'glow+parasite': 'Mirage', 'glow+frenzy': 'Flare',
+  'cleanser+plague': 'Vaccine', 'cleanser+parasite': 'Symbiote', 'cleanser+frenzy': 'Fever',
+  'tendrils+plague': 'Mycelium', 'tendrils+parasite': 'Leech', 'tendrils+frenzy': 'Lasher',
+  'plague+plague': 'Pandemic', 'plague+parasite': 'Brood', 'frenzy+plague': 'Swarm',
+  'parasite+parasite': 'Hive', 'frenzy+parasite': 'Ravager', 'frenzy+frenzy': 'Rabid',
+};
+
+function cap1(k: string): string {
+  return k.charAt(0).toUpperCase() + k.slice(1);
+}
+
+/** Two kinds in their fixed order: healthy before toxic, then ALL_KINDS order. */
+export function orderPair(a: MutationKind, b: MutationKind): [MutationKind, MutationKind] {
+  const rank = (k: MutationKind): number => (isToxicKind(k) ? 100 : 0) + ALL_KINDS.indexOf(k);
+  return rank(a) <= rank(b) ? [a, b] : [b, a];
+}
+
+export function complexName(a: MutationKind, b: MutationKind): string {
+  const [x, y] = orderPair(a, b);
+  const sorted = ALL_KINDS.indexOf(x) <= ALL_KINDS.indexOf(y) ? `${x}+${y}` : `${y}+${x}`;
+  return COMPLEX_NAMES[sorted] ?? `${cap1(x)}-${cap1(y)}`;
+}
+
+/** How much stronger a complex of one kind twice is than the kind alone (proposal). */
+export const DOUBLE_STRENGTH = 1.5;
+
+/**
+ * A complex mutation: both parents' effects together (one kind twice: 1.5x). Healthy + toxic tames
+ * the toxin: the duplicate is not infected (it does not die of it) but keeps its drawback. Two toxic
+ * kinds stay toxic. It looks like its first (healthy) kind and wears both kinds' parts.
+ */
+export function complexOf(a: MutationKind, b: MutationKind): Mutation {
+  const [x, y] = orderPair(a, b);
+  const effects: Partial<Effects> = {};
+  const add = (k: MutationKind, times: number): void => {
+    for (const [stat, v] of Object.entries(KIND_EFFECTS[k]) as [MutationStat, number][]) effects[stat] = (effects[stat] ?? 0) + v * times;
+  };
+  if (x === y) add(x, DOUBLE_STRENGTH);
+  else {
+    add(x, 1);
+    add(y, 1);
+  }
+  return { seed: kindSeed(x), toxic: isToxicKind(x) && isToxicKind(y), kind: x, effects, pair: [x, y], name: complexName(x, y) };
+}
+
+/** The weak passive each leaf gives every duplicate (per leaf of that kind; proposals). */
+export const PASSIVES: Partial<Record<MutationKind, Partial<Effects>>> = {
+  spikes: { thorns: 0.12, spikes: 0.03 },
+  shell: { armour: 0.2, camo: 0.12 },
+  glow: { magnet: 0.25, lure: 0.2 },
+  cleanser: { immunity: 0.25 },
+  tendrils: { tendril: 0.2 },
+  plague: { hunger: 0.12 },
+  parasite: { frailty: 0.05 },
+  frenzy: { drift: -0.05 },
+};
+
+/**
+ * What the final hybrid gives the main cell, per kind at full strength (proposals). Each kind counts
+ * by how many of the four leaves it filled (1 of 4 = a quarter); all four the same kind = 1.5x.
+ * spikes: eats nearer its size, hunters' bites fail. shell: hunters take less of the meter. glow: lures
+ * prey and pulls food. cleanser: cures duplicates near it. tendrils: reattaches from far away.
+ * plague: births extra duplicates. parasite: more meter from what duplicates eat. frenzy: eats bigger.
+ */
+export const MAIN_POWERS: Partial<Record<MutationKind, Partial<Effects>>> = {
+  spikes: { spikes: 0.2, thorns: 0.6 },
+  shell: { armour: 0.6 },
+  glow: { lure: 2, magnet: 2 },
+  cleanser: { cleanse: 0.25 },
+  tendrils: { reach: 1.5 },
+  plague: { plague: 2 },
+  parasite: { appetite: 0.6 },
+  frenzy: { frenzy: 1 },
+};
+/** What the final hybrid gives every duplicate alongside (the toxic kinds' cost, and a few group gifts). */
+export const GROUP_POWERS: Partial<Record<MutationKind, Partial<Effects>>> = {
+  cleanser: { immunity: 0.5 },
+  tendrils: { tendril: 0.6 },
+  plague: { hunger: 0.3 },
+  parasite: { hunger: 0.25 },
+  frenzy: { drift: -0.1 },
+};
+
+export interface FinalHybrid {
+  name: string;
+  /** How many of the four leaves each kind filled. */
+  counts: Partial<Record<MutationKind, number>>;
+}
+
+export function finalHybridOf(leaves: readonly MutationKind[], complexes: readonly Mutation[]): FinalHybrid {
+  const counts: Partial<Record<MutationKind, number>> = {};
+  for (const k of leaves) counts[k] = (counts[k] ?? 0) + 1;
+  const [a, b] = complexes.map((m) => m.name ?? mutationName(m));
+  const name = a === b ? `Great ${a}` : `${a} ${b}`;
+  return { name, counts };
+}
+
+/** How strong each kind's final power is: its share of the leaves, 1.5x when it filled all four. */
+export function finalStrength(count: number): number {
+  return count >= DNA_LEAVES ? DOUBLE_STRENGTH : count / DNA_LEAVES;
+}
+
+/** The final hybrid's effects on the main cell, and on every duplicate. */
+export function finalPowers(f: FinalHybrid | null): { main: Effects; group: Effects } {
+  const main = noEffects();
+  const group = noEffects();
+  if (!f) return { main, group };
+  for (const [k, n] of Object.entries(f.counts) as [MutationKind, number][]) {
+    const s = finalStrength(n);
+    for (const [stat, v] of Object.entries(MAIN_POWERS[k] ?? {}) as [MutationStat, number][]) main[stat] += v * s;
+    for (const [stat, v] of Object.entries(GROUP_POWERS[k] ?? {}) as [MutationStat, number][]) group[stat] += v * s;
+  }
+  return { main, group };
+}
+
+/** The DNA: four leaves, two complexes, one final hybrid. */
+export interface DNATree {
+  leaves: MutationKind[];
+  complexes: (Mutation | null)[];
+  final: FinalHybrid | null;
+}
+
+export function emptyTree(): DNATree {
+  return { leaves: [], complexes: [null, null], final: null };
+}
+
+/** A pair (0: leaves 1+2, 1: leaves 3+4) is full and waits to bond at the next reorganize. */
+export function pairReady(t: DNATree, i: number): boolean {
+  return !t.complexes[i] && t.leaves.length >= 2 * i + 2;
+}
+
+/** Both complexes are there and wait to bond into the final hybrid. */
+export function finalReady(t: DNATree): boolean {
+  return !t.final && !!t.complexes[0] && !!t.complexes[1];
+}
+
+/**
+ * One reorganize: first what was waiting bonds (complexes, or the final hybrid), then the new leaf is
+ * written if there is room. Returns what happened, and changes `t`.
+ */
+export function treeStep(t: DNATree, leaf: MutationKind | null): { leaf: MutationKind | null; complexes: Mutation[]; final: FinalHybrid | null } {
+  const out = { leaf: null as MutationKind | null, complexes: [] as Mutation[], final: null as FinalHybrid | null };
+  if (finalReady(t)) {
+    t.final = finalHybridOf(t.leaves, t.complexes as Mutation[]);
+    out.final = t.final;
+  }
+  for (let i = 0; i < 2; i++) {
+    if (!pairReady(t, i)) continue;
+    const m = complexOf(t.leaves[2 * i] as MutationKind, t.leaves[2 * i + 1] as MutationKind);
+    t.complexes[i] = m;
+    out.complexes.push(m);
+  }
+  if (leaf && t.leaves.length < DNA_LEAVES) {
+    t.leaves.push(leaf);
+    out.leaf = leaf;
+  }
+  return out;
+}
+
+/** What the main cell births: the top of each branch (a complex, or its leaves until it bonds). */
+export function birthPool(t: DNATree): Mutation[] {
+  const out: Mutation[] = [];
+  for (let i = 0; i < 2; i++) {
+    const c = t.complexes[i];
+    if (c) out.push(c);
+    else for (const k of t.leaves.slice(2 * i, 2 * i + 2)) out.push(mutationOfKind(k));
+  }
+  return out;
+}
+
+/** Every duplicate's passive from the leaves. */
+export function passiveEffects(leaves: readonly MutationKind[]): Effects {
+  const e = noEffects();
+  for (const k of leaves) for (const [stat, v] of Object.entries(PASSIVES[k] ?? {}) as [MutationStat, number][]) e[stat] += v;
+  return e;
 }
