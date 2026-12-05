@@ -3018,3 +3018,4 @@ Owner asked to build the round 4 plan ("i want you to build it"). **Owner-confir
 **Next**
 - Owner playtests each final in the lab, then in a run.
 - Merge into `main` only after that.
+- **Same day (owner):** the lab now pauses on a middle click instead of a right click, so the game's right-click abilities work in the lab (E still works too). `main.ts` stops the middle click's autoscroll. `npm test` 444 pass; the click itself not tested in a browser.

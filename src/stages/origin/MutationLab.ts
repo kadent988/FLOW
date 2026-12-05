@@ -130,7 +130,7 @@ export class MutationLab {
   private selected: MutationKind = 'spikes';
   private hungerOff = true;
   private savedHunger: number[];
-  /** E in the lab is the right button of the game (a right click pauses the lab). */
+  /** E in the lab is the right button of the game (also usable: a middle click pauses the lab). */
   private readonly onAbilityKey = (e: KeyboardEvent): void => {
     if (e.key.toLowerCase() === 'e') this.stage.abilityKey = e.type === 'keydown';
   };
@@ -172,7 +172,7 @@ export class MutationLab {
     this.el.className = 'flow-lab';
     for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click', 'wheel'] as const) this.el.addEventListener(type, (e) => e.stopPropagation());
     const head = document.createElement('header');
-    head.innerHTML = '<b style="font-size:14px">Lab</b> <span class="dim">Right click: pause and use the mouse here · Tab hides this panel</span>';
+    head.innerHTML = '<b style="font-size:14px">Lab</b> <span class="dim">Middle click: pause and use the mouse here · Tab hides this panel</span>';
     this.status.className = 'status';
     const nav = document.createElement('nav');
     head.append(this.status, nav);
@@ -194,7 +194,7 @@ export class MutationLab {
     this.buildTools(this.pages.Tools);
     this.keys.set('tab', () => (this.el.style.display = this.el.style.display === 'none' ? 'flex' : 'none'));
     this.pausedNote.className = 'flow-lab-paused';
-    this.pausedNote.innerHTML = '<b>Paused</b> · the mouse is free for the panels<br><span style="opacity:.75">Right click, or click on the game, to play</span>';
+    this.pausedNote.innerHTML = '<b>Paused</b> · the mouse is free for the panels<br><span style="opacity:.75">Middle click, or click on the game, to play</span>';
     this.pausedNote.hidden = true;
     document.body.append(this.el, this.pausedNote);
     window.addEventListener('keydown', this.onKey);
@@ -542,7 +542,7 @@ export class MutationLab {
     const t = sim.dna;
     this.dnaInfo.innerHTML =
       `Leaves: ${t.leaves.join(', ') || 'none'}<br>Complexes: ${t.complexes.map((m) => m?.name ?? '—').join(', ')}<br>` +
-      (t.final ? `<b style="color:#ffe3a0">${t.final.name}</b>: ${FINALS[t.final.kind].group}. Right click (E in the lab): ${FINALS[t.final.kind].ability}` : 'No final hybrid yet. A final button builds its tree (Leviathan uses the picked main).');
+      (t.final ? `<b style="color:#ffe3a0">${t.final.name}</b>: ${FINALS[t.final.kind].group}. Right click (or E): ${FINALS[t.final.kind].ability}` : 'No final hybrid yet. A final button builds its tree (Leviathan uses the picked main).');
   }
 
   // --- Helpers ---------------------------------------------------------------------------------------

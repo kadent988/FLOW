@@ -184,10 +184,11 @@ function start(): void {
   let swallow = false;
   window.addEventListener('pointerdown', (e) => {
     if (!lab || menu.open) return;
-    if (e.button !== 2 && !(labPaused && e.target === canvas)) return;
+    if (e.button !== 1 && !(labPaused && e.target === canvas)) return;
     e.stopPropagation();
     swallow = true;
-    pauseLab(e.button === 2 ? !labPaused : false);
+    e.preventDefault(); // no autoscroll on a middle click
+    pauseLab(e.button === 1 ? !labPaused : false);
   }, { capture: true });
   window.addEventListener('pointerup', (e) => {
     if (swallow) e.stopPropagation();
