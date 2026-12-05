@@ -3276,3 +3276,38 @@ The looks, colours, growth amounts and the left click also triggering the abilit
 - The automatic Quils ranged attack, Halo's pull-and-convert, and Mender's hunger-sharing in actual live gameplay (only confirmed via the sim's own tests and by reading the lab's static info cards, not by watching them play out on screen).
 - The plague-infection conversion (turning an established tree to all-plague) outside of the unit test — not tried from the lab's "Add leaf" button in a browser.
 - FLOW.exe.
+
+### 123. ALONE, playable (2026-12-05, branch `alone`; version 0.17.0)
+
+**Owner asked for** a playable version of ALONE.
+
+**Built from the design (GAME_DESIGN.md, stage 6; confirmed):** a white void; the trail left by movement creates colourful abstract shapes; no enemies, objectives, timers, score or forced progression; endless, left through the menu; the shared handling unchanged (`smooth`, top speed 1060).
+
+**Proposals I made (not owner-decided, all to playtest):**
+- Movement picks the shape: slow = circles, steady = squares, sharp turns = triangles, fast = bars (`kindFor`). Shapes get bigger and further apart with speed.
+- The colour drifts slowly with distance through the title column's five pastels (rose, sky, sun, mint, lilac; 1600 units each, blending).
+- Lingering (under 60 units/s for 0.7 s) grows a faint grey ring where you are; moving on keeps it as a coloured ring if it grew past 24 units (up to 170).
+- A left click scatters eight shapes that fly out around you.
+- You are a thin grey outline of the shape you are laying now (not a glowing orb).
+- No music (the placeholder music goes quiet in ALONE and comes back at the title). Faint sine tones from a minor pentatonic as shapes form (at most one every 0.17 s), a low tone when a ring is kept, a three-note chord on a click, all through a long echo (0.62 s delay, 0.6 feedback) that lingers.
+- A faint grey vignette at the edges that breathes very slowly, so the void is not quite flat.
+
+**Implemented**
+- `src/stages/alone/AloneSim.ts` (pure, seedable): shapes laid evenly along the path (even across a long frame), stored per 480-unit chunk, never removed; ring growth; click scatter; numbers in `ALONE`.
+- `src/stages/alone/AloneStage.ts`: world in screen units (`handling.scale` 1, view zoom = screen size / 1000) through `Pilot`; settled shapes are baked into one picture per chunk (a whole number of device pixels per chunk, so neighbours meet without seams; the 48 most recently seen are kept, others re-baked from the shapes when seen again), so an endless trail costs no more to draw than what is on screen; new shapes pop in (and a click's fly out) over 0.9 s before they are baked.
+- `AudioManager`: `setQuiet` (no music while set, whatever M says) and an `echo` option on `playTone`.
+- `main.ts`: `?stage=alone`; the title's ALONE column is open; Restart in the pause menu clears the void.
+- `tests/alone.test.mjs` (10 tests).
+
+**Tested**
+- `npx tsc -p .` clean; `npm test`: 466 pass, 0 fail (one new test first failed on a wrong threshold in the test itself, fixed there).
+- In the browser pane: picked ALONE from the title; steered to see circles, squares, triangles and bars; a click scattered eight shapes (the first version polled the button and missed quick clicks; now it uses the click event); lingering grew the ring and moving away kept it; a 12 s scripted loop back over old trail redrew it with no seams; Escape → Restart cleared the void. No console errors.
+
+**Not tested**
+- Sound (headless pane): the tones, the echo, and whether the music really stays silent in ALONE and returns at the title.
+- Feel, and whether the void reads as eerie as well as open (SB-129). Frame rate on a real PC (the pane ran at 30 fps, throttled), and memory over a long session.
+- FLOW.exe before this build.
+
+**Open**
+- Whether ALONE should be reachable from the title at all before the other stages exist (it is, so the owner can play it).
+- Total silence vs. the faint tones (the design says to test both).

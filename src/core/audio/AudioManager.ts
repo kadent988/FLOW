@@ -78,6 +78,10 @@ export class AudioManager {
   private stage: StageId | null = null;
   /** Background music on or off (key M); remembered between visits. On by default. */
   musicOn = readMusicChoice();
+  /** A stage that wants no music at all (ALONE): the music stays off while set, whatever M says. */
+  private quiet = false;
+  /** The echo for tones played with `echo` (made when first needed). */
+  private echo: AudioNode | null = null;
 
   get unlocked(): boolean {
     return this.ctx !== null && this.ctx.state === 'running';
@@ -107,7 +111,7 @@ export class AudioManager {
       this.soft = this.engineFor(this.song);
     }
     if (this.ctx.state === 'suspended') await this.ctx.resume();
-    if (this.musicOn) {
+    if (this.musicOn && !this.quiet) {
       const layers = this.stage ? MUSIC_LAYERS[this.stage] : undefined;
       if (layers && this.stage) void this.playLayers(this.stage, layers);
       else this.soft?.start();
@@ -142,7 +146,7 @@ export class AudioManager {
     this.soft?.stop();
     this.soft = this.engineFor(name);
     this.soft.setLayers(this.layerCount);
-    if (wasPlaying || (this.musicOn && this.unlocked && !this.layered)) this.soft.start();
+    if (!this.quiet && (wasPlaying || (this.musicOn && this.unlocked && !this.layered))) this.soft.start();
   }
 
   get currentSong(): MusicName {
@@ -227,12 +231,41 @@ export class AudioManager {
       // storage unavailable: the choice lasts for this visit only
     }
     if (this.musicOn) {
-      if (this.unlocked) this.soft?.start();
+      if (this.unlocked && !this.quiet) this.soft?.start();
     } else {
       this.soft?.stop();
       this.stopLayers();
     }
     return this.musicOn;
+  }
+
+  /** Silence the music while a stage wants none (ALONE), and bring it back after. */
+  setQuiet(on: boolean): void {
+    if (on === this.quiet) return;
+    this.quiet = on;
+    if (on) {
+      this.soft?.stop();
+      this.stopLayers();
+    } else if (this.musicOn && this.unlocked) this.soft?.start();
+  }
+
+  /** A long, soft echo on the sound-effect bus: a delay feeding back through a muffling filter. */
+  private echoBus(): AudioNode | null {
+    if (this.echo || !this.ctx || !this.sfx) return this.echo;
+    const ctx = this.ctx;
+    const input = ctx.createGain();
+    const delay = ctx.createDelay(2);
+    delay.delayTime.value = 0.62;
+    const feedback = ctx.createGain();
+    feedback.gain.value = 0.6;
+    const dark = ctx.createBiquadFilter();
+    dark.type = 'lowpass';
+    dark.frequency.value = 1700;
+    input.connect(delay);
+    delay.connect(dark).connect(feedback).connect(delay);
+    dark.connect(this.sfx);
+    this.echo = input;
+    return input;
   }
 
   /** Short synthesized two-note blip used to confirm audio works. */
@@ -260,7 +293,7 @@ export class AudioManager {
    * Play a short synthesized tone (placeholder sound effects until real ones exist).
    * Does nothing until audio has been unlocked by a click.
    */
-  playTone(options: { freq: number; endFreq?: number; duration: number; gain?: number; type?: OscillatorType; delay?: number }): void {
+  playTone(options: { freq: number; endFreq?: number; duration: number; gain?: number; type?: OscillatorType; delay?: number; echo?: boolean }): void {
     if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
     const ctx = this.ctx;
     const start = ctx.currentTime + (options.delay ?? 0);
@@ -277,6 +310,10 @@ export class AudioManager {
     gain.gain.exponentialRampToValueAtTime(peak, start + Math.min(0.045, options.duration / 3));
     gain.gain.exponentialRampToValueAtTime(0.0001, end);
     osc.connect(gain).connect(this.sfx ?? this.master);
+    if (options.echo) {
+      const echo = this.echoBus();
+      if (echo) gain.connect(echo);
+    }
     osc.start(start);
     osc.stop(end + 0.02);
   }

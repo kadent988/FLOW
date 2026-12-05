@@ -12,6 +12,17 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.17.0',
+    date: '2026-12-05',
+    title: 'Alone',
+    notes: [
+      'ALONE can be played: pick its column on the title screen.',
+      'A white void. Moving leaves a trail of coloured shapes that stays: circles when slow, squares when steady, triangles on sharp turns, bars at speed.',
+      'Linger to grow a ring where you are. Click to scatter shapes around you.',
+      'No music here, only faint tones that echo a little too long.',
+    ],
+  },
+  {
     version: '0.16.0',
     date: '2026-12-05',
     title: 'Hyper-mutations round 5',

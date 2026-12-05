@@ -150,6 +150,8 @@ This roadmap turns the current design into a sequence of practical prototypes. I
 
 **Exit criteria:** Moving is satisfying and produces visually interesting results without a goal, and the space feels open with a quiet strangeness.
 
+**Status (2026-12-05, log entry 123):** first playable prototype built ahead of phases 3–6, at the owner's request: white void, permanent shapes picked by how you move, lingering rings, click scatter, faint echoing tones and no music. Not yet playtested by the owner; the silence-versus-tones test is still open.
+
 ## Phase 8 — Integration and polish
 
 - Connect all stages with the shared transition pattern: a player-chosen moment followed by an outward zoom.
