@@ -289,7 +289,7 @@ test('boss stage: out of time you lose your mutations and shrink a level; the gr
   assert.ok(Math.abs(s.bossDueTime - (s.playTime + s.config.bossAfter)) < 3.1);
 });
 
-test('the boss comes after 30 minutes of play, or as soon as the DNA is full, whichever is first', () => {
+test('the boss comes after 30 minutes of play, or as soon as the final hybrid forms, whichever is first', () => {
   const s = makeSim({ enemyStartLevel: 0, hunterStartLevel: 0 });
   assert.equal(s.config.bossAfter, 1800);
   run(s, 2);
@@ -298,9 +298,13 @@ test('the boss comes after 30 minutes of play, or as soon as the DNA is full, wh
   run(s, 0.1);
   assert.ok(s.boss, 'after 30 minutes');
   const d = makeSim({ enemyStartLevel: 0, hunterStartLevel: 0 });
-  for (let i = 0; i < d.config.dnaMax; i++) d.genes.push({ mutation: d.mutationFor(1000 + i, false), count: 1 });
+  for (let i = 0; i < 4; i++) assert.ok(d.addToDNA(d.mutationFor(0x51ed0, false))); // spikes x4
+  d.bondDNA();
   run(d, 0.1);
-  assert.ok(d.boss, 'full DNA');
+  assert.equal(d.boss, null, 'complexes alone do not call it');
+  d.bondDNA();
+  run(d, 0.1);
+  assert.ok(d.boss, 'the final hybrid');
 });
 
 test('a boss brings you five of your own duplicates: born from your DNA, nothing else', () => {

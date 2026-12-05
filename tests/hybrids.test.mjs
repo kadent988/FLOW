@@ -1,11 +1,16 @@
-// ORIGIN 0.5: DNA (6 slots, healthy and toxic alike) and the six hybrids (owner 2026-12-03).
+// The mutation tree, round 4 (entries 115-116, owner 2026-12-04): one main per run, supports, four
+// leaves, hyper-mutations with their own abilities, and seven final hybrids. Owner rules are tested
+// as rules; names and numbers are proposals.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { OriginSim, isToxic } from '../dist/stages/origin/OriginSim.js';
-import { mutationOfKind, HYBRIDS, hybridsFor, HEALTHY_KINDS, TOXIC_KINDS } from '../dist/stages/origin/Mutations.js';
+import {
+  mutationOfKind, complexOf, complexName, emptyTree, treeStep, birthPool, kindOf, canWriteLeaf, pickLeaf, finalKindOf, mainOf,
+  HEALTHY_KINDS, TOXIC_KINDS, RETIRED_KINDS, MAIN_KINDS, SUPPORT_KINDS, KIND_EFFECTS, CATEGORY, DNA_LEAVES,
+} from '../dist/stages/origin/Mutations.js';
 
 const MAIN = { x: 500, y: 500, vx: 0, vy: 0, speedNorm: 0, heading: 0 };
-const QUIET = { nutrientDensity: 0, nutrientsPerLevel: 0, autoFirstFuse: false, autoFuseDelay: 1e9, wanderTurn: 0, duplicateScale: 1, antidoteChance: 0, enemyStartLevel: 99, hunterStartLevel: 99, duplicateSizeVariety: 0, despawnDistance: 1e9, zonesOn: false, currentsOn: false, hungerRates: [0], idleForageRange: 0, hunterIgnoreBelow: 0 };
+const QUIET = { nutrientDensity: 0, nutrientsPerLevel: 0, autoFirstFuse: false, autoFuseDelay: 1e9, wanderTurn: 0, duplicateScale: 1, antidoteChance: 0, enemyStartLevel: 99, hunterStartLevel: 99, duplicateSizeVariety: 0, despawnDistance: 1e9, zonesOn: false, currentsOn: false, hungerRates: [0], idleForageRange: 0, hunterIgnoreBelow: 0, bossOnFinal: false };
 
 function makeSim(config = {}, seed = 1) {
   const s = new OriginSim(1000, 1000, seed, { ...QUIET, ...config });
@@ -16,195 +21,294 @@ function makeSim(config = {}, seed = 1) {
 function run(s, seconds, main = MAIN) {
   for (let i = 0; i < Math.round(seconds * 60); i++) s.step(1 / 60, main);
 }
-function dup(s, kind, x = 530, y = 500) {
-  const c = s.spawnExtra(x, y);
-  if (kind) s.setMutation(c, mutationOfKind(kind));
-  return c;
-}
-function dna(s, ...kinds) {
+function tree(s, ...kinds) {
   s.clearDNA();
-  for (const k of kinds) assert.ok(s.addToDNA(mutationOfKind(k)));
+  for (const k of kinds) assert.ok(s.addToDNA(mutationOfKind(k)), `leaf ${k}`);
+  s.bondDNA();
+  s.bondDNA();
 }
-const live = (s) => s.cells.filter((c) => !c.isMain && c.state !== 'dying');
+const dups = (s) => s.cells.filter((c) => !c.isMain && c.state !== 'dying');
+function press(s, x = 900, y = 500) {
+  s.setAbility(true, x, y);
+  s.step(1 / 60, MAIN);
+  s.setAbility(false, x, y);
+}
 
-test('recipes: six hybrids, each made of named mutations, active only with every part', () => {
-  assert.equal(HYBRIDS.length, 6);
-  const all = new Set([...HEALTHY_KINDS, ...TOXIC_KINDS]);
-  for (const h of HYBRIDS) {
-    assert.ok(h.recipe.every((k) => all.has(k)), h.kind);
-    assert.deepEqual(hybridsFor(h.recipe).includes(h.kind), true);
-    assert.equal(hybridsFor(h.recipe.slice(1)).includes(h.kind), false);
+test('kinds: four mains, six supports, every healthy kind has a category; retired kinds never come from a seed', () => {
+  assert.deepEqual([...MAIN_KINDS].sort(), ['cleanser', 'plague', 'shell', 'spikes']);
+  assert.deepEqual([...SUPPORT_KINDS].sort(), ['frenzy', 'glow', 'leech', 'parasite', 'spores', 'tendrils']);
+  assert.equal(CATEGORY.glow, 'support');
+  assert.equal(CATEGORY.tendrils, 'defence');
+  for (const k of HEALTHY_KINDS) assert.ok(CATEGORY[k], k);
+  for (let seed = 1; seed < 300; seed++) {
+    assert.ok(!RETIRED_KINDS.includes(kindOf(seed * 7777, false)));
+    assert.ok(!RETIRED_KINDS.includes(kindOf(seed * 7777, true)));
   }
-  assert.deepEqual(hybridsFor(['flagella', 'frenzy']), ['berserker']);
+  assert.ok(KIND_EFFECTS.spikes.speed > 0 && KIND_EFFECTS.shell.camo > 0 && KIND_EFFECTS.glow.magnet > 0, 'the merges');
 });
 
-test('DNA: a reorganize writes healthy and toxic mutations alike, at most 6; the main cell births toxic ones infected', () => {
-  const s = makeSim({ maxCells: 40 });
-  for (const k of ['spikes', 'glow', 'magnet', 'shell', 'leech', 'bloat', 'plague']) dup(s, k);
-  s.extraEaten = s.reorganizeNeed;
+test('leaves: a main first, then only your main again or supports; plague allows only plague (owner)', () => {
+  assert.equal(canWriteLeaf([], 'glow'), false, 'no support before a main');
+  assert.equal(canWriteLeaf([], 'shell'), true);
+  assert.equal(canWriteLeaf(['spikes'], 'spikes'), true, 'repeats of the main');
+  assert.equal(canWriteLeaf(['spikes'], 'shell'), false, 'never a second main');
+  assert.equal(canWriteLeaf(['spikes'], 'plague'), false, 'plague can be caught but not written');
+  assert.equal(canWriteLeaf(['spikes'], 'parasite'), true);
+  assert.equal(canWriteLeaf(['plague'], 'glow'), false, 'plague locks the tree');
+  assert.equal(canWriteLeaf(['plague'], 'plague'), true);
+  assert.equal(canWriteLeaf(['spikes', 'spikes', 'glow', 'tendrils'], 'spikes'), false, 'four leaves');
+  // The most carried kind among those allowed (owner: 2 spikes and 1 shell writes spikes).
+  assert.equal(pickLeaf([], new Map([['spikes', 2], ['shell', 1]])), 'spikes');
+  assert.equal(pickLeaf(['spikes'], new Map([['plague', 5], ['glow', 1]])), 'glow');
+  assert.equal(pickLeaf(['plague'], new Map([['glow', 5]])), null, 'with plague nothing else changes the DNA');
+});
+
+test('finals: Pandemic, Blight, Leviathan, Mirror, then by category; ties go to the main (owner order)', () => {
+  assert.equal(finalKindOf(['plague', 'plague', 'plague', 'plague']), 'pandemic');
+  assert.equal(finalKindOf(['spikes', 'parasite', 'spikes', 'glow']), 'blight');
+  assert.equal(finalKindOf(['shell', 'shell', 'shell', 'shell']), 'leviathan');
+  assert.equal(finalKindOf(['spikes', 'glow', 'spikes', 'glow']), 'mirror');
+  assert.equal(finalKindOf(['spikes', 'glow', 'glow', 'spikes']), 'mirror', 'the same pair either way round');
+  assert.equal(finalKindOf(['spikes', 'leech', 'spikes', 'glow']), 'spear');
+  assert.equal(finalKindOf(['shell', 'tendrils', 'shell', 'spores']), 'bastion');
+  assert.equal(finalKindOf(['cleanser', 'glow', 'cleanser', 'tendrils']), 'garden');
+  assert.equal(finalKindOf(['shell', 'leech', 'tendrils', 'leech']), 'bastion', 'attack and defence tie: the main decides');
+  assert.equal(finalKindOf(['cleanser', 'leech', 'cleanser', 'leech']), 'mirror');
+  assert.equal(finalKindOf(['cleanser', 'leech', 'leech', 'leech']), 'spear', 'supports can outweigh the main');
+  assert.equal(mainOf(['spikes', 'glow']), 'spikes');
+});
+
+test('hyper-mutations: main + main and main + support have their own ability; two supports only add up', () => {
+  for (const main of ['spikes', 'shell', 'cleanser']) {
+    assert.ok(complexOf(main, main).ability, `${main} twice`);
+    for (const sup of ['glow', 'tendrils', 'leech', 'spores']) {
+      const h = complexOf(main, sup);
+      assert.ok(h.ability, `${main} + ${sup}`);
+      assert.ok(!h.name.includes('-'), h.name);
+    }
+  }
+  assert.equal(complexOf('plague', 'plague').ability, 'outbreak');
+  const two = complexOf('glow', 'tendrils');
+  assert.equal(two.ability, undefined);
+  assert.ok(two.effects.lure > 0 && two.effects.tendril > 0);
+  const abilities = new Set();
+  for (const main of ['spikes', 'shell', 'cleanser']) for (const k of [main, 'glow', 'tendrils', 'leech', 'spores']) abilities.add(complexOf(main, k).ability);
+  assert.equal(abilities.size, 15, 'every one different');
+  assert.equal(complexName('spikes', 'parasite'), 'Blighted Spikes');
+  assert.ok(Math.abs(complexOf('spikes', 'spikes').effects.thorns - 1.5 * KIND_EFFECTS.spikes.thorns) < 1e-9);
+});
+
+test('the tree bonds a pair at the next reorganize and the final after that', () => {
+  const t = emptyTree();
+  const steps = ['spikes', 'glow', 'spikes', 'leech', null, null].map((k) => treeStep(t, k));
+  assert.equal(steps[2].complexes[0].name, 'Angler');
+  assert.equal(steps[4].complexes[0].name, 'Bloodletter');
+  assert.equal(steps[5].final.kind, 'spear');
+  assert.equal(t.leaves.length, DNA_LEAVES);
+  const L = emptyTree();
+  for (const k of ['cleanser', 'cleanser', 'cleanser', 'cleanser', null, null]) treeStep(L, k);
+  assert.equal(L.final.name, 'Cleanser Leviathan');
+});
+
+test('carriers: the first main written withers the other mains; plague carriers stay', () => {
+  const s = makeSim();
+  const shell = s.spawnCarrier(3000, 3000, 40, 0, mutationOfKind('shell').seed);
+  const plague = s.spawnCarrier(3500, 3000, 40, 0, mutationOfKind('plague').seed);
+  const spikes = s.spawnCarrier(4000, 3000, 40, 0, mutationOfKind('spikes').seed);
+  assert.ok(s.addToDNA(mutationOfKind('spikes')));
+  assert.ok(shell.dying);
+  assert.ok(!plague.dying && !spikes.dying);
+});
+
+test('births: the top of each branch; Pandemic births only plague', () => {
+  const s = makeSim({ mutantChance: 1, maxCells: 200 });
+  s.addToDNA(mutationOfKind('spikes'));
+  s.addToDNA(mutationOfKind('glow'));
+  s.addToDNA(mutationOfKind('spikes'));
+  s.bondDNA();
+  assert.deepEqual(birthPool(s.dna).map((m) => m.name ?? m.kind), ['Angler', 'spikes']);
+  const p = makeSim({ mutantChance: 0, maxCells: 200 });
+  tree(p, 'plague', 'plague', 'plague', 'plague');
+  assert.equal(p.activeFinal, 'pandemic');
+  p.main.growth = 1;
+  p.step(1 / 60, MAIN);
+  assert.equal(p.cells.at(-1).mutation?.kind, 'plague', 'even with no mutant chance');
+});
+
+test('Spear: a wedge ahead of you; right click lunges it at the pointer', () => {
+  const s = makeSim();
+  for (let i = 0; i < 6; i++) s.spawnExtra(500 + i, 520);
+  tree(s, 'spikes', 'leech', 'spikes', 'glow');
+  assert.equal(s.activeFinal, 'spear');
+  run(s, 2, { ...MAIN, heading: 0 });
+  const ahead = dups(s).filter((c) => c.x > 500).length;
+  assert.ok(ahead >= 5, `the wedge is ahead (${ahead})`);
+  press(s, 1200, 500);
+  assert.ok(s.lunge);
+  run(s, 0.6);
+  assert.ok(dups(s).some((c) => c.x > 800), 'they shoot out');
+  assert.ok(s.drainEvents().some((e) => e.type === 'ability' && e.final === 'spear'));
+});
+
+test('Bastion: hold to close the ring; hunters are pushed out and the main cell is not hurt', () => {
+  const s = makeSim();
+  for (let i = 0; i < 8; i++) s.spawnExtra(500, 520 + i);
+  tree(s, 'shell', 'tendrils', 'shell', 'spores');
+  assert.equal(s.activeFinal, 'bastion');
+  s.setAbility(true, 500, 500);
+  run(s, 0.5);
+  const h = s.spawnEnemy('hunter', 520, 500, 80, false);
+  h.home = h.units = 80;
+  run(s, 1);
+  assert.ok(s.bastionClosed);
+  assert.ok(Math.hypot(h.x - 500, h.y - 500) > s.bastionRadius(), 'pushed out');
+  assert.ok(!s.drainEvents().some((e) => e.type === 'hurt'));
+});
+
+test('Garden: plant the group at the pointer; it stays, feeds and heals there; click again calls it home', () => {
+  const s = makeSim();
+  for (let i = 0; i < 5; i++) s.spawnExtra(500, 520 + i);
+  tree(s, 'cleanser', 'glow', 'cleanser', 'tendrils');
+  const d = dups(s)[0];
+  d.hunger = 0.35;
+  press(s, 1100, 500);
+  assert.ok(s.plant);
+  run(s, 4);
+  assert.ok(dups(s).every((c) => Math.hypot(c.x - 1100, c.y - 500) < 300), 'planted');
+  assert.ok(d.hunger < 0.35);
+  run(s, 1);
+  press(s);
+  assert.equal(s.plant, null);
+});
+
+test('Leviathan (owner): no duplicates, one big body that never divides; bites and time take mass; engulf eats bigger', () => {
+  const s = makeSim();
+  for (let i = 0; i < 6; i++) s.spawnExtra(500, 520 + i);
+  const r0 = s.main.radius;
+  tree(s, 'spikes', 'spikes', 'spikes', 'spikes');
+  assert.equal(s.dna.final.name, 'Spikes Leviathan');
+  run(s, 1);
+  assert.equal(dups(s).length, 0);
+  assert.ok(s.main.radius > r0 * 1.3, 'bigger');
+  const m0 = s.leviathan.mass;
+  s.main.growth = 1;
+  run(s, 2);
+  assert.equal(dups(s).length, 0, 'never divides');
+  assert.ok(s.leviathan.mass < m0 + 0.2);
+  const mass = s.leviathan.mass;
+  run(s, 10);
+  assert.ok(s.leviathan.mass < mass, 'drains');
+  const prey = s.spawnEnemy('prey', 500 + s.main.radius * 1.4, 500, (s.main.radius * 0.9) / s.scale);
+  press(s);
+  run(s, 0.5);
+  assert.ok(prey.dying, 'the open mouth swallows it');
+});
+
+test('Mirror: half the group mirrors you; right click swaps you to your mirror image', () => {
+  const s = makeSim();
+  for (let i = 0; i < 6; i++) s.spawnExtra(500, 520 + i);
+  tree(s, 'spikes', 'glow', 'spikes', 'glow');
+  assert.equal(s.activeFinal, 'mirror');
+  const moving = { x: 500, y: 500, vx: 0, vy: 0, speedNorm: 0, heading: 0 };
+  for (let i = 0; i < 120; i++) {
+    moving.x += 4;
+    s.step(1 / 60, moving);
+  }
+  assert.ok(s.mirrorPivot.x < moving.x - 50, 'the mirror point trails behind');
+  s.setAbility(true, 0, 0);
+  s.step(1 / 60, moving);
+  const tp = s.drainEvents().find((e) => e.type === 'teleport');
+  assert.ok(tp && tp.x < moving.x, 'jumps back to the mirror image');
+});
+
+test('Pandemic: Outbreak bursts the plague duplicates; enemies near catch it and come back as yours', () => {
+  const s = makeSim({ maxCells: 200 });
+  tree(s, 'plague', 'plague', 'plague', 'plague');
+  const p = s.spawnExtra(600, 500);
+  s.setMutation(p, mutationOfKind('plague'));
+  p.toxicLife = 1e6;
+  const e = s.spawnEnemy('prey', 640, 500, 10);
+  press(s);
+  assert.equal(p.state, 'dying');
+  assert.ok(e.plagued > 0);
+  const before = dups(s).length;
+  run(s, s.config.outbreakTime + 0.2);
+  assert.ok(e.dying);
+  assert.ok(dups(s).length > before && dups(s).some((c) => c.mutation?.kind === 'plague'));
+});
+
+test('Blight: duplicates ride enemies; Harvest bursts the ridden ones into new duplicates', () => {
+  const s = makeSim({ maxCells: 200 });
+  for (let i = 0; i < 3; i++) s.spawnExtra(500, 520 + i);
+  tree(s, 'spikes', 'parasite', 'spikes', 'frenzy');
+  assert.equal(s.activeFinal, 'blight');
+  const e = s.spawnEnemy('prey', 650, 500, 60);
+  e.home = 60;
+  run(s, 1);
+  assert.ok(dups(s).some((c) => c.ride === e), 'a rider');
+  const before = dups(s).length;
+  press(s);
+  assert.ok(e.dying);
+  assert.ok(dups(s).length > before);
+});
+
+test('hyper abilities: Thornback quills, Fortress wall, Halo keeps toxic water off, Outbreak daughters, Purger cures', () => {
+  const s = makeSim();
+  const q = s.spawnExtra(700, 500);
+  s.setMutation(q, complexOf('spikes', 'spikes'));
+  const small = s.spawnEnemy('prey', 720, 500, 4);
+  q.hunger = 1;
+  run(s, 1);
+  assert.ok(small.dying, 'quills');
+
+  const w = makeSim();
+  const f = w.spawnExtra(600, 500);
+  w.setMutation(f, complexOf('shell', 'shell'));
+  w.spawnEnemy('hunter', 700, 500, 60, false);
+  run(w, 0.2);
+  assert.ok(f.walled > 0);
+
+  const o = makeSim({ maxCells: 200 });
+  const b = o.spawnExtra(600, 500);
+  o.setMutation(b, complexOf('plague', 'plague'));
+  b.toxicLife = 1e6;
+  b.growth = 1;
+  o.step(1 / 60, MAIN);
+  assert.ok(o.cells.some((c) => c !== b && c.mutation === b.mutation && c.growth >= 0.5), 'daughters ready to divide');
+
+  const c = makeSim();
+  const purger = c.spawnExtra(600, 500);
+  c.setMutation(purger, complexOf('cleanser', 'leech'));
+  const sick = c.spawnExtra(560, 500);
+  c.setMutation(sick, mutationOfKind('parasite'));
+  sick.toxicLife = 1e6;
+  c.spawnEnemy('prey', 600, 500, 3);
+  run(c, 0.2);
+  assert.equal(isToxic(sick.mutation), false, 'cured by the kill');
+});
+
+test('a reorganize writes the most carried allowed kind and reports bonds', () => {
+  const s = makeSim();
+  const [a, b, c] = [s.spawnExtra(520, 500), s.spawnExtra(530, 500), s.spawnExtra(540, 500)];
+  s.setMutation(a, mutationOfKind('spikes'));
+  s.setMutation(b, mutationOfKind('spikes'));
+  s.setMutation(c, mutationOfKind('shell'));
+  s.extraEaten = 1e6;
   s.step(1 / 60, MAIN);
   assert.equal(s.requestFuse(), true);
-  run(s, 1.2);
-  assert.equal(s.genes.length, 6, 'six slots');
-  assert.equal(s.unlocked.length, 6);
-  assert.ok(s.genes.some((g) => g.mutation.toxic), 'toxic counts as a slot');
-  assert.equal(s.addToDNA(mutationOfKind('tendrils')), false, 'full');
-  assert.equal(s.addToDNA(mutationOfKind('spikes')), true, 'one already there is fine');
-  // Births: with only a toxic entry, newborns of the main cell are infected.
-  const t = makeSim({ maxCells: 40, mutantChance: 1 });
-  dna(t, 'bloat');
-  t.main.growth = 1;
-  t.step(1 / 60, MAIN);
-  const born = live(t);
-  assert.ok(born.length >= 1 && born.every((c) => isToxic(c.mutation) && c.mutation.kind === 'bloat'));
+  run(s, 1.5);
+  assert.deepEqual(s.dna.leaves, ['spikes']);
+  assert.equal(TOXIC_KINDS.length, 3);
 });
 
-test('Purifier: duplicates close together are linked, and none can be infected', () => {
+test('entry 117: no reorganizing after the final; the Leviathan is far larger than a main cell', () => {
   const s = makeSim();
-  dna(s, 'cleanser', 'shell', 'tendrils');
-  assert.ok(s.hasHybrid('purifier'));
-  const a = dup(s, null, 560, 500);
-  const b = dup(s, null, 590, 500);
-  run(s, 0.5);
-  assert.ok(s.tethered.has(a) && s.tethered.has(b));
-  s['infect'](a);
-  assert.ok(!isToxic(a.mutation), 'not infected');
-  // Without it, the same cell is infected.
-  const t = makeSim();
-  const c = dup(t, null);
-  t['infect'](c);
-  assert.ok(isToxic(c.mutation));
-});
-
-test('Predator: a predator duplicate dashes out at a killable enemy, kills it, comes back, and the kill feeds all', () => {
-  const s = makeSim();
-  dna(s, 'spikes', 'flagella', 'leech');
-  const cells = [dup(s, null, 540, 500), dup(s, null, 460, 500), dup(s, null, 500, 540)];
-  s.giveHybrid(cells[0], 'predator');
-  run(s, 0.5);
-  for (const c of cells) c.hunger = 0.5;
-  const prey = s.spawnEnemy('prey', 800, 500, 4);
-  prey.speedMul = 0;
-  s.step(1 / 60, MAIN);
-  const hunter = cells.find((c) => c.dash);
-  assert.equal(hunter, cells[0], 'only the predator duplicate dashes');
-  assert.equal(hunter.target, prey);
-  let fed = false;
-  for (let i = 0; i < 60 * 4 && !prey.dying; i++) s.step(1 / 60, MAIN);
-  assert.ok(prey.dying, 'killed');
-  fed = cells.every((c) => c.hunger < 0.5);
-  assert.ok(fed, 'every duplicate fed');
-  s.step(1 / 60, MAIN);
-  assert.equal(hunter.state, 'follow', 'comes straight back');
-  assert.equal(hunter.dash, false);
-});
-
-test('Lantern swarm: hunters never chase lantern duplicates, and they lure prey from far away', () => {
-  const s = makeSim();
-  dna(s, 'glow', 'camouflage', 'flagella');
-  const c = dup(s, null, 700, 500);
-  s.giveHybrid(c, 'lantern');
-  const h = s.spawnEnemy('hunter', 950, 500, 60, false);
-  h.home = h.units = 60;
-  run(s, 0.15); // short: the duplicate is still out of formation, the main cell out of the hunter's sight
-  const chase = (sim, hunter, cell) => (hunter.vx * (cell.x - hunter.x) + hunter.vy * (cell.y - hunter.y)) / Math.hypot(cell.x - hunter.x, cell.y - hunter.y);
-  assert.ok(chase(s, h, c) < s.config.hunterChaseSpeed * 0.05, 'not chasing');
-  // Control: without the hybrid the same hunter does chase.
-  const t = makeSim();
-  const c2 = dup(t, null, 700, 500);
-  const h2 = t.spawnEnemy('hunter', 950, 500, 60, false);
-  h2.home = h2.units = 60;
-  run(t, 0.15);
-  assert.ok(chase(t, h2, c2) > t.config.hunterChaseSpeed * 0.15, 'control chases');
-  // Prey well beyond the plain lure range drifts in.
-  const far = s.config.lureRange * 1.8;
-  const p = s.spawnEnemy('prey', c.x, c.y + far, 4);
-  p.speedMul = 0;
-  const y0 = p.y;
-  run(s, 1, MAIN);
-  assert.ok(p.y < y0 - 20, `lured ${(y0 - p.y).toFixed(0)}`);
-});
-
-test('Berserker: berserker duplicates are frenzied and never hungry; others are not', () => {
-  const s = makeSim({ hungerRates: [0.1] });
-  dna(s, 'flagella', 'frenzy');
-  const c = dup(s, null);
-  const plain = dup(s, null, 470, 500);
-  s.giveHybrid(c, 'berserker');
-  assert.equal(s.effects(plain).frenzy, 0);
-  assert.ok(s.effects(c).frenzy > 0);
-  assert.equal(s.hungerMul(c), 0);
-  assert.equal(s.effects(s.main).frenzy, 0, 'the main cell is never affected');
-});
-
-test('Bloom: a dying duplicate bursts into spores that lure enemies in, kill them, and each kill is a new duplicate', () => {
-  const s = makeSim();
-  dna(s, 'spores', 'bloat');
-  const plain = dup(s, null, 450, 500);
-  plain.hunger = 1;
-  const c = dup(s, null, 600, 500);
-  s.giveHybrid(c, 'bloom');
-  c.hunger = 1;
-  s.config.hungerRates = [0.01];
-  run(s, 0.1);
-  s.config.hungerRates = [0];
-  assert.equal(s.blooms.length, s.config.bloomSpores);
-  const before = live(s).length;
-  const b = s.blooms[0];
-  const prey = s.spawnEnemy('prey', b.x + 150, b.y, 4);
-  prey.speedMul = 0;
-  run(s, 3);
-  assert.ok(prey.dying, 'lured and killed');
-  assert.ok(live(s).length > before, 'a new duplicate');
-});
-
-test('Symbiote: tiny helpers bud onto duplicates, breed, and make their hosts less hungry', () => {
-  const s = makeSim({ symbioteBreed: 1, maxCells: 40 });
-  dna(s, 'contagion', 'cleanser');
-  const hosts = [dup(s, null, 540, 500), dup(s, null, 460, 500), dup(s, null, 500, 540), dup(s, null, 500, 460)];
-  run(s, 3.5);
-  const syms = live(s).filter((c) => c.symbiote);
-  assert.ok(syms.length >= 2 && syms.length <= 2, `symbiotes: ${syms.length} (half of 4 hosts)`);
-  assert.ok(syms.every((x) => hosts.includes(x.host)));
-  assert.equal(s.hungerMul(syms[0]), 0, 'a symbiote is never hungry');
-  const host = syms[0].host;
-  assert.ok(s.hungerMul(host) < 0.75, `host hunger x${s.hungerMul(host).toFixed(2)}`);
-  assert.ok(syms[0].radius < host.radius * 0.6, 'tiny');
-});
-
-test('hybrid duplicates: the main cell births them (Purifier and Symbiote are group-wide), and their line passes it on', () => {
-  const s = makeSim({ maxCells: 60, mutantChance: 1 });
-  dna(s, 'flagella', 'frenzy', 'cleanser', 'shell', 'tendrils');
-  let hybrids = 0;
-  for (let i = 0; i < 40; i++) {
-    s.main.growth = 1;
-    s.step(1 / 60, MAIN);
-  }
-  for (const c of live(s)) if (c.hybrid) {
-    hybrids++;
-    assert.equal(c.hybrid, 'berserker', 'purifier is never a duplicate of its own');
-  }
-  assert.ok(hybrids > 0, 'some births are hybrids');
-  const parent = live(s).find((c) => c.hybrid);
-  parent.growth = 1;
-  const before = live(s).length;
-  s.step(1 / 60, MAIN);
-  assert.ok(live(s).length > before);
-  assert.equal(live(s).at(-1).hybrid, 'berserker');
-});
-
-test('glow: prey in its light stop fleeing and swim into it, even right beside the group', () => {
-  const s = makeSim();
-  const g = dup(s, 'glow', 560, 500);
-  run(s, 0.3);
-  const p = s.spawnEnemy('prey', g.x + 150, g.y, 4);
+  const plain = s.main.radius;
+  tree(s, 'spikes', 'spikes', 'spikes', 'spikes');
+  assert.ok(s.dna.final, 'a final');
+  for (let i = 0; i < 6; i++) s.spawnExtra(s.main.x + 20, s.main.y);
+  s.extraEaten = 1e6;
   run(s, 2);
-  assert.ok(p.dying || Math.hypot(p.x - g.x, p.y - g.y) < 60, `prey at ${Math.hypot(p.x - g.x, p.y - g.y).toFixed(0)}`);
-  // Without the glow the same prey runs away.
-  const t = makeSim();
-  const h = dup(t, null, 560, 500);
-  run(t, 0.3);
-  const q = t.spawnEnemy('prey', h.x + 150, h.y, 4);
-  run(t, 2);
-  assert.ok(Math.hypot(q.x - h.x, q.y - h.y) > 200);
+  assert.equal(s.groupReady, false, 'never ready after the final');
+  assert.ok(s.main.radius > plain * 4, `${plain.toFixed(1)} -> ${s.main.radius.toFixed(1)}`);
 });

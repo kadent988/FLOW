@@ -79,23 +79,39 @@ export type MutationStat =
   | 'loose';
 export type Effects = Record<MutationStat, number>;
 
-/** The named mutations (owner, 2026-12-03). */
-export const HEALTHY_KINDS = ['spikes', 'flagella', 'glow', 'spores', 'magnet', 'camouflage', 'leech', 'shell', 'tendrils', 'cleanser'] as const;
-export const TOXIC_KINDS = ['frenzy', 'bloat', 'contagion', 'plague', 'parasite'] as const;
+/**
+ * Every kind ever made, in a fixed order: a kind's seed (its look) comes from its place here, so this
+ * order must never change. Since the mutation tree (entry 115, owner 2026-12-04) only the active kinds
+ * below are found in the world; the retired ones stay for the lab, old tests and old behaviours.
+ */
+export const ALL_KINDS = ['spikes', 'flagella', 'glow', 'spores', 'magnet', 'camouflage', 'leech', 'shell', 'tendrils', 'cleanser', 'frenzy', 'bloat', 'contagion', 'plague', 'parasite'] as const;
+export type MutationKind = (typeof ALL_KINDS)[number];
+/**
+ * The active kinds (owner, 2026-12-04): spikes took in flagella, shell took in camouflage, glow took in
+ * magnet; leech and spores came back as supports (round 4). Mains and supports: see MAIN_KINDS below.
+ */
+export const HEALTHY_KINDS = ['spikes', 'shell', 'cleanser', 'glow', 'tendrils', 'leech', 'spores'] as const;
+export const TOXIC_KINDS = ['plague', 'parasite', 'frenzy'] as const;
+/** Kinds no longer found in the world (entry 115). */
+export const RETIRED_KINDS = ['flagella', 'magnet', 'camouflage', 'bloat', 'contagion'] as const;
 export type HealthyKind = (typeof HEALTHY_KINDS)[number];
 export type ToxicKind = (typeof TOXIC_KINDS)[number];
-export type MutationKind = HealthyKind | ToxicKind;
+const TOXIC_SET: ReadonlySet<string> = new Set(['frenzy', 'bloat', 'contagion', 'plague', 'parasite']);
+export function isToxicKind(k: MutationKind): boolean {
+  return TOXIC_SET.has(k);
+}
 
 /** What each kind does (proposals approved by the owner 2026-12-03; numbers are proposals). */
 export const KIND_EFFECTS: Record<MutationKind, Partial<Effects>> = {
-  spikes: { spikes: 0.15, thorns: 0.5 },
+  // Entry 115 (owner): spikes = spikes + flagella, shell = shell + camouflage, glow = glow + magnet.
+  spikes: { spikes: 0.15, thorns: 0.5, speed: 0.3, fetch: 1, anchor: 0.6 },
   flagella: { speed: 0.3, fetch: 1, anchor: 0.6 },
-  glow: { lure: 1 },
+  glow: { lure: 1, magnet: 1 },
   spores: { spore: 1 },
   magnet: { magnet: 1 },
   camouflage: { camo: 0.65 },
   leech: { leech: 0.2 },
-  shell: { extraLife: 1 / 20 },
+  shell: { extraLife: 1 / 20, camo: 0.65 },
   tendrils: { tendril: 0.8 }, // owner 2026-12-03: everything linked to it ignores temptation, and the more are linked the less hungry they get (sim)
   cleanser: { immunity: 1, cleanse: 1 / 8 },
   // Toxic list revised by the owner 2026-12-03 (rot renamed contagion; plague added; drifter removed).
@@ -108,14 +124,13 @@ export const KIND_EFFECTS: Record<MutationKind, Partial<Effects>> = {
 
 /** The one seed of each kind (its look). */
 export function kindSeed(kind: MutationKind): number {
-  const all: readonly MutationKind[] = [...HEALTHY_KINDS, ...TOXIC_KINDS];
-  return 0x51ed0 + all.indexOf(kind) * 7919;
+  return 0x51ed0 + ALL_KINDS.indexOf(kind) * 7919;
 }
 
-/** The kind a seed stands for: a kind's own seed, or (any other seed) one picked from it. */
+/** The kind a seed stands for: a kind's own seed, or (any other seed) one of the active kinds picked from it. */
 export function kindOf(seed: number, toxic: boolean): MutationKind {
+  for (const k of ALL_KINDS) if (kindSeed(k) === seed && isToxicKind(k) === toxic) return k;
   const list: readonly MutationKind[] = toxic ? TOXIC_KINDS : HEALTHY_KINDS;
-  for (const k of list) if (kindSeed(k) === seed) return k;
   return list[Math.floor(rng(seed ^ 0x2545f491)() * list.length)] as MutationKind;
 }
 
@@ -125,6 +140,12 @@ export interface Mutation {
   /** Which named mutation it is (ORIGIN 0.5). */
   kind: MutationKind;
   effects: Partial<Effects>;
+  /** A complex mutation (entry 115): the two kinds that bonded, `kind` being the first. */
+  pair?: readonly [MutationKind, MutationKind];
+  /** A complex mutation's name. */
+  name?: string;
+  /** A hyper-mutation's own ability (round 4). */
+  ability?: HyperAbility;
 }
 
 /** Ranges a mutation's effects are drawn from: healthy bonuses and toxic debuffs. */
@@ -238,8 +259,7 @@ export function makeMutation(seed: number, toxic: boolean): Mutation {
 
 /** A mutation of one named kind (with that kind's seed and look). */
 export function mutationOfKind(kind: MutationKind): Mutation {
-  const toxic = (TOXIC_KINDS as readonly string[]).includes(kind);
-  return makeMutation(kindSeed(kind), toxic);
+  return makeMutation(kindSeed(kind), isToxicKind(kind));
 }
 
 /** The old procedural mutation (before ORIGIN 0.5): random bonuses from ranges. Kept for reference and tests. */
@@ -267,6 +287,7 @@ export function addEffects(into: Effects, m: Mutation, times = 1): Effects {
 
 /** A mutation's name (for the developer panel). */
 export function mutationName(m: Mutation): string {
+  if (m.name) return m.name;
   return m.kind.charAt(0).toUpperCase() + m.kind.slice(1);
 }
 
@@ -382,3 +403,329 @@ export const CELL_HYBRIDS: readonly HybridKind[] = HYBRIDS.filter((h) => h.reach
 export function hybridInfo(kind: HybridKind): Hybrid {
   return HYBRIDS.find((h) => h.kind === kind) as Hybrid;
 }
+
+// --- The mutation tree (entries 115-116, owner 2026-12-04) ---------------------------------------
+// Owner rules (round 4): one main per run (spikes, shell, cleanser or plague); supports around it
+// (glow, tendrils, leech, spores; parasite and frenzy are toxic supports). Four leaves, one per
+// reorganize, the kind most of the group carried among those allowed. Pairs (leaves 1+2, 3+4) bond
+// into hyper-mutations at the next reorganize, and the two into a final hybrid at the one after.
+// Final hybrids: Pandemic, Blight, Leviathan (3 versions), Mirror, then by category Spear, Bastion,
+// Garden. Names, abilities and numbers are proposals.
+
+/** Leaf slots in the DNA (owner: "maybe 4"). */
+export const DNA_LEAVES = 4;
+
+/** The main kinds (owner, round 4). The first one written is the run's main; no other main after it. */
+export const MAIN_KINDS = ['spikes', 'shell', 'cleanser', 'plague'] as const;
+export const SUPPORT_KINDS = ['glow', 'tendrils', 'leech', 'spores', 'parasite', 'frenzy'] as const;
+export type MainKind = (typeof MAIN_KINDS)[number];
+export type Category = 'attack' | 'defence' | 'support';
+/** Each healthy kind's category (owner: glow support, tendrils defence; the rest proposals). Toxic supports have none: they make Blight. */
+export const CATEGORY: Partial<Record<MutationKind, Category>> = {
+  spikes: 'attack', leech: 'attack',
+  shell: 'defence', tendrils: 'defence', spores: 'defence',
+  cleanser: 'support', glow: 'support',
+};
+
+export function isMainKind(k: MutationKind): boolean {
+  return (MAIN_KINDS as readonly string[]).includes(k);
+}
+
+/** The run's main: the first main kind in the leaves (null before one is written). */
+export function mainOf(leaves: readonly MutationKind[]): MutationKind | null {
+  return leaves.find(isMainKind) ?? null;
+}
+
+/**
+ * Whether a kind may be written as the next leaf (owner, round 4): before a main only a main; with
+ * plague as the main only plague; otherwise the main again or any support. Never a second main.
+ */
+export function canWriteLeaf(leaves: readonly MutationKind[], k: MutationKind): boolean {
+  if (leaves.length >= DNA_LEAVES || !(ALL_KINDS as readonly string[]).includes(k)) return false;
+  const main = mainOf(leaves);
+  if (!main) return isMainKind(k);
+  if (main === 'plague') return k === 'plague';
+  return k === main || (SUPPORT_KINDS as readonly string[]).includes(k);
+}
+
+/** The leaf a reorganize writes: the allowed kind most of the fused group carried (owner). */
+export function pickLeaf(leaves: readonly MutationKind[], tally: ReadonlyMap<MutationKind, number>): MutationKind | null {
+  let best: MutationKind | null = null;
+  for (const [k, n] of tally) if (canWriteLeaf(leaves, k) && (best === null || n > (tally.get(best) ?? 0))) best = k;
+  return best;
+}
+
+function cap1(k: string): string {
+  return k.charAt(0).toUpperCase() + k.slice(1);
+}
+
+/** Two kinds in their fixed order: healthy before toxic, then ALL_KINDS order. */
+export function orderPair(a: MutationKind, b: MutationKind): [MutationKind, MutationKind] {
+  const rank = (k: MutationKind): number => (isToxicKind(k) ? 100 : 0) + ALL_KINDS.indexOf(k);
+  return rank(a) <= rank(b) ? [a, b] : [b, a];
+}
+
+function pairKey(a: MutationKind, b: MutationKind): string {
+  const [x, y] = orderPair(a, b);
+  return `${x}+${y}`;
+}
+
+/** What a hyper-mutation duplicate can do that neither parent can (owner: each its own ability; proposals). */
+export type HyperAbility =
+  | 'quills' | 'wall' | 'sanctuary'
+  | 'decoy' | 'tow' | 'bleed' | 'burrs'
+  | 'hoard' | 'reef' | 'clamp' | 'shelter'
+  | 'dawn' | 'mend' | 'purge' | 'rebirth'
+  | 'outbreak';
+
+export interface HyperInfo {
+  name: string;
+  ability?: HyperAbility;
+  text?: string;
+}
+
+const HYPER_LIST: [MutationKind, MutationKind, HyperInfo][] = [
+  // Main twice.
+  ['spikes', 'spikes', { name: 'Thornback', ability: 'quills', text: 'when it dies it fires its quills, killing small things around it' }],
+  ['shell', 'shell', { name: 'Fortress', ability: 'wall', text: 'when a hunter comes near it stops and becomes a wall hunters cannot pass' }],
+  ['cleanser', 'cleanser', { name: 'Panacea', ability: 'sanctuary', text: 'infected duplicates near it stop losing life' }],
+  ['plague', 'plague', { name: 'Outbreak', ability: 'outbreak', text: 'its daughters are born ready to divide again' }],
+  // Main + support (owner: these get abilities; two supports only add up).
+  ['spikes', 'glow', { name: 'Angler', ability: 'decoy', text: 'drops a glowing decoy that hunters chase instead' }],
+  ['spikes', 'tendrils', { name: 'Harpoon', ability: 'tow', text: 'drags the nearest prey or carrier toward the group' }],
+  ['spikes', 'leech', { name: 'Bloodletter', ability: 'bleed', text: 'enemies it touches bleed and shrink' }],
+  ['spikes', 'spores', { name: 'Burr', ability: 'burrs', text: 'leaves spiked burrs that kill small enemies that touch them' }],
+  ['shell', 'glow', { name: 'Pearl', ability: 'hoard', text: 'stores food and feeds starving duplicates near it' }],
+  ['shell', 'tendrils', { name: 'Coral', ability: 'reef', text: 'strays near it come home' }],
+  ['shell', 'leech', { name: 'Clam', ability: 'clamp', text: 'a hunter that touches it is held fast for a moment' }],
+  ['shell', 'spores', { name: 'Cocoon', ability: 'shelter', text: 'duplicates near it get hungry half as fast' }],
+  ['cleanser', 'glow', { name: 'Halo', ability: 'dawn', text: 'duplicates near it cannot catch toxic water or be lured by traps' }],
+  ['cleanser', 'tendrils', { name: 'Mender', ability: 'mend', text: 'now and then fully feeds the hungriest duplicate near it' }],
+  ['cleanser', 'leech', { name: 'Purger', ability: 'purge', text: 'each kill cures the nearest infected duplicate' }],
+  ['cleanser', 'spores', { name: 'Seedbed', ability: 'rebirth', text: 'a duplicate that dies near it leaves a spore that hatches' }],
+  // Two supports: names only, their effects add up (owner).
+  ['glow', 'glow', { name: 'Lumen' }],
+  ['tendrils', 'tendrils', { name: 'Weaver' }],
+  ['leech', 'leech', { name: 'Lamprey' }],
+  ['spores', 'spores', { name: 'Puffball' }],
+  ['glow', 'tendrils', { name: 'Siren' }],
+  ['glow', 'leech', { name: 'Wisp' }],
+  ['glow', 'spores', { name: 'Firefly' }],
+  ['tendrils', 'leech', { name: 'Strangler' }],
+  ['tendrils', 'spores', { name: 'Mycelium' }],
+  ['leech', 'spores', { name: 'Tick' }],
+  ['parasite', 'parasite', { name: 'Hive' }],
+  ['frenzy', 'frenzy', { name: 'Rabid' }],
+  ['parasite', 'frenzy', { name: 'Ravager' }],
+];
+
+/** The pairs that make a hyper-mutation with its own ability (for the lab and the table, entry 117). */
+export const HYPER_PAIRS: readonly (readonly [MutationKind, MutationKind, HyperInfo])[] = HYPER_LIST.filter(([, , h]) => h.ability !== undefined);
+
+/** Hyper-mutation names and abilities, keyed by pair. */
+export const HYPERS: ReadonlyMap<string, HyperInfo> = new Map(HYPER_LIST.map(([a, b, info]) => [pairKey(a, b), info]));
+
+export function hyperInfo(a: MutationKind, b: MutationKind): HyperInfo {
+  const known = HYPERS.get(pairKey(a, b));
+  if (known) return known;
+  const [x, y] = orderPair(a, b);
+  // A healthy kind with a toxic support: blighted.
+  if (!isToxicKind(x) && isToxicKind(y)) return { name: `Blighted ${cap1(x)}` };
+  return { name: `${cap1(x)}-${cap1(y)}` };
+}
+
+export function complexName(a: MutationKind, b: MutationKind): string {
+  return hyperInfo(a, b).name;
+}
+
+/** How much stronger a hyper-mutation of one kind twice is than the kind alone (proposal). */
+export const DOUBLE_STRENGTH = 1.5;
+
+/**
+ * A hyper-mutation: both parents' effects together (one kind twice: 1.5x), plus its own ability.
+ * Healthy + toxic is not infected but keeps the drawback; two toxic kinds stay toxic. It looks like
+ * its first kind and wears both kinds' parts.
+ */
+export function complexOf(a: MutationKind, b: MutationKind): Mutation {
+  const [x, y] = orderPair(a, b);
+  const effects: Partial<Effects> = {};
+  const add = (k: MutationKind, times: number): void => {
+    for (const [stat, v] of Object.entries(KIND_EFFECTS[k]) as [MutationStat, number][]) effects[stat] = (effects[stat] ?? 0) + v * times;
+  };
+  if (x === y) add(x, DOUBLE_STRENGTH);
+  else {
+    add(x, 1);
+    add(y, 1);
+  }
+  const info = hyperInfo(x, y);
+  const m: Mutation = { seed: kindSeed(x), toxic: isToxicKind(x) && isToxicKind(y), kind: x, effects, pair: [x, y], name: info.name };
+  if (info.ability) m.ability = info.ability;
+  return m;
+}
+
+/** The weak passive each leaf gives every duplicate (per leaf of that kind; proposals). */
+export const PASSIVES: Partial<Record<MutationKind, Partial<Effects>>> = {
+  spikes: { thorns: 0.12, spikes: 0.03 },
+  shell: { armour: 0.2, camo: 0.12 },
+  glow: { magnet: 0.25, lure: 0.2 },
+  cleanser: { immunity: 0.25 },
+  tendrils: { tendril: 0.2 },
+  leech: { leech: 0.04 },
+  spores: { spore: 0.15 },
+  plague: { hunger: 0.12 },
+  parasite: { frailty: 0.05 },
+  frenzy: { drift: -0.05 },
+};
+
+export type FinalKind = 'spear' | 'bastion' | 'garden' | 'leviathan' | 'mirror' | 'pandemic' | 'blight';
+
+export interface FinalInfo {
+  name: string;
+  /** How the group moves. */
+  group: string;
+  /** The right-click ability. */
+  ability: string;
+}
+
+export const FINALS: Record<FinalKind, FinalInfo> = {
+  spear: { name: 'Spear', group: 'the group forms a wedge ahead of you', ability: 'Lunge: the wedge shoots to the pointer and flows back' },
+  bastion: { name: 'Bastion', group: 'the group forms a ring around you', ability: 'Hold to close: the ring shrinks into a shell hunters bounce off; you slow down' },
+  garden: { name: 'Garden', group: 'the group can be planted and left to feed and heal', ability: 'Plant the group at the pointer; click again to call it home' },
+  leviathan: { name: 'Leviathan', group: 'no duplicates: you are one huge body that slowly loses mass and is swarmed', ability: 'Engulf: a wide mouth swallows everything smaller around you' },
+  mirror: { name: 'Mirror', group: 'half the group moves as your mirror image', ability: 'Swap: jump to your mirror image' },
+  pandemic: { name: 'Pandemic', group: 'every birth is plague', ability: 'Outbreak: every plague duplicate bursts; what it infects becomes yours' },
+  blight: { name: 'Blight', group: 'duplicates ride enemies and steer them toward you', ability: 'Harvest: every ridden enemy bursts into new duplicates' },
+};
+
+export interface FinalHybrid {
+  kind: FinalKind;
+  name: string;
+  /** The run's main (Leviathan's version). */
+  main: MutationKind | null;
+  /** How many of the four leaves each kind filled. */
+  counts: Partial<Record<MutationKind, number>>;
+}
+
+/** Which final hybrid four leaves in two pairs make (owner's order, round 4). */
+export function finalKindOf(leaves: readonly MutationKind[]): FinalKind {
+  const main = mainOf(leaves);
+  if (main === 'plague') return 'pandemic';
+  if (leaves.some((k) => k === 'parasite' || k === 'frenzy')) return 'blight';
+  if (main && leaves.every((k) => k === main)) return 'leviathan';
+  const p1 = [leaves[0], leaves[1]].sort().join('+');
+  const p2 = [leaves[2], leaves[3]].sort().join('+');
+  if (p1 === p2 && leaves[0] !== leaves[1]) return 'mirror';
+  const score: Record<Category, number> = { attack: 0, defence: 0, support: 0 };
+  for (const k of leaves) {
+    const cat = CATEGORY[k];
+    if (cat) score[cat]++;
+  }
+  const mainCat = main ? CATEGORY[main] : undefined;
+  let best: Category = mainCat ?? 'attack';
+  for (const cat of ['attack', 'defence', 'support'] as Category[]) if (score[cat] > score[best]) best = cat;
+  return best === 'attack' ? 'spear' : best === 'defence' ? 'bastion' : 'garden';
+}
+
+export function finalHybridOf(leaves: readonly MutationKind[], _complexes?: readonly Mutation[]): FinalHybrid {
+  const counts: Partial<Record<MutationKind, number>> = {};
+  for (const k of leaves) counts[k] = (counts[k] ?? 0) + 1;
+  const kind = finalKindOf(leaves);
+  const main = mainOf(leaves);
+  const name = kind === 'leviathan' && main ? `${cap1(main)} Leviathan` : FINALS[kind].name;
+  return { kind, name, main, counts };
+}
+
+/** The final hybrid's steady effects on the main cell and on every duplicate (proposals). */
+export function finalPowers(f: FinalHybrid | null): { main: Effects; group: Effects } {
+  const main = noEffects();
+  const group = noEffects();
+  if (!f) return { main, group };
+  if (f.kind === 'leviathan') {
+    // The kind flavours the Leviathan: spikes pricks biters and eats nearer its size, shell takes
+    // less from bites (sim), cleanser drains slower (sim) and cures nothing (it has no duplicates).
+    if (f.main === 'spikes') {
+      main.spikes = 0.2;
+      main.thorns = 0.5;
+    }
+    if (f.main === 'shell') main.armour = 0.5;
+  }
+  if (f.kind === 'blight') group.hunger = 0.1;
+  return { main, group };
+}
+
+/** The DNA: four leaves, two hyper-mutations, one final hybrid. */
+export interface DNATree {
+  leaves: MutationKind[];
+  complexes: (Mutation | null)[];
+  final: FinalHybrid | null;
+}
+
+export function emptyTree(): DNATree {
+  return { leaves: [], complexes: [null, null], final: null };
+}
+
+/** A pair (0: leaves 1+2, 1: leaves 3+4) is full and waits to bond at the next reorganize. */
+export function pairReady(t: DNATree, i: number): boolean {
+  return !t.complexes[i] && t.leaves.length >= 2 * i + 2;
+}
+
+/** Both hyper-mutations are there and wait to bond into the final hybrid. */
+export function finalReady(t: DNATree): boolean {
+  return !t.final && !!t.complexes[0] && !!t.complexes[1];
+}
+
+/**
+ * One reorganize: first what was waiting bonds (hyper-mutations, or the final hybrid), then the new
+ * leaf is written if it is allowed and there is room. Returns what happened, and changes `t`.
+ */
+export function treeStep(t: DNATree, leaf: MutationKind | null): { leaf: MutationKind | null; complexes: Mutation[]; final: FinalHybrid | null } {
+  const out = { leaf: null as MutationKind | null, complexes: [] as Mutation[], final: null as FinalHybrid | null };
+  if (finalReady(t)) {
+    t.final = finalHybridOf(t.leaves);
+    out.final = t.final;
+  }
+  for (let i = 0; i < 2; i++) {
+    if (!pairReady(t, i)) continue;
+    const m = complexOf(t.leaves[2 * i] as MutationKind, t.leaves[2 * i + 1] as MutationKind);
+    t.complexes[i] = m;
+    out.complexes.push(m);
+  }
+  if (leaf && canWriteLeaf(t.leaves, leaf)) {
+    t.leaves.push(leaf);
+    out.leaf = leaf;
+  }
+  return out;
+}
+
+/** What the main cell births: the top of each branch (a hyper-mutation, or its leaves until it bonds). */
+export function birthPool(t: DNATree): Mutation[] {
+  if (t.final?.kind === 'pandemic') return [mutationOfKind('plague')]; // owner: Pandemic births only plague
+  const out: Mutation[] = [];
+  for (let i = 0; i < 2; i++) {
+    const c = t.complexes[i];
+    if (c) out.push(c);
+    else for (const k of t.leaves.slice(2 * i, 2 * i + 2)) out.push(mutationOfKind(k));
+  }
+  return out;
+}
+
+/** Every duplicate's passive from the leaves. */
+export function passiveEffects(leaves: readonly MutationKind[]): Effects {
+  const e = noEffects();
+  for (const k of leaves) for (const [stat, v] of Object.entries(PASSIVES[k] ?? {}) as [MutationStat, number][]) e[stat] += v;
+  return e;
+}
+
+/** What each active kind does, in one line (the lineage and the table, entry 118). */
+export const KIND_INFO: Partial<Record<MutationKind, { role: string; text: string }>> = {
+  spikes: { role: 'main · attack', text: 'eats enemies nearer its size; bites on it can fail; swims faster' },
+  shell: { role: 'main · defence', text: 'survives a hit now and then; hard for hunters to see' },
+  cleanser: { role: 'main · support', text: 'immune to toxins; cures toxic duplicates near it' },
+  plague: { role: 'main · toxic', text: 'divides extra duplicates, but they are hungrier and the toxin kills in time' },
+  glow: { role: 'support', text: 'lures prey and pulls food in' },
+  tendrils: { role: 'support · defence', text: 'holds the group together; linked duplicates ignore traps' },
+  spores: { role: 'support · defence', text: 'leaves a spore when it dies that hatches a new duplicate' },
+  leech: { role: 'support · attack', text: 'its kills feed the whole group' },
+  parasite: { role: 'support · toxic', text: 'small, feeds off the group' },
+  frenzy: { role: 'support · toxic', text: 'fast, attacks everything, wanders off' },
+};

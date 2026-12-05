@@ -17,10 +17,13 @@ export interface Settings {
   fullscreen: boolean;
   /** Mouse sensitivity, 0.2..3: how far the game's pointer moves per mouse movement while the mouse is captured. */
   mouseSpeed: number;
+  /** Show a frames-per-second counter in a screen corner. */
+  showFps: boolean;
 }
 
 export type SettingKey = keyof Settings;
-export type NumberSettingKey = Exclude<SettingKey, 'fullscreen'>;
+export type BooleanSettingKey = 'fullscreen' | 'showFps';
+export type NumberSettingKey = Exclude<SettingKey, BooleanSettingKey>;
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
   master: 1,
@@ -29,6 +32,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   resolution: 1,
   fullscreen: true,
   mouseSpeed: 1,
+  showFps: false,
 };
 
 /** Range and step of each number setting. */
@@ -62,7 +66,7 @@ export function settingPosition(key: NumberSettingKey, value: number): number {
 
 /** How a setting reads on screen. */
 export function formatSetting(key: SettingKey, value: number | boolean): string {
-  if (key === 'fullscreen') return value ? 'On' : 'Off';
+  if (key === 'fullscreen' || key === 'showFps') return value ? 'On' : 'Off';
   const v = value as number;
   if (key === 'mouseSpeed') return `${v.toFixed(2)}×`;
   return `${Math.round(v * 100)}%`;
@@ -84,6 +88,7 @@ export function parseSettings(text: string | null | undefined): Settings {
     if (typeof r[key] === 'number') out[key] = clampSetting(key, r[key]);
   }
   if (typeof r.fullscreen === 'boolean') out.fullscreen = r.fullscreen;
+  if (typeof r.showFps === 'boolean') out.showFps = r.showFps;
   return out;
 }
 
@@ -117,7 +122,7 @@ export class SettingsStore {
 
   /** Change one setting (numbers are clamped and snapped), save, and tell the listeners if it changed. */
   set<K extends SettingKey>(key: K, value: Settings[K]): void {
-    const next = key === 'fullscreen' ? Boolean(value) : clampSetting(key as NumberSettingKey, value as number);
+    const next = key === 'fullscreen' || key === 'showFps' ? Boolean(value) : clampSetting(key as NumberSettingKey, value as number);
     if (this.current[key] === next) return;
     this.current = { ...this.current, [key]: next };
     try {

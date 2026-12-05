@@ -9,6 +9,8 @@ import { FrameClock } from './core/rendering/FrameClock.js';
 import { MutationLab, type FrameStats, type LabHost } from './stages/origin/MutationLab.js';
 import { OriginStage } from './stages/origin/OriginStage.js';
 import { gameVersion, RunWatch } from './stages/origin/RunStore.js';
+import type { EndReason } from './stages/origin/RunLog.js';
+import { lineageEntryOf, loadLineage, saveLineage } from './stages/origin/Lineage.js';
 import { OriginView } from './stages/origin/OriginView.js';
 import { CellDesigner } from './stages/painter/CellDesigner.js';
 import { FishDesigner } from './stages/painter/FishDesigner.js';
@@ -78,6 +80,26 @@ function start(): void {
     files: window.location.protocol === 'app:',
     size: () => ({ width: canvas.width, height: canvas.height, pixelRatio: renderer.pixelRatio }),
   });
+  // The gene lineage (owner, entry 118): each logged run is a generation, saved with the genes it wrote.
+  let generation: { id: string; at: string; stage: OriginStage } | null = null;
+  const saveGeneration = (): void => {
+    if (!generation) return;
+    const s = generation.stage.sim;
+    const f = s.dna.final;
+    saveLineage(lineageEntryOf({ id: generation.id, at: generation.at, seconds: s.playTime, level: s.level, leaves: s.dna.leaves, complexes: s.dna.complexes, final: f ? { kind: f.kind, name: f.name, main: f.main } : null }));
+  };
+  const beginRun = (s: OriginStage): void => {
+    saveGeneration();
+    runs.begin(s);
+    generation = { id: Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e6).toString(36), at: new Date().toISOString(), stage: s };
+  };
+  const stopRun = (reason: EndReason): Promise<void> => {
+    saveGeneration();
+    generation = null;
+    return runs.stop(reason);
+  };
+  window.setInterval(saveGeneration, 10000);
+  window.addEventListener('pagehide', saveGeneration);
   let logNext = startId === 'origin' && new URLSearchParams(window.location.search).has('stage');
   const makeStage = (id: string): PlayableStage => {
     const movement = id === 'lab' ? loadMovement() : DEFAULT_MOVEMENT;
@@ -97,7 +119,7 @@ function start(): void {
   };
   const helpFor = (s: PlayableStage): string[] => (s instanceof HuntStage ? HuntStage.help : s instanceof FishDesigner ? FishDesigner.help : s instanceof CellDesigner ? CellDesigner.help : s instanceof HandlingSandbox ? HandlingSandbox.help : OriginStage.help);
   let stage = makeStage(startId);
-  if (logNext && stage instanceof OriginStage) runs.begin(stage);
+  if (logNext && stage instanceof OriginStage) beginRun(stage);
   logNext = false;
   renderer.onResize((w, h) => stage.resize(w, h));
 
@@ -154,10 +176,10 @@ function start(): void {
   let fade: { image: HTMLCanvasElement; t: number; seconds: number } | null = null;
   const switchTo = (id: string, afterCreate?: (s: PlayableStage) => void): void => {
     fade = { image: snapshot(), t: 0, seconds: FADE_SECONDS };
-    if (runs.isWatching(stage)) void runs.stop(stage.nextStage === 'hunt' ? 'ending' : 'quit');
+    if (runs.isWatching(stage)) void stopRun(stage.nextStage === 'hunt' ? 'ending' : 'quit');
     stage.dispose?.();
     stage = makeStage(id);
-    if (logNext && id === 'origin' && stage instanceof OriginStage) runs.begin(stage);
+    if (logNext && id === 'origin' && stage instanceof OriginStage) beginRun(stage);
     logNext = false;
     sliders.setSide(id === 'lab' ? 'left' : 'right');
     afterCreate?.(stage);
@@ -177,17 +199,20 @@ function start(): void {
     } else input.capture(() => !menu.open && !labPaused);
   };
   const arrange = (): void => {
-    const room = lab && !title;
+    // The lab's panels go away under the title and the pause menu (entry 119).
+    const away = title || menu.open;
+    const room = lab && !away;
     renderer.setSides(room && (sliders.open || lab!.leftPanel) ? LAB_LEFT : 0, room && lab!.open ? LAB_RIGHT : 0);
-    lab?.arrange(title, canvas.offsetLeft + renderer.width / 2);
+    lab?.arrange(away, canvas.offsetLeft + renderer.width / 2);
   };
   let swallow = false;
   window.addEventListener('pointerdown', (e) => {
     if (!lab || menu.open) return;
-    if (e.button !== 2 && !(labPaused && e.target === canvas)) return;
+    if (e.button !== 1 && !(labPaused && e.target === canvas)) return;
     e.stopPropagation();
     swallow = true;
-    pauseLab(e.button === 2 ? !labPaused : false);
+    e.preventDefault(); // no autoscroll on a middle click
+    pauseLab(e.button === 1 ? !labPaused : false);
   }, { capture: true });
   window.addEventListener('pointerup', (e) => {
     if (swallow) e.stopPropagation();
@@ -214,31 +239,43 @@ function start(): void {
     input,
     settings,
     version: gameVersion,
-    footer: 'Esc  back    ·    M  music',
-    // Owner 2026-12-04 (entry 107): pausing opens a pop-up over the game, not the title screen.
+    // Owner 2026-12-05 (entry 118): pausing opens the side menu over the frozen game.
     popup: () => !title,
+    // The title screen's six stages, left to right; only ORIGIN can be played so far (owner).
+    stages: [
+      { name: 'Origin', open: true, pick: () => pick('origin') },
+      { name: 'Hunt', open: false },
+      { name: 'Breathe', open: false },
+      { name: 'Civilization', open: false },
+      { name: 'Expansion', open: false },
+      { name: 'Alone', open: false },
+    ],
+    quit: isDesktop() ? () => fullscreen.quit() : undefined,
+    lineage: loadLineage,
     items: [
-      { label: 'Play', when: () => title, pick: () => pick('origin') },
-      { label: 'Continue', when: () => !title, pick: () => hideMenu() },
-      { label: 'Skip the intro', when: () => !title && stage instanceof OriginStage && stage.inOpening, pick: () => {
-        (stage as OriginStage).skipOpening();
-        hideMenu();
+      { label: 'Resume', pick: () => hideMenu() },
+      { label: 'Settings', screen: 'settings', pick: () => menu.openSettings() },
+      { label: 'Lineage', screen: 'lineage', pick: () => {
+        saveGeneration(); // the run going on now shows too
+        menu.openLineage();
+      } },
+      { label: 'Lab', pick: () => {
+        if (runs.isWatching(stage)) void stopRun('quit');
+        pick('lab');
       } },
       { label: 'Restart', when: () => !title && (stage instanceof OriginStage || stage instanceof HuntStage), pick: () => {
         // The lab restarts as the lab; a stage starts again without its opening.
         if (stage instanceof OriginStage && stage.attached.length > 0) pick('lab');
         else {
           const logged = runs.isWatching(stage);
-          if (logged) void runs.stop('restart');
+          if (logged) void stopRun('restart');
           (stage as OriginStage | HuntStage).restart();
-          if (logged && stage instanceof OriginStage) runs.begin(stage);
+          if (logged && stage instanceof OriginStage) beginRun(stage);
           hideMenu();
         }
       } },
-      { label: 'Settings', pick: () => menu.openSettings() },
-      { label: 'Lab', when: () => title, pick: () => pick('lab') },
-      { label: 'Main menu', when: () => !title, pick: () => {
-        if (runs.isWatching(stage)) void runs.stop('quit');
+      { label: 'Main menu', pick: () => {
+        if (runs.isWatching(stage)) void stopRun('quit');
         title = true;
         menu.show();
       } },
@@ -277,6 +314,23 @@ function start(): void {
     debugHandle.view = v;
   });
 
+  /** Settings → Show FPS: a small counter in the corner, the same number the lab's Info tab already tracks. */
+  const drawFps = (): void => {
+    if (!settings.values.showFps) return;
+    const ctx = renderer.ctx;
+    const text = `${stats.fps} fps`;
+    ctx.save();
+    ctx.font = '600 13px "Consolas", "Segoe UI", monospace';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'top';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+    ctx.strokeText(text, renderer.width - 10, 8);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.fillText(text, renderer.width - 10, 8);
+    ctx.restore();
+  };
+
   const clock = new FrameClock(MAX_FRAME_SECONDS);
   let last = performance.now();
   let running = true;
@@ -307,6 +361,7 @@ function start(): void {
         const px = renderer.pixelRatio;
         renderer.ctx.setTransform(px, 0, 0, px, 0, 0);
         menu.render(renderer.ctx, renderer.width, renderer.height, dt);
+        drawFps();
         work += performance.now() - began;
         requestAnimationFrame(frame);
         return;
@@ -339,6 +394,7 @@ function start(): void {
         view.setActive(on);
         if (on && origin) view.show(liquid, origin.liquidSettings);
       }
+      drawFps();
     } catch (err) {
       running = false; // Stop the loop so one bug does not flood the console.
       reportError(err, 'Game loop');

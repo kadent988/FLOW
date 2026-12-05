@@ -220,7 +220,7 @@ export class Opening {
       this.hunter = sim.spawnEnemy('hunter', x, y, units * OPENING.hunterSize, false);
       this.hunter.speedMul *= OPENING.slow;
     } else if (this.step === 'carrier') {
-      this.carrier = sim.spawnCarrier(x, y, units * OPENING.carrierSize);
+      this.carrier = sim.spawnCarrier(x, y, units * OPENING.carrierSize, 0, sim.healthyMainSeed()); // a healthy main, never plague (entry 116)
       this.carrier.hp = this.carrier.maxHp = sim.config.carrierDamage * OPENING.carrierSeconds;
     }
   }

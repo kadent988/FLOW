@@ -2814,3 +2814,434 @@ Owner: "merge it into main and give it an official version number", and a critic
 - `movement` merged into `main` (entries 106–113); it and `origin-mutation-looks` deleted.
 - **Version 0.10.0** (was the placeholder 0.0.2; the number is a proposal: the roadmap milestones ran to 0.9). It shows small in the title screen's corner and is in every run log. Tag `v0.10.0`.
 - `Documents/REVIEW_0.10.md`: critique and ideas, from the run logs, the rules and screenshots. **Nothing in it is decided.**
+
+### 115. The mutation tree (2026-12-04, branch `mutation-tree`)
+
+Owner asked for a large upgrade to mutations, and called it "all just ideas for right now":
+- A cap of about 4 starting mutations.
+- Mutations bond in pairs into complex ones, and the complex ones bond into a final hybrid that affects the main cell.
+- Passives on every mutation.
+- The same kind can be taken more than once.
+- 5 healthy kinds (spikes taking in flagella, shell taking in camouflage, glow taking in magnet, cleanser, tendrils) and 3 toxic (plague, parasite, frenzy).
+- A better way to see the DNA, with icons if needed.
+
+The full design is in `Documents/MUTATION_TREE.md`. **Everything below is a proposal** except the direction above.
+
+**Implemented**
+- `Mutations.ts`:
+  - `ALL_KINDS` keeps the old order, so seeds and looks don't move.
+  - `HEALTHY_KINDS`/`TOXIC_KINDS` are now the 5 + 3 active kinds; `RETIRED_KINDS` lists the 7 that no longer appear in the world.
+  - Spikes, shell and glow carry the merged effects.
+  - The tree: `DNATree`, `treeStep`, `complexOf` (both parents; one kind twice ×1.5; healthy + toxic is tamed, so not infected but keeps the drawback), `COMPLEX_NAMES` (all 36 pairs), `PASSIVES`, `MAIN_POWERS`/`GROUP_POWERS`, `finalPowers` (share of the leaves; four of a kind ×1.5), and `birthPool`.
+- `OriginSim`:
+  - `dna` tree. `genes` is now the leaves listed by kind.
+  - A reorganize bonds what was waiting, then writes one leaf: the kind most of the group carried.
+  - Every duplicate gets the leaves' passive plus the final hybrid's group part.
+  - `effects(main)` is the final hybrid's power:
+    - eats nearer its size, or bigger with frenzy
+    - bites can fail (thorns)
+    - armour softens the meter loss
+    - the main cell lures prey and pulls food
+    - it cleanses duplicates near it
+    - reattach reach
+    - extra births with plague
+    - more meter with parasite
+  - The final hybrid calls the boss; full DNA no longer does.
+  - The old hybrids no longer form.
+  - Purify and erosion remove a leaf that has not bonded yet.
+  - Plague division also works for tamed complexes.
+  - The `fuse` event's `hybrids` now lists the new bonds' names, and `finalHybrid` names the final.
+- Fix found on the way: cached effects did not refresh when `toxicScale` changed. A plague cell could divide by the old strength for a step.
+- `DnaTree.ts` (new): the faint icon tree in the bottom-left corner.
+  - It brightens for 4 s on a change and while holding, and is hidden until the first leaf.
+  - A gold link pulses where a bond is waiting.
+  - Each glyph has its own shape.
+- `OriginStage`:
+  - Complex duplicates wear both kinds' parts.
+  - A bond plays the gold ring and chord; the final hybrid gets a bigger ring and a longer chord.
+- Lab: the "DNA tree" group (Add leaf, Bond, Random full tree, 4× picked full, +3 of the top, Clear DNA); the Info tab shows the leaves, complexes and the final hybrid's powers. The old hybrid buttons are gone.
+- Tests: `tests/hybrids.test.mjs` was rewritten for the tree (10 tests). The DNA tests in boss, mutations and origin were updated for the tree.
+
+**Tested**
+- `npm test`: 438 pass, 0 fail.
+- In the lab, in a browser: a random full tree and births of the top of each branch work; the corner tree draws with its glyphs; no console errors.
+
+**Not tested**
+- How it feels in a real run: pacing (about six reorganizes to a full tree), whether the passives and powers are noticeable or too strong, whether the corner tree reads at a glance, and what calling the boss on the final hybrid does to the run.
+- The tree's look at real screen sizes beyond one check.
+
+**Known issues**
+- Dead code remains for the old hybrids (`HYBRIDS`, `cell.hybrid`, `giveHybrid`) and the retired kinds' behaviours. It is harmless, and can be removed once the owner approves the tree.
+- `dnaMax` in OriginConfig is now unused.
+
+**Next**
+- Owner playtest in the lab and in a run.
+- Open questions are in `MUTATION_TREE.md`.
+- **Same day, planning only (owner):** wants only 4–8 final hybrids, each changing how the group is controlled and giving an ability. A proposal was added to `MUTATION_TREE.md`, "A small, fixed set of final hybrids": the final hybrid is the family the four leaves lean toward. There are six families: Spear, Bastion, Lantern, Serpent, Garden and Blight. Each has a formation and a right-click ability, and two toxic leaves give a feral twist. Not built; the current build still makes a "{A} {B}" final.
+- **Planning round 2 (owner, same day):**
+  - **Owner's rules:** plague locks the DNA (only plague after it), and its final is Pandemic (all births plague). Any parasite or frenzy gives Blight. One final is a single massive blob that never duplicates, is swarmed and slowly loses mass. The other finals should come from combinations, not base kinds. Hyper-mutations (the two-kind complexes) should each give a new duplicate ability.
+  - **Proposal in `MUTATION_TREE.md`, "The plan, round 2":** four healthy finals chosen by the tree's shape. Leviathan is the blob (AAAA). Mirror is AB+AB. Chimera is four different kinds. Conductor is everything else.
+  - Each final gets a right-click ability, and each of the 36 hyper-mutations gets its own duplicate ability.
+  - Nothing is built yet.
+- **Planning round 3 (owner, same day):**
+  - **Decided:** keep Pandemic, Blight, Mirror and Leviathan (one per kind); remove Chimera and Conductor.
+  - **Proposed in `MUTATION_TREE.md` "Round 3":** one main per run (spikes, shell, cleanser; plague as the toxic main) with supports (glow, tendrils; parasite and frenzy as toxic supports that lead to Blight). Each main has its own default final (Spear, Bastion, Garden), which fills the gap left by removing Chimera and Conductor. About 15 hyper-mutations instead of 36.
+  - Not built.
+- **Planning round 4 (owner, same day):**
+  - **Decided:** main and support mutations (mains: spikes, shell, cleanser, plague). Only main carriers spawn until you have a main. Leviathan has 3 versions. Plague means only plague can change the DNA after it. The leaf is the kind most of the group carried. Repeats of the main are allowed. The ordinary finals are by category (attack, defence, support). Add a couple of supports.
+  - **Proposed in `MUTATION_TREE.md` "Round 4":** bring back leech (attack) and spores (defence) as supports. The gate opens when a main is written into the DNA. Finals: Pandemic, Blight, Leviathan, Mirror, then by category (Spear, Bastion, Garden). 15 hyper-mutation abilities.
+  - Not built.
+- **Round 4 confirmed (owner):**
+  - One main per run. The other main carriers wither and stop spawning once a main is chosen.
+  - Plague can be caught but never written into the DNA after a healthy main.
+  - Support pairs only add their effects together.
+  - Leech and spores return as supports.
+  - The rest of the round 4 plan is approved.
+  - Next: rebuild the mutation tree on `mutation-tree` to match (not started).
+
+### 116. The mutation tree, round 4 (2026-12-04, branch `mutation-tree`)
+
+Owner asked to build the round 4 plan ("i want you to build it"). **Owner-confirmed:**
+- **Mains:** spikes, shell, cleanser and plague, one per run.
+- **Gating:** only main carriers spawn until a main is written into the DNA. Once you choose a main, the other main carriers wither and stop spawning.
+- **Plague with a healthy main:** plague can still be caught but never enters the DNA.
+- **Plague as the main:** only plague can be written after it, and its final is Pandemic (every birth is plague).
+- **Blight:** any parasite or frenzy leaf.
+- **Leviathan:** all four leaves are the main (3 versions). It has no duplicates, it is swarmed, and it slowly loses mass.
+- **Mirror:** A B + A B.
+- **Otherwise the category decides:** attack makes Spear, defence Bastion, support Garden, and a tie goes to the main's category.
+- **Supports:** leech and spores return as supports.
+- **Hyper-mutations:** main + main and main + support pairs get a new ability; support pairs only add their effects together.
+- **Removed:** Chimera and Conductor.
+
+**Proposals (all abilities, names and numbers):**
+- The 16 hyper-mutation abilities and their names.
+- The names of the support pairs.
+- Each final's formation and right-click ability.
+- Every new number in `OriginConfig` (the entry 116 block).
+- The boss still comes when the final forms (`bossOnFinal`).
+
+**Implemented**
+- `Mutations.ts`:
+  - `HEALTHY_KINDS` is now spikes, shell, cleanser, glow, tendrils, leech and spores.
+  - New: `MAIN_KINDS`, `SUPPORT_KINDS`, `CATEGORY`, `mainOf`, `canWriteLeaf` and `pickLeaf` (the most carried kind among the kinds allowed).
+  - `HYPERS` holds the 16 named abilities, listed in the table below.
+
+    | Pair | Name | Ability |
+    |---|---|---|
+    | spikes + spikes | Thornback | quills |
+    | shell + shell | Fortress | wall |
+    | cleanser + cleanser | Panacea | sanctuary |
+    | plague + plague | Outbreak | outbreak |
+    | spikes + glow | Angler | decoy |
+    | spikes + tendrils | Harpoon | tow |
+    | spikes + leech | Bloodletter | bleed |
+    | spikes + spores | Burr | burrs |
+    | shell + glow | Pearl | hoard |
+    | shell + tendrils | Coral | reef |
+    | shell + leech | Clam | clamp |
+    | shell + spores | Cocoon | shelter |
+    | cleanser + glow | Halo | dawn |
+    | cleanser + tendrils | Mender | mend |
+    | cleanser + leech | Purger | purge |
+    | cleanser + spores | Seedbed | rebirth |
+
+  - Support pairs have names only. A healthy + toxic pair is "Blighted X".
+  - `finalKindOf` checks the finals in the owner's order. `FINALS` holds each final's name, group behaviour and ability.
+  - Under Pandemic, `birthPool` births plague only.
+  - Passives were added for leech and spores.
+- `OriginSim` gates carriers:
+  - `carrierPool` limits which carriers spawn.
+  - `witherOtherMains` makes the other main carriers wither when the main is chosen.
+  - The opening's carrier is always a healthy main (`healthyMainSeed`).
+- `OriginSim` gives each final a formation (`finalSlot`) and a right-click ability (`setAbility`, `stepFinal`):
+
+  | Final | Formation | Right click |
+  |---|---|---|
+  | Spear | wedge ahead of you | lunges to the pointer |
+  | Bastion | ring around you | hold to close into a shell that pushes hunters out and slows you |
+  | Garden | — | plants the group at the pointer, where it feeds and cures; click again to call it home |
+  | Leviathan | — | engulfs everything smaller in a wide mouth |
+  | Mirror | half the group mirrors you through a pivot | swaps you to your mirror image |
+  | Pandemic | — | bursts every plague duplicate; what it infects becomes yours |
+  | Blight | duplicates ride enemies and steer them toward you | bursts every ridden enemy into duplicates |
+
+  - Leviathan has no right-click; in more detail:
+    - All duplicates fuse into mass when it forms, and anything born or gained later does too.
+    - Its mass is capped at 5. Its size grows with sqrt(mass).
+    - Every enemy hunts it, and hits take mass (`hurtMain`).
+    - It drains slowly and gains mass from eating.
+    - The spikes version gets thorns, the shell version armour.
+- `stepHypers` runs the 16 abilities. On death, Thornback fires quills and Seedbed's rebirth brings a duplicate back.
+- `OriginStage`:
+  - Right click (E in the lab) triggers the ability.
+  - New marks are drawn for:
+    - the finals: plant, pivot, ring, lunge target, mouth;
+    - decoys and burrs;
+    - lines to towed prey;
+    - plagued, held, bleeding and ridden enemies;
+    - walled duplicates.
+- `DnaTree.ts`:
+  - New glyphs: one per final kind, a fang for leech, a ring of circles for spores.
+  - When a final is ready, a mouse icon appears with its right button lit.
+  - The tree stays bright for 10 s after the final forms.
+- Lab:
+  - The pickers are now "Mains (one per run)" and "Supports".
+  - Buttons build each final (Spear, Bastion, Garden, Leviathan with the picked main, Mirror, Pandemic, Blight). Each fills the group to 16.
+  - E is the right-click ability, and the Info line shows the final and its ability.
+  - The boss does not come on a final in the lab.
+- Tests:
+  - `tests/hybrids.test.mjs` was rewritten with 16 round 4 tests: leaf rules, final order, withering, births, each final and the hyper abilities.
+  - Carrier, mutation and boss tests were updated.
+
+**Tested**
+- `npm test`: 444 pass, 0 fail.
+- In the lab, in a browser:
+  - Spear lunges.
+  - Leviathan becomes one blob with 0 duplicates.
+  - Mirror forms its mirrored half, and E swaps.
+  - No console errors.
+
+**Not tested**
+- Bastion, Garden, Pandemic and Blight were not watched live (only unit tests).
+- None of the 16 hyper abilities was watched live.
+- How any of it feels or balances in a real run:
+  - whether gating makes the start too narrow;
+  - whether the Leviathan's drain is fair;
+  - whether right click is discovered without text.
+- Audio for the abilities is the existing placeholder.
+
+**Known issues**
+- The old hybrid code, the retired kinds' behaviours and `dnaMax` are still unused. Clean up once the owner approves.
+- The open questions in `MUTATION_TREE.md` (round 4, Open) still stand.
+
+**Next**
+- Owner playtests each final in the lab, then in a run.
+- Merge into `main` only after that.
+- **Same day (owner):** the lab now pauses on a middle click instead of a right click, so the game's right-click abilities work in the lab (E still works too). `main.ts` stops the middle click's autoscroll. `npm test` 444 pass; the click itself not tested in a browser.
+
+### 117. Mutation tree follow-ups: bigger main cell, final looks, no reorganizing after the final (2026-12-05, branch `mutation-tree`)
+
+**Owner asked for**
+- hyper-mutations in the lab
+- no DNA bubbles in the main cell (the corner tree shows the DNA)
+- a different main-cell look for each final hybrid
+- no reorganizing after the final; the left click may be used for the ability
+- a table document of all mutations, hyper-mutations and hybrids
+- no E key, mouse controls only
+- a main cell that grows visibly and is much more prominent after each reorganize
+- a much, much larger Leviathan
+
+The looks, colours, growth amounts and the left click also triggering the ability are proposals.
+
+**Implemented**
+- **Removed:**
+  - The DNA bubbles are no longer drawn: `OriginStage` no longer uses `GeneBubbles` or `paintedFixedGenes`. Both modules and their tests stay.
+  - The E key is gone from the lab.
+- **No reorganizing after the final:** `noFuseAfterFinal` means the group is never ready and a hold no longer teases.
+- **Ability controls:** after the final, the left button also uses the final's ability. The right button always does. A short left click still gathers. The corner mouse icon lights both buttons.
+- **Main cell growth:** `mainGrowPerLevel` 0.2 per level, up to `mainGrowMax` 2.6×, with mass growth on (`sim.mainScale`). The world still shrinks by the rest of the fused mass. A bigger main cell also eats bigger things (its reach follows its radius).
+- **Leviathan size:** `leviathanScale` 3.5 × sqrt(mass) × `mainScale`.
+- **Final looks:** each final gives the main cell a body shape (new forms in `LiquidPack`) and a tint (`finalLook`, `finalTint`):
+
+  | Final | Colour | Shape |
+  |---|---|---|
+  | Spear | orange | point and fins |
+  | Bastion | steel | battlements |
+  | Garden | green | petals |
+  | Leviathan | red, steel or pale by its main | lumpy with a mouth |
+  | Mirror | violet | two lobes |
+  | Pandemic | green | boils |
+  | Blight | crimson | hooked thorns |
+
+- **Lab:** a "Hyper-mutations (+3 each)" group with one button per hyper-mutation that has an ability (`HYPER_PAIRS`).
+- **New document:** `Documents/MUTATION_TABLE.md`.
+- **Tests:** the mass test now expects the main cell to grow. A new hybrids test checks that the group is never ready after the final and the Leviathan is over 4× a plain main cell.
+
+**Tested**
+- `npm test`: 445 pass, 0 fail, with the final numbers (Leviathan scale 3.5, tint 0.65).
+- In the lab in a browser:
+  - The Spear and the Leviathan forms appear. At scale 2.5 the Leviathan was about 4× a plain cell; it was then raised to 3.5.
+  - The hyper-mutation buttons are present.
+  - No console errors.
+
+**Not tested**
+- The Bastion, Garden, Mirror, Pandemic and Blight looks were not looked at live.
+- How a big main cell plays through a run: balance and eating bigger things.
+- The left-click ability in a run.
+
+### 118. Menus revamped, hold to skip the intro, the gene lineage (2026-12-05, branch `menus`, off `mutation-tree`)
+
+**Owner asked for**
+- Blight and Pandemic swap main-cell looks (done on `mutation-tree`, commit caefaf8).
+- A title screen in six equal columns, one per stage from left to right (ORIGIN, HUNT, BLOOM, …), very minimal and pretty:
+  - each column grey until the cursor is over it;
+  - only ORIGIN can be picked, and a click on it starts the intro;
+  - FLOW written on it, a settings gear and the version.
+- A little white circle as the cursor.
+- During the intro, holding the left button brings up a small prompt in a bottom corner; holding long enough skips the whole intro.
+- Escape pauses ORIGIN with a menu at the side of the screen (not a bubble in the middle): minimal, interactive.
+- In the pause menu: Settings, a Lineage page about past runs and their genes, the Lab, Restart and Main menu.
+
+**Decided by me, flagged as proposals**
+- **Naming:** the third column is called **BLOOM**, as the owner wrote. The design documents call that stage BREATHE. Open question: is it renamed?
+- **Each column's picture:**
+  - ORIGIN: a cell with circling duplicates.
+  - HUNT: a fish under falling light.
+  - BLOOM: sun over a greening planet.
+  - CIVILIZATION: town lights with a rocket.
+  - EXPANSION: a constellation with a travelling star.
+  - ALONE: a white void with drifting shapes.
+- **Greyed-out stages:** they only brighten and show "NOT YET"; a click makes their name shiver.
+- **ORIGIN's launch:** a click opens its column across the screen before the intro starts.
+- **The skip:** after 0.35 s held, the ring fills over 1.8 s.
+- **The pause menu:**
+  - The edge line leans toward the cursor, and a small white cell slides to the item under it.
+  - Settings and Lineage open beside the menu.
+  - Resume and Quit (FLOW.exe) are also items.
+- **Quit on the title:** a power mark beside the gear, in FLOW.exe only.
+- **Lineage:**
+  - Kept in browser storage (`flow.lineage`, 60 runs).
+  - A run counts after 20 s or once it has written a gene.
+  - The page shows a codex line (how many mutations, hyper-mutations and finals were ever found). Each generation lists its final, hyper-mutations and mutations, each with what it does.
+
+**Implemented**
+- **The menu** (`src/ui/Menu.ts`, rewritten):
+  - The title columns and their art (`src/ui/StageArt.ts`: grey to colour through one `tone` function).
+  - The side pause menu, the lineage page and white settings.
+  - The cursor: a white ring that grows over anything clickable.
+  - The ORIGIN-only edition keeps its list title.
+- **`MenuLayout.ts`:**
+  - New: `titleLayout`, `sideLayout`, `lineageLayout`.
+  - `settingsLayout` can sit in a region.
+- **Intro skip** (`src/stages/origin/IntroSkip.ts`): `OriginStage` runs it during the microscope and the opening (not in the lab or the title showcase).
+- **Lineage:**
+  - `src/stages/origin/Lineage.ts` is the record, the codex and the store.
+  - `KIND_INFO` in `Mutations.ts` holds a line per kind.
+  - `finalGlyph` is exported.
+  - `main.ts` saves the generation:
+    - when a run starts, stops or restarts;
+    - every 10 s;
+    - on page hide;
+    - when the page is opened.
+- **`main.ts` wiring:**
+  - The six stages.
+  - Pause items: Resume, Settings, Lineage, Lab, Restart, Main menu, Quit.
+  - "Play", "Skip the intro" and the title's "Lab" are gone; the lab is reached from the pause menu.
+- **Fix:** the menu stopped pointer events before `MouseInput` saw them. A click right after the mouse moved could therefore act at the old position: a gear click once started ORIGIN, and Back missed. `MouseInput.follow(e)` now takes the click's own position.
+- **Tests:** `tests/menu.test.mjs` (4) covers the column and side layouts, the lineage record and codex, and the skip timer.
+
+**Tested**
+- `npm test`: 449 pass, 0 fail.
+- In a browser:
+  - The title draws six grey columns; ORIGIN turns to colour on hover; BLOOM shows "NOT YET".
+  - The gear opens settings.
+  - ORIGIN launches the intro.
+  - Holding shows "HOLD TO SKIP" with its ring bottom-right and skips the intro.
+  - Escape opens the side menu, and the cell marker follows the cursor.
+  - Lineage shows "no generations yet". With two sample generations put in storage (removed afterwards), it shows the list, the codex and the gene descriptions.
+  - No console errors.
+- The browser pane was hidden for part of this, so animation timing there was throttled.
+
+**Not tested**
+- Feel and look at full speed and full screen.
+- Settings in the side menu (it shares the title's code).
+- Lab, Restart and Main menu from the side menu.
+- Lineage after real runs, and in FLOW.exe.
+- Quit.
+- The edition's (FLOW-ORIGIN.exe) menu.
+
+**Known issues**
+- The lineage shows only as many generations as fit on screen (newest first). There is no scrolling yet.
+- **Same day (owner):** the third stage keeps the name BREATHE; the title column now says Breathe (BLOOM was not a rename).
+
+### 119. What's new, the lineage tree, all genes in the game (2026-12-05, branch `menus`; version 0.13.0)
+
+**Owner asked for**
+- Clicking the version number shows what is new in that version.
+- A standing reminder to update the version and the what's-new notes with every update.
+- The Lineage page as an actual drawn tree, stylistically connected and pretty, rather than text.
+- The mutation table inside the game for now, reachable from Lineage. This is temporary.
+
+**Owner rule (new):** every update raises the version and adds its notes. It is written in CLAUDE.md, and a test enforces the match. This replaces "raise it at each merge into `main`".
+
+**Implemented**
+- **Version numbers:** the unmerged work is numbered from `main`'s 0.10.0:
+  - 0.11.0 is the mutation tree (entries 115–117).
+  - 0.12.0 is the menus (entry 118).
+  - 0.13.0 is this entry, and `package.json` is now 0.13.0.
+- **What's new:**
+  - `src/ui/WhatsNew.ts` holds notes for 0.10–0.13.
+  - Clicking the version (title bottom-right, or the pause menu's bottom-left) opens a quiet card with that version's title and lines. Any click or Escape closes it.
+  - The version brightens on hover.
+- **Lineage** (`src/ui/LineageView.ts`, new; all of this is a proposal):
+  - **Generations page:** a softly swaying stem of generations, newest at the top. The wheel scrolls it.
+    - Each bud shows its final's glyph, or its first gene's.
+    - Clicking a bud grows that generation's DNA as a tree. Four leaf nodes sit at the roots, branches curl up to the two hyper-mutation nodes (both parent glyphs inside), and gold branches rise to the final as a glowing crown.
+    - Empty slots show as dashed rings.
+    - Pointing at a node shows a card with what it does.
+  - **All genes page (temporary):** every mutation, final hybrid and hyper-mutation, plus the support pairs, as nodes in the same style, each explained on hover.
+- **Fix:** the lab's DOM panels stayed over the pause menu. They now hide while any menu is open.
+- **Tests:** `menu.test.mjs` +1: the newest what's-new entry equals `package.json`'s version.
+
+**Tested**
+- `npm test`: 450 pass, 0 fail.
+- In a browser:
+  - The version card shows the 0.13.0 notes.
+  - In the lab's pause menu, with three sample generations put in storage (removed afterwards):
+    - Lineage draws the stem and the Spear tree.
+    - Hovering Angler shows its card.
+    - All genes shows every node.
+  - The lab panel hides under the menu.
+  - No console errors.
+
+**Not tested**
+- How it looks with many generations, and scrolling.
+- The version card from the pause menu (only from the title).
+- FLOW.exe.
+
+### 120. The lab's dev view (2026-12-05, branch `menus`; version 0.14.0)
+
+**Owner asked for**
+- A dev view button in the lab.
+- Mass shown for everything on screen: the main cell, duplicates, enemies, prey, and food too.
+- Middle-click pausing the lab, then hovering anything, should show its information (hunger, mass, etc.).
+
+**Decided by me, flagged as a proposal:** mass is radius squared (`massOf` in `OriginSim.ts`) — the same measure a reorganize already sums when it fuses the group's mass, so it is not a new idea, just exposed. Food (nutrients) had no radius field at all before this; `OriginSim.nutrientRadius(n)` gives it one, in the same scaled units as every cell and enemy's `radius`, so its mass is directly comparable.
+
+**Implemented**
+- `src/stages/origin/DevView.ts` (new, pure and tested): per-kind info text (`cellInfo`, `enemyInfo`, `nutrientInfo`, `trapInfo`) and `nearestTarget`, the hit test for what the cursor points at. Two drawing functions, `drawMassTag` (a small number under a body) and `drawInfoCard` (the hover card), are the only parts that touch a canvas.
+- `OriginStage.devView` (a lab-only flag, like `showMarker`): when on, every frame draws a mass tag under the main cell, every duplicate, every enemy (prey, hunters, carriers, toxic cells, the boss and its minions), every bit of food, and every trap.
+- While the lab is paused (`!this.input.locked`, true once a middle click frees the mouse — see entry 112), whatever the cursor points at also gets a full card: kind, mass, radius, and more by kind (hunger, growth, state and mutation for a duplicate; breeder/chaser, divides-in and generation for a hunter; health and attackers for a carrier; orbiting/minion/venomous for the boss; held, bleeding, plagued, ridden where any apply).
+- Lab: a "Dev view" group in the Tools tab (key `V`) with a note explaining it.
+- Tests: `tests/devview.test.mjs` (2): mass is radius squared, and `nearestTarget`'s hit test (including a minimum touch radius for small bodies like food).
+
+**Tested**
+- `npm test`: 452 pass, 0 fail.
+- In the lab, in a browser: turned Dev view on; mass tags appeared on the main cell, duplicates, spawned food and a spawned hunter. Middle click paused the lab; hovering the hunter and the main cell each showed the right card, with the ring round the hovered body. No console errors.
+- Unpausing hid the card in the running game; in this browser pane, pointer lock did not re-engage after an automated click (`document.pointerLockElement` stayed null), so I could not confirm here that it also hides on a real play click — this is a known limit of driving the browser by script, not a change to the logic (`if (this.input.locked) return;`), which only depends on the pointer actually being captured.
+
+**Not tested**
+- The carrier, toxic cell, prey and boss cards (the hunter and main cell were checked; the others use the same code path).
+- FLOW.exe.
+- Real pointer lock behaviour on unpausing (see above).
+
+### 121. A Mass and Growth design doc, and a Show FPS setting (2026-12-05, branch `menus`; version 0.15.0)
+
+**Owner asked for**
+- A document explaining how mass, growth, duplicates and eating actually work.
+- An option to display FPS in the settings menu.
+
+**Implemented**
+- `Documents/MASS_AND_GROWTH.md` (new): a reference doc tracing mass (`radius²`), per-cell growth and division, the reorganize meter and fuse, the mass-growth world-shrink mechanic (`rescaleWorld`, `mainScale`), and what a duplicate is worth — written from the current `OriginSim.ts`/`OriginConfig.ts` code, not from memory.
+- `Settings.ts`: a new `showFps` boolean setting (default off), alongside `fullscreen` as the second boolean setting; `BooleanSettingKey` added so both are handled generically in `clampSetting`'s complement, `formatSetting`, `parseSettings` and `SettingsStore.set`.
+- `Menu.ts`: a "Show FPS" row in the settings list (toggle, same style as Fullscreen); the fullscreen-only drawing/click branches were generalized to cover any boolean setting key.
+- `main.ts`: a small `drawFps()` draws `${stats.fps} fps` in the top-right corner (the same `stats.fps` the lab's Info tab already computes twice a second) whenever `settings.values.showFps` is on; called after both the menu render and the in-game render, so it shows on the title screen and during play alike.
+
+**Tested**
+- `npx tsc -p .`: clean. `npm test`: 452 pass, 0 fail (no new tests needed; nothing here is a deterministic rule worth a unit test — it is a settings toggle and a draw call).
+- In a browser: opened Settings, saw the new "Show FPS" row (toggle, off by default); turned it on and a "30 fps" counter appeared in the top-right corner immediately. No console errors.
+
+**Not tested**
+- FLOW.exe (rebuilt for this version but not opened).
+- The counter during actual gameplay (only checked on the settings screen itself, where the number still reflects the real frame rate via the same `stats` object the game uses).

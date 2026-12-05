@@ -8,7 +8,8 @@ import { AirField, WakeTrails, type Body } from './AirField.js';
 import { drawCell } from './CellRenderer.js';
 import { drawEnemy } from './EnemyRenderer.js';
 import { FISH_DONE, FishTransition } from './FishTransition.js';
-import { OriginSim, isToxic, type Cell, type Enemy, type Nutrient, type SimEvent } from './OriginSim.js';
+import { OriginSim, isToxic, massOf, type Cell, type Enemy, type Nutrient, type SimEvent } from './OriginSim.js';
+import { cellInfo, drawInfoCard, drawMassTag, enemyInfo, nearestTarget, nutrientInfo, trapInfo, type DevTarget } from './DevView.js';
 import { fuseFx, stepMote, type Mote } from './Payoff.js';
 import { hybridInfo, type Mutation } from './Mutations.js';
 
@@ -21,9 +22,8 @@ const ANTIDOTE_SEED = 0x0a11d07e;
 const BOSS_SEED = 0x0b055eed;
 
 import { CellLibrary, loadCellSeeds } from './CellSeeds.js';
-import { GeneBubbles } from './liquid/GeneBubbles.js';
 import { LiquidPanel, loadLiquidSettings } from './liquid/LiquidPanel.js';
-import { carrierHealth, carrierRadius, carrierShell, paintedCarrier, paintedFixedGenes, paintedTrap, stutter, opticsOn, setOptics } from './PaintedOrigin.js';
+import { carrierHealth, carrierRadius, carrierShell, paintedCarrier, paintedTrap, stutter, opticsOn, setOptics } from './PaintedOrigin.js';
 import { blankCell, mixDesign, type CellDesign } from '../../core/painting/CellDesign.js';
 import { Opening } from './Opening.js';
 import { OPENING } from './OriginConfig.js';
@@ -40,6 +40,8 @@ import { loadCameraSettings, type CameraSettings } from '../../core/camera/Camer
 import { Pilot, type View } from '../../core/handling/Pilot.js';
 import { MOVEMENTS, type MovementStyle } from '../../core/handling/Movement.js';
 import { HoldPrompt } from './HoldPrompt.js';
+import { IntroSkip } from './IntroSkip.js';
+import { DnaTreeView } from './DnaTree.js';
 import { Microscope } from './Microscope.js';
 import { paintedCell, paintedDrop, paintedElectron, paintedEndingCell, paintedEnemy, paintedNutrient, paintedOriginBackground, backdropLayers, backdropVeil, paintedRing, paintedStreak, paintedTether, paintedWake } from './PaintedOrigin.js';
 import { drawBent, simpleSpine } from '../../core/painting/Painter.js';
@@ -178,14 +180,21 @@ export class OriginStage implements PlayableStage {
   private readonly pilot: Pilot;
   /** The opening's "hold the left button" sign (entry 110). */
   private readonly holdPrompt = new HoldPrompt();
+  /** Hold the left button to skip the intro (owner, entry 118). */
+  private readonly introSkip = new IntroSkip();
+  /** The DNA tree in the bottom-left corner (entry 115). */
+  private readonly dnaTree = new DnaTreeView();
   private openingStep = '';
   /** Fog of war (the opening), at a quarter size. */
   private fogCanvas: HTMLCanvasElement | null = null;
   private blanks = new WeakMap<CellDesign, CellDesign>();
   private readonly darks = new Map<CellDesign, CellDesign>();
   private readonly camos = new Map<CellDesign, CellDesign[]>();
+  /** The main cell tinted for its final hybrid (entry 117), by design and colour. */
+  private readonly finalTints = new Map<CellDesign, Map<string, CellDesign>>();
   /** Left button held last frame (to spot a press). */
   private wasDown = false;
+  /** The lab's E key stands in for the right button there (a right click pauses the lab). */
   /** How far the hold charge got, in eighths (for the rising tone). */
   private chargeStep = 0;
   private vignetteCanvas: HTMLCanvasElement | null = null;
@@ -193,7 +202,6 @@ export class OriginStage implements PlayableStage {
   private zones: ZoneGrid | null = null;
   private zoneShade: HTMLCanvasElement | null = null;
   private zoneGlow: HTMLCanvasElement | null = null;
-  private readonly geneBubbles = new GeneBubbles();
   private zoneTimer = 0;
   /** Faint streaks drifting along currents (world space). */
   private streaks: { x: number; y: number; vx: number; vy: number; strength: number; life: number; max: number }[] = [];
@@ -204,6 +212,9 @@ export class OriginStage implements PlayableStage {
   private orbitPhase = 0;
   /** A ring round the pointer (a lab tool). */
   showMarker = false;
+  /** The dev view (a lab tool, entry 120): a mass number over everything; a card for what the cursor
+   * points at while the lab is paused (the mouse free, `!this.input.locked`). */
+  devView = false;
   /**
    * The looks: liquid (GPU cells, when the host has a GPU view) -> painted (Canvas 2D) -> old.
    * `painted` is also true in the liquid look: everything that is not a cell is still painted.
@@ -326,6 +337,12 @@ export class OriginStage implements PlayableStage {
 
   update(dt: number): void {
     this.frameDt = dt;
+    // Hold the left button through the intro to skip it (owner, entry 118); not in the lab.
+    const intro = (this.microscope !== null || this.inOpening) && this.attached.length === 0 && !this.isShowcase;
+    if (this.introSkip.update(dt, intro, this.input.isDown(0))) {
+      this.skipOpening();
+      this.sim.holding = false;
+    }
     if (this.microscope) {
       // The microscope zoom (entry 108): the world waits under it; a click hurries it along.
       const m = this.microscope;
@@ -391,7 +408,16 @@ export class OriginStage implements PlayableStage {
       const push = this.sim.config.currentPushMain * dt;
       hs.x += cur.vx * push;
       hs.y += cur.vy * push;
+      // Bastion closed (entry 116): you slow down inside the shell.
+      if (this.sim.bastionClosed) {
+        hs.x -= hs.vx * dt * 0.6;
+        hs.y -= hs.vy * dt * 0.6;
+      }
     }
+    // The final hybrid's ability (entry 116), aimed where the pointer steers: right button, and since
+    // entry 117 (owner: no reorganizing after the final, mouse only) the left button too.
+    const abilityDown = this.input.isDown(1) || (this.sim.dna.final !== null && this.input.isDown(0));
+    this.sim.setAbility(abilityDown && !this.ending && !this.opening?.running, steer.x, steer.y);
 
     // Left button: a press gathers wandering duplicates, holding it reorganizes (roadmap milestone 1).
     const down = this.input.isDown(0) && !this.ending;
@@ -414,6 +440,7 @@ export class OriginStage implements PlayableStage {
     this.updateStreaks(dt);
     if (this.opening) this.updateOpening(dt, events, scale);
     this.holdPrompt.update(dt, this.opening?.step === 'hold' && this.sim.phase === 'playing');
+    this.dnaTree.update(dt, this.sim.dna, this.sim.holding, this.sim.abilityReady);
 
     if (this.sim.phase === 'complete' && !this.ending) {
       this.ending = new FishTransition();
@@ -641,6 +668,7 @@ export class OriginStage implements PlayableStage {
       under.restore();
     }
     if (!(this.ending && this.ending.t > 0.45)) for (const c of this.sim.cells) if (c.state !== 'dying' && this.visible(c.x, c.y, c.radius * 3)) this.drawCellExtras(fx.over, c, Math.atan2(c.vy, c.vx));
+    if (!this.ending) this.drawFinalFx(fx.over);
     // Carriers wear their mutation's parts too (owner, entry 106), so each kind reads at a glance.
     for (const e of this.sim.enemies) {
       if (e.kind !== 'carrier' || e.dying || e.antidote || !e.mutation || e === this.opening?.carrier || !this.visible(e.x, e.y, e.radius * 3)) continue;
@@ -657,11 +685,7 @@ export class OriginStage implements PlayableStage {
 
     const bodies = this.liquidBodies();
     const bridges = this.motion.step(this.frameDt, bodies, this.sim.phase === 'fusing', this.sim.config.fuseDuration);
-    // The DNA as bubbles floating in the main cell's liquid (owner 2026-12-04), drawn over the cells.
-    const mainBody = bodies.find((b) => b.group === GROUP.player && b.main);
-    if (mainBody && this.sim.genes.length > 0 && !this.ending) {
-      this.drawGeneBubbles(fx.over, mainBody);
-    } else this.geneBubbles.setSizes([]);
+    // The DNA bubbles in the main cell are gone (owner, entry 117): the corner tree shows the DNA.
     const [sx, sy] = this.sway();
     return {
       backdrop: this.backdropFrame(width, height, pixelRatio),
@@ -815,11 +839,13 @@ export class OriginStage implements PlayableStage {
       const hunger = c.isMain ? 0 : c.hunger;
       const sick = (isToxic(c.mutation) ? 1 + 0.1 * stutter(c.id, this.time) : 1) * (c.mutation?.kind === 'bloat' ? 1 + this.sim.effects(c).bloat : 1);
       const kind = c.isMain ? undefined : c.mutation?.kind;
+      // The main cell takes its final hybrid's shape and colour (owner, entry 117).
+      const fin = c.isMain ? this.finalLook() : null;
       // Bloat (entry 106): heavy, the liquid barely sways; frenzy shivers.
       const slow = kind === 'bloat' ? 0.3 : 1;
       out.push({
-        form: this.formOf(kind),
-        spin: kind === 'leech' ? (c.isMain ? 0 : Math.atan2(c.vy, c.vx)) : this.spinOf(c.id),
+        form: fin ? fin.form : this.formOf(kind),
+        spin: fin ? (fin.ahead ? hs.heading : this.spinOf(c.id)) : kind === 'leech' ? (c.isMain ? 0 : Math.atan2(c.vy, c.vx)) : this.spinOf(c.id),
         reach: kind === 'tendrils' ? this.reachFor(c.x, c.y, c.radius, c.id, 3) : undefined,
         key: `c${c.id}`,
         id: c.id,
@@ -831,7 +857,7 @@ export class OriginStage implements PlayableStage {
         stretch: c.isMain ? Math.min(1, hs.speedNorm) * 0.6 : Math.min(1, Math.hypot(c.vx, c.vy) / (maxSpeed * 0.8)),
         t: this.time * (1 + 1.5 * hunger * hunger) * slow + c.id * 7.3,
         // Camouflage (entry 107): blended toward the water's colour, flickering in and out of sight.
-        design: kind === 'camouflage' ? this.camo(this.cellDesign(c), 0.78 + 0.17 * Math.sin(this.time * 1.7 + c.id)) : kind === 'leech' ? this.camo(this.cellDesign(c), 0.5, LEECH_RED) : this.cellDesign(c),
+        design: fin ? this.finalTint(this.cellDesign(c), fin.colour, fin.k) : kind === 'camouflage' ? this.camo(this.cellDesign(c), 0.78 + 0.17 * Math.sin(this.time * 1.7 + c.id)) : kind === 'leech' ? this.camo(this.cellDesign(c), 0.5, LEECH_RED) : this.cellDesign(c),
         grey: hunger,
         shiver: 0.03 * hunger + (kind === 'frenzy' ? 0.06 : 0),
         level: this.sim.visualLevel,
@@ -842,6 +868,42 @@ export class OriginStage implements PlayableStage {
       });
     }
     return out;
+  }
+
+  /** The main cell's look after its final hybrid (owner, entry 117; shapes and colours are proposals). */
+  private finalLook(): { form: number; ahead: boolean; colour: Rgb; k: number } | null {
+    const f = this.sim.dna.final;
+    if (!f) return null;
+    switch (f.kind) {
+      case 'spear': return { form: FORM.spear, ahead: true, colour: [240, 120, 70], k: 0.45 };
+      case 'bastion': return { form: FORM.bastion, ahead: false, colour: [150, 175, 205], k: 0.5 };
+      case 'garden': return { form: FORM.garden, ahead: false, colour: [130, 220, 120], k: 0.45 };
+      case 'mirror': return { form: FORM.mirror, ahead: true, colour: [215, 205, 255], k: 0.5 };
+      case 'pandemic': return { form: FORM.blight, ahead: false, colour: [150, 40, 70], k: 0.55 };
+      case 'blight': return { form: FORM.pandemic, ahead: false, colour: [150, 195, 60], k: 0.55 };
+      case 'leviathan': {
+        // Its version shows in its colour: spikes red, shell steel, cleanser pale.
+        const colour: Rgb = f.main === 'spikes' ? [190, 60, 50] : f.main === 'shell' ? [90, 120, 150] : [210, 235, 240];
+        return { form: FORM.leviathan, ahead: true, colour, k: 0.65 };
+      }
+    }
+    return null;
+  }
+
+  private finalTint(d: CellDesign, colour: Rgb, k: number): CellDesign {
+    let byColour = this.finalTints.get(d);
+    if (!byColour) {
+      byColour = new Map();
+      this.finalTints.set(d, byColour);
+    }
+    const key = colour.join(',') + ':' + k;
+    let b = byColour.get(key);
+    if (!b) {
+      const m = (c: Rgb): Rgb => mix(c, colour, k);
+      b = { ...d, skin: m(d.skin), body: m(d.body), nucleus: m(d.nucleus), heart: m(d.heart), granule: m(d.granule), partA: m(d.partA), partB: m(d.partB), fold: m(d.fold), spotColour: m(d.spotColour) };
+      byColour.set(key, b);
+    }
+    return b;
   }
 
   /** Body shapes by mutation (owner 2026-12-04, entry 106): the cleanser a plus, spikes spiky. */
@@ -898,6 +960,9 @@ export class OriginStage implements PlayableStage {
     const kind = cell.mutation?.kind ?? null;
     const swell = kind === 'bloat' ? 1 + this.sim.effects(cell).bloat : 1;
     if (kind) this.drawParts(pen, cell, kind, heading, swell, scale);
+    // A complex duplicate (entry 115) wears both its kinds' parts.
+    const second = cell.mutation?.pair?.[1];
+    if (second && second !== kind) this.drawParts(pen, cell, second, heading, 1, scale);
     if (cell.symbiote) this.drawSymbiote(pen, cell, scale);
     if (cell.hybrid) {
       // A hybrid duplicate wears the parts of its whole recipe, and a gold rim.
@@ -1174,7 +1239,6 @@ export class OriginStage implements PlayableStage {
       } else drawCell(ctx, cell, look);
       ctx.restore();
       this.drawCellExtras(pen, cell, heading);
-      if (cell.isMain && this.sim.genes.length > 0) paintedFixedGenes(ctx, cell, this.fixedGeneLooks(), this.time);
     }
   }
 
@@ -1233,10 +1297,13 @@ export class OriginStage implements PlayableStage {
     if (this.opening && this.opening.fog > 0.005) this.drawFog(ctx, width, height, this.opening);
     if (this.microscope) {
       this.microscope.draw(ctx, width, height);
+      this.introSkip.draw(ctx, width, height, scale);
       return;
     }
+    this.introSkip.draw(ctx, width, height, scale);
     const me = this.sim.main;
     this.holdPrompt.draw(ctx, width / 2 + (me.x - this.camX) * this.view, height / 2 + (me.y - this.camY) * this.view, me.radius * this.view, scale, height, this.sim.holding, this.sim.charge);
+    if (!this.ending) this.dnaTree.draw(ctx, height, scale, this.sim.dna);
     // ORIGIN 0.9: the shadow boss's dark level, and the darkening that marks any boss's arrival.
     if (this.sim.darkness > 0.01 && !this.ending) this.drawFog(ctx, width, height, { fog: this.sim.darkness, sight: this.sim.config.shadowSight }, 0.45);
     if (this.gloom > 0.005 && !this.ending) {
@@ -1278,6 +1345,51 @@ export class OriginStage implements PlayableStage {
     }
 
     if (this.sim.phase === 'complete') this.drawComplete(ctx, width, height, scale);
+    if (this.devView) this.drawDevView(ctx, width, height, scale);
+  }
+
+  /**
+   * The dev view (a lab tool, entry 120): a mass number floats over every round body; while the lab is
+   * paused (the mouse free) the body under the cursor gets a full card. See DevView.ts.
+   */
+  private drawDevView(ctx: CanvasRenderingContext2D, width: number, height: number, scale: number): void {
+    const margin = 120 * scale;
+    const onScreen = (x: number, y: number): boolean => x > -margin && x < width + margin && y > -margin && y < height + margin;
+    const targets: DevTarget[] = [];
+    const place = (x: number, y: number, r: number): { x: number; y: number; r: number } | null => {
+      const sx = width / 2 + (x - this.camX) * this.view;
+      const sy = height / 2 + (y - this.camY) * this.view;
+      const sr = r * this.view;
+      return onScreen(sx, sy) ? { x: sx, y: sy, r: sr } : null;
+    };
+    for (const c of this.sim.cells) {
+      if (c.state === 'dying') continue;
+      const p = place(c.x, c.y, c.radius);
+      if (!p) continue;
+      targets.push({ ...p, mass: massOf(c.radius), info: () => cellInfo(c) });
+    }
+    for (const e of this.sim.enemies) {
+      if (e.dying) continue;
+      const p = place(e.x, e.y, e.radius);
+      if (!p) continue;
+      targets.push({ ...p, mass: massOf(e.radius), info: () => enemyInfo(e) });
+    }
+    for (const n of this.sim.nutrients) {
+      const r = this.sim.nutrientRadius(n);
+      const p = place(n.x, n.y, r);
+      if (!p) continue;
+      targets.push({ ...p, mass: massOf(r), info: () => nutrientInfo(n, r) });
+    }
+    for (const t of this.sim.traps) {
+      const p = place(t.x, t.y, t.radius);
+      if (!p) continue;
+      targets.push({ ...p, mass: massOf(t.radius), info: () => trapInfo(t) });
+    }
+    for (const t of targets) drawMassTag(ctx, t.x, t.y, t.r, t.mass, scale);
+    // The full card only while the lab is paused: the mouse is then free and `input.x/y` is where it points.
+    if (this.input.locked) return;
+    const hit = nearestTarget(targets, this.input.x, this.input.y, 10 * scale);
+    if (hit) drawInfoCard(ctx, hit, this.input.x, this.input.y, width, height, scale);
   }
 
   // ---------------------------------------------------------------------------------------
@@ -1356,26 +1468,6 @@ export class OriginStage implements PlayableStage {
   /** Colour of a mutation: the body paint of its species (toxic ones: a seed-made murky tint). */
   mutationColour(m: Mutation): [number, number, number] {
     return m.toxic ? this.cells.toxic(null, m.seed).body : this.cells.mutant(m.seed).body;
-  }
-
-  /** Step and draw the DNA bubbles inside the main cell's liquid layer. */
-  private drawGeneBubbles(fx: FxBatch, body: LiquidBody): void {
-    const looks = this.fixedGeneLooks();
-    this.geneBubbles.setSizes(looks.map((g) => 0.06 + 0.015 * g.stacks));
-    this.geneBubbles.step(this.frameDt, body.x, body.y, body.r, body.ring);
-    const stretch = 1 + 0.7 * body.stretch;
-    for (const [i, b] of this.geneBubbles.bubbles.entries()) {
-      const g = looks[i];
-      if (!g) continue;
-      const p = GeneBubbles.place(b, body.x, body.y, body.r, body.heading, stretch);
-      const rr = b.size * body.r * (g.toxic ? 1 + 0.25 * stutter(this.sim.main.id + i, this.time) : 1);
-      const c = g.toxic ? mix(g.colour, [70, 110, 40], 0.6) : g.colour;
-      fx.bubble(p.x, p.y, rr, c);
-    }
-  }
-
-  private fixedGeneLooks(): { colour: [number, number, number]; toxic: boolean; stacks: number }[] {
-    return this.sim.genes.map((g) => ({ colour: this.mutationColour(g.mutation), toxic: g.mutation.toxic, stacks: Math.min(3, g.count) }));
   }
 
   private onEvent(event: SimEvent, scale: number): void {
@@ -1700,6 +1792,26 @@ export class OriginStage implements PlayableStage {
         a.playTone({ freq: 150 - 60 * p, endFreq: 420, duration: this.sim.config.fuseDuration, gain: 0.12 + 0.12 * p });
         break;
       }
+      case 'teleport': {
+        // Mirror swap: you jump to your mirror image.
+        const hs = this.handling.state;
+        hs.x = event.x;
+        hs.y = event.y;
+        this.addRing(event.fromX, event.fromY, 0.7, 10 * scale, 160 * scale, 0.8, 3 * scale, [200, 230, 255]);
+        this.addRing(event.x, event.y, 0.7, 160 * scale, 10 * scale, 0.8, 3 * scale, [200, 230, 255]);
+        a.playTone({ freq: 880, endFreq: 440, duration: 0.25, gain: 0.06, type: 'triangle' });
+        break;
+      }
+      case 'ability': {
+        const col: Record<string, [number, number, number]> = { spear: [255, 200, 170], bastion: [190, 220, 255], garden: [190, 255, 200], leviathan: [230, 240, 255], mirror: [200, 230, 255], pandemic: [170, 230, 110], blight: [220, 120, 150] };
+        this.addRing(event.x, event.y, 0.8, 20 * scale, 260 * scale, 0.8, 4 * scale, col[event.final] ?? [255, 255, 255]);
+        a.playTone({ freq: 330, endFreq: 660, duration: 0.3, gain: 0.07, type: 'triangle' });
+        break;
+      }
+      case 'hyper': {
+        this.addRing(event.x, event.y, 0.5, 6 * scale, 70 * scale, 0.6, 2 * scale, [255, 235, 190]);
+        break;
+      }
       case 'fuse': {
         // ORIGIN 0.6 (owner): the payoff grows with the number of duplicates fused.
         const fx = fuseFx(event.count - 1);
@@ -1717,9 +1829,12 @@ export class OriginStage implements PlayableStage {
         for (const [i, f] of fx.notes.entries()) a.playTone({ freq: f, duration: event.final ? 2.2 : fx.noteLength, gain: fx.gain, delay: i * (0.04 + 0.03 * fx.power) });
         if (fx.power > 0.5) a.playTone({ freq: 65, endFreq: 45, duration: 1 + fx.power, gain: 0.15 * fx.power }); // a deep thump for a big fusion
         if (event.hybrids.length > 0) {
-          // A new hybrid: a golden ring and a higher chord after the fuse.
-          this.addRing(event.x, event.y, 2, 30 * scale, 520 * scale, 0.9, 5 * scale, [255, 215, 120]);
-          for (const [i, f] of [784, 988, 1175, 1568].entries()) a.playTone({ freq: f, duration: 1.4, gain: 0.07, delay: 0.45 + i * 0.09 });
+          // A bond in the DNA tree (entry 115): a golden ring and a higher chord after the fuse; the final hybrid more so.
+          const big = event.finalHybrid ? 1.8 : 1;
+          this.addRing(event.x, event.y, 2 * big, 30 * scale, 520 * big * scale, 0.9, 5 * big * scale, [255, 215, 120]);
+          if (event.finalHybrid) this.addRing(event.x, event.y, 3, 40 * scale, 1100 * scale, 0.7, 4 * scale, [255, 240, 200], 0.3);
+          const chord = event.finalHybrid ? [523, 659, 784, 988, 1175, 1568] : [784, 988, 1175, 1568];
+          for (const [i, f] of chord.entries()) a.playTone({ freq: f, duration: 1.4 * big, gain: 0.07, delay: 0.45 + i * 0.09 });
         }
         break;
       }
@@ -2024,6 +2139,40 @@ export class OriginStage implements PlayableStage {
   }
 
   /** A small body part for each named mutation, so the group shows its DNA (ORIGIN 0.5; looks are proposals). */
+  /** What the final hybrids and hyper-mutations leave in the world (entry 116): plain marks, proposals. */
+  private drawFinalFx(pen: Pen): void {
+    const sim = this.sim;
+    const s = this.uiScale;
+    const m = sim.main;
+    const t = this.time;
+    const pulse = 0.5 + 0.5 * Math.sin(t * 4);
+    if (sim.plant) {
+      pen.circle(sim.plant.x, sim.plant.y, sim.config.gardenRange * sim.scale * 0.35, 2 * s, [190, 255, 200], 0.25 + 0.15 * pulse);
+      pen.soft(sim.plant.x, sim.plant.y, 30 * s, [190, 255, 200], 0.35);
+    }
+    if (sim.mirrorPivot && sim.activeFinal === 'mirror') pen.circle(sim.mirrorPivot.x, sim.mirrorPivot.y, 10 * s, 1.5 * s, [200, 230, 255], 0.35);
+    if (sim.bastionClosed) pen.circle(m.x, m.y, sim.bastionRadius() + m.radius * 0.3, 3 * s, [190, 220, 255], 0.5 + 0.2 * pulse);
+    if (sim.lunge) pen.soft(sim.lunge.x, sim.lunge.y, 40 * s, [255, 200, 170], 0.4);
+    if (sim.engulf > 0) pen.circle(m.x, m.y, m.radius * 1.7, 4 * s, [230, 240, 255], 0.6);
+    for (const d of sim.decoys) pen.soft(d.x, d.y, 26 * s, [255, 240, 170], 0.5 * Math.min(1, d.t));
+    for (const b of sim.burrs) for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + b.t;
+      pen.spike(b.x, b.y, b.x + Math.cos(a) * b.r, b.y + Math.sin(a) * b.r, 2 * s, [230, 230, 210], 0.7 * Math.min(1, b.t));
+    }
+    for (const e of sim.enemies) {
+      if (e.dying) continue;
+      if (e.plagued > 0) pen.soft(e.x, e.y, e.radius * 1.3, [150, 220, 90], 0.35);
+      if (e.held > 0) pen.circle(e.x, e.y, e.radius * 1.15, 2.5 * s, [240, 240, 220], 0.6);
+      if (e.bleed > 0) pen.soft(e.x, e.y, e.radius * 1.1, [200, 40, 50], 0.25);
+      if (e.riders > 0) pen.circle(e.x, e.y, e.radius * 1.1, 1.5 * s, [220, 120, 150], 0.5);
+    }
+    for (const c of sim.cells) {
+      if (c.isMain || c.state === 'dying') continue;
+      if (c.walled > 0) pen.circle(c.x, c.y, c.radius * 2.6, 3 * s, [200, 220, 255], 0.5);
+      if (c.towing && !c.towing.dying) pen.line(c.x, c.y, c.towing.x, c.towing.y, 1.5 * s, [230, 230, 200], 0.4);
+    }
+  }
+
   private drawParts(pen: Pen, cell: Cell, kind: string, heading: number, swell: number, scale: number): void {
     const r = cell.radius * swell;
     const x = cell.x;
