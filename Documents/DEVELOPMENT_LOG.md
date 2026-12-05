@@ -3153,3 +3153,4 @@ The looks, colours, growth amounts and the left click also triggering the abilit
 
 **Known issues**
 - The lineage shows only as many generations as fit on screen (newest first). There is no scrolling yet.
+- **Same day (owner):** the third stage keeps the name BREATHE; the title column now says Breathe (BLOOM was not a rename).

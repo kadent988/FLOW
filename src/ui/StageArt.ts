@@ -51,7 +51,7 @@ export function drawStageArt(ctx: CanvasRenderingContext2D, i: number, b: Box, t
   const cx = b.x + b.w / 2;
   const cy = b.y + b.h * 0.46;
   const s = Math.min(b.w, b.h * 0.6);
-  [origin, hunt, bloom, civilization, expansion, alone][i]?.(ctx, b, cx, cy, s, t, c);
+  [origin, hunt, breathe, civilization, expansion, alone][i]?.(ctx, b, cx, cy, s, t, c);
   ctx.restore();
 }
 
@@ -144,8 +144,8 @@ function hunt(ctx: CanvasRenderingContext2D, b: Box, cx: number, cy: number, s: 
   }
 }
 
-/** BLOOM: a warm sky and the curve of a planet turning green where the sun has passed. */
-function bloom(ctx: CanvasRenderingContext2D, b: Box, cx: number, cy: number, s: number, t: number, c: number): void {
+/** BREATHE: a warm sky and the curve of a planet turning green where the sun has passed. */
+function breathe(ctx: CanvasRenderingContext2D, b: Box, cx: number, cy: number, s: number, t: number, c: number): void {
   const bg = ctx.createLinearGradient(0, b.y, 0, b.y + b.h);
   bg.addColorStop(0, tone([20, 30, 60], c));
   bg.addColorStop(0.6, tone([90, 70, 90], c));

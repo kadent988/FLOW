@@ -243,7 +243,7 @@ function start(): void {
     stages: [
       { name: 'Origin', open: true, pick: () => pick('origin') },
       { name: 'Hunt', open: false },
-      { name: 'Bloom', open: false },
+      { name: 'Breathe', open: false },
       { name: 'Civilization', open: false },
       { name: 'Expansion', open: false },
       { name: 'Alone', open: false },
