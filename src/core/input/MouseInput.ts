@@ -78,6 +78,11 @@ export class MouseInput {
   private cursorX = 0;
   private cursorY = 0;
 
+  /** Follow a pointer event the menu caught before this saw it (entry 118); ignored while captured. */
+  follow(e: PointerEvent): void {
+    if (!this.locked) this.place(e);
+  }
+
   private place(e: PointerEvent): void {
     this.x = this.cursorX = e.clientX - (this.canvas.offsetLeft || 0);
     this.y = this.cursorY = e.clientY - (this.canvas.offsetTop || 0);

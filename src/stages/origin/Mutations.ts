@@ -715,3 +715,17 @@ export function passiveEffects(leaves: readonly MutationKind[]): Effects {
   for (const k of leaves) for (const [stat, v] of Object.entries(PASSIVES[k] ?? {}) as [MutationStat, number][]) e[stat] += v;
   return e;
 }
+
+/** What each active kind does, in one line (the lineage and the table, entry 118). */
+export const KIND_INFO: Partial<Record<MutationKind, { role: string; text: string }>> = {
+  spikes: { role: 'main · attack', text: 'eats enemies nearer its size; bites on it can fail; swims faster' },
+  shell: { role: 'main · defence', text: 'survives a hit now and then; hard for hunters to see' },
+  cleanser: { role: 'main · support', text: 'immune to toxins; cures toxic duplicates near it' },
+  plague: { role: 'main · toxic', text: 'divides extra duplicates, but they are hungrier and the toxin kills in time' },
+  glow: { role: 'support', text: 'lures prey and pulls food in' },
+  tendrils: { role: 'support · defence', text: 'holds the group together; linked duplicates ignore traps' },
+  spores: { role: 'support · defence', text: 'leaves a spore when it dies that hatches a new duplicate' },
+  leech: { role: 'support · attack', text: 'its kills feed the whole group' },
+  parasite: { role: 'support · toxic', text: 'small, feeds off the group' },
+  frenzy: { role: 'support · toxic', text: 'fast, attacks everything, wanders off' },
+};

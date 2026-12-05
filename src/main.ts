@@ -9,6 +9,8 @@ import { FrameClock } from './core/rendering/FrameClock.js';
 import { MutationLab, type FrameStats, type LabHost } from './stages/origin/MutationLab.js';
 import { OriginStage } from './stages/origin/OriginStage.js';
 import { gameVersion, RunWatch } from './stages/origin/RunStore.js';
+import type { EndReason } from './stages/origin/RunLog.js';
+import { lineageEntryOf, loadLineage, saveLineage } from './stages/origin/Lineage.js';
 import { OriginView } from './stages/origin/OriginView.js';
 import { CellDesigner } from './stages/painter/CellDesigner.js';
 import { FishDesigner } from './stages/painter/FishDesigner.js';
@@ -78,6 +80,26 @@ function start(): void {
     files: window.location.protocol === 'app:',
     size: () => ({ width: canvas.width, height: canvas.height, pixelRatio: renderer.pixelRatio }),
   });
+  // The gene lineage (owner, entry 118): each logged run is a generation, saved with the genes it wrote.
+  let generation: { id: string; at: string; stage: OriginStage } | null = null;
+  const saveGeneration = (): void => {
+    if (!generation) return;
+    const s = generation.stage.sim;
+    const f = s.dna.final;
+    saveLineage(lineageEntryOf({ id: generation.id, at: generation.at, seconds: s.playTime, level: s.level, leaves: s.dna.leaves, complexes: s.dna.complexes, final: f ? { kind: f.kind, name: f.name, main: f.main } : null }));
+  };
+  const beginRun = (s: OriginStage): void => {
+    saveGeneration();
+    runs.begin(s);
+    generation = { id: Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e6).toString(36), at: new Date().toISOString(), stage: s };
+  };
+  const stopRun = (reason: EndReason): Promise<void> => {
+    saveGeneration();
+    generation = null;
+    return runs.stop(reason);
+  };
+  window.setInterval(saveGeneration, 10000);
+  window.addEventListener('pagehide', saveGeneration);
   let logNext = startId === 'origin' && new URLSearchParams(window.location.search).has('stage');
   const makeStage = (id: string): PlayableStage => {
     const movement = id === 'lab' ? loadMovement() : DEFAULT_MOVEMENT;
@@ -97,7 +119,7 @@ function start(): void {
   };
   const helpFor = (s: PlayableStage): string[] => (s instanceof HuntStage ? HuntStage.help : s instanceof FishDesigner ? FishDesigner.help : s instanceof CellDesigner ? CellDesigner.help : s instanceof HandlingSandbox ? HandlingSandbox.help : OriginStage.help);
   let stage = makeStage(startId);
-  if (logNext && stage instanceof OriginStage) runs.begin(stage);
+  if (logNext && stage instanceof OriginStage) beginRun(stage);
   logNext = false;
   renderer.onResize((w, h) => stage.resize(w, h));
 
@@ -154,10 +176,10 @@ function start(): void {
   let fade: { image: HTMLCanvasElement; t: number; seconds: number } | null = null;
   const switchTo = (id: string, afterCreate?: (s: PlayableStage) => void): void => {
     fade = { image: snapshot(), t: 0, seconds: FADE_SECONDS };
-    if (runs.isWatching(stage)) void runs.stop(stage.nextStage === 'hunt' ? 'ending' : 'quit');
+    if (runs.isWatching(stage)) void stopRun(stage.nextStage === 'hunt' ? 'ending' : 'quit');
     stage.dispose?.();
     stage = makeStage(id);
-    if (logNext && id === 'origin' && stage instanceof OriginStage) runs.begin(stage);
+    if (logNext && id === 'origin' && stage instanceof OriginStage) beginRun(stage);
     logNext = false;
     sliders.setSide(id === 'lab' ? 'left' : 'right');
     afterCreate?.(stage);
@@ -215,31 +237,43 @@ function start(): void {
     input,
     settings,
     version: gameVersion,
-    footer: 'Esc  back    ·    M  music',
-    // Owner 2026-12-04 (entry 107): pausing opens a pop-up over the game, not the title screen.
+    // Owner 2026-12-05 (entry 118): pausing opens the side menu over the frozen game.
     popup: () => !title,
+    // The title screen's six stages, left to right; only ORIGIN can be played so far (owner).
+    stages: [
+      { name: 'Origin', open: true, pick: () => pick('origin') },
+      { name: 'Hunt', open: false },
+      { name: 'Bloom', open: false },
+      { name: 'Civilization', open: false },
+      { name: 'Expansion', open: false },
+      { name: 'Alone', open: false },
+    ],
+    quit: isDesktop() ? () => fullscreen.quit() : undefined,
+    lineage: loadLineage,
     items: [
-      { label: 'Play', when: () => title, pick: () => pick('origin') },
-      { label: 'Continue', when: () => !title, pick: () => hideMenu() },
-      { label: 'Skip the intro', when: () => !title && stage instanceof OriginStage && stage.inOpening, pick: () => {
-        (stage as OriginStage).skipOpening();
-        hideMenu();
+      { label: 'Resume', pick: () => hideMenu() },
+      { label: 'Settings', screen: 'settings', pick: () => menu.openSettings() },
+      { label: 'Lineage', screen: 'lineage', pick: () => {
+        saveGeneration(); // the run going on now shows too
+        menu.openLineage();
+      } },
+      { label: 'Lab', pick: () => {
+        if (runs.isWatching(stage)) void stopRun('quit');
+        pick('lab');
       } },
       { label: 'Restart', when: () => !title && (stage instanceof OriginStage || stage instanceof HuntStage), pick: () => {
         // The lab restarts as the lab; a stage starts again without its opening.
         if (stage instanceof OriginStage && stage.attached.length > 0) pick('lab');
         else {
           const logged = runs.isWatching(stage);
-          if (logged) void runs.stop('restart');
+          if (logged) void stopRun('restart');
           (stage as OriginStage | HuntStage).restart();
-          if (logged && stage instanceof OriginStage) runs.begin(stage);
+          if (logged && stage instanceof OriginStage) beginRun(stage);
           hideMenu();
         }
       } },
-      { label: 'Settings', pick: () => menu.openSettings() },
-      { label: 'Lab', when: () => title, pick: () => pick('lab') },
-      { label: 'Main menu', when: () => !title, pick: () => {
-        if (runs.isWatching(stage)) void runs.stop('quit');
+      { label: 'Main menu', pick: () => {
+        if (runs.isWatching(stage)) void stopRun('quit');
         title = true;
         menu.show();
       } },

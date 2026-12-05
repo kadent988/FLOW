@@ -39,6 +39,7 @@ import { loadCameraSettings, type CameraSettings } from '../../core/camera/Camer
 import { Pilot, type View } from '../../core/handling/Pilot.js';
 import { MOVEMENTS, type MovementStyle } from '../../core/handling/Movement.js';
 import { HoldPrompt } from './HoldPrompt.js';
+import { IntroSkip } from './IntroSkip.js';
 import { DnaTreeView } from './DnaTree.js';
 import { Microscope } from './Microscope.js';
 import { paintedCell, paintedDrop, paintedElectron, paintedEndingCell, paintedEnemy, paintedNutrient, paintedOriginBackground, backdropLayers, backdropVeil, paintedRing, paintedStreak, paintedTether, paintedWake } from './PaintedOrigin.js';
@@ -178,6 +179,8 @@ export class OriginStage implements PlayableStage {
   private readonly pilot: Pilot;
   /** The opening's "hold the left button" sign (entry 110). */
   private readonly holdPrompt = new HoldPrompt();
+  /** Hold the left button to skip the intro (owner, entry 118). */
+  private readonly introSkip = new IntroSkip();
   /** The DNA tree in the bottom-left corner (entry 115). */
   private readonly dnaTree = new DnaTreeView();
   private openingStep = '';
@@ -330,6 +333,12 @@ export class OriginStage implements PlayableStage {
 
   update(dt: number): void {
     this.frameDt = dt;
+    // Hold the left button through the intro to skip it (owner, entry 118); not in the lab.
+    const intro = (this.microscope !== null || this.inOpening) && this.attached.length === 0 && !this.isShowcase;
+    if (this.introSkip.update(dt, intro, this.input.isDown(0))) {
+      this.skipOpening();
+      this.sim.holding = false;
+    }
     if (this.microscope) {
       // The microscope zoom (entry 108): the world waits under it; a click hurries it along.
       const m = this.microscope;
@@ -1284,8 +1293,10 @@ export class OriginStage implements PlayableStage {
     if (this.opening && this.opening.fog > 0.005) this.drawFog(ctx, width, height, this.opening);
     if (this.microscope) {
       this.microscope.draw(ctx, width, height);
+      this.introSkip.draw(ctx, width, height, scale);
       return;
     }
+    this.introSkip.draw(ctx, width, height, scale);
     const me = this.sim.main;
     this.holdPrompt.draw(ctx, width / 2 + (me.x - this.camX) * this.view, height / 2 + (me.y - this.camY) * this.view, me.radius * this.view, scale, height, this.sim.holding, this.sim.charge);
     if (!this.ending) this.dnaTree.draw(ctx, height, scale, this.sim.dna);

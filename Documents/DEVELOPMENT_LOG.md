@@ -3069,3 +3069,87 @@ The looks, colours, growth amounts and the left click also triggering the abilit
 - The Bastion, Garden, Mirror, Pandemic and Blight looks were not looked at live.
 - How a big main cell plays through a run: balance and eating bigger things.
 - The left-click ability in a run.
+
+### 118. Menus revamped, hold to skip the intro, the gene lineage (2026-12-05, branch `menus`, off `mutation-tree`)
+
+**Owner asked for**
+- Blight and Pandemic swap main-cell looks (done on `mutation-tree`, commit caefaf8).
+- A title screen in six equal columns, one per stage from left to right (ORIGIN, HUNT, BLOOM, …), very minimal and pretty:
+  - each column grey until the cursor is over it;
+  - only ORIGIN can be picked, and a click on it starts the intro;
+  - FLOW written on it, a settings gear and the version.
+- A little white circle as the cursor.
+- During the intro, holding the left button brings up a small prompt in a bottom corner; holding long enough skips the whole intro.
+- Escape pauses ORIGIN with a menu at the side of the screen (not a bubble in the middle): minimal, interactive.
+- In the pause menu: Settings, a Lineage page about past runs and their genes, the Lab, Restart and Main menu.
+
+**Decided by me, flagged as proposals**
+- **Naming:** the third column is called **BLOOM**, as the owner wrote. The design documents call that stage BREATHE. Open question: is it renamed?
+- **Each column's picture:**
+  - ORIGIN: a cell with circling duplicates.
+  - HUNT: a fish under falling light.
+  - BLOOM: sun over a greening planet.
+  - CIVILIZATION: town lights with a rocket.
+  - EXPANSION: a constellation with a travelling star.
+  - ALONE: a white void with drifting shapes.
+- **Greyed-out stages:** they only brighten and show "NOT YET"; a click makes their name shiver.
+- **ORIGIN's launch:** a click opens its column across the screen before the intro starts.
+- **The skip:** after 0.35 s held, the ring fills over 1.8 s.
+- **The pause menu:**
+  - The edge line leans toward the cursor, and a small white cell slides to the item under it.
+  - Settings and Lineage open beside the menu.
+  - Resume and Quit (FLOW.exe) are also items.
+- **Quit on the title:** a power mark beside the gear, in FLOW.exe only.
+- **Lineage:**
+  - Kept in browser storage (`flow.lineage`, 60 runs).
+  - A run counts after 20 s or once it has written a gene.
+  - The page shows a codex line (how many mutations, hyper-mutations and finals were ever found). Each generation lists its final, hyper-mutations and mutations, each with what it does.
+
+**Implemented**
+- **The menu** (`src/ui/Menu.ts`, rewritten):
+  - The title columns and their art (`src/ui/StageArt.ts`: grey to colour through one `tone` function).
+  - The side pause menu, the lineage page and white settings.
+  - The cursor: a white ring that grows over anything clickable.
+  - The ORIGIN-only edition keeps its list title.
+- **`MenuLayout.ts`:**
+  - New: `titleLayout`, `sideLayout`, `lineageLayout`.
+  - `settingsLayout` can sit in a region.
+- **Intro skip** (`src/stages/origin/IntroSkip.ts`): `OriginStage` runs it during the microscope and the opening (not in the lab or the title showcase).
+- **Lineage:**
+  - `src/stages/origin/Lineage.ts` is the record, the codex and the store.
+  - `KIND_INFO` in `Mutations.ts` holds a line per kind.
+  - `finalGlyph` is exported.
+  - `main.ts` saves the generation:
+    - when a run starts, stops or restarts;
+    - every 10 s;
+    - on page hide;
+    - when the page is opened.
+- **`main.ts` wiring:**
+  - The six stages.
+  - Pause items: Resume, Settings, Lineage, Lab, Restart, Main menu, Quit.
+  - "Play", "Skip the intro" and the title's "Lab" are gone; the lab is reached from the pause menu.
+- **Fix:** the menu stopped pointer events before `MouseInput` saw them. A click right after the mouse moved could therefore act at the old position: a gear click once started ORIGIN, and Back missed. `MouseInput.follow(e)` now takes the click's own position.
+- **Tests:** `tests/menu.test.mjs` (4) covers the column and side layouts, the lineage record and codex, and the skip timer.
+
+**Tested**
+- `npm test`: 449 pass, 0 fail.
+- In a browser:
+  - The title draws six grey columns; ORIGIN turns to colour on hover; BLOOM shows "NOT YET".
+  - The gear opens settings.
+  - ORIGIN launches the intro.
+  - Holding shows "HOLD TO SKIP" with its ring bottom-right and skips the intro.
+  - Escape opens the side menu, and the cell marker follows the cursor.
+  - Lineage shows "no generations yet". With two sample generations put in storage (removed afterwards), it shows the list, the codex and the gene descriptions.
+  - No console errors.
+- The browser pane was hidden for part of this, so animation timing there was throttled.
+
+**Not tested**
+- Feel and look at full speed and full screen.
+- Settings in the side menu (it shares the title's code).
+- Lab, Restart and Main menu from the side menu.
+- Lineage after real runs, and in FLOW.exe.
+- Quit.
+- The edition's (FLOW-ORIGIN.exe) menu.
+
+**Known issues**
+- The lineage shows only as many generations as fit on screen (newest first). There is no scrolling yet.

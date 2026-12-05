@@ -133,7 +133,7 @@ function mouseSign(ctx: CanvasRenderingContext2D, x: number, y: number, r: numbe
 }
 
 /** The final hybrid's icon (entry 116): a shape per kind, so it reads without colour. */
-function finalGlyph(ctx: CanvasRenderingContext2D, kind: FinalKind, x: number, y: number, r: number, a: number, main: MutationKind | null): void {
+export function finalGlyph(ctx: CanvasRenderingContext2D, kind: FinalKind, x: number, y: number, r: number, a: number, main: MutationKind | null): void {
   ctx.strokeStyle = rgba(GOLD, a);
   ctx.fillStyle = rgba(GOLD, a);
   ctx.lineWidth = Math.max(1, r * 0.2);
