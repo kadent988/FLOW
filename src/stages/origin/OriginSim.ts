@@ -554,6 +554,12 @@ export class OriginSim {
     return c.baseRadius * (1 + c.levelGrowth * this.sizeTier) * (this.minFrac + (1 - this.minFrac) * this.main.growth);
   }
 
+  /** Entry 117 (owner): how much bigger the main cell looks after its reorganizations (mass growth only). */
+  get mainScale(): number {
+    const c = this.config;
+    return c.massGrowth ? Math.min(c.mainGrowMax, 1 + c.mainGrowPerLevel * this.level) : 1;
+  }
+
   /** Reorganizations that still change size, nutrient supply and enemies (capped by config.sizeLevelCap). */
   get tier(): number {
     return Math.min(this.level, this.config.sizeLevelCap);
@@ -4224,7 +4230,7 @@ export class OriginSim {
         continue;
       }
       const tiny = cell.mutation?.kind === 'parasite' || cell.symbiote ? this.config.parasiteSize : 1;
-      const levi = cell.isMain && this.leviathan ? Math.sqrt(this.leviathan.mass) : 1;
+      const levi = cell.isMain ? this.mainScale * (this.leviathan ? this.config.leviathanScale * Math.sqrt(this.leviathan.mass) : 1) : 1;
       const target = this.targetRadius(cell.growth) * (1 + 0.12 * cell.pulse) * (cell.isMain ? levi : cell.sizeMul * this.config.duplicateScale * tiny);
       cell.radius += (target - cell.radius) * ease;
     }
@@ -4232,7 +4238,7 @@ export class OriginSim {
 
   private updateReadiness(dt: number): void {
     const c = this.config;
-    const ready = this.aliveCount >= 2 && this.extraEaten >= this.reorganizeNeed;
+    const ready = this.aliveCount >= 2 && this.extraEaten >= this.reorganizeNeed && !(c.noFuseAfterFinal && this.dna.final);
     if (ready && !this.groupReady) this.events.push({ type: 'ready' });
     this.groupReady = ready;
     this.readyTime = ready ? this.readyTime + dt : 0;
@@ -4256,7 +4262,7 @@ export class OriginSim {
       this.charge = Math.max(0, this.charge - dt * 3);
       return;
     }
-    const cap = this.groupReady ? 1 : this.duplicateCount > 0 ? c.holdTease : 0;
+    const cap = this.groupReady ? 1 : this.duplicateCount > 0 && !(c.noFuseAfterFinal && this.dna.final) ? c.holdTease : 0;
     this.charge = this.charge > cap ? Math.max(cap, this.charge - dt * 3) : Math.min(cap, this.charge + dt / c.holdTime);
     if (this.groupReady && this.charge >= 1) {
       this.holdSpent = true;
@@ -4441,7 +4447,7 @@ export class OriginSim {
     if (this.config.massGrowth) {
       // You keep your size on screen and in the rules; the world shrinks around you instead, by how much
       // bigger the fused mass is than the cell you become. Nothing grows without bound.
-      const now = this.targetRadius(mainCell.growth);
+      const now = this.targetRadius(mainCell.growth) * this.mainScale;
       const f = Math.min(1, now / Math.sqrt(Math.max(1e-9, mass)));
       if (f < 0.999) {
         this.rescaleWorld(f, mainCell.x, mainCell.y);

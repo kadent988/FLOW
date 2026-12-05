@@ -115,17 +115,13 @@ function ring(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, c:
   ctx.stroke();
 }
 
-/** A mouse seen from above, its right button lit. */
+/** A mouse seen from above, both buttons lit (entry 117: either button uses the final's ability). */
 function mouseSign(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, a: number): void {
   ctx.strokeStyle = rgba(HEALTHY, a);
   ctx.fillStyle = rgba(GOLD, a);
   ctx.lineWidth = Math.max(1, r * 0.16);
   ctx.beginPath();
-  ctx.moveTo(x, y - r * 1.2);
-  ctx.lineTo(x + r * 0.8, y - r * 1.2);
-  ctx.quadraticCurveTo(x + r * 0.8, y - r * 0.2, x + r * 0.8, y - r * 0.2);
-  ctx.lineTo(x, y - r * 0.2);
-  ctx.closePath();
+  ctx.roundRect(x - r * 0.8, y - r * 1.2, r * 1.6, r, [r * 0.8, r * 0.8, 0, 0]);
   ctx.fill();
   ctx.beginPath();
   ctx.roundRect(x - r * 0.8, y - r * 1.2, r * 1.6, r * 2.4, r * 0.8);

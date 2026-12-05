@@ -36,7 +36,7 @@ function reorganize(s, n) {
   return { mass, rescale: events.find((e) => e.type === 'rescale') };
 }
 
-test('mass growth is on, and the main cell keeps its size from one reorganize to the next', () => {
+test('mass growth is on, and the main cell grows on screen with each reorganize (entry 117)', () => {
   const s = makeSim();
   assert.equal(s.config.massGrowth, true);
   assert.equal(s.sizeTier, 0);
@@ -45,7 +45,8 @@ test('mass growth is on, and the main cell keeps its size from one reorganize to
   assert.equal(s.level, 1);
   reorganize(s, 8);
   assert.equal(s.level, 2);
-  assert.ok(Math.abs(s.main.radius - first) < 0.01, `${first.toFixed(2)} -> ${s.main.radius.toFixed(2)}`);
+  const grow = (1 + 2 * s.config.mainGrowPerLevel) / (1 + s.config.mainGrowPerLevel);
+  assert.ok(Math.abs(s.main.radius / first / grow - 1) < 0.02, `${first.toFixed(2)} -> ${s.main.radius.toFixed(2)}`);
 });
 
 test('a reorganize shrinks the world by the mass gained: your radius / sqrt(group mass)', () => {

@@ -3019,3 +3019,53 @@ Owner asked to build the round 4 plan ("i want you to build it"). **Owner-confir
 - Owner playtests each final in the lab, then in a run.
 - Merge into `main` only after that.
 - **Same day (owner):** the lab now pauses on a middle click instead of a right click, so the game's right-click abilities work in the lab (E still works too). `main.ts` stops the middle click's autoscroll. `npm test` 444 pass; the click itself not tested in a browser.
+
+### 117. Mutation tree follow-ups: bigger main cell, final looks, no reorganizing after the final (2026-12-05, branch `mutation-tree`)
+
+**Owner asked for**
+- hyper-mutations in the lab
+- no DNA bubbles in the main cell (the corner tree shows the DNA)
+- a different main-cell look for each final hybrid
+- no reorganizing after the final; the left click may be used for the ability
+- a table document of all mutations, hyper-mutations and hybrids
+- no E key, mouse controls only
+- a main cell that grows visibly and is much more prominent after each reorganize
+- a much, much larger Leviathan
+
+The looks, colours, growth amounts and the left click also triggering the ability are proposals.
+
+**Implemented**
+- **Removed:**
+  - The DNA bubbles are no longer drawn: `OriginStage` no longer uses `GeneBubbles` or `paintedFixedGenes`. Both modules and their tests stay.
+  - The E key is gone from the lab.
+- **No reorganizing after the final:** `noFuseAfterFinal` means the group is never ready and a hold no longer teases.
+- **Ability controls:** after the final, the left button also uses the final's ability. The right button always does. A short left click still gathers. The corner mouse icon lights both buttons.
+- **Main cell growth:** `mainGrowPerLevel` 0.2 per level, up to `mainGrowMax` 2.6×, with mass growth on (`sim.mainScale`). The world still shrinks by the rest of the fused mass. A bigger main cell also eats bigger things (its reach follows its radius).
+- **Leviathan size:** `leviathanScale` 3.5 × sqrt(mass) × `mainScale`.
+- **Final looks:** each final gives the main cell a body shape (new forms in `LiquidPack`) and a tint (`finalLook`, `finalTint`):
+
+  | Final | Colour | Shape |
+  |---|---|---|
+  | Spear | orange | point and fins |
+  | Bastion | steel | battlements |
+  | Garden | green | petals |
+  | Leviathan | red, steel or pale by its main | lumpy with a mouth |
+  | Mirror | violet | two lobes |
+  | Pandemic | green | boils |
+  | Blight | crimson | hooked thorns |
+
+- **Lab:** a "Hyper-mutations (+3 each)" group with one button per hyper-mutation that has an ability (`HYPER_PAIRS`).
+- **New document:** `Documents/MUTATION_TABLE.md`.
+- **Tests:** the mass test now expects the main cell to grow. A new hybrids test checks that the group is never ready after the final and the Leviathan is over 4× a plain main cell.
+
+**Tested**
+- `npm test`: 445 pass, 0 fail, with the final numbers (Leviathan scale 3.5, tint 0.65).
+- In the lab in a browser:
+  - The Spear and the Leviathan forms appear. At scale 2.5 the Leviathan was about 4× a plain cell; it was then raised to 3.5.
+  - The hyper-mutation buttons are present.
+  - No console errors.
+
+**Not tested**
+- The Bastion, Garden, Mirror, Pandemic and Blight looks were not looked at live.
+- How a big main cell plays through a run: balance and eating bigger things.
+- The left-click ability in a run.

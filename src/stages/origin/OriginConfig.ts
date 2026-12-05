@@ -580,6 +580,14 @@ export interface OriginConfig {
   minAppetiteMul: number;
   minStarveAt: number;
   // --- Final hybrids and hyper-mutations (entry 116; all proposals) ---
+  /** Entry 117 (owner): the main cell grows on screen with each reorganize, by this much per level (mass growth). */
+  mainGrowPerLevel: number;
+  /** Entry 117: the most the main cell grows that way (times its normal size). */
+  mainGrowMax: number;
+  /** Entry 117 (owner): the Leviathan is much larger on screen; times sqrt(mass). */
+  leviathanScale: number;
+  /** Entry 117 (owner): no reorganizing once the final hybrid has formed. */
+  noFuseAfterFinal: boolean;
   /** The final hybrid calls the boss at once (entry 115 proposal; the 30-minute timer still applies). */
   bossOnFinal: boolean;
   /** Leviathan: most mass it can hold (1 = a normal main cell; size grows with the square root). */
@@ -981,6 +989,10 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   minAppetiteMul: 0.5,
   minStarveAt: 0.6,
   // Final hybrids and hyper-mutations (entry 116; proposals).
+  mainGrowPerLevel: 0.2,
+  mainGrowMax: 2.6,
+  leviathanScale: 3.5,
+  noFuseAfterFinal: true,
   bossOnFinal: true,
   leviathanMassMax: 5,
   leviathanBite: 0.12,

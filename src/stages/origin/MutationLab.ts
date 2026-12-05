@@ -7,7 +7,7 @@
  *   Tools  looks, liquid and handling sliders, jumps to other stages, with their keys, and the last
  *          logged run (the quiet run log, log entry 98; the lab's own play is never logged)
  */
-import { describeEffect, describeMutation, FINALS, kindSeed, MAIN_KINDS, SUPPORT_KINDS, mutationName, mutationOfKind, TOXIC_KINDS, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
+import { complexOf, describeEffect, describeMutation, FINALS, HYPER_PAIRS, kindSeed, MAIN_KINDS, SUPPORT_KINDS, mutationName, mutationOfKind, TOXIC_KINDS, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
 import type { OriginStage } from './OriginStage.js';
 import { isToxic } from './OriginSim.js';
 import { BOSS_NAMES } from './OriginConfig.js';
@@ -130,11 +130,6 @@ export class MutationLab {
   private selected: MutationKind = 'spikes';
   private hungerOff = true;
   private savedHunger: number[];
-  /** E in the lab is the right button of the game (also usable: a middle click pauses the lab). */
-  private readonly onAbilityKey = (e: KeyboardEvent): void => {
-    if (e.key.toLowerCase() === 'e') this.stage.abilityKey = e.type === 'keydown';
-  };
-
   private readonly onKey = (e: KeyboardEvent): void => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
     const run = this.keys.get(e.key.toLowerCase());
@@ -198,8 +193,6 @@ export class MutationLab {
     this.pausedNote.hidden = true;
     document.body.append(this.el, this.pausedNote);
     window.addEventListener('keydown', this.onKey);
-    window.addEventListener('keydown', this.onAbilityKey);
-    window.addEventListener('keyup', this.onAbilityKey);
     this.timer = window.setInterval(() => this.refresh(), REFRESH_MS);
     this.refresh();
     stage.attached.push(this);
@@ -208,9 +201,6 @@ export class MutationLab {
   dispose(): void {
     window.clearInterval(this.timer);
     window.removeEventListener('keydown', this.onKey);
-    window.removeEventListener('keydown', this.onAbilityKey);
-    window.removeEventListener('keyup', this.onAbilityKey);
-    this.stage.abilityKey = false;
     this.host.tuneHandling(false);
     // The lab's song and layer picks end with the lab.
     this.stage.audio.songOverride = null;
@@ -340,6 +330,15 @@ export class MutationLab {
     ]);
     this.dnaInfo.style.cssText = 'margin-top:4px;opacity:.85';
     page.append(this.dnaInfo);
+    // Hyper-mutations (owner, entry 117): each button adds three duplicates carrying it.
+    this.group(page, 'Hyper-mutations (+3 each)', HYPER_PAIRS.map(([a, b, h]) => ({ label: h.name, tone: GOLD, run: () => {
+      const m = complexOf(a, b);
+      for (let i = 0; i < 3 && sim.cells.length < sim.config.maxCells; i++) {
+        const c = sim.spawnExtra(sim.main.x + 30, sim.main.y);
+        sim.setMutation(c, m);
+        if (m.toxic) c.toxicLife = 1e6;
+      }
+    } })));
 
     this.group(page, 'Spawn', [
       { label: 'Hunter', run: () => {
@@ -542,7 +541,7 @@ export class MutationLab {
     const t = sim.dna;
     this.dnaInfo.innerHTML =
       `Leaves: ${t.leaves.join(', ') || 'none'}<br>Complexes: ${t.complexes.map((m) => m?.name ?? '—').join(', ')}<br>` +
-      (t.final ? `<b style="color:#ffe3a0">${t.final.name}</b>: ${FINALS[t.final.kind].group}. Right click (or E): ${FINALS[t.final.kind].ability}` : 'No final hybrid yet. A final button builds its tree (Leviathan uses the picked main).');
+      (t.final ? `<b style="color:#ffe3a0">${t.final.name}</b>: ${FINALS[t.final.kind].group}. Right click (left click too, once it has formed): ${FINALS[t.final.kind].ability}` : 'No final hybrid yet. A final button builds its tree (Leviathan uses the picked main).');
   }
 
   // --- Helpers ---------------------------------------------------------------------------------------

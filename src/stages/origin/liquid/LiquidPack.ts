@@ -22,7 +22,7 @@ export const MAX_MARKS = 7;
 export const MARK_AT = 12;
 
 /** Body shapes (entry 106). */
-export const FORM = { none: 0, plus: 1, spiky: 2, leech: 3 } as const;
+export const FORM = { none: 0, plus: 1, spiky: 2, leech: 3, spear: 4, bastion: 5, garden: 6, leviathan: 7, mirror: 8, pandemic: 9, blight: 10 } as const;
 
 /**
  * How far a shaped body's rim reaches at `angle` (radians in the shape's own frame), as a multiple of
@@ -41,6 +41,25 @@ export function formRim(form: number, angle: number): number {
     return (1 / Math.sqrt((c / 1.5) ** 2 + (s / 0.66) ** 2)) * (1 - 0.08 * c);
   }
   if (form === FORM.spiky) return 0.94 + 0.3 * Math.pow(Math.max(0, Math.cos(angle * 9)), 6);
+  // The main cell after its final hybrid (owner, entry 117: a different look for each); angle 0 is ahead.
+  if (form === FORM.spear) {
+    // A long point ahead and two swept fins behind.
+    const c = Math.cos(angle);
+    return 0.82 + 0.75 * Math.pow(Math.max(0, c), 6) + 0.22 * Math.pow(Math.max(0, -Math.cos(angle * 3)), 8) * (c < 0 ? 1 : 0);
+  }
+  if (form === FORM.bastion) return 1.02 + 0.14 * Math.pow(Math.max(0, Math.cos(angle * 8)), 0.35) - 0.07; // battlements
+  if (form === FORM.garden) return 0.9 + 0.32 * Math.pow(Math.abs(Math.cos(angle * 2.5)), 2); // five petals
+  if (form === FORM.leviathan) {
+    // A great lumpy body with a gaping mouth ahead.
+    return 1 + 0.1 * Math.cos(angle * 3 + 0.6) + 0.07 * Math.cos(angle * 5 + 1.9) - 0.32 * Math.pow(Math.max(0, Math.cos(angle)), 14);
+  }
+  if (form === FORM.mirror) {
+    // Two matching lobes, left and right, pinched in the middle.
+    const s = Math.abs(Math.sin(angle));
+    return 0.72 + 0.42 * Math.pow(s, 0.8) - 0.1 * Math.pow(Math.max(0, Math.cos(angle * 4)), 4) * (1 - s);
+  }
+  if (form === FORM.pandemic) return 1 + 0.17 * Math.pow(Math.max(0, Math.cos(angle * 7)), 3) + 0.1 * Math.pow(Math.max(0, Math.cos(angle * 11 + 2)), 4); // boils
+  if (form === FORM.blight) return 0.94 + 0.38 * Math.pow(Math.max(0, Math.sin(angle * 6)), 12) * (0.6 + 0.4 * Math.sin(angle * 6 + 0.9)); // hooked thorns
   return 1;
 }
 

@@ -300,3 +300,15 @@ test('a reorganize writes the most carried allowed kind and reports bonds', () =
   assert.deepEqual(s.dna.leaves, ['spikes']);
   assert.equal(TOXIC_KINDS.length, 3);
 });
+
+test('entry 117: no reorganizing after the final; the Leviathan is far larger than a main cell', () => {
+  const s = makeSim();
+  const plain = s.main.radius;
+  tree(s, 'spikes', 'spikes', 'spikes', 'spikes');
+  assert.ok(s.dna.final, 'a final');
+  for (let i = 0; i < 6; i++) s.spawnExtra(s.main.x + 20, s.main.y);
+  s.extraEaten = 1e6;
+  run(s, 2);
+  assert.equal(s.groupReady, false, 'never ready after the final');
+  assert.ok(s.main.radius > plain * 4, `${plain.toFixed(1)} -> ${s.main.radius.toFixed(1)}`);
+});

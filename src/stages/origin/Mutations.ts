@@ -519,6 +519,9 @@ const HYPER_LIST: [MutationKind, MutationKind, HyperInfo][] = [
   ['parasite', 'frenzy', { name: 'Ravager' }],
 ];
 
+/** The pairs that make a hyper-mutation with its own ability (for the lab and the table, entry 117). */
+export const HYPER_PAIRS: readonly (readonly [MutationKind, MutationKind, HyperInfo])[] = HYPER_LIST.filter(([, , h]) => h.ability !== undefined);
+
 /** Hyper-mutation names and abilities, keyed by pair. */
 export const HYPERS: ReadonlyMap<string, HyperInfo> = new Map(HYPER_LIST.map(([a, b, info]) => [pairKey(a, b), info]));
 

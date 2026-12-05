@@ -21,9 +21,8 @@ const ANTIDOTE_SEED = 0x0a11d07e;
 const BOSS_SEED = 0x0b055eed;
 
 import { CellLibrary, loadCellSeeds } from './CellSeeds.js';
-import { GeneBubbles } from './liquid/GeneBubbles.js';
 import { LiquidPanel, loadLiquidSettings } from './liquid/LiquidPanel.js';
-import { carrierHealth, carrierRadius, carrierShell, paintedCarrier, paintedFixedGenes, paintedTrap, stutter, opticsOn, setOptics } from './PaintedOrigin.js';
+import { carrierHealth, carrierRadius, carrierShell, paintedCarrier, paintedTrap, stutter, opticsOn, setOptics } from './PaintedOrigin.js';
 import { blankCell, mixDesign, type CellDesign } from '../../core/painting/CellDesign.js';
 import { Opening } from './Opening.js';
 import { OPENING } from './OriginConfig.js';
@@ -187,10 +186,11 @@ export class OriginStage implements PlayableStage {
   private blanks = new WeakMap<CellDesign, CellDesign>();
   private readonly darks = new Map<CellDesign, CellDesign>();
   private readonly camos = new Map<CellDesign, CellDesign[]>();
+  /** The main cell tinted for its final hybrid (entry 117), by design and colour. */
+  private readonly finalTints = new Map<CellDesign, Map<string, CellDesign>>();
   /** Left button held last frame (to spot a press). */
   private wasDown = false;
   /** The lab's E key stands in for the right button there (a right click pauses the lab). */
-  abilityKey = false;
   /** How far the hold charge got, in eighths (for the rising tone). */
   private chargeStep = 0;
   private vignetteCanvas: HTMLCanvasElement | null = null;
@@ -198,7 +198,6 @@ export class OriginStage implements PlayableStage {
   private zones: ZoneGrid | null = null;
   private zoneShade: HTMLCanvasElement | null = null;
   private zoneGlow: HTMLCanvasElement | null = null;
-  private readonly geneBubbles = new GeneBubbles();
   private zoneTimer = 0;
   /** Faint streaks drifting along currents (world space). */
   private streaks: { x: number; y: number; vx: number; vy: number; strength: number; life: number; max: number }[] = [];
@@ -402,8 +401,10 @@ export class OriginStage implements PlayableStage {
         hs.y -= hs.vy * dt * 0.6;
       }
     }
-    // Right button: the final hybrid's ability (entry 116), aimed where the pointer steers.
-    this.sim.setAbility((this.input.isDown(1) || this.abilityKey) && !this.ending && !this.opening?.running, steer.x, steer.y);
+    // The final hybrid's ability (entry 116), aimed where the pointer steers: right button, and since
+    // entry 117 (owner: no reorganizing after the final, mouse only) the left button too.
+    const abilityDown = this.input.isDown(1) || (this.sim.dna.final !== null && this.input.isDown(0));
+    this.sim.setAbility(abilityDown && !this.ending && !this.opening?.running, steer.x, steer.y);
 
     // Left button: a press gathers wandering duplicates, holding it reorganizes (roadmap milestone 1).
     const down = this.input.isDown(0) && !this.ending;
@@ -671,11 +672,7 @@ export class OriginStage implements PlayableStage {
 
     const bodies = this.liquidBodies();
     const bridges = this.motion.step(this.frameDt, bodies, this.sim.phase === 'fusing', this.sim.config.fuseDuration);
-    // The DNA as bubbles floating in the main cell's liquid (owner 2026-12-04), drawn over the cells.
-    const mainBody = bodies.find((b) => b.group === GROUP.player && b.main);
-    if (mainBody && this.sim.genes.length > 0 && !this.ending) {
-      this.drawGeneBubbles(fx.over, mainBody);
-    } else this.geneBubbles.setSizes([]);
+    // The DNA bubbles in the main cell are gone (owner, entry 117): the corner tree shows the DNA.
     const [sx, sy] = this.sway();
     return {
       backdrop: this.backdropFrame(width, height, pixelRatio),
@@ -829,11 +826,13 @@ export class OriginStage implements PlayableStage {
       const hunger = c.isMain ? 0 : c.hunger;
       const sick = (isToxic(c.mutation) ? 1 + 0.1 * stutter(c.id, this.time) : 1) * (c.mutation?.kind === 'bloat' ? 1 + this.sim.effects(c).bloat : 1);
       const kind = c.isMain ? undefined : c.mutation?.kind;
+      // The main cell takes its final hybrid's shape and colour (owner, entry 117).
+      const fin = c.isMain ? this.finalLook() : null;
       // Bloat (entry 106): heavy, the liquid barely sways; frenzy shivers.
       const slow = kind === 'bloat' ? 0.3 : 1;
       out.push({
-        form: this.formOf(kind),
-        spin: kind === 'leech' ? (c.isMain ? 0 : Math.atan2(c.vy, c.vx)) : this.spinOf(c.id),
+        form: fin ? fin.form : this.formOf(kind),
+        spin: fin ? (fin.ahead ? hs.heading : this.spinOf(c.id)) : kind === 'leech' ? (c.isMain ? 0 : Math.atan2(c.vy, c.vx)) : this.spinOf(c.id),
         reach: kind === 'tendrils' ? this.reachFor(c.x, c.y, c.radius, c.id, 3) : undefined,
         key: `c${c.id}`,
         id: c.id,
@@ -845,7 +844,7 @@ export class OriginStage implements PlayableStage {
         stretch: c.isMain ? Math.min(1, hs.speedNorm) * 0.6 : Math.min(1, Math.hypot(c.vx, c.vy) / (maxSpeed * 0.8)),
         t: this.time * (1 + 1.5 * hunger * hunger) * slow + c.id * 7.3,
         // Camouflage (entry 107): blended toward the water's colour, flickering in and out of sight.
-        design: kind === 'camouflage' ? this.camo(this.cellDesign(c), 0.78 + 0.17 * Math.sin(this.time * 1.7 + c.id)) : kind === 'leech' ? this.camo(this.cellDesign(c), 0.5, LEECH_RED) : this.cellDesign(c),
+        design: fin ? this.finalTint(this.cellDesign(c), fin.colour, fin.k) : kind === 'camouflage' ? this.camo(this.cellDesign(c), 0.78 + 0.17 * Math.sin(this.time * 1.7 + c.id)) : kind === 'leech' ? this.camo(this.cellDesign(c), 0.5, LEECH_RED) : this.cellDesign(c),
         grey: hunger,
         shiver: 0.03 * hunger + (kind === 'frenzy' ? 0.06 : 0),
         level: this.sim.visualLevel,
@@ -856,6 +855,42 @@ export class OriginStage implements PlayableStage {
       });
     }
     return out;
+  }
+
+  /** The main cell's look after its final hybrid (owner, entry 117; shapes and colours are proposals). */
+  private finalLook(): { form: number; ahead: boolean; colour: Rgb; k: number } | null {
+    const f = this.sim.dna.final;
+    if (!f) return null;
+    switch (f.kind) {
+      case 'spear': return { form: FORM.spear, ahead: true, colour: [240, 120, 70], k: 0.45 };
+      case 'bastion': return { form: FORM.bastion, ahead: false, colour: [150, 175, 205], k: 0.5 };
+      case 'garden': return { form: FORM.garden, ahead: false, colour: [130, 220, 120], k: 0.45 };
+      case 'mirror': return { form: FORM.mirror, ahead: true, colour: [215, 205, 255], k: 0.5 };
+      case 'pandemic': return { form: FORM.pandemic, ahead: false, colour: [150, 195, 60], k: 0.55 };
+      case 'blight': return { form: FORM.blight, ahead: false, colour: [150, 40, 70], k: 0.55 };
+      case 'leviathan': {
+        // Its version shows in its colour: spikes red, shell steel, cleanser pale.
+        const colour: Rgb = f.main === 'spikes' ? [190, 60, 50] : f.main === 'shell' ? [90, 120, 150] : [210, 235, 240];
+        return { form: FORM.leviathan, ahead: true, colour, k: 0.65 };
+      }
+    }
+    return null;
+  }
+
+  private finalTint(d: CellDesign, colour: Rgb, k: number): CellDesign {
+    let byColour = this.finalTints.get(d);
+    if (!byColour) {
+      byColour = new Map();
+      this.finalTints.set(d, byColour);
+    }
+    const key = colour.join(',') + ':' + k;
+    let b = byColour.get(key);
+    if (!b) {
+      const m = (c: Rgb): Rgb => mix(c, colour, k);
+      b = { ...d, skin: m(d.skin), body: m(d.body), nucleus: m(d.nucleus), heart: m(d.heart), granule: m(d.granule), partA: m(d.partA), partB: m(d.partB), fold: m(d.fold), spotColour: m(d.spotColour) };
+      byColour.set(key, b);
+    }
+    return b;
   }
 
   /** Body shapes by mutation (owner 2026-12-04, entry 106): the cleanser a plus, spikes spiky. */
@@ -1191,7 +1226,6 @@ export class OriginStage implements PlayableStage {
       } else drawCell(ctx, cell, look);
       ctx.restore();
       this.drawCellExtras(pen, cell, heading);
-      if (cell.isMain && this.sim.genes.length > 0) paintedFixedGenes(ctx, cell, this.fixedGeneLooks(), this.time);
     }
   }
 
@@ -1374,26 +1408,6 @@ export class OriginStage implements PlayableStage {
   /** Colour of a mutation: the body paint of its species (toxic ones: a seed-made murky tint). */
   mutationColour(m: Mutation): [number, number, number] {
     return m.toxic ? this.cells.toxic(null, m.seed).body : this.cells.mutant(m.seed).body;
-  }
-
-  /** Step and draw the DNA bubbles inside the main cell's liquid layer. */
-  private drawGeneBubbles(fx: FxBatch, body: LiquidBody): void {
-    const looks = this.fixedGeneLooks();
-    this.geneBubbles.setSizes(looks.map((g) => 0.06 + 0.015 * g.stacks));
-    this.geneBubbles.step(this.frameDt, body.x, body.y, body.r, body.ring);
-    const stretch = 1 + 0.7 * body.stretch;
-    for (const [i, b] of this.geneBubbles.bubbles.entries()) {
-      const g = looks[i];
-      if (!g) continue;
-      const p = GeneBubbles.place(b, body.x, body.y, body.r, body.heading, stretch);
-      const rr = b.size * body.r * (g.toxic ? 1 + 0.25 * stutter(this.sim.main.id + i, this.time) : 1);
-      const c = g.toxic ? mix(g.colour, [70, 110, 40], 0.6) : g.colour;
-      fx.bubble(p.x, p.y, rr, c);
-    }
-  }
-
-  private fixedGeneLooks(): { colour: [number, number, number]; toxic: boolean; stacks: number }[] {
-    return this.sim.genes.map((g) => ({ colour: this.mutationColour(g.mutation), toxic: g.mutation.toxic, stacks: Math.min(3, g.count) }));
   }
 
   private onEvent(event: SimEvent, scale: number): void {

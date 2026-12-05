@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 5.16** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 5.17** (2026-12-04). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -333,6 +333,7 @@ Redo the sizing of everything around **mass**. **Built together with the liquid 
 - **5.14** (2026-12-04): game version 0.10.0; critical review in `REVIEW_0.10.md`, proposals only (log entry 114).
 - **5.15** (2026-12-04): the mutation tree: 5 healthy + 3 toxic kinds, four leaves bond in pairs into complexes and then a final hybrid that acts on the main cell, passives, a corner icon tree (log entry 115, `MUTATION_TREE.md`; on branch `mutation-tree`).
 - **5.16** (2026-12-04): the mutation tree, round 4: one main per run (spikes, shell, cleanser, plague) with gated carriers, leech and spores back as supports, 16 hyper-mutation abilities, seven finals (Spear, Bastion, Garden, Leviathan, Mirror, Pandemic, Blight), each with a formation and a right-click ability (log entry 116; on branch `mutation-tree`).
+- **5.17** (2026-12-05): no reorganizing after the final, both mouse buttons use its ability; the main cell grows on screen each reorganize and takes a look per final; much larger Leviathan; DNA bubbles and the E key removed; hyper-mutations in the lab; `MUTATION_TABLE.md` (log entry 117).
 - **5.7** (2026-12-04): mutation looks round 2 and the pause pop-up (log entry 107).
 - **5.6** (2026-12-04): mutation looks and movement (log entry 106): shaped carriers wearing their parts, ooze, darker plague, jerky frenzy, heavy bloat.
 - **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.
