@@ -437,15 +437,37 @@ export function mainOf(leaves: readonly MutationKind[]): MutationKind | null {
 }
 
 /**
- * Whether a kind may be written as the next leaf (owner, round 4): before a main only a main; with
- * plague as the main only plague; otherwise the main again or any support. Never a second main.
+ * Whether a kind may be written as the next leaf (owner, round 4; plague round 5): before a main only
+ * a main; with plague as the main only plague; otherwise the main again or any support. Never a second
+ * main this way — except plague, which can always take hold, however full the tree: it infects every
+ * leaf already there instead of needing its own slot (see `applyLeaf`).
  */
 export function canWriteLeaf(leaves: readonly MutationKind[], k: MutationKind): boolean {
-  if (leaves.length >= DNA_LEAVES || !(ALL_KINDS as readonly string[]).includes(k)) return false;
+  if (!(ALL_KINDS as readonly string[]).includes(k)) return false;
+  if (k === 'plague') return true;
+  if (leaves.length >= DNA_LEAVES) return false;
   const main = mainOf(leaves);
   if (!main) return isMainKind(k);
-  if (main === 'plague') return k === 'plague';
+  if (main === 'plague') return false; // k is never 'plague' here (handled above)
   return k === main || (SUPPORT_KINDS as readonly string[]).includes(k);
+}
+
+/**
+ * Write a leaf into the tree, or — plague, caught with an established different main (owner round 5) —
+ * have it infect every leaf already there (turning them all to plague) instead of taking its own slot,
+ * clearing whatever had bonded so the tree can head to Pandemic fresh. Returns whether anything changed.
+ */
+export function applyLeaf(t: DNATree, k: MutationKind): boolean {
+  if (!canWriteLeaf(t.leaves, k)) return false;
+  if (k === 'plague' && t.leaves.length > 0 && t.leaves.some((x) => x !== 'plague')) {
+    for (let i = 0; i < t.leaves.length; i++) t.leaves[i] = 'plague';
+    t.complexes = [null, null];
+    t.final = null;
+    return true;
+  }
+  if (t.leaves.length >= DNA_LEAVES) return false;
+  t.leaves.push(k);
+  return true;
 }
 
 /** The leaf a reorganize writes: the allowed kind most of the fused group carried (owner). */
@@ -486,9 +508,9 @@ export interface HyperInfo {
 
 const HYPER_LIST: [MutationKind, MutationKind, HyperInfo][] = [
   // Main twice.
-  ['spikes', 'spikes', { name: 'Thornback', ability: 'quills', text: 'when it dies it fires its quills, killing small things around it' }],
+  ['spikes', 'spikes', { name: 'Quils', ability: 'quills', text: 'automatically shoots the nearest enemy nearby, shrinking it; kills it outright once small enough' }],
   ['shell', 'shell', { name: 'Fortress', ability: 'wall', text: 'when a hunter comes near it stops and becomes a wall hunters cannot pass' }],
-  ['cleanser', 'cleanser', { name: 'Panacea', ability: 'sanctuary', text: 'infected duplicates near it stop losing life' }],
+  ['cleanser', 'cleanser', { name: 'Panacea', ability: 'sanctuary', text: 'fully immune to infection; infected duplicates near it stop losing life' }],
   ['plague', 'plague', { name: 'Outbreak', ability: 'outbreak', text: 'its daughters are born ready to divide again' }],
   // Main + support (owner: these get abilities; two supports only add up).
   ['spikes', 'glow', { name: 'Angler', ability: 'decoy', text: 'drops a glowing decoy that hunters chase instead' }],
@@ -499,10 +521,17 @@ const HYPER_LIST: [MutationKind, MutationKind, HyperInfo][] = [
   ['shell', 'tendrils', { name: 'Coral', ability: 'reef', text: 'strays near it come home' }],
   ['shell', 'leech', { name: 'Clam', ability: 'clamp', text: 'a hunter that touches it is held fast for a moment' }],
   ['shell', 'spores', { name: 'Cocoon', ability: 'shelter', text: 'duplicates near it get hungry half as fast' }],
-  ['cleanser', 'glow', { name: 'Halo', ability: 'dawn', text: 'duplicates near it cannot catch toxic water or be lured by traps' }],
-  ['cleanser', 'tendrils', { name: 'Mender', ability: 'mend', text: 'now and then fully feeds the hungriest duplicate near it' }],
+  ['cleanser', 'glow', { name: 'Halo', ability: 'dawn', text: 'draws nearby toxic enemies in and converts what it catches into a duplicate; duplicates near it cannot catch toxic water' }],
+  ['cleanser', 'tendrils', { name: 'Mender', ability: 'mend', text: 'nearby duplicates share what they have eaten, hunger evening out between them' }],
   ['cleanser', 'leech', { name: 'Purger', ability: 'purge', text: 'each kill cures the nearest infected duplicate' }],
   ['cleanser', 'spores', { name: 'Seedbed', ability: 'rebirth', text: 'a duplicate that dies near it leaves a spore that hatches' }],
+  // Main + toxic support (owner 2026-12-05): tamed instead of blighted; no ability, just a kinder trade.
+  ['spikes', 'parasite', { name: 'Happy Parasite', text: 'the parasite is tamed: no extra hunger on its host, and it quietly feeds the group a little instead' }],
+  ['shell', 'parasite', { name: 'Happy Parasite', text: 'the parasite is tamed: no extra hunger on its host, and it quietly feeds the group a little instead' }],
+  ['cleanser', 'parasite', { name: 'Happy Parasite', text: 'the parasite is tamed: no extra hunger on its host, and it quietly feeds the group a little instead' }],
+  ['spikes', 'frenzy', { name: 'Happy Frenzy', text: 'still rushes off to attack the closest thing, never hungry, but tougher for it' }],
+  ['shell', 'frenzy', { name: 'Happy Frenzy', text: 'still rushes off to attack the closest thing, never hungry, but tougher for it' }],
+  ['cleanser', 'frenzy', { name: 'Happy Frenzy', text: 'still rushes off to attack the closest thing, never hungry, but tougher for it' }],
   // Two supports: names only, their effects add up (owner).
   ['glow', 'glow', { name: 'Lumen' }],
   ['tendrils', 'tendrils', { name: 'Weaver' }],
@@ -514,13 +543,16 @@ const HYPER_LIST: [MutationKind, MutationKind, HyperInfo][] = [
   ['tendrils', 'leech', { name: 'Strangler' }],
   ['tendrils', 'spores', { name: 'Mycelium' }],
   ['leech', 'spores', { name: 'Tick' }],
-  ['parasite', 'parasite', { name: 'Hive' }],
-  ['frenzy', 'frenzy', { name: 'Rabid' }],
-  ['parasite', 'frenzy', { name: 'Ravager' }],
+  // Toxic support pairs (owner 2026-12-05): no taming here, two of the same poison is a debuff.
+  ['parasite', 'parasite', { name: 'Hive', text: 'a nest of parasites: its host starves faster still' }],
+  ['frenzy', 'frenzy', { name: 'Rabid', text: 'even more erratic: it wanders off sooner' }],
+  ['parasite', 'frenzy', { name: 'Ravager', text: 'parasite and frenzy together: sickly, starves faster' }],
 ];
 
-/** The pairs that make a hyper-mutation with its own ability (for the lab and the table, entry 117). */
+/** The pairs that make a hyper-mutation with its own ability (for the lineage "All genes" table, entry 117). */
 export const HYPER_PAIRS: readonly (readonly [MutationKind, MutationKind, HyperInfo])[] = HYPER_LIST.filter(([, , h]) => h.ability !== undefined);
+/** Every hyper-mutation pair there is, ability or not (the lab, entry 121: "let me see what they all do"). */
+export const ALL_HYPER_PAIRS: readonly (readonly [MutationKind, MutationKind, HyperInfo])[] = HYPER_LIST;
 
 /** Hyper-mutation names and abilities, keyed by pair. */
 export const HYPERS: ReadonlyMap<string, HyperInfo> = new Map(HYPER_LIST.map(([a, b, info]) => [pairKey(a, b), info]));
@@ -542,9 +574,34 @@ export function complexName(a: MutationKind, b: MutationKind): string {
 export const DOUBLE_STRENGTH = 1.5;
 
 /**
+ * Effect tweaks beyond the plain sum, for named pairs whose numbers should read as the name says
+ * (owner 2026-12-05): Happy Parasite and Happy Frenzy (any healthy main + that support) lose their
+ * usual drawback and gain a small reward instead; Hive, Rabid and Ravager (the parasite/frenzy pairs
+ * with each other) are deliberate debuffs on top of the plain sum.
+ */
+const HAPPY_PARASITE = (e: Partial<Effects>): void => {
+  e.parasite = 0;
+  e.leech = (e.leech ?? 0) + 0.08;
+};
+const HAPPY_FRENZY = (e: Partial<Effects>): void => {
+  e.armour = (e.armour ?? 0) + 0.2;
+};
+const COMPLEX_OVERRIDES: Partial<Record<string, (e: Partial<Effects>) => void>> = {
+  [pairKey('spikes', 'parasite')]: HAPPY_PARASITE,
+  [pairKey('shell', 'parasite')]: HAPPY_PARASITE,
+  [pairKey('cleanser', 'parasite')]: HAPPY_PARASITE,
+  [pairKey('spikes', 'frenzy')]: HAPPY_FRENZY,
+  [pairKey('shell', 'frenzy')]: HAPPY_FRENZY,
+  [pairKey('cleanser', 'frenzy')]: HAPPY_FRENZY,
+  [pairKey('parasite', 'parasite')]: (e) => (e.frailty = (e.frailty ?? 0) + 0.15),
+  [pairKey('frenzy', 'frenzy')]: (e) => (e.drift = (e.drift ?? 0) - 0.15),
+  [pairKey('parasite', 'frenzy')]: (e) => (e.frailty = (e.frailty ?? 0) + 0.2),
+};
+
+/**
  * A hyper-mutation: both parents' effects together (one kind twice: 1.5x), plus its own ability.
- * Healthy + toxic is not infected but keeps the drawback; two toxic kinds stay toxic. It looks like
- * its first kind and wears both kinds' parts.
+ * Healthy + toxic is not infected but keeps the drawback (unless overridden above); two toxic kinds
+ * stay toxic. It looks like its first kind and wears both kinds' parts.
  */
 export function complexOf(a: MutationKind, b: MutationKind): Mutation {
   const [x, y] = orderPair(a, b);
@@ -557,6 +614,7 @@ export function complexOf(a: MutationKind, b: MutationKind): Mutation {
     add(x, 1);
     add(y, 1);
   }
+  COMPLEX_OVERRIDES[pairKey(x, y)]?.(effects);
   const info = hyperInfo(x, y);
   const m: Mutation = { seed: kindSeed(x), toxic: isToxicKind(x) && isToxicKind(y), kind: x, effects, pair: [x, y], name: info.name };
   if (info.ability) m.ability = info.ability;
@@ -690,8 +748,7 @@ export function treeStep(t: DNATree, leaf: MutationKind | null): { leaf: Mutatio
     t.complexes[i] = m;
     out.complexes.push(m);
   }
-  if (leaf && canWriteLeaf(t.leaves, leaf)) {
-    t.leaves.push(leaf);
+  if (leaf && applyLeaf(t, leaf)) {
     out.leaf = leaf;
   }
   return out;
@@ -721,7 +778,7 @@ export const KIND_INFO: Partial<Record<MutationKind, { role: string; text: strin
   spikes: { role: 'main · attack', text: 'eats enemies nearer its size; bites on it can fail; swims faster' },
   shell: { role: 'main · defence', text: 'survives a hit now and then; hard for hunters to see' },
   cleanser: { role: 'main · support', text: 'immune to toxins; cures toxic duplicates near it' },
-  plague: { role: 'main · toxic', text: 'divides extra duplicates, but they are hungrier and the toxin kills in time' },
+  plague: { role: 'special', text: 'not really a main: it can take hold at any point and turns every leaf you already have to plague; divides extra duplicates, but they are hungrier and the toxin kills in time' },
   glow: { role: 'support', text: 'lures prey and pulls food in' },
   tendrils: { role: 'support · defence', text: 'holds the group together; linked duplicates ignore traps' },
   spores: { role: 'support · defence', text: 'leaves a spore when it dies that hatches a new duplicate' },

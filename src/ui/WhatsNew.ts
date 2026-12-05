@@ -12,6 +12,20 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.16.0',
+    date: '2026-12-05',
+    title: 'Hyper-mutations round 5',
+    notes: [
+      'The lab now shows what every hyper-mutation does, not just the ones with an ability: click any to read it.',
+      'Panacea (Cleanser+Cleanser) is now fully immune to infection.',
+      'Thornback is now Quils (Spikes+Spikes): it automatically fires at nearby enemies, shrinking them and killing the small ones outright.',
+      'Halo (Cleanser+Glow) now draws toxic enemies in and converts what it catches into a duplicate.',
+      'Mender (Cleanser+Tendrils) now continuously shares hunger between nearby duplicates instead of a single periodic feed.',
+      'New: Happy Parasite and Happy Frenzy tame a toxic support when paired with a healthy main. Hive, Rabid and Ravager are new toxic-pair debuffs.',
+      'Plague is not really a main: the Lineage page now shows it in its own colour, last in the list, labelled "special". Catching it at any point turns all your current DNA to plague.',
+    ],
+  },
+  {
     version: '0.15.0',
     date: '2026-12-05',
     title: 'Show FPS',

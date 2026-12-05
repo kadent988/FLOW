@@ -1,6 +1,6 @@
 import { DEFAULT_ORIGIN, type BossType, type OriginConfig } from './OriginConfig.js';
 import { byZone, currentAt, zoneAt, type WorldSettings, type ZoneMix } from './World.js';
-import { addEffects, ALL_KINDS, birthPool, canWriteLeaf, capEffects, EFFECT_LIMITS, emptyTree, finalPowers, isMainKind, KIND_EFFECTS, kindOf, kindSeed, mainOf, MAIN_KINDS, makeMutation, mutationOfKind, noEffects, passiveEffects, pickLeaf, treeStep, type DNATree, type Effects, type FinalKind, type HybridKind, type HyperAbility, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
+import { addEffects, ALL_KINDS, applyLeaf, birthPool, capEffects, EFFECT_LIMITS, emptyTree, finalPowers, isMainKind, KIND_EFFECTS, kindOf, kindSeed, mainOf, MAIN_KINDS, makeMutation, mutationOfKind, noEffects, passiveEffects, pickLeaf, treeStep, type DNATree, type Effects, type FinalKind, type HybridKind, type HyperAbility, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
 
 /**
  * ORIGIN's rules, with no drawing code so they can be tested. The main cell is steered by the
@@ -1908,12 +1908,11 @@ export class OriginSim {
   /** The run's main, as last seen by refreshDNA. */
   private chosenMain: MutationKind | null = null;
 
-  /** Write a leaf into the DNA (the lab, tests). False when all four leaves are full. */
+  /** Write a leaf into the DNA (the lab, tests). False when all four leaves are full (plague excepted: see `applyLeaf`). */
   addToDNA(m: Mutation): boolean {
-    if (!canWriteLeaf(this.dna.leaves, m.kind)) return false;
-    this.dna.leaves.push(m.kind);
-    this.refreshDNA();
-    return true;
+    const ok = applyLeaf(this.dna, m.kind);
+    if (ok) this.refreshDNA();
+    return ok;
   }
 
   /** Bond what waits to bond, as a reorganize would (the lab, tests). */
@@ -3322,6 +3321,35 @@ export class OriginSim {
       h.walled = Math.max(0, h.walled - dt);
       const ab = h.mutation?.ability;
       switch (ab) {
+        case 'quills': {
+          // Quils (owner 2026-12-05): automatic while any enemy is near; shrinks what it hits, kills it
+          // outright once small enough.
+          if (h.abilityTime <= 0) {
+            let target: Enemy | null = null;
+            let bestD = c.quillRange * h.radius;
+            for (const e of this.enemies) {
+              if (e.dying || (e.kind !== 'prey' && e.kind !== 'hunter') || e.minion) continue;
+              const d = Math.hypot(e.x - h.x, e.y - h.y);
+              if (d < bestD) {
+                bestD = d;
+                target = e;
+              }
+            }
+            if (target) {
+              const k = 1 - c.quillShrink;
+              target.units *= k;
+              target.home *= k;
+              target.radius *= k;
+              if (target.radius < h.radius * c.quillKillBelow) {
+                target.dying = true;
+                target.deathTime = 0;
+              }
+              h.abilityTime = c.quillCooldown;
+              this.events.push({ type: 'hyper', ability: 'quills', x: h.x, y: h.y });
+            }
+          }
+          break;
+        }
         case 'wall': {
           if (h.walled <= 0 && h.abilityTime <= 0) {
             const threat = this.enemies.some((e) => !e.dying && (e.kind === 'hunter' || e.minion) && Math.hypot(e.x - h.x, e.y - h.y) < c.wallSense * s);
@@ -3349,6 +3377,26 @@ export class OriginSim {
         }
         case 'sanctuary':
           for (const o of followers) if (isToxic(o.mutation) && Math.hypot(o.x - h.x, o.y - h.y) <= auraR) o.toxicLife += dt; // its life does not run down
+          break;
+        case 'dawn':
+          // Halo (owner 2026-12-05): draws toxic enemies in, then converts what it catches into a duplicate.
+          for (const e of this.enemies) {
+            if (e.dying || e.kind !== 'toxic') continue;
+            const dx = h.x - e.x;
+            const dy = h.y - e.y;
+            const d = Math.hypot(dx, dy);
+            if (d >= auraR) continue;
+            if (d <= e.radius + h.radius) {
+              e.dying = true;
+              e.deathTime = 0;
+              if (this.aliveCount < c.maxCells) this.spawnExtra(e.x, e.y).pulse = 1.4;
+              this.events.push({ type: 'hyper', ability: 'dawn', x: e.x, y: e.y });
+            } else {
+              const step = Math.min(d, c.haloPull * s * dt);
+              e.x += (dx / d) * step;
+              e.y += (dy / d) * step;
+            }
+          }
           break;
         case 'decoy':
           if (h.abilityTime <= 0 && this.enemies.some((e) => !e.dying && e.kind === 'hunter' && Math.hypot(e.x - h.x, e.y - h.y) < c.hunterSight * s)) {
@@ -3422,18 +3470,16 @@ export class OriginSim {
         case 'shelter':
           for (const o of followers) if (o !== h && Math.hypot(o.x - h.x, o.y - h.y) <= auraR) o.hunger = Math.max(0, o.hunger - 0.5 * hungerRate * this.hungerMul(o) * dt);
           break;
-        case 'mend':
-          if (h.abilityTime <= 0) {
-            let worst: Cell | null = null;
-            for (const o of followers) if (o.hunger > 0.3 && Math.hypot(o.x - h.x, o.y - h.y) <= auraR && (!worst || o.hunger > worst.hunger)) worst = o;
-            if (worst) {
-              worst.hunger = 0;
-              worst.pulse = 1;
-              h.abilityTime = c.mendCooldown;
-              this.events.push({ type: 'hyper', ability: 'mend', x: worst.x, y: worst.y });
-            }
+        case 'mend': {
+          // Mender (owner 2026-12-05): nearby duplicates share what they've eaten, hunger evening out between them.
+          const near = followers.filter((o) => Math.hypot(o.x - h.x, o.y - h.y) <= auraR);
+          if (near.length > 1) {
+            const avg = near.reduce((a, o) => a + o.hunger, 0) / near.length;
+            const rate = 1 - Math.exp(-c.mendRate * dt);
+            for (const o of near) o.hunger += (avg - o.hunger) * rate;
           }
           break;
+        }
       }
     }
     // Decoys: hunters chase them while they last (moveEnemy).
@@ -3478,19 +3524,9 @@ export class OriginSim {
     return best;
   }
 
-  /** A hyper-mutation duplicate died: quills fire, a seedbed leaves a spore. */
+  /** A hyper-mutation duplicate died: a seedbed leaves a spore. */
   private hyperDeath(cell: Cell): void {
     const c = this.config;
-    if (cell.mutation?.ability === 'quills') {
-      for (const e of this.enemies) {
-        if (e.dying || (e.kind !== 'prey' && e.kind !== 'hunter') || e.minion) continue;
-        if (e.radius < cell.radius * 1.6 && Math.hypot(e.x - cell.x, e.y - cell.y) <= cell.radius * c.quillReach) {
-          e.dying = true;
-          e.deathTime = 0;
-        }
-      }
-      this.events.push({ type: 'hyper', ability: 'quills', x: cell.x, y: cell.y });
-    }
     if (this.effects(cell).spore <= 0 && this.near('rebirth', cell.x, cell.y, c.hyperAura * this.scale)) {
       this.spores.push({ x: cell.x, y: cell.y, t: 0 });
       this.events.push({ type: 'spore', x: cell.x, y: cell.y });
@@ -3896,6 +3932,7 @@ export class OriginSim {
       if (e.dying) return;
       if (p.state === 'dying') continue;
       if (Math.hypot(p.x - e.x, p.y - e.y) > e.radius + p.radius * 0.8) continue;
+      if (this.near('dawn', p.x, p.y, this.config.hyperAura * this.scale, players)) continue; // Halo converts it instead
       if (p.isMain) {
         e.dying = true;
         e.deathTime = 0;

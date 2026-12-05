@@ -3245,3 +3245,34 @@ The looks, colours, growth amounts and the left click also triggering the abilit
 **Not tested**
 - FLOW.exe (rebuilt for this version but not opened).
 - The counter during actual gameplay (only checked on the settings screen itself, where the number still reflects the real frame rate via the same `stats` object the game uses).
+
+### 122. Hyper-mutations round 5: full lab visibility, several reworked, five new pairs, plague's special status (2026-12-05, on `main`; version 0.16.0)
+
+**Owner asked for**
+- Every hyper-mutation readable in the lab, the same little text-box-on-click the plain kinds already have — not just the ones with an ability.
+- Panacea (Cleanser+Cleanser) to make its carrier fully immune.
+- Thornback renamed Quils: instead of a burst on death, an automatic, always-on ranged attack while enemies are near, shrinking what it hits and killing it outright once small enough.
+- Halo (Cleanser+Glow) to draw nearby toxic enemies in and convert what it catches into a duplicate (on top of its existing toxic-water immunity).
+- Mender (Cleanser+Tendrils) to continuously share nutrients (hunger) between nearby duplicates instead of a single periodic full feed.
+- New hyper-mutations for frenzy and parasite: "Happy Parasite" (any healthy main + parasite, a buff), "Happy Frenzy" (any healthy main + frenzy, a buff), parasite+parasite and frenzy+frenzy (same-kind debuffs), and frenzy+parasite (a third debuff).
+- Plague is not really a main: shown in its own colour and last in the Lineage kinds list, labelled "special"; catching it at any point turns every leaf already written to plague.
+
+**Implemented**
+- `Mutations.ts`: `ALL_HYPER_PAIRS` (every pair, for the lab) alongside the existing `HYPER_PAIRS` (ability-bearing pairs only, for Lineage). A `COMPLEX_OVERRIDES` mechanism lets specific named pairs tweak their summed effects beyond the generic add — used for Happy Parasite (removes the parasite drawback, adds a little group feeding) and Happy Frenzy (adds armour instead of a drawback), and for the three new debuff pairs (frailty for the two parasite pairs, more drift for Rabid).
+- `canWriteLeaf` and a new `applyLeaf(t, k)`: plague can now be written as a leaf at any point, even with a different main already established. When it lands that way, it converts every leaf already in the tree to plague in place (wiping any bonded complexes and final) rather than consuming a leaf slot; `treeStep` (real reorganizes) and `addToDNA` (the lab, tests) both go through `applyLeaf` so the rule is one piece of code, not two.
+- `OriginConfig.ts`: `quillRange`/`quillCooldown`/`quillShrink`/`quillKillBelow` replace the old `quillReach`; `mendRate` and `haloPull` are new.
+- `OriginSim.ts`: `stepHypers` gained `case 'quills'` (automatic nearest-enemy shot, shrink-then-kill) and `case 'dawn'` (Halo: pulls toxic enemies in, converts on contact, spawning a duplicate); `case 'mend'` now equalizes hunger across every nearby duplicate each frame instead of topping up one target periodically. `hyperDeath` lost its old on-death quills burst. `toxicContacts` now defers to a nearby Halo (checked before either of its own branches, including the main cell's own pop-on-touch) so Halo gets first claim on a toxic enemy in its aura.
+- `LineageView.ts`: `colourOf(kind)` — plague gets its own grey (`SPECIAL`), the rest of the toxic kinds stay red, healthy kinds stay teal; the `KINDS` list moved plague to the end. `KIND_INFO.plague.role` is now `'special'` (was `'main · toxic'` via the generic toxic role), with updated description text.
+- `MutationLab.ts`: the hyper-mutation button group now reads `ALL_HYPER_PAIRS`; clicking one selects it and shows a text card (name, pairing, its effects as they are actually capped on a duplicate, and its ability/also text) the same way the plain-kind card already works.
+
+**Tested**
+- `npx tsc -p .`: clean. `npm test`: 456 pass, 0 fail (two new, both initially failing for reasons worth recording):
+  - A Halo-conversion test first failed because the toxic enemy's path passed close enough to the *main* cell to be popped by the old `toxicContacts` main-cell branch before it ever reached Halo's own aura; the fix was moving the Halo-defers-to-nothing-else check above both branches, not just the duplicate one.
+  - A Mender-sharing test first failed because setting a duplicate's `hunger` to exactly `1` kills it outright (the existing starvation rule) before Mender ever gets a frame to act; the test now uses `0.9`.
+  - `canWriteLeaf`/`pickLeaf` test expectations for plague, and the `complexName('spikes','parasite')` name, were updated to the new intended behaviour, not treated as bugs.
+- In a browser (`npm run dev`, `?stage=lab`): every hyper-mutation button now shows a card on click, confirmed for Quils, Fortress, Panacea (now reads "resists 100% of infections" with the full-immunity ability text), Halo, and a Happy Parasite pair (parasite's drawback gone, group-feeding effect shown instead). In the pause menu's Lineage → All genes page: Plague is drawn last among the mutation icons, in a distinct grey (not the red used for Parasite/Frenzy), and hovering it shows "Plague · special" with the new description.
+
+**Not tested**
+- The automatic Quils ranged attack, Halo's pull-and-convert, and Mender's hunger-sharing in actual live gameplay (only confirmed via the sim's own tests and by reading the lab's static info cards, not by watching them play out on screen).
+- The plague-infection conversion (turning an established tree to all-plague) outside of the unit test — not tried from the lab's "Add leaf" button in a browser.
+- FLOW.exe.

@@ -1,6 +1,6 @@
 # ORIGIN Roadmap
 
-**Version 5.21** (2026-12-05). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
+**Version 5.22** (2026-12-05). Bump the version whenever this roadmap changes, and add a line to the changelog at the bottom.
 
 This is the plan for the next round of ORIGIN work. Each milestone is a separate branch and playtest. Labels:
 - **Decided:** confirmed by the owner.
@@ -338,6 +338,7 @@ Redo the sizing of everything around **mass**. **Built together with the liquid 
 - **5.19** (2026-12-05): what's new on clicking the version (game version 0.13.0; every update now bumps the version with notes), the Lineage page drawn as a tree, an All genes page in Lineage (temporary) (log entry 119).
 - **5.20** (2026-12-05): the lab's dev view: a mass number (radius squared) over every body in the world, including food now it has a radius; middle-click pause and point at anything for a full card (hunger, mass and more) (log entry 120; game version 0.14.0).
 - **5.21** (2026-12-05): `Documents/MASS_AND_GROWTH.md`, a reference doc on how mass, growth, the reorganize meter and the mass-growth world-shrink actually work; Settings has a Show FPS option (log entry 121; game version 0.15.0).
+- **5.22** (2026-12-05): hyper-mutations round 5: every hyper-mutation readable in the lab; Panacea fully immune; Thornback renamed Quils (automatic ranged attack); Halo converts toxic enemies it draws in; Mender shares hunger continuously; new pairs Happy Parasite, Happy Frenzy, Hive, Rabid, Ravager; plague shown as a special (not main) kind in Lineage, last and its own colour, and converts all current DNA to plague if caught at any point (log entry 122; game version 0.16.0).
 - **5.7** (2026-12-04): mutation looks round 2 and the pause pop-up (log entry 107).
 - **5.6** (2026-12-04): mutation looks and movement (log entry 106): shaped carriers wearing their parts, ooze, darker plague, jerky frenzy, heavy bloat.
 - **2.3** (2026-12-03): owner decided DNA (no weak copies, 6 slots) and the first six hybrids, all acting on every duplicate.

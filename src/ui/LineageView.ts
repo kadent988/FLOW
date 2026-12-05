@@ -21,8 +21,12 @@ const WHITE: Rgb = [235, 250, 248];
 const TEAL: Rgb = [110, 230, 215];
 const GOLD: Rgb = [255, 215, 140];
 const TOXIC: Rgb = [255, 140, 120];
+/** Plague (owner 2026-12-05): not really a main — shown black/void, not toxic red, and last in the list. */
+const SPECIAL: Rgb = [70, 70, 78];
 const rgba = (c: Rgb, a: number): string => `rgba(${c[0]},${c[1]},${c[2]},${Math.max(0, Math.min(1, a)).toFixed(3)})`;
 const isToxic = (k: MutationKind): boolean => k === 'plague' || k === 'parasite' || k === 'frenzy';
+/** A kind's colour on the page: plague is its own special black, other toxic kinds red, the rest teal. */
+const colourOf = (k: MutationKind): Rgb => (k === 'plague' ? SPECIAL : isToxic(k) ? TOXIC : TEAL);
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** How each final is reached (for the All genes page). */
@@ -36,7 +40,7 @@ const FINAL_HOW: Record<FinalKind, string> = {
   garden: 'mostly support leaves',
 };
 const FINAL_ORDER: FinalKind[] = ['spear', 'bastion', 'garden', 'leviathan', 'mirror', 'pandemic', 'blight'];
-const KINDS: MutationKind[] = ['spikes', 'shell', 'cleanser', 'plague', 'glow', 'tendrils', 'spores', 'leech', 'parasite', 'frenzy'];
+const KINDS: MutationKind[] = ['spikes', 'shell', 'cleanser', 'glow', 'tendrils', 'spores', 'leech', 'parasite', 'frenzy', 'plague'];
 
 /** A thing on the page the cursor can point at. */
 interface Spot {
@@ -291,7 +295,7 @@ export class LineageView {
         continue;
       }
       const info = KIND_INFO[kind];
-      this.node(ctx, x, leafY, 16 * k * show, isToxic(kind) ? TOXIC : TEAL, show, () => glyph(ctx, kind, x, leafY, 9 * k * show, 0.95));
+      this.node(ctx, x, leafY, 16 * k * show, colourOf(kind), show, () => glyph(ctx, kind, x, leafY, 9 * k * show, 0.95, kind === 'plague' ? SPECIAL : undefined));
       this.label(ctx, cap(kind), x, leafY + 30 * k, k, show * 0.7);
       this.spots.push({ x, y: leafY, r: 22 * k, title: cap(kind), text: info ? `${info.role}. ${info.text}.` : '' });
     }
@@ -351,7 +355,7 @@ export class LineageView {
     row('MUTATIONS', KINDS.length, (i, x, cy) => {
       const kind = KINDS[i]!;
       const info = KIND_INFO[kind];
-      this.node(ctx, x, cy, 15 * k, isToxic(kind) ? TOXIC : TEAL, 1, () => glyph(ctx, kind, x, cy, 8.5 * k, 0.95));
+      this.node(ctx, x, cy, 15 * k, colourOf(kind), 1, () => glyph(ctx, kind, x, cy, 8.5 * k, 0.95, kind === 'plague' ? SPECIAL : undefined));
       this.label(ctx, cap(kind), x, cy + 28 * k, k, 0.7);
       this.spots.push({ x, y: cy, r: 22 * k, title: `${cap(kind)}  ·  ${info?.role ?? ''}`, text: info ? `${info.text}.` : '' });
     }, 86 * k);

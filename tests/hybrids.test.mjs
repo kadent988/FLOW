@@ -47,20 +47,46 @@ test('kinds: four mains, six supports, every healthy kind has a category; retire
   assert.ok(KIND_EFFECTS.spikes.speed > 0 && KIND_EFFECTS.shell.camo > 0 && KIND_EFFECTS.glow.magnet > 0, 'the merges');
 });
 
-test('leaves: a main first, then only your main again or supports; plague allows only plague (owner)', () => {
+test('leaves: a main first, then only your main again or supports; plague can always take hold (owner round 5)', () => {
   assert.equal(canWriteLeaf([], 'glow'), false, 'no support before a main');
   assert.equal(canWriteLeaf([], 'shell'), true);
   assert.equal(canWriteLeaf(['spikes'], 'spikes'), true, 'repeats of the main');
   assert.equal(canWriteLeaf(['spikes'], 'shell'), false, 'never a second main');
-  assert.equal(canWriteLeaf(['spikes'], 'plague'), false, 'plague can be caught but not written');
+  assert.equal(canWriteLeaf(['spikes'], 'plague'), true, 'plague can always take hold');
   assert.equal(canWriteLeaf(['spikes'], 'parasite'), true);
   assert.equal(canWriteLeaf(['plague'], 'glow'), false, 'plague locks the tree');
   assert.equal(canWriteLeaf(['plague'], 'plague'), true);
   assert.equal(canWriteLeaf(['spikes', 'spikes', 'glow', 'tendrils'], 'spikes'), false, 'four leaves');
+  assert.equal(canWriteLeaf(['spikes', 'spikes', 'glow', 'tendrils'], 'plague'), true, 'plague ignores the four-leaf cap too');
   // The most carried kind among those allowed (owner: 2 spikes and 1 shell writes spikes).
   assert.equal(pickLeaf([], new Map([['spikes', 2], ['shell', 1]])), 'spikes');
-  assert.equal(pickLeaf(['spikes'], new Map([['plague', 5], ['glow', 1]])), 'glow');
-  assert.equal(pickLeaf(['plague'], new Map([['glow', 5]])), null, 'with plague nothing else changes the DNA');
+  assert.equal(pickLeaf(['spikes'], new Map([['plague', 5], ['glow', 1]])), 'plague', 'plague can hijack the tree now');
+  assert.equal(pickLeaf(['plague'], new Map([['glow', 5]])), null, 'already plague: nothing else is allowed');
+});
+
+test('plague infection (owner round 5): caught with a different main, it turns every leaf already there to plague', () => {
+  const t = emptyTree();
+  for (const k of ['spikes', 'glow']) treeStep(t, k);
+  assert.deepEqual(t.leaves, ['spikes', 'glow']);
+  treeStep(t, 'plague');
+  assert.deepEqual(t.leaves, ['plague', 'plague'], 'infected in place, no new slot used');
+  assert.equal(mainOf(t.leaves), 'plague');
+  // Already full of plague: it just grows normally from here.
+  treeStep(t, 'plague');
+  assert.deepEqual(t.leaves, ['plague', 'plague', 'plague']);
+
+  // A bonded pair is discarded along with the infection (the tree heads to Pandemic fresh).
+  const u = emptyTree();
+  for (const k of ['spikes', 'spikes', null]) treeStep(u, k);
+  assert.ok(u.complexes[0], 'a pair bonded first');
+  treeStep(u, 'plague');
+  assert.deepEqual(u.leaves, ['plague', 'plague']);
+  assert.equal(u.complexes[0], null, 'the bonded pair is wiped by the infection');
+
+  // The very first leaf ever is unaffected: plague just becomes your main, as before.
+  const v = emptyTree();
+  treeStep(v, 'plague');
+  assert.deepEqual(v.leaves, ['plague']);
 });
 
 test('finals: Pandemic, Blight, Leviathan, Mirror, then by category; ties go to the main (owner order)', () => {
@@ -94,8 +120,33 @@ test('hyper-mutations: main + main and main + support have their own ability; tw
   const abilities = new Set();
   for (const main of ['spikes', 'shell', 'cleanser']) for (const k of [main, 'glow', 'tendrils', 'leech', 'spores']) abilities.add(complexOf(main, k).ability);
   assert.equal(abilities.size, 15, 'every one different');
-  assert.equal(complexName('spikes', 'parasite'), 'Blighted Spikes');
+  assert.equal(complexName('spikes', 'parasite'), 'Happy Parasite', 'tamed, not blighted (owner round 5)');
+  assert.equal(complexName('spikes', 'frenzy'), 'Happy Frenzy');
   assert.ok(Math.abs(complexOf('spikes', 'spikes').effects.thorns - 1.5 * KIND_EFFECTS.spikes.thorns) < 1e-9);
+});
+
+test('happy parasite and happy frenzy lose their drawback; same-kind and parasite+frenzy pairs are debuffs (owner round 5)', () => {
+  for (const main of ['spikes', 'shell', 'cleanser']) {
+    const hp = complexOf(main, 'parasite');
+    assert.equal(hp.name, 'Happy Parasite');
+    assert.equal(hp.toxic, false);
+    assert.equal(hp.effects.parasite, 0, 'no extra hunger on its host');
+    assert.ok(hp.effects.leech > 0, 'quietly feeds the group instead');
+    const hf = complexOf(main, 'frenzy');
+    assert.equal(hf.name, 'Happy Frenzy');
+    assert.equal(hf.toxic, false);
+    assert.ok(hf.effects.armour > 0, 'tougher for it');
+  }
+  const hive = complexOf('parasite', 'parasite');
+  assert.equal(hive.name, 'Hive');
+  assert.equal(hive.toxic, true);
+  assert.ok(hive.effects.frailty > 0, 'a debuff, not a reward');
+  const rabid = complexOf('frenzy', 'frenzy');
+  assert.equal(rabid.name, 'Rabid');
+  assert.ok(rabid.effects.drift < 0, 'wanders off sooner: a debuff');
+  const ravager = complexOf('parasite', 'frenzy');
+  assert.equal(ravager.name, 'Ravager');
+  assert.ok(ravager.effects.frailty > 0, 'a debuff');
 });
 
 test('the tree bonds a pair at the next reorganize and the final after that', () => {
@@ -252,14 +303,21 @@ test('Blight: duplicates ride enemies; Harvest bursts the ridden ones into new d
   assert.ok(dups(s).length > before);
 });
 
-test('hyper abilities: Thornback quills, Fortress wall, Halo keeps toxic water off, Outbreak daughters, Purger cures', () => {
+test('hyper abilities: Quils auto-shoots nearby enemies, Fortress wall, Halo keeps toxic water off, Outbreak daughters, Purger cures', () => {
   const s = makeSim();
   const q = s.spawnExtra(700, 500);
   s.setMutation(q, complexOf('spikes', 'spikes'));
   const small = s.spawnEnemy('prey', 720, 500, 4);
-  q.hunger = 1;
   run(s, 1);
-  assert.ok(small.dying, 'quills');
+  assert.ok(small.dying, 'quills: automatic, and this one was small enough to kill outright');
+
+  const s2 = makeSim();
+  const q2 = s2.spawnExtra(700, 500);
+  s2.setMutation(q2, complexOf('spikes', 'spikes'));
+  const big = s2.spawnEnemy('prey', 720, 500, q2.radius * 3);
+  const before = big.radius;
+  run(s2, 1);
+  assert.ok(big.radius < before && !big.dying, 'too big to kill outright: shrunk instead');
 
   const w = makeSim();
   const f = w.spawnExtra(600, 500);
@@ -285,6 +343,28 @@ test('hyper abilities: Thornback quills, Fortress wall, Halo keeps toxic water o
   c.spawnEnemy('prey', 600, 500, 3);
   run(c, 0.2);
   assert.equal(isToxic(sick.mutation), false, 'cured by the kill');
+});
+
+test('Halo draws toxic enemies in and converts what it catches into a duplicate (owner round 5)', () => {
+  const s = makeSim();
+  const halo = s.spawnExtra(600, 500);
+  s.setMutation(halo, complexOf('cleanser', 'glow'));
+  const toxicEnemy = s.spawnEnemy('toxic', 650, 500, 6);
+  const before = s.aliveCount;
+  run(s, 2);
+  assert.ok(toxicEnemy.dying, 'caught and converted');
+  assert.equal(s.aliveCount, before + 1, 'became a new duplicate');
+});
+
+test('Mender shares hunger between nearby duplicates instead of a single periodic full feed (owner round 5)', () => {
+  const s = makeSim();
+  const mender = s.spawnExtra(600, 500);
+  s.setMutation(mender, complexOf('cleanser', 'tendrils'));
+  const hungry = s.spawnExtra(610, 500);
+  hungry.hunger = 0.9;
+  mender.hunger = 0;
+  run(s, 2);
+  assert.ok(hungry.hunger < 0.9 && mender.hunger > 0, 'hunger evened out between them');
 });
 
 test('a reorganize writes the most carried allowed kind and reports bonds', () => {

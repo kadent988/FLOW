@@ -7,7 +7,7 @@
  *   Tools  looks, liquid and handling sliders, jumps to other stages, with their keys, and the last
  *          logged run (the quiet run log, log entry 98; the lab's own play is never logged)
  */
-import { complexOf, describeEffect, describeMutation, FINALS, HYPER_PAIRS, kindSeed, MAIN_KINDS, SUPPORT_KINDS, mutationName, mutationOfKind, TOXIC_KINDS, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
+import { addEffects, ALL_HYPER_PAIRS, capEffects, complexOf, describeEffect, describeMutation, FINALS, kindSeed, MAIN_KINDS, noEffects, SUPPORT_KINDS, mutationName, mutationOfKind, TOXIC_KINDS, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
 import type { OriginStage } from './OriginStage.js';
 import { isToxic } from './OriginSim.js';
 import { BOSS_NAMES } from './OriginConfig.js';
@@ -35,6 +35,10 @@ const TRY: Record<MutationKind, string> = {
   plague: 'Very hungry, and when one divides it makes three, all infected (hunger on, then spawn food).',
   parasite: 'Infect 2: they shrink and cling to healthy duplicates, making each host 50% hungrier per parasite, and breed every 18 s. Clear all but parasites: alone they wander off and die in about 10 s. They do not spread toxicity.',
 };
+
+function cap1(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
 
 /** How the last half second of frames went (measured by the game loop). */
 export interface FrameStats {
@@ -121,6 +125,7 @@ export class MutationLab {
   private readonly pausedNote = document.createElement('div');
   private readonly moveNote = document.createElement('p');
   private readonly card = document.createElement('div');
+  private readonly hyperCard = document.createElement('div');
   private readonly dnaInfo = document.createElement('div');
   private readonly keys = new Map<string, () => void>();
   /** Buttons whose text shows a state. */
@@ -128,6 +133,7 @@ export class MutationLab {
   private readonly timer: number;
   private tab: Tab = 'Play';
   private selected: MutationKind = 'spikes';
+  private selectedHyperIdx = 0;
   private hungerOff = true;
   private savedHunger: number[];
   private readonly onKey = (e: KeyboardEvent): void => {
@@ -330,15 +336,20 @@ export class MutationLab {
     ]);
     this.dnaInfo.style.cssText = 'margin-top:4px;opacity:.85';
     page.append(this.dnaInfo);
-    // Hyper-mutations (owner, entry 117): each button adds three duplicates carrying it.
-    this.group(page, 'Hyper-mutations (+3 each)', HYPER_PAIRS.map(([a, b, h]) => ({ label: h.name, tone: GOLD, run: () => {
+    // Hyper-mutations (owner, entry 117; every pair, not just the ones with an ability, since entry 121):
+    // each button adds three duplicates carrying it and selects it below, same as picking a plain kind.
+    const hyperButtons = this.group(page, 'Hyper-mutations (+3 each; click to read)', ALL_HYPER_PAIRS.map(([a, b, h], i) => ({ label: h.name, tone: GOLD, run: () => {
+      this.selectedHyperIdx = i;
       const m = complexOf(a, b);
-      for (let i = 0; i < 3 && sim.cells.length < sim.config.maxCells; i++) {
+      for (let k = 0; k < 3 && sim.cells.length < sim.config.maxCells; k++) {
         const c = sim.spawnExtra(sim.main.x + 30, sim.main.y);
         sim.setMutation(c, m);
         if (m.toxic) c.toxicLife = 1e6;
       }
     } })));
+    hyperButtons.forEach((b, i) => (b.dataset.hyper = String(i)));
+    this.hyperCard.className = 'card';
+    page.append(this.hyperCard);
 
     this.group(page, 'Spawn', [
       { label: 'Hunter', run: () => {
@@ -551,6 +562,20 @@ export class MutationLab {
     this.dnaInfo.innerHTML =
       `Leaves: ${t.leaves.join(', ') || 'none'}<br>Complexes: ${t.complexes.map((m) => m?.name ?? '—').join(', ')}<br>` +
       (t.final ? `<b style="color:#ffe3a0">${t.final.name}</b>: ${FINALS[t.final.kind].group}. Right click (left click too, once it has formed): ${FINALS[t.final.kind].ability}` : 'No final hybrid yet. A final button builds its tree (Leviathan uses the picked main).');
+
+    // The hyper-mutation card (entry 121): same idea as the plain-kind card above, for whichever one was
+    // last clicked. Effects are shown capped the way they actually act on a duplicate, not the raw sum.
+    const [ha, hb, hinfo] = ALL_HYPER_PAIRS[this.selectedHyperIdx]!;
+    const hm = complexOf(ha, hb);
+    const shown: Mutation = { ...hm, effects: capEffects(addEffects(noEffects(), hm)) };
+    const hyperCard =
+      `<div style="font-weight:bold;font-size:13px;color:#ffe3a0">${hinfo.name}</div>` +
+      `<div class="dim">${cap1(ha)} + ${cap1(hb)}${hm.toxic ? ' (toxic)' : ''}</div>` +
+      describeMutation(shown).map((d) => `<div>• ${d}</div>`).join('') +
+      (hinfo.text ? `<div style="margin-top:6px;opacity:.85"><b>${hinfo.ability ? 'Ability' : 'Also'}:</b> ${hinfo.text}</div>` : '');
+    if (this.hyperCard.dataset.hyper !== String(this.selectedHyperIdx)) this.hyperCard.innerHTML = hyperCard;
+    this.hyperCard.dataset.hyper = String(this.selectedHyperIdx);
+    for (const b of this.el.querySelectorAll<HTMLButtonElement>('button[data-hyper]')) b.classList.toggle('on', b.dataset.hyper === String(this.selectedHyperIdx));
   }
 
   // --- Helpers ---------------------------------------------------------------------------------------

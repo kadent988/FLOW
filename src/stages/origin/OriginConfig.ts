@@ -670,10 +670,18 @@ export interface OriginConfig {
   clampTime: number;
   /** Clam: seconds between clamps. */
   clampCooldown: number;
-  /** Mender: seconds between mends. */
-  mendCooldown: number;
-  /** Thornback: quill reach in its own radii. */
-  quillReach: number;
+  /** Mender (owner 2026-12-05): how fast hunger evens out between nearby duplicates (share per second, 0..1). */
+  mendRate: number;
+  /** Halo (owner 2026-12-05): how fast it draws a toxic enemy in (units/s). */
+  haloPull: number;
+  /** Quils (owner 2026-12-05): how far it shoots, in its own radii. */
+  quillRange: number;
+  /** Quils: seconds between shots. */
+  quillCooldown: number;
+  /** Quils: how much of a hit enemy's size a shot strips (fraction). */
+  quillShrink: number;
+  /** Quils: a hit enemy under this much of the shooter's radius dies outright. */
+  quillKillBelow: number;
 }
 
 export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
@@ -1034,8 +1042,12 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   reefReach: 500,
   clampTime: 2.5,
   clampCooldown: 6,
-  mendCooldown: 8,
-  quillReach: 5,
+  mendRate: 0.6,
+  haloPull: 90,
+  quillRange: 6,
+  quillCooldown: 0.6,
+  quillShrink: 0.4,
+  quillKillBelow: 0.6,
 };
 
 /**
