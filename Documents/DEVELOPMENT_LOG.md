@@ -3276,3 +3276,61 @@ The looks, colours, growth amounts and the left click also triggering the abilit
 - The automatic Quils ranged attack, Halo's pull-and-convert, and Mender's hunger-sharing in actual live gameplay (only confirmed via the sim's own tests and by reading the lab's static info cards, not by watching them play out on screen).
 - The plague-infection conversion (turning an established tree to all-plague) outside of the unit test — not tried from the lab's "Add leaf" button in a browser.
 - FLOW.exe.
+
+### 123. ALONE, playable (2026-12-05, branch `alone`; version 0.17.0)
+
+**Owner asked for** a playable version of ALONE.
+
+**Built from the design (GAME_DESIGN.md, stage 6; confirmed):** a white void; the trail left by movement creates colourful abstract shapes; no enemies, objectives, timers, score or forced progression; endless, left through the menu; the shared handling unchanged (`smooth`, top speed 1060).
+
+**Proposals I made (not owner-decided, all to playtest):**
+- Movement picks the shape: slow = circles, steady = squares, sharp turns = triangles, fast = bars (`kindFor`). Shapes get bigger and further apart with speed.
+- The colour drifts slowly with distance through the title column's five pastels (rose, sky, sun, mint, lilac; 1600 units each, blending).
+- Lingering (under 60 units/s for 0.7 s) grows a faint grey ring where you are; moving on keeps it as a coloured ring if it grew past 24 units (up to 170).
+- A left click scatters eight shapes that fly out around you.
+- You are a thin grey outline of the shape you are laying now (not a glowing orb).
+- No music (the placeholder music goes quiet in ALONE and comes back at the title). Faint sine tones from a minor pentatonic as shapes form (at most one every 0.17 s), a low tone when a ring is kept, a three-note chord on a click, all through a long echo (0.62 s delay, 0.6 feedback) that lingers.
+- A faint grey vignette at the edges that breathes very slowly, so the void is not quite flat.
+
+**Implemented**
+- `src/stages/alone/AloneSim.ts` (pure, seedable): shapes laid evenly along the path (even across a long frame), stored per 480-unit chunk, never removed; ring growth; click scatter; numbers in `ALONE`.
+- `src/stages/alone/AloneStage.ts`: world in screen units (`handling.scale` 1, view zoom = screen size / 1000) through `Pilot`; settled shapes are baked into one picture per chunk (a whole number of device pixels per chunk, so neighbours meet without seams; the 48 most recently seen are kept, others re-baked from the shapes when seen again), so an endless trail costs no more to draw than what is on screen; new shapes pop in (and a click's fly out) over 0.9 s before they are baked.
+- `AudioManager`: `setQuiet` (no music while set, whatever M says) and an `echo` option on `playTone`.
+- `main.ts`: `?stage=alone`; the title's ALONE column is open; Restart in the pause menu clears the void.
+- `tests/alone.test.mjs` (10 tests).
+
+**Tested**
+- `npx tsc -p .` clean; `npm test`: 466 pass, 0 fail (one new test first failed on a wrong threshold in the test itself, fixed there).
+- In the browser pane: picked ALONE from the title; steered to see circles, squares, triangles and bars; a click scattered eight shapes (the first version polled the button and missed quick clicks; now it uses the click event); lingering grew the ring and moving away kept it; a 12 s scripted loop back over old trail redrew it with no seams; Escape → Restart cleared the void. No console errors.
+
+**Not tested**
+- Sound (headless pane): the tones, the echo, and whether the music really stays silent in ALONE and returns at the title.
+- Feel, and whether the void reads as eerie as well as open (SB-129). Frame rate on a real PC (the pane ran at 30 fps, throttled), and memory over a long session.
+- FLOW.exe before this build.
+
+**Open**
+- Whether ALONE should be reachable from the title at all before the other stages exist (it is, so the owner can play it).
+- Total silence vs. the faint tones (the design says to test both).
+
+### 124. ALONE, drawn: hand-drawn look, words, hold to fold away, its own song (2026-12-05, branch `alone`; version 0.18.0)
+
+**Owner asked for:** a more drawn, grainy style, less clean and modern, reminiscent of the SB-129 "alone" art; really pretty; text allowed (letters, numbers, symbols, shapes); the cursor unchanged; holding the left button does a small effect, then zooms out and out until everything drawn is a single pixel in the middle, which becomes the new cursor (a reset); and a new pocket-operator-style song made for ALONE.
+
+**Proposals I made (to playtest):**
+- Look (`AloneInk.ts`): warm off-white paper (mottling, fibres, a soft vignette) instead of pure white; every shape has a wobbly ink outline (with a fainter second pass), an off-register fill, a cel shadow, a few crayon strokes and a small shine; a multiply grain over everything that "boils" at 8 fps, and the shapes still forming boil too, like hand-drawn animation. Lettering in a handwriting font (Ink Free / Segoe Print, falling back to Comic Sans and cursive).
+- Text: now and then (every 1800–4200 units of travel) the trail writes a phrase letter by letter instead of shapes ("hello?", "is anyone there", "still here", "echo echo echo", "1 2 3 4", "∞" ...); 3% stray symbols or numbers in the normal trail; about half of a click's scatter are symbols (★ ♪ ? ! ♥ ∞ # ...).
+- Hold to fold away (`AloneReset.ts`): after 0.3 s of holding the pen lifts and a 1.1 s charge builds (the drawing trembles, ink ticks gather and orbit the pen, rising lydian notes); then the view zooms out in log space (about 2.4 s plus a bit more for big drawings), easing the drawing to the centre, with speed lines, until it is one device pixel; that dot sits for 0.7 s inside a small ink ring; then a fresh page, and the dot grows (with an overshoot) into a 26-unit picture of the whole drawing, which is your pen from then on. The pen's grey outline is otherwise unchanged (owner: do not change the cursor). A short click still scatters. A hold with nothing drawn only puffs.
+- Song "Nowhere" (`PocketSongs.ts` `ALONE_SONG`): F lydian (the raised fourth gives a floaty, wondering, slightly uncanny colour, fitting a void that is eerie but open), 74 bpm with a lazy swing; Fmaj7 → G/F → Em7 → Dm9 over a pedal F; a sparse new "toy" lead (bell plus a slightly detuned octave bell, like a music box) that ends on the raised fourth; soft kick, a rim on three, drip percussion, arpeggio, toms climbing in the last bar; a long echo. The layers grow with the drawing (shapes 40 / 150 / 400 / 900 / 1800, `layersFor`), starting with only the kick and pad. This replaces 0.17's "no music" (`setQuiet` removed); the faint echoing tones stay, now in F lydian.
+
+**Implemented:** `src/stages/alone/AloneInk.ts` (new, the drawing), `AloneReset.ts` (new, pure timing), `AloneSim.ts` (glyph shapes, phrases, symbols, `lift`, `bounds`, `all()`, `layersFor`), `AloneStage.ts` (paper, grain, boil, the hold, a single snapshot canvas of the whole drawing baked over the charge, the zoom and dot, the cursor picture), `PocketSongs.ts` / `PocketMusic.ts` (the song, the toy lead, the alone song's echo send), `AudioManager.ts` (`setQuiet` removed).
+
+**Tested**
+- `npm test`: 474 pass, 0 fail. New: `tests/alone.test.mjs` (phrases, symbols and strays, a lifted pen, bounds and song layers) and `tests/alone-reset.test.mjs` (charge, zoom to one pixel, cursor growth, the song is F lydian with the raised fourth, layer 0 is kick and pad, under 80 bpm).
+- In the browser pane (`?stage=alone`): a scripted 14 s loop wrote phrases and symbols ("is anyone there", "echo echo echo", ♫, ?); screenshots show the paper, the grain and the ink outlines; a scripted hold showed the speed lines during the zoom, then a fresh page with the old drawing as a tiny picture in the pen. No console errors.
+
+**Not tested**
+- The song and all sound (the pane is headless): whether "Nowhere" sounds right, its mix and its layers.
+- Feel and prettiness at full size on a real screen, the boil rate, how the handwriting font looks on the owner's PC; the frame rate with thousands of shapes during the fold (the snapshot is capped at 4096 px); the fold with a very large drawing.
+
+**Open**
+- Whether the reset should also change something lasting (colour, song) or stay a clean page.

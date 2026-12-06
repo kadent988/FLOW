@@ -4,6 +4,7 @@ import { installErrorHandling, reportError } from './core/errors/ErrorHandler.js
 import { DEFAULT_MOVEMENT, loadMovement, loadParams, saveMovement } from './core/handling/Movement.js';
 import { MouseInput } from './core/input/MouseInput.js';
 import { Renderer } from './core/rendering/Renderer.js';
+import { AloneStage } from './stages/alone/AloneStage.js';
 import { HuntStage } from './stages/hunt/HuntStage.js';
 import { FrameClock } from './core/rendering/FrameClock.js';
 import { MutationLab, type FrameStats, type LabHost } from './stages/origin/MutationLab.js';
@@ -108,6 +109,7 @@ function start(): void {
     if (id === 'sandbox') return new HandlingSandbox(input, renderer.width, renderer.height, params);
     if (id === 'painter') return new FishDesigner(input, renderer.width, renderer.height, params);
     if (id === 'cells') return new CellDesigner(input, renderer.width, renderer.height, params);
+    if (id === 'alone') return new AloneStage(input, audio, renderer.width, renderer.height, params, camera, movement);
     if (id === 'hunt') {
       const hunt = new HuntStage(input, audio, renderer.width, renderer.height, params, camera, movement);
       hunt.devKeys = devHunt;
@@ -117,7 +119,7 @@ function start(): void {
     if (id === 'lab') lab = new MutationLab(origin, labHost);
     return origin;
   };
-  const helpFor = (s: PlayableStage): string[] => (s instanceof HuntStage ? HuntStage.help : s instanceof FishDesigner ? FishDesigner.help : s instanceof CellDesigner ? CellDesigner.help : s instanceof HandlingSandbox ? HandlingSandbox.help : OriginStage.help);
+  const helpFor = (s: PlayableStage): string[] => (s instanceof AloneStage ? AloneStage.help : s instanceof HuntStage ? HuntStage.help : s instanceof FishDesigner ? FishDesigner.help : s instanceof CellDesigner ? CellDesigner.help : s instanceof HandlingSandbox ? HandlingSandbox.help : OriginStage.help);
   let stage = makeStage(startId);
   if (logNext && stage instanceof OriginStage) beginRun(stage);
   logNext = false;
@@ -241,14 +243,14 @@ function start(): void {
     version: gameVersion,
     // Owner 2026-12-05 (entry 118): pausing opens the side menu over the frozen game.
     popup: () => !title,
-    // The title screen's six stages, left to right; only ORIGIN can be played so far (owner).
+    // The title screen's six stages, left to right; ORIGIN and ALONE can be played so far.
     stages: [
       { name: 'Origin', open: true, pick: () => pick('origin') },
       { name: 'Hunt', open: false },
       { name: 'Breathe', open: false },
       { name: 'Civilization', open: false },
       { name: 'Expansion', open: false },
-      { name: 'Alone', open: false },
+      { name: 'Alone', open: true, pick: () => pick('alone') },
     ],
     quit: isDesktop() ? () => fullscreen.quit() : undefined,
     lineage: loadLineage,
@@ -263,13 +265,13 @@ function start(): void {
         if (runs.isWatching(stage)) void stopRun('quit');
         pick('lab');
       } },
-      { label: 'Restart', when: () => !title && (stage instanceof OriginStage || stage instanceof HuntStage), pick: () => {
+      { label: 'Restart', when: () => !title && (stage instanceof OriginStage || stage instanceof HuntStage || stage instanceof AloneStage), pick: () => {
         // The lab restarts as the lab; a stage starts again without its opening.
         if (stage instanceof OriginStage && stage.attached.length > 0) pick('lab');
         else {
           const logged = runs.isWatching(stage);
           if (logged) void stopRun('restart');
-          (stage as OriginStage | HuntStage).restart();
+          (stage as OriginStage | HuntStage | AloneStage).restart();
           if (logged && stage instanceof OriginStage) beginRun(stage);
           hideMenu();
         }

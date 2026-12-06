@@ -12,6 +12,28 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.18.0',
+    date: '2026-12-05',
+    title: 'Alone, drawn',
+    notes: [
+      'ALONE now looks hand drawn: wobbly ink outlines, crayon shading and grainy paper.',
+      'Now and then your trail writes words, numbers and symbols. Clicking scatters symbols too.',
+      'Hold the left button: everything you drew folds away until it is one pixel, and that becomes your pen on a fresh page.',
+      'ALONE has its own song, "Nowhere": slow, dreamy and toy-like. It grows as your drawing grows.',
+    ],
+  },
+  {
+    version: '0.17.0',
+    date: '2026-12-05',
+    title: 'Alone',
+    notes: [
+      'ALONE can be played: pick its column on the title screen.',
+      'A white void. Moving leaves a trail of coloured shapes that stays: circles when slow, squares when steady, triangles on sharp turns, bars at speed.',
+      'Linger to grow a ring where you are. Click to scatter shapes around you.',
+      'No music here, only faint tones that echo a little too long.',
+    ],
+  },
+  {
     version: '0.16.0',
     date: '2026-12-05',
     title: 'Hyper-mutations round 5',

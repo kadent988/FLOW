@@ -14,15 +14,18 @@
  *   4 plucked arpeggio · 5 extras and fills
  */
 
-export type SongName = 'mire' | 'bulwark' | 'umbra';
-export const SONGS: readonly SongName[] = ['mire', 'bulwark', 'umbra'];
+export type BossSong = 'mire' | 'bulwark' | 'umbra';
+/** The boss songs, and ALONE's own (entry 124). */
+export type SongName = BossSong | 'alone';
+/** ORIGIN's boss songs (the lab's song picker lists these). */
+export const SONGS: readonly BossSong[] = ['mire', 'bulwark', 'umbra'];
 
 /** The boss each song belongs to. */
-export function songForBoss(boss: 'toxic' | 'shielded' | 'shadow'): SongName {
+export function songForBoss(boss: 'toxic' | 'shielded' | 'shadow'): BossSong {
   return boss === 'toxic' ? 'mire' : boss === 'shielded' ? 'bulwark' : 'umbra';
 }
 
-export const SONG_TITLES: Record<SongName, string> = { mire: 'The Mire', bulwark: 'The Bulwark', umbra: 'The Umbra' };
+export const SONG_TITLES: Record<SongName, string> = { mire: 'The Mire', bulwark: 'The Bulwark', umbra: 'The Umbra', alone: 'Nowhere' };
 
 export type Voice = 'kick' | 'snare' | 'clap' | 'rim' | 'hat' | 'openHat' | 'tom' | 'perc' | 'bass' | 'pad' | 'lead' | 'pluck';
 
@@ -61,8 +64,8 @@ export interface Song {
   bassWave: OscillatorType;
   /** Bass filter cutoff in hertz. */
   bassCutoff: number;
-  /** The melody's sound: a soft filtered synth, or a bell (FM). */
-  lead: 'soft' | 'bell';
+  /** The melody's sound: a soft filtered synth, a bell (FM), or a slightly out-of-tune toy piano (ALONE). */
+  lead: 'soft' | 'bell' | 'toy';
   /** Frequency ratio of the tonal percussion's modulator (1 woody, 2 hollow, 3.5 metallic). */
   percRatio: number;
   /** Pad filter cutoff in hertz (darker = lower). */
@@ -258,7 +261,66 @@ const UMBRA: Song = {
   },
 };
 
-export const SONG: Record<SongName, Song> = { mire: MIRE, bulwark: BULWARK, umbra: UMBRA };
+// ALONE's song, "Nowhere" (owner 2026-12-05, entry 124, asked for a pocket-operator song made for ALONE;
+// everything about it is a proposal). A slow, lopsided lullaby for the white void: F lydian, whose raised
+// fourth (B) is the one strange note; a toy-piano melody with long rests that ends on that B, unresolved;
+// a dark hum of a pad; a round bass that stays on F even under the G chord (the floor that isn't there);
+// a sleepy kick, a rim on three (half time), drips of glassy percussion, a slow arpeggio and a long echo.
+// It grows with the drawing (layers from how much you have drawn), and starts almost silent.
+const F_MAJ7 = [0, 4, 7, 11];
+const G_OVER_F = [2, 6, 9, 14];
+const E_M7 = [-1, 2, 6, 9];
+const D_M9 = [-3, 4, 7, 11];
+/** Semitones above F of F lydian (F G A B C D E), for tests and the shape tones. */
+export const LYDIAN = [0, 2, 4, 6, 7, 9, 11];
+const ALONE_MELODY: Line = [
+  [0, 0, 12, 2], [0, 3, 16, 2], [0, 6, 19, 4], [0, 12, 23, 4],
+  [1, 4, 21, 2], [1, 6, 19, 8],
+  [2, 0, 18, 6], [2, 8, 14, 4], [2, 12, 18, 4],
+  [3, 0, 21, 10],
+  [4, 0, 19, 2], [4, 2, 18, 2], [4, 4, 14, 6], [4, 12, 11, 4],
+  [5, 8, 9, 8],
+  [6, 0, 16, 3], [6, 3, 14, 3], [6, 6, 11, 3], [6, 9, 9, 7],
+  [7, 4, 18, 12],
+];
+
+const ALONE_SONG: Song = {
+  name: 'alone',
+  bpm: 74,
+  swing: 0.16,
+  rootHz: 43.65, // F1
+  subWeight: 0.7,
+  kickWeight: 0.8,
+  pump: 0.15,
+  bassWave: 'triangle',
+  bassCutoff: 300,
+  lead: 'toy',
+  percRatio: 1.5,
+  padCutoff: 600,
+  echoSteps: 3,
+  echoFeedback: 0.5,
+  chords: [F_MAJ7, F_MAJ7, G_OVER_F, G_OVER_F, E_M7, E_M7, D_M9, D_M9],
+  pattern(bar, step) {
+    const chord = this.chords[bar % 8]!;
+    const root = chord === G_OVER_F ? 0 : chord[0]!;
+    const last = bar % 8 === 7;
+    return [
+      ...grid(bar % 4 === 3 ? 'x.........o...o.' : 'x.........o.....', step, 'kick', 0.6),
+      ...pad(this, bar, step, 0.6),
+      ...line([[0, 0, 0, 6], [0, 10, 0, 3], [0, 14, 12, 2]], 1, bar, step, 'bass', 0.8).map((h) => ({ ...h, note: h.note! + root })),
+      ...line(ALONE_MELODY, 8, bar, step, 'lead', 0.7),
+      ...grid('..o...o...o...o.', step, 'hat', 0.3),
+      ...grid('........x.......', step, 'rim', 0.5),
+      // Drips: a glassy note from the chord, up high, now and then.
+      ...grid(bar % 2 === 1 ? '.....o.......o..' : '...........o....', step, 'perc', 0.5).map((h) => ({ ...h, note: chord[(step + bar) % chord.length]! + 12 })),
+      ...arp(this, bar, step, 'x..o..x..o..x...', 0.4, [0, 2, 1, 3, 2]),
+      // At the end of the phrase, three drips climb toward nothing.
+      ...(last ? grid('............o.o.', step, 'tom', 0.35).map((h) => ({ ...h, note: 18 + (step - 12) * 2 })) : []),
+    ];
+  },
+};
+
+export const SONG: Record<SongName, Song> = { mire: MIRE, bulwark: BULWARK, umbra: UMBRA, alone: ALONE_SONG };
 
 /** The hits to play on this step with this many layers on (voices above the layer count are silent). */
 export function hitsAt(song: Song, bar: number, step: number, layers: number): Hit[] {
