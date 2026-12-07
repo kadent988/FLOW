@@ -1,6 +1,6 @@
 # FLOW · ORIGIN mutation table
 
-This is every mutation, hyper-mutation and final hybrid as built (log entries 116–117, branch `mutation-tree`).
+This is every mutation, hyper-mutation and final hybrid as built (log entries 116–122; hyper abilities from the owner's worksheet `design/HYPER_PAIRS.md`, entry 126).
 
 **The owner confirmed the rules:**
 - mains and supports, one main per run, and gated carriers;
@@ -36,7 +36,7 @@ A carrier gives a duplicate the mutation. The **effect** applies to the duplicat
 | Frenzy | support (toxic) | — | fast, attacks everything, wanders off | wanders sooner |
 
 - **Plague as your main:** only plague can be written after it.
-- **Plague with a healthy main:** you can catch plague, but it never goes into the DNA.
+- **Plague is special, not really a main (entry 122):** it can be written at any point, even after another main; it then turns every leaf already in the tree to plague.
 - **Parasite and frenzy:** any leaf of either makes the final Blight.
 
 ## Hyper-mutations
@@ -47,24 +47,34 @@ A hyper-mutation duplicate has both parents' effects plus its own ability. A pai
 
 | Hyper-mutation | Pair | Ability |
 |---|---|---|
-| Thornback | spikes + spikes | when it dies it fires its quills, killing small things around it |
+| Quils | spikes + spikes | automatically shoots the nearest enemy nearby, shrinking it; kills it once small enough |
 | Fortress | shell + shell | when a hunter comes near, it stops and becomes a wall hunters can't pass |
-| Panacea | cleanser + cleanser | infected duplicates near it stop losing life |
+| Panacea | cleanser + cleanser | fully immune to infection; infected duplicates near it stop losing life |
 | Outbreak | plague + plague | its daughters are born ready to divide again |
 | Angler | spikes + glow | drops a glowing decoy that hunters chase instead |
-| Harpoon | spikes + tendrils | drags the nearest prey or carrier toward the group |
-| Bloodletter | spikes + leech | enemies it touches bleed and shrink |
-| Burr | spikes + spores | leaves spiked burrs that kill small enemies that touch them |
-| Pearl | shell + glow | stores food and feeds starving duplicates near it |
-| Coral | shell + tendrils | strays near it come home |
-| Clam | shell + leech | a hunter that touches it is held fast for a moment |
-| Cocoon | shell + spores | duplicates near it get hungry half as fast |
-| Halo | cleanser + glow | duplicates near it can't catch toxic water or be lured by traps |
-| Mender | cleanser + tendrils | now and then fully feeds the hungriest duplicate near it |
+| Harpoon | spikes + tendrils | clings to an enemy and lowers its size (owner) |
+| Bloodletter | spikes + leech | enemies it touches bleed and shrink; the bleeding feeds the group |
+| Burr | spikes + spores | when it dies, bursts into spiked spores that hatch as spikes duplicates |
+| Pearl | shell + glow | hunters are drawn to it instead of the others, and bounce off |
+| Coral | shell + tendrils | duplicates near it share its armour (charge a spare life) |
+| Clam | shell + leech | clamps a hunter that touches it and feeds on it while held |
+| Cocoon | shell + spores | launches spores that lure enemies; one that eats a spore dies (owner) |
+| Halo | cleanser + glow | draws nearby toxic enemies in and converts what it catches into a duplicate; duplicates near it cannot catch toxic water |
+| Mender | cleanser + tendrils | nearby duplicates share what they have eaten, hunger evening out |
 | Purger | cleanser + leech | each kill cures the nearest infected duplicate |
-| Seedbed | cleanser + spores | a duplicate that dies near it leaves a spore that hatches |
+| Seedbed | cleanser + spores | launches spores that lure enemies; one that eats a spore becomes your duplicate (owner) |
 
-### Without an ability (two supports: their effects just add up)
+### Happy and toxic pairs (owner 2026-12-07)
+
+| Hyper-mutation | Pair | Ability |
+|---|---|---|
+| Happy Parasite | any healthy kind + parasite (one mutation, same look and effects whatever tamed it) | latches onto enemies instead of the group, draining them (owner) |
+| Happy Frenzy | any healthy kind + frenzy (one mutation) | only attacks enemies smaller than it (owner) |
+| Hive | parasite + parasite | slowly drains its host (owner) |
+| Rabid | frenzy + frenzy | now and then attacks a duplicate with a healthy mutation (owner) |
+| Ravager | parasite + frenzy | parasite-sized; attaches to your main cell; every other duplicate you birth withers (owner) |
+
+### Without an ability (two supports: their effects just add up; owner confirmed 2026-12-07)
 
 | Hyper-mutation | Pair |
 |---|---|
@@ -81,7 +91,6 @@ A hyper-mutation duplicate has both parents' effects plus its own ability. A pai
 | Hive | parasite + parasite |
 | Rabid | frenzy + frenzy |
 | Ravager | parasite + frenzy |
-| Blighted X | any healthy kind + parasite or frenzy |
 
 ## Final hybrids
 

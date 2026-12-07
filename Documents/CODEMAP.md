@@ -1,0 +1,37 @@
+# Code map and conventions
+
+## Layout (`src/`; use Glob/Grep for single files)
+| Path | Holds |
+|---|---|
+| `main.ts` | entry, game loop (dt cap 0.1 s), stage selection, audio unlock |
+| `editions/origin.ts` | ORIGIN-only endless edition |
+| `core/handling/` | `HandlingModel` (the one model), `Movement` + `SmoothMotion`/`ClassicMotion`/`FlowMotion`, `Pilot` (mouse + handling + camera) |
+| `core/{camera,input,trails,expression,rendering,errors}/` | shared systems |
+| `core/audio/` | `AudioManager` (music slots, SFX), `SoftMusic`, `PocketSongs`/`PocketMusic`, `MusicLayers` |
+| `core/painting/` | procedural painter (fish, cell, creature designs; brush; trails) |
+| `stages/origin/` | `OriginSim` (rules), `OriginStage` (camera, drawing), `OriginConfig` (numbers), `Mutations`, `World` (zones, currents), `Opening`, `Microscope`, `MutationLab`, `RunLog`/`RunStore`, `Lineage`, `OriginView` + `liquid/`, `Backdrop`, `Finish`, `Fx*` (GPU) |
+| `stages/hunt/` | `HuntSim`, `HuntStage`, `HuntConfig`, `HuntSeabed`, painted ocean and fish |
+| `stages/alone/` | `AloneSim`, `AloneStage`, `AloneInk`, `AloneReset` |
+| `stages/{sandbox,painter}/` | handling test bed, fish and cell designers |
+| `ui/` | `Menu`/`MenuLayout`, `Settings`, `WhatsNew`, `LineageView`, `StageArt`, `TuningPanel` |
+| `tests/` | `node:test` files named by area, run against `dist/` |
+| `scripts/`, `desktop/` | dev server, exe builds, Electron shell |
+
+## Conventions
+- Units are "screen units" = 1/1000 of the shorter screen side (`scale = min(w,h)/1000`); times in seconds.
+- Rules pure, seedable, DOM-free; the Stage draws. Tuning numbers in a per-stage config.
+- Stages implement `PlayableStage` (`handling`, `update`, `render`, `resize`).
+- Sub-step physics (max 1/120 s).
+- Imports use `.js` extensions (`tsc`, NodeNext, plain ES modules in `dist/`).
+- `pixi.js` (owner-approved) loads via the import map in `index.html`.
+
+## Entry points
+- URL `?stage=`: `hunt`, `alone`, `lab`, `sandbox`, `painter`, `cells`.
+- Title: six stage columns (ORIGIN and ALONE open per entries 118, 123). Esc: side pause menu. `M`: music.
+- Lab: tabs Play, Info, Tools; middle click pauses. All dev controls live in `MutationLab.ts`.
+- Run logs: `runs/` next to the exe (repo `runs/` for `npm run desktop`); browser keeps 10 in storage.
+- `dist/build-info.json` is written by `scripts/build-info.mjs`.
+
+## Testing notes
+- Headless Chromium with scripted input works for screenshots; it cannot judge feel or audio.
+- When changing handling or ORIGIN numbers, check why a pinned-value test fails before editing it.

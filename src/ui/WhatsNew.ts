@@ -12,6 +12,50 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.20.3',
+    date: '2026-12-07',
+    title: 'Fix',
+    notes: ['Closing the pause menu with Esc no longer opens it again straight away.'],
+  },
+  {
+    version: '0.20.2',
+    date: '2026-12-07',
+    title: 'Fix',
+    notes: ['In the pause menu, Esc now goes straight back to the game from Settings or Lineage too.'],
+  },
+  {
+    version: '0.20.1',
+    date: '2026-12-07',
+    title: 'Fixes',
+    notes: [
+      'Esc now opens and closes the pause menu with one press each.',
+      'The lab\'s hyper-mutation card lists only the effects that actually change something.',
+    ],
+  },
+  {
+    version: '0.20.0',
+    date: '2026-12-07',
+    title: 'Origin: hyper-mutations combine',
+    notes: [
+      'Hyper-mutations now combine what their two parents do.',
+      'Harpoon clings to enemies and shrinks them. Bloodletter\'s bleeding feeds your group. Burr bursts into spiked spores when it dies.',
+      'Pearl draws hunters to itself and they bounce off. Coral shares its armour. Clam feeds on the hunter it holds.',
+      'Cocoon and Seedbed launch spores that lure enemies: Cocoon\'s kill what eats them, Seedbed\'s turn it into one of yours.',
+      'Any healthy mutation with a parasite makes Happy Parasite, which drains enemies. With frenzy it makes Happy Frenzy, which only attacks smaller enemies.',
+      'Toxic pairs are nastier: Hive drains its host, Rabid attacks your healthy mutants, Ravager clings to you and withers every other birth.',
+    ],
+  },
+  {
+    version: '0.19.0',
+    date: '2026-12-07',
+    title: 'Origin: new mutation rules',
+    notes: [
+      'Each mutation in your DNA now makes a quarter of your new duplicates; empty slots make plain ones.',
+      'A hyper-mutation makes half of them, and the two mutations that built it are no longer born.',
+      'Reorganizing now favours a mutation you do not have yet. You only get the same one again if it is the only kind your duplicates carry.',
+    ],
+  },
+  {
     version: '0.18.0',
     date: '2026-12-05',
     title: 'Alone, drawn',

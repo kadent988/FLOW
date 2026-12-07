@@ -308,7 +308,7 @@ test('the boss comes after 30 minutes of play, or as soon as the final hybrid fo
 });
 
 test('a boss brings you five of your own duplicates: born from your DNA, nothing else', () => {
-  const s = makeSim({ mutantChance: 1 });
+  const s = makeSim({ leafBirthShare: 1 });
   const mine = s.mutationFor(4242, false);
   s.addToDNA(mine);
   const before = s.duplicateCount;
@@ -316,7 +316,7 @@ test('a boss brings you five of your own duplicates: born from your DNA, nothing
   const gifts = s.cells.filter((c) => !c.isMain).slice(before);
   assert.equal(s.duplicateCount - before, 5);
   assert.ok(gifts.every((c) => c.mutation && c.mutation.kind === mine.kind), 'your DNA');
-  const plain = makeSim({ mutantChance: 1 });
+  const plain = makeSim({ leafBirthShare: 1 });
   plain.skipToBoss('shielded');
   assert.ok(plain.cells.filter((c) => !c.isMain).every((c) => !c.mutation), 'no DNA: plain duplicates');
 });

@@ -1,7 +1,7 @@
 # FLOW
 
 A 2D mouse-controlled game about the progression of life, civilization, and creation.
-Design and plan live in `Documents/` (start with `CLAUDE.md`, `GAME_DESIGN.md`, `DEVELOPMENT_ROADMAP.md`).
+Design and plan live in `Documents/` (start with `DEVELOPMENT_LOG.md` and `GAME_DESIGN.md`).
 
 Stack: TypeScript + HTML5 Canvas, with `pixi.js` (WebGL) as the one runtime dependency for ORIGIN. Dev dependencies: TypeScript, and Electron for the desktop program.
 

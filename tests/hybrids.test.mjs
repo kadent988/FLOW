@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { OriginSim, isToxic } from '../dist/stages/origin/OriginSim.js';
 import {
-  mutationOfKind, complexOf, complexName, emptyTree, treeStep, birthPool, kindOf, canWriteLeaf, pickLeaf, finalKindOf, mainOf,
+  mutationOfKind, complexOf, complexName, emptyTree, treeStep, birthPool, birthShares, rollBirth, kindOf, canWriteLeaf, pickLeaf, finalKindOf, mainOf,
   HEALTHY_KINDS, TOXIC_KINDS, RETIRED_KINDS, MAIN_KINDS, SUPPORT_KINDS, KIND_EFFECTS, CATEGORY, DNA_LEAVES,
 } from '../dist/stages/origin/Mutations.js';
 
@@ -62,6 +62,51 @@ test('leaves: a main first, then only your main again or supports; plague can al
   assert.equal(pickLeaf([], new Map([['spikes', 2], ['shell', 1]])), 'spikes');
   assert.equal(pickLeaf(['spikes'], new Map([['plague', 5], ['glow', 1]])), 'plague', 'plague can hijack the tree now');
   assert.equal(pickLeaf(['plague'], new Map([['glow', 5]])), null, 'already plague: nothing else is allowed');
+});
+
+test('acquisition (roadmap 0.19): a kind already written is written again only if it is the only mutated kind', () => {
+  // Owner's example: main is spikes; 2 spikes + 1 glow at reorganize writes glow.
+  assert.equal(pickLeaf(['spikes'], new Map([['spikes', 2], ['glow', 1]])), 'glow');
+  assert.equal(pickLeaf(['spikes'], new Map([['spikes', 3]])), 'spikes', 'only spikes: spikes again');
+  assert.equal(pickLeaf(['spikes', 'glow'], new Map([['glow', 4], ['spikes', 1]])), null, 'both written, two kinds present: nothing');
+  assert.equal(pickLeaf(['spikes'], new Map([['spikes', 2], ['shell', 1]])), null, 'shell present (not writable) still blocks repeating spikes');
+  assert.equal(pickLeaf(['spikes'], new Map([['glow', 1], ['tendrils', 3], ['spikes', 9]])), 'tendrils', 'most common new kind');
+  assert.equal(pickLeaf(['spikes'], new Map([['spikes', 0], ['glow', 1]])), 'glow', 'zero counts are not present');
+  assert.equal(pickLeaf([], new Map()), null, 'no mutated duplicates');
+});
+
+test('birth shares (roadmap 0.19): a leaf is 25% of births, a hyper 50% replacing its two leaves, the rest plain', () => {
+  const t = emptyTree();
+  assert.deepEqual(birthShares(t), [], 'empty DNA: all plain');
+  treeStep(t, 'spikes');
+  assert.deepEqual(birthShares(t).map((b) => [b.mutation.kind, b.share]), [['spikes', 0.25]]);
+  treeStep(t, 'glow');
+  treeStep(t, 'leech'); // the first pair bonds, then leech is written
+  const s = birthShares(t);
+  assert.equal(s.length, 2);
+  assert.equal(s[0].mutation.pair?.join('+'), 'spikes+glow', 'the hyper');
+  assert.equal(s[0].share, 0.5);
+  assert.deepEqual([s[1].mutation.kind, s[1].share], ['leech', 0.25]);
+  assert.ok(!s.some((b) => !b.mutation.pair && (b.mutation.kind === 'spikes' || b.mutation.kind === 'glow')), 'its leaves are no longer birthed');
+  // The weighted roll: [0, 0.5) the hyper, [0.5, 0.75) leech, the rest plain.
+  assert.equal(rollBirth(s, 0.49), s[0].mutation);
+  assert.equal(rollBirth(s, 0.6), s[1].mutation);
+  assert.equal(rollBirth(s, 0.8), null);
+  // Over many births the shares hold.
+  const sim = makeSim({ maxCells: 400 }, 3);
+  sim.addToDNA(mutationOfKind('spikes'));
+  let mutated = 0;
+  const N = 300;
+  for (let i = 0; i < N; i++) {
+    const before = sim.cells.length;
+    sim.main.growth = 1;
+    sim.step(1 / 60, MAIN);
+    const d = sim.cells.at(-1);
+    if (sim.cells.length > before && d.mutation?.kind === 'spikes') mutated++;
+    for (const c of sim.cells) if (!c.isMain) c.state = 'dying';
+    sim.cells = sim.cells.filter((c) => c.isMain);
+  }
+  assert.ok(mutated > N * 0.15 && mutated < N * 0.35, `one leaf ≈ 25% mutated, got ${mutated}/${N}`);
 });
 
 test('plague infection (owner round 5): caught with a different main, it turns every leaf already there to plague', () => {
@@ -125,18 +170,22 @@ test('hyper-mutations: main + main and main + support have their own ability; tw
   assert.ok(Math.abs(complexOf('spikes', 'spikes').effects.thorns - 1.5 * KIND_EFFECTS.spikes.thorns) < 1e-9);
 });
 
-test('happy parasite and happy frenzy lose their drawback; same-kind and parasite+frenzy pairs are debuffs (owner round 5)', () => {
-  for (const main of ['spikes', 'shell', 'cleanser']) {
-    const hp = complexOf(main, 'parasite');
-    assert.equal(hp.name, 'Happy Parasite');
-    assert.equal(hp.toxic, false);
-    assert.equal(hp.effects.parasite, 0, 'no extra hunger on its host');
-    assert.ok(hp.effects.leech > 0, 'quietly feeds the group instead');
-    const hf = complexOf(main, 'frenzy');
-    assert.equal(hf.name, 'Happy Frenzy');
-    assert.equal(hf.toxic, false);
-    assert.ok(hf.effects.armour > 0, 'tougher for it');
+test('happy parasite and happy frenzy: one mutation each, whatever healthy kind tamed it (owner 2026-12-07)', () => {
+  const ref = { parasite: complexOf('spikes', 'parasite'), frenzy: complexOf('spikes', 'frenzy') };
+  for (const healthy of ['spikes', 'shell', 'cleanser', 'glow', 'tendrils', 'leech', 'spores']) {
+    for (const tox of ['parasite', 'frenzy']) {
+      const h = complexOf(healthy, tox);
+      assert.equal(h.name, tox === 'parasite' ? 'Happy Parasite' : 'Happy Frenzy', `${healthy} + ${tox}`);
+      assert.equal(h.toxic, false);
+      assert.equal(h.kind, tox, 'its look and kind are the toxic support\'s');
+      assert.equal(h.seed, ref[tox].seed);
+      assert.deepEqual(h.effects, ref[tox].effects, 'the same effects whatever tamed it');
+      assert.equal(h.ability, tox === 'parasite' ? 'latch' : 'picky');
+    }
   }
+  assert.equal(ref.parasite.effects.parasite, 0, 'no extra hunger on a host');
+  assert.ok(ref.frenzy.effects.armour > 0, 'tougher for it');
+  assert.ok(!complexName('glow', 'parasite').startsWith('Blighted'), 'no more Blighted X');
   const hive = complexOf('parasite', 'parasite');
   assert.equal(hive.name, 'Hive');
   assert.equal(hive.toxic, true);
@@ -172,18 +221,18 @@ test('carriers: the first main written withers the other mains; plague carriers 
 });
 
 test('births: the top of each branch; Pandemic births only plague', () => {
-  const s = makeSim({ mutantChance: 1, maxCells: 200 });
+  const s = makeSim({ leafBirthShare: 1, maxCells: 200 });
   s.addToDNA(mutationOfKind('spikes'));
   s.addToDNA(mutationOfKind('glow'));
   s.addToDNA(mutationOfKind('spikes'));
   s.bondDNA();
   assert.deepEqual(birthPool(s.dna).map((m) => m.name ?? m.kind), ['Angler', 'spikes']);
-  const p = makeSim({ mutantChance: 0, maxCells: 200 });
+  const p = makeSim({ leafBirthShare: 0, hyperBirthShare: 0, maxCells: 200 });
   tree(p, 'plague', 'plague', 'plague', 'plague');
   assert.equal(p.activeFinal, 'pandemic');
   p.main.growth = 1;
   p.step(1 / 60, MAIN);
-  assert.equal(p.cells.at(-1).mutation?.kind, 'plague', 'even with no mutant chance');
+  assert.equal(p.cells.at(-1).mutation?.kind, 'plague', 'even with no birth shares');
 });
 
 test('Spear: a wedge ahead of you; right click lunges it at the pointer', () => {
@@ -391,4 +440,152 @@ test('entry 117: no reorganizing after the final; the Leviathan is far larger th
   run(s, 2);
   assert.equal(s.groupReady, false, 'never ready after the final');
   assert.ok(s.main.radius > plain * 4, `${plain.toFixed(1)} -> ${s.main.radius.toFixed(1)}`);
+});
+
+// --- Hyper abilities from the owner's worksheet (design/HYPER_PAIRS.md, 2026-12-07) -------------
+
+test('Harpoon clings to an enemy and lowers its size; Happy Parasite drains one and feeds the group', () => {
+  const s = makeSim();
+  const h = s.spawnExtra(600, 500);
+  s.setMutation(h, complexOf('spikes', 'tendrils'));
+  const prey = s.spawnEnemy('prey', 640, 500, 30);
+  const before = prey.radius;
+  run(s, 2);
+  assert.equal(h.towing, prey, 'clinging to it');
+  assert.ok(prey.dying || prey.radius < before * 0.8, `${before.toFixed(1)} -> ${prey.radius.toFixed(1)}`);
+
+  const p = makeSim();
+  const hp = p.spawnExtra(600, 500);
+  p.setMutation(hp, complexOf('shell', 'parasite'));
+  const other = p.spawnExtra(560, 500);
+  other.hunger = 0.8;
+  const big = p.spawnEnemy('prey', 640, 500, 30);
+  const was = big.radius;
+  run(p, 2);
+  assert.equal(hp.host ?? null, null, 'it never takes a duplicate host');
+  assert.ok(big.radius < was, 'drained');
+  assert.ok(other.hunger < 0.8, 'the group is fed');
+});
+
+test('Bloodletter: the bleeding feeds the group', () => {
+  const s = makeSim();
+  const b = s.spawnExtra(600, 500);
+  s.setMutation(b, complexOf('spikes', 'leech'));
+  const other = s.spawnExtra(560, 500);
+  const e = s.spawnEnemy('hunter', 950, 950, 60, false);
+  e.bleed = 5;
+  other.hunger = 0.8;
+  run(s, 1);
+  assert.ok(other.hunger < 0.8);
+});
+
+test('Burr bursts into spiked spores that hatch as spikes duplicates', () => {
+  const s = makeSim({ maxCells: 50 });
+  const b = s.spawnExtra(600, 500);
+  s.setMutation(b, complexOf('spikes', 'spores'));
+  b.state = 'dying';
+  b.deathTime = 0;
+  s['onDeath'](b, 'hunter');
+  assert.equal(s.spores.filter((x) => x.m?.kind === 'spikes').length, s.config.burrSpores);
+  run(s, s.config.sporeHatch + 0.5);
+  assert.ok(dups(s).filter((c) => c.mutation?.kind === 'spikes').length >= s.config.burrSpores, 'hatched as spikes');
+});
+
+test('Pearl draws hunters and they bounce off it', () => {
+  const s = makeSim();
+  const p = s.spawnExtra(600, 500);
+  s.setMutation(p, complexOf('shell', 'glow'));
+  const hunter = s.spawnEnemy('hunter', 800, 500, p.radius * 4, false);
+  run(s, 4);
+  assert.ok(!p.dying && p.state !== 'dying', 'never eaten');
+  assert.ok(Math.hypot(hunter.x - p.x, hunter.y - p.y) < 400, 'drawn to it');
+});
+
+test('Coral: duplicates near it charge a spare life', () => {
+  const s = makeSim();
+  const c = s.spawnExtra(600, 500);
+  s.setMutation(c, complexOf('shell', 'tendrils'));
+  const o = s.spawnExtra(620, 500);
+  run(s, 3);
+  assert.ok(o.lifeCharge > 0);
+});
+
+test('Clam feeds on the hunter it holds', () => {
+  const s = makeSim();
+  const c = s.spawnExtra(600, 500);
+  s.setMutation(c, complexOf('shell', 'leech'));
+  const h = s.spawnEnemy('hunter', 600, 500, 40, false);
+  h.x = c.x + h.radius + c.radius * 0.5;
+  const was = h.units;
+  run(s, 1);
+  assert.equal(c.towing, h);
+  assert.ok(h.units < was, 'drained while held');
+});
+
+test('Cocoon spores kill what eats them; Seedbed spores make it yours', () => {
+  for (const [sup, convert] of [['shell', false], ['cleanser', true]]) {
+    const s = makeSim({ maxCells: 50 });
+    const c = s.spawnExtra(600, 500);
+    s.setMutation(c, complexOf(sup, 'spores'));
+    const e = s.spawnEnemy('prey', 750, 500, 5);
+    run(s, 0.1);
+    assert.equal(s.baits.length, s.config.baitCount, `${sup}: launched`);
+    assert.ok(s.baits.every((b) => b.convert === convert));
+    const before = s.aliveCount;
+    s.baits[0].x = e.x;
+    s.baits[0].y = e.y;
+    s.baits[0].vx = s.baits[0].vy = 0;
+    run(s, 0.05);
+    assert.ok(e.dying, 'eaten spore: the enemy dies');
+    assert.equal(s.aliveCount > before, convert, convert ? 'it became a duplicate' : 'no duplicate');
+  }
+});
+
+test('Happy Frenzy only goes after enemies smaller than it', () => {
+  const s = makeSim();
+  const f = s.spawnExtra(600, 500);
+  s.setMutation(f, complexOf('spikes', 'frenzy'));
+  f.calmTime = 0;
+  const big = s.spawnEnemy('prey', 640, 500, f.radius * 3);
+  run(s, 0.2);
+  assert.notEqual(f.target, big, 'ignores a bigger one');
+  const small = s.spawnEnemy('prey', 560, 500, 2);
+  f.calmTime = 0;
+  run(s, 0.2);
+  assert.equal(f.target, small);
+});
+
+test('Hive drains its host; Rabid attacks a healthy mutant; Ravager clings to the main cell and withers every other birth', () => {
+  const s = makeSim();
+  const host = s.spawnExtra(600, 500);
+  const hive = s.spawnExtra(610, 500);
+  s.setMutation(hive, complexOf('parasite', 'parasite'));
+  hive.toxicLife = 1e6;
+  host.hunger = 0;
+  run(s, 2);
+  assert.equal(hive.host, host);
+  assert.ok(host.hunger > 0.02, 'drained');
+
+  const r = makeSim();
+  const rabid = r.spawnExtra(600, 500);
+  r.setMutation(rabid, complexOf('frenzy', 'frenzy'));
+  rabid.toxicLife = 1e6;
+  const victim = r.spawnExtra(620, 500);
+  r.setMutation(victim, mutationOfKind('glow'));
+  run(r, 0.1);
+  assert.equal(victim.state, 'dying', 'attacked');
+
+  const v = makeSim({ maxCells: 200 });
+  const rav = v.spawnExtra(700, 700);
+  v.setMutation(rav, complexOf('parasite', 'frenzy'));
+  rav.toxicLife = 1e6;
+  run(v, 0.1);
+  assert.ok(Math.hypot(rav.x - v.main.x, rav.y - v.main.y) < v.main.radius * 2, 'attached to the main cell');
+  let withered = 0;
+  for (let i = 0; i < 4; i++) {
+    v.main.growth = 1;
+    v.step(1 / 60, MAIN);
+    if (v.cells.at(-1).state === 'dying') withered++;
+  }
+  assert.equal(withered, 2, 'every other birth withers');
 });

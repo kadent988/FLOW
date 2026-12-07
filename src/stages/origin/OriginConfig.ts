@@ -532,8 +532,9 @@ export interface OriginConfig {
   /** How fast a carrier wears down a duplicate touching it (fraction of the cell a second; 1 = dead). Wear heals at carrierHarmHeal a second. */
   carrierHarm: number;
   carrierHarmHeal: number;
-  /** Once the player has a healthy gene, a newly divided duplicate carries one of them with this chance. */
-  mutantChance: number;
+  /** Share of the main cell's births each written DNA leaf accounts for (owner: 25%), and each hyper-mutation (owner: 50%). The rest are plain. */
+  leafBirthShare: number;
+  hyperBirthShare: number;
   /** Toxic cells wanted around the player (scaled by the area shown like prey), and their size range (times the stage base radius). */
   toxicBase: number;
   toxicPerLevel: number;
@@ -638,7 +639,7 @@ export interface OriginConfig {
   blightSteer: number;
   /** Blight: seconds between harvests. */
   harvestCooldown: number;
-  /** Hyper-mutation auras (sanctuary, hoard, shelter, mend, rebirth): range (units). */
+  /** Hyper-mutation auras (sanctuary, reef, mend, rabid): range (units). */
   hyperAura: number;
   /** Fortress: how near a hunter must come before it walls up (units). */
   wallSense: number;
@@ -650,26 +651,41 @@ export interface OriginConfig {
   decoyTime: number;
   /** Angler: seconds between decoys. */
   decoyCooldown: number;
-  /** Harpoon: how far it reaches for prey or a carrier (units). */
+  /** Harpoon and Happy Parasite: how far they reach for an enemy to cling to (units). */
   towReach: number;
-  /** Harpoon: how fast it drags (units/s). */
-  towSpeed: number;
+  /** Harpoon: share of its size a clung-to enemy loses per second. Happy Parasite: the same (latchDrain), and how much it feeds the group per second (latchFeed). */
+  clingShrink: number;
+  latchDrain: number;
+  latchFeed: number;
+  /** An enemy drained below this radius (units) dies (Harpoon, Happy Parasite, Clam). */
+  clingKillBelow: number;
   /** Bloodletter: seconds an enemy bleeds. */
   bleedTime: number;
-  /** Bloodletter: share of its size a bleeding enemy loses per second. */
+  /** Bloodletter: share of its size a bleeding enemy loses per second, and hunger the group loses per second per bleeding enemy. */
   bleedRate: number;
-  /** Burr: seconds a burr lasts. */
-  burrTime: number;
-  /** Burr: seconds between burrs. */
-  burrCooldown: number;
-  /** Pearl: seconds between feedings. */
-  hoardCooldown: number;
+  bleedFeed: number;
+  /** Burr: spiked spores it bursts into when it dies. */
+  burrSpores: number;
+  /** Pearl: how far hunters are drawn to it (units). */
+  pearlLure: number;
   /** Coral: how far strays are called home (units). */
   reefReach: number;
   /** Clam: seconds a hunter is held. */
   clampTime: number;
-  /** Clam: seconds between clamps. */
+  /** Clam: seconds between clamps; share of its size a held hunter loses per second, and group feeding per second. */
   clampCooldown: number;
+  clampDrain: number;
+  clampFeed: number;
+  /** Cocoon and Seedbed: how near an enemy sets them off (units), spores per launch, launch speed (units/s), seconds a spore lasts, seconds between launches, lure range (units). */
+  baitSense: number;
+  baitCount: number;
+  baitSpeed: number;
+  baitTime: number;
+  baitCooldown: number;
+  baitLure: number;
+  /** Hive: hunger moved from its host to it per second. Rabid: average seconds between attacks. */
+  hiveDrain: number;
+  rabidCooldown: number;
   /** Mender (owner 2026-12-05): how fast hunger evens out between nearby duplicates (share per second, 0..1). */
   mendRate: number;
   /** Halo (owner 2026-12-05): how fast it draws a toxic enemy in (units/s). */
@@ -969,7 +985,8 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   carrierDamage: 1,
   carrierHarm: 0.18,
   carrierHarmHeal: 0.05,
-  mutantChance: 0.35,
+  leafBirthShare: 0.25,
+  hyperBirthShare: 0.5,
   toxicBase: 3,
   toxicPerLevel: 1,
   toxicMax: 16,
@@ -1033,15 +1050,28 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   decoyTime: 5,
   decoyCooldown: 10,
   towReach: 380,
-  towSpeed: 90,
+  clingShrink: 0.25,
+  latchDrain: 0.12,
+  latchFeed: 0.03,
+  clingKillBelow: 3,
   bleedTime: 5,
   bleedRate: 0.06,
-  burrTime: 12,
-  burrCooldown: 6,
-  hoardCooldown: 12,
+  bleedFeed: 0.02,
+  burrSpores: 3,
+  pearlLure: 320,
   reefReach: 500,
   clampTime: 2.5,
   clampCooldown: 6,
+  clampDrain: 0.15,
+  clampFeed: 0.04,
+  baitSense: 300,
+  baitCount: 3,
+  baitSpeed: 220,
+  baitTime: 8,
+  baitCooldown: 9,
+  baitLure: 260,
+  hiveDrain: 0.02,
+  rabidCooldown: 14,
   mendRate: 0.6,
   haloPull: 90,
   quillRange: 6,

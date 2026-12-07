@@ -1170,9 +1170,9 @@ test('mutations: killing a carrier gives one mutant duplicate; only reorganizing
   s.finishFuse();
   assert.deepEqual(s.unlocked.map((m) => m.seed), [seed], "fused: the main cell may now birth it");
   // Divisions of the (unmutated) main cell sometimes make duplicates of that mutation.
-  const t = mutationSim(0, { maxCells: 22, mutantChance: 0.5 });
+  const t = mutationSim(0, { maxCells: 22 });
   const born777 = t.mutationFor(777, false);
-  t.unlocked = [born777];
+  t.births = [{ mutation: born777, share: 0.5 }];
   for (let i = 0; i < 20; i++) {
     t.main.growth = 1;
     t.step(1 / 60, MAIN);
@@ -1601,8 +1601,8 @@ test('carriers have no spawn timer: the area is filled at once and refills as yo
 });
 
 test('mutations: plain duplicates never birth unlocked mutants; only the main cell does', () => {
-  const t = mutationSim(1, { maxCells: 40, mutantChance: 1 });
-  t.unlocked = [t.mutationFor(555, false)];
+  const t = mutationSim(1, { maxCells: 40 });
+  t.births = [{ mutation: t.mutationFor(555, false), share: 1 }];
   const d = extras(t)[0];
   d.growth = 1;
   t.step(1 / 60, MAIN);

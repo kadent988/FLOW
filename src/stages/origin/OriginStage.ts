@@ -2159,6 +2159,16 @@ export class OriginStage implements PlayableStage {
       const a = (i / 6) * Math.PI * 2 + b.t;
       pen.spike(b.x, b.y, b.x + Math.cos(a) * b.r, b.y + Math.sin(a) * b.r, 2 * s, [230, 230, 210], 0.7 * Math.min(1, b.t));
     }
+    // Cocoon and Seedbed lure spores (owner 2026-12-07; look is a proposal): a glowing seed; the poison
+    // one wears a dark ring, the converting one a pale halo, so they differ by shape as well as colour.
+    for (const b of sim.baits) {
+      const fade = Math.min(1, b.t);
+      const r = 5 * s * (1 + 0.15 * Math.sin(t * 6 + b.x));
+      pen.soft(b.x, b.y, r * 4, b.convert ? [200, 255, 210] : [255, 210, 160], 0.35 * fade);
+      pen.disc(b.x, b.y, r, b.convert ? [215, 255, 200] : [240, 200, 150], 0.9 * fade);
+      if (b.convert) pen.circle(b.x, b.y, r * 2, 1.2 * s, [230, 255, 230], 0.5 * fade);
+      else pen.circle(b.x, b.y, r * 1.3, 2 * s, [90, 40, 60], 0.8 * fade);
+    }
     for (const e of sim.enemies) {
       if (e.dying) continue;
       if (e.plagued > 0) pen.soft(e.x, e.y, e.radius * 1.3, [150, 220, 90], 0.35);

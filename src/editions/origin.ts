@@ -100,18 +100,33 @@ function start(): void {
     ],
   });
   menu.show();
+  // Ignore an Esc that arrives straight after the menu opened (see main.ts).
+  let menuOpenedAt = -1e9;
   const open = (): void => {
     if (document.pointerLockElement) document.exitPointerLock();
-    if (!menu.open) menu.show(snapshot());
+    if (menu.open) return;
+    menuOpenedAt = performance.now();
+    menu.show(snapshot());
   };
   window.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
+    if (e.key !== 'Escape' || e.repeat) return;
     if (!menu.open) open();
-    else if (!menu.back() && !title) close();
+    else if (performance.now() - menuOpenedAt < 350) return;
+    // Title: Esc steps back from settings. Pause menu: Esc resumes from any page (owner 2026-12-07).
+    else if (title) menu.back();
+    else close();
   });
   // While the mouse is captured the browser eats the Escape press: open the menu when it is let go.
+  // Closing the menu with Esc captures the mouse at once, and that same Esc can release the new capture:
+  // only a release after the mouse was captured a while opens the menu (owner 2026-12-07: it reopened).
+  let lockedAt = 0;
   document.addEventListener('pointerlockchange', () => {
-    if (!document.pointerLockElement && !menu.open) open();
+    if (document.pointerLockElement) {
+      lockedAt = performance.now();
+      return;
+    }
+    if (performance.now() - lockedAt < 600) return;
+    if (!menu.open) open();
   });
 
   // The liquid cells and the default look on the GPU; without WebGL 2, the painted 2D look.

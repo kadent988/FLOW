@@ -362,8 +362,9 @@ export function describeEffect(stat: MutationStat, v: number): string {
   }
 }
 
+/** Only the effects that change anything (a stat at 0, or rounding to 0%, is left out: the lab, owner 2026-12-07). */
 export function describeMutation(m: Mutation, times = 1): string[] {
-  return (Object.entries(m.effects) as [MutationStat, number][]).map(([k, v]) => describeEffect(k, v * times));
+  return (Object.entries(m.effects) as [MutationStat, number][]).filter(([, v]) => Math.abs(v * times) >= 0.005).map(([k, v]) => describeEffect(k, v * times));
 }
 
 // --- Hybrids (ORIGIN 0.5, owner 2026-12-03) ------------------------------------------------
@@ -470,11 +471,20 @@ export function applyLeaf(t: DNATree, k: MutationKind): boolean {
   return true;
 }
 
-/** The leaf a reorganize writes: the allowed kind most of the fused group carried (owner). */
+/**
+ * The leaf a reorganize writes (owner, ORIGIN roadmap 0.19): the most common allowed kind among the
+ * fused duplicates that is not written yet. A kind already written is written again only when it is
+ * the only mutated kind the duplicates carried (main spikes; 2 spikes + 1 glow writes glow). Plain
+ * duplicates are never counted. Ties go to the kind counted first.
+ */
 export function pickLeaf(leaves: readonly MutationKind[], tally: ReadonlyMap<MutationKind, number>): MutationKind | null {
-  let best: MutationKind | null = null;
-  for (const [k, n] of tally) if (canWriteLeaf(leaves, k) && (best === null || n > (tally.get(best) ?? 0))) best = k;
-  return best;
+  const present = [...tally].filter(([, n]) => n > 0);
+  const allowed = present.filter(([k]) => canWriteLeaf(leaves, k));
+  const fresh = allowed.filter(([k]) => !leaves.includes(k));
+  const pool = fresh.length > 0 ? fresh : present.length === 1 ? allowed : [];
+  let best: [MutationKind, number] | null = null;
+  for (const e of pool) if (best === null || e[1] > best[1]) best = e;
+  return best ? best[0] : null;
 }
 
 function cap1(k: string): string {
@@ -492,19 +502,28 @@ function pairKey(a: MutationKind, b: MutationKind): string {
   return `${x}+${y}`;
 }
 
-/** What a hyper-mutation duplicate can do that neither parent can (owner: each its own ability; proposals). */
+/**
+ * What a hyper-mutation duplicate can do: each combines its parents' abilities (owner, ORIGIN roadmap
+ * 0.20, `design/HYPER_PAIRS.md`; numbers are proposals).
+ */
 export type HyperAbility =
   | 'quills' | 'wall' | 'sanctuary'
-  | 'decoy' | 'tow' | 'bleed' | 'burrs'
-  | 'hoard' | 'reef' | 'clamp' | 'shelter'
-  | 'dawn' | 'mend' | 'purge' | 'rebirth'
-  | 'outbreak';
+  | 'decoy' | 'cling' | 'bleed' | 'burrs'
+  | 'hoard' | 'reef' | 'clamp' | 'baitPoison'
+  | 'dawn' | 'mend' | 'purge' | 'baitConvert'
+  | 'outbreak'
+  | 'latch' | 'picky'
+  | 'drain' | 'rabid' | 'ravage';
 
 export interface HyperInfo {
   name: string;
   ability?: HyperAbility;
   text?: string;
 }
+
+/** Happy Parasite and Happy Frenzy (owner 2026-12-07): one mutation each, whatever healthy kind tamed it. */
+const HAPPY_PARASITE_INFO: HyperInfo = { name: 'Happy Parasite', ability: 'latch', text: 'latches onto enemies instead of the group, draining them' };
+const HAPPY_FRENZY_INFO: HyperInfo = { name: 'Happy Frenzy', ability: 'picky', text: 'only attacks enemies smaller than it' };
 
 const HYPER_LIST: [MutationKind, MutationKind, HyperInfo][] = [
   // Main twice.
@@ -514,25 +533,21 @@ const HYPER_LIST: [MutationKind, MutationKind, HyperInfo][] = [
   ['plague', 'plague', { name: 'Outbreak', ability: 'outbreak', text: 'its daughters are born ready to divide again' }],
   // Main + support (owner: these get abilities; two supports only add up).
   ['spikes', 'glow', { name: 'Angler', ability: 'decoy', text: 'drops a glowing decoy that hunters chase instead' }],
-  ['spikes', 'tendrils', { name: 'Harpoon', ability: 'tow', text: 'drags the nearest prey or carrier toward the group' }],
-  ['spikes', 'leech', { name: 'Bloodletter', ability: 'bleed', text: 'enemies it touches bleed and shrink' }],
-  ['spikes', 'spores', { name: 'Burr', ability: 'burrs', text: 'leaves spiked burrs that kill small enemies that touch them' }],
-  ['shell', 'glow', { name: 'Pearl', ability: 'hoard', text: 'stores food and feeds starving duplicates near it' }],
-  ['shell', 'tendrils', { name: 'Coral', ability: 'reef', text: 'strays near it come home' }],
-  ['shell', 'leech', { name: 'Clam', ability: 'clamp', text: 'a hunter that touches it is held fast for a moment' }],
-  ['shell', 'spores', { name: 'Cocoon', ability: 'shelter', text: 'duplicates near it get hungry half as fast' }],
+  ['spikes', 'tendrils', { name: 'Harpoon', ability: 'cling', text: 'clings to enemies and lowers their size' }],
+  ['spikes', 'leech', { name: 'Bloodletter', ability: 'bleed', text: 'enemies it touches bleed and shrink, and the bleeding feeds the group' }],
+  ['spikes', 'spores', { name: 'Burr', ability: 'burrs', text: 'when it dies it bursts into spiked spores that hatch as spikes duplicates' }],
+  ['shell', 'glow', { name: 'Pearl', ability: 'hoard', text: 'glows so hunters attack it instead of the others, and bounce off' }],
+  ['shell', 'tendrils', { name: 'Coral', ability: 'reef', text: 'duplicates near it share its armour' }],
+  ['shell', 'leech', { name: 'Clam', ability: 'clamp', text: 'clamps a hunter that touches it and feeds on it while it is held' }],
+  ['shell', 'spores', { name: 'Cocoon', ability: 'baitPoison', text: 'launches spores that attract enemies; an enemy that eats one dies' }],
   ['cleanser', 'glow', { name: 'Halo', ability: 'dawn', text: 'draws nearby toxic enemies in and converts what it catches into a duplicate; duplicates near it cannot catch toxic water' }],
   ['cleanser', 'tendrils', { name: 'Mender', ability: 'mend', text: 'nearby duplicates share what they have eaten, hunger evening out between them' }],
   ['cleanser', 'leech', { name: 'Purger', ability: 'purge', text: 'each kill cures the nearest infected duplicate' }],
-  ['cleanser', 'spores', { name: 'Seedbed', ability: 'rebirth', text: 'a duplicate that dies near it leaves a spore that hatches' }],
-  // Main + toxic support (owner 2026-12-05): tamed instead of blighted; no ability, just a kinder trade.
-  ['spikes', 'parasite', { name: 'Happy Parasite', text: 'the parasite is tamed: no extra hunger on its host, and it quietly feeds the group a little instead' }],
-  ['shell', 'parasite', { name: 'Happy Parasite', text: 'the parasite is tamed: no extra hunger on its host, and it quietly feeds the group a little instead' }],
-  ['cleanser', 'parasite', { name: 'Happy Parasite', text: 'the parasite is tamed: no extra hunger on its host, and it quietly feeds the group a little instead' }],
-  ['spikes', 'frenzy', { name: 'Happy Frenzy', text: 'still rushes off to attack the closest thing, never hungry, but tougher for it' }],
-  ['shell', 'frenzy', { name: 'Happy Frenzy', text: 'still rushes off to attack the closest thing, never hungry, but tougher for it' }],
-  ['cleanser', 'frenzy', { name: 'Happy Frenzy', text: 'still rushes off to attack the closest thing, never hungry, but tougher for it' }],
-  // Two supports: names only, their effects add up (owner).
+  ['cleanser', 'spores', { name: 'Seedbed', ability: 'baitConvert', text: 'launches spores that attract enemies; an enemy that eats one becomes your duplicate' }],
+  // Any healthy kind + a toxic support (owner 2026-12-07): one Happy mutation each (listed once).
+  ['spikes', 'parasite', HAPPY_PARASITE_INFO],
+  ['spikes', 'frenzy', HAPPY_FRENZY_INFO],
+  // Two supports: names only, their effects add up (owner, confirmed 2026-12-07).
   ['glow', 'glow', { name: 'Lumen' }],
   ['tendrils', 'tendrils', { name: 'Weaver' }],
   ['leech', 'leech', { name: 'Lamprey' }],
@@ -543,10 +558,10 @@ const HYPER_LIST: [MutationKind, MutationKind, HyperInfo][] = [
   ['tendrils', 'leech', { name: 'Strangler' }],
   ['tendrils', 'spores', { name: 'Mycelium' }],
   ['leech', 'spores', { name: 'Tick' }],
-  // Toxic support pairs (owner 2026-12-05): no taming here, two of the same poison is a debuff.
-  ['parasite', 'parasite', { name: 'Hive', text: 'a nest of parasites: its host starves faster still' }],
-  ['frenzy', 'frenzy', { name: 'Rabid', text: 'even more erratic: it wanders off sooner' }],
-  ['parasite', 'frenzy', { name: 'Ravager', text: 'parasite and frenzy together: sickly, starves faster' }],
+  // Toxic support pairs (owner 2026-12-07): harmful abilities.
+  ['parasite', 'parasite', { name: 'Hive', ability: 'drain', text: 'slowly drains its host' }],
+  ['frenzy', 'frenzy', { name: 'Rabid', ability: 'rabid', text: 'now and then attacks a duplicate with a healthy mutation' }],
+  ['parasite', 'frenzy', { name: 'Ravager', ability: 'ravage', text: 'parasite-sized; attaches to your main cell, and every other duplicate you birth withers' }],
 ];
 
 /** The pairs that make a hyper-mutation with its own ability (for the lineage "All genes" table, entry 117). */
@@ -557,12 +572,18 @@ export const ALL_HYPER_PAIRS: readonly (readonly [MutationKind, MutationKind, Hy
 /** Hyper-mutation names and abilities, keyed by pair. */
 export const HYPERS: ReadonlyMap<string, HyperInfo> = new Map(HYPER_LIST.map(([a, b, info]) => [pairKey(a, b), info]));
 
+/** The toxic support a healthy kind tames into a Happy mutation, if this pair is one. */
+export function happyOf(a: MutationKind, b: MutationKind): MutationKind | null {
+  const [x, y] = orderPair(a, b);
+  return !isToxicKind(x) && (y === 'parasite' || y === 'frenzy') ? y : null;
+}
+
 export function hyperInfo(a: MutationKind, b: MutationKind): HyperInfo {
+  const happy = happyOf(a, b);
+  if (happy) return happy === 'parasite' ? HAPPY_PARASITE_INFO : HAPPY_FRENZY_INFO;
   const known = HYPERS.get(pairKey(a, b));
   if (known) return known;
   const [x, y] = orderPair(a, b);
-  // A healthy kind with a toxic support: blighted.
-  if (!isToxicKind(x) && isToxicKind(y)) return { name: `Blighted ${cap1(x)}` };
   return { name: `${cap1(x)}-${cap1(y)}` };
 }
 
@@ -574,25 +595,10 @@ export function complexName(a: MutationKind, b: MutationKind): string {
 export const DOUBLE_STRENGTH = 1.5;
 
 /**
- * Effect tweaks beyond the plain sum, for named pairs whose numbers should read as the name says
- * (owner 2026-12-05): Happy Parasite and Happy Frenzy (any healthy main + that support) lose their
- * usual drawback and gain a small reward instead; Hive, Rabid and Ravager (the parasite/frenzy pairs
- * with each other) are deliberate debuffs on top of the plain sum.
+ * Effect tweaks beyond the plain sum: the Happy mutations lose their drawback (Happy Frenzy is tougher
+ * for it); Hive, Rabid and Ravager stay debuffs on top of their abilities.
  */
-const HAPPY_PARASITE = (e: Partial<Effects>): void => {
-  e.parasite = 0;
-  e.leech = (e.leech ?? 0) + 0.08;
-};
-const HAPPY_FRENZY = (e: Partial<Effects>): void => {
-  e.armour = (e.armour ?? 0) + 0.2;
-};
 const COMPLEX_OVERRIDES: Partial<Record<string, (e: Partial<Effects>) => void>> = {
-  [pairKey('spikes', 'parasite')]: HAPPY_PARASITE,
-  [pairKey('shell', 'parasite')]: HAPPY_PARASITE,
-  [pairKey('cleanser', 'parasite')]: HAPPY_PARASITE,
-  [pairKey('spikes', 'frenzy')]: HAPPY_FRENZY,
-  [pairKey('shell', 'frenzy')]: HAPPY_FRENZY,
-  [pairKey('cleanser', 'frenzy')]: HAPPY_FRENZY,
   [pairKey('parasite', 'parasite')]: (e) => (e.frailty = (e.frailty ?? 0) + 0.15),
   [pairKey('frenzy', 'frenzy')]: (e) => (e.drift = (e.drift ?? 0) - 0.15),
   [pairKey('parasite', 'frenzy')]: (e) => (e.frailty = (e.frailty ?? 0) + 0.2),
@@ -600,8 +606,9 @@ const COMPLEX_OVERRIDES: Partial<Record<string, (e: Partial<Effects>) => void>> 
 
 /**
  * A hyper-mutation: both parents' effects together (one kind twice: 1.5x), plus its own ability.
- * Healthy + toxic is not infected but keeps the drawback (unless overridden above); two toxic kinds
- * stay toxic. It looks like its first kind and wears both kinds' parts.
+ * Two toxic kinds stay toxic. It looks like its first kind and wears both kinds' parts.
+ * A Happy mutation (owner 2026-12-07) is the same whatever tamed it: the toxic support's own effects
+ * without its drawback, its look, and its kind (the pair still records both parents).
  */
 export function complexOf(a: MutationKind, b: MutationKind): Mutation {
   const [x, y] = orderPair(a, b);
@@ -609,6 +616,14 @@ export function complexOf(a: MutationKind, b: MutationKind): Mutation {
   const add = (k: MutationKind, times: number): void => {
     for (const [stat, v] of Object.entries(KIND_EFFECTS[k]) as [MutationStat, number][]) effects[stat] = (effects[stat] ?? 0) + v * times;
   };
+  const happy = happyOf(x, y);
+  if (happy) {
+    add(happy, 1);
+    if (happy === 'parasite') effects.parasite = 0;
+    else effects.armour = (effects.armour ?? 0) + 0.2;
+    const info = hyperInfo(x, y);
+    return { seed: kindSeed(happy), toxic: false, kind: happy, effects, pair: [x, y], name: info.name, ability: info.ability };
+  }
   if (x === y) add(x, DOUBLE_STRENGTH);
   else {
     add(x, 1);
@@ -754,16 +769,41 @@ export function treeStep(t: DNATree, leaf: MutationKind | null): { leaf: Mutatio
   return out;
 }
 
-/** What the main cell births: the top of each branch (a hyper-mutation, or its leaves until it bonds). */
-export function birthPool(t: DNATree): Mutation[] {
-  if (t.final?.kind === 'pandemic') return [mutationOfKind('plague')]; // owner: Pandemic births only plague
-  const out: Mutation[] = [];
+/** One thing the main cell may birth and the share of its births that carry it (0..1). */
+export interface BirthShare {
+  mutation: Mutation;
+  share: number;
+}
+
+/**
+ * What the main cell births (owner, ORIGIN roadmap 0.19): each written leaf is `leafShare` of new
+ * duplicates; a bonded hyper-mutation is `hyperShare` and its two leaves are no longer birthed; the
+ * rest (empty slots) are plain duplicates. Pandemic births only plague.
+ */
+export function birthShares(t: DNATree, leafShare = 0.25, hyperShare = 0.5): BirthShare[] {
+  if (t.final?.kind === 'pandemic') return [{ mutation: mutationOfKind('plague'), share: 1 }]; // owner: Pandemic births only plague
+  const out: BirthShare[] = [];
   for (let i = 0; i < 2; i++) {
     const c = t.complexes[i];
-    if (c) out.push(c);
-    else for (const k of t.leaves.slice(2 * i, 2 * i + 2)) out.push(mutationOfKind(k));
+    if (c) out.push({ mutation: c, share: hyperShare });
+    else for (const k of t.leaves.slice(2 * i, 2 * i + 2)) out.push({ mutation: mutationOfKind(k), share: leafShare });
   }
   return out;
+}
+
+/** What can be birthed at all: the top of each branch (a hyper-mutation, or its leaves until it bonds). */
+export function birthPool(t: DNATree): Mutation[] {
+  return birthShares(t).map((b) => b.mutation);
+}
+
+/** One birth by a weighted roll (proposal: organic, not rotating). `r` in [0, 1); null = a plain duplicate. */
+export function rollBirth(shares: readonly BirthShare[], r: number): Mutation | null {
+  let acc = 0;
+  for (const b of shares) {
+    acc += b.share;
+    if (r < acc) return b.mutation;
+  }
+  return null;
 }
 
 /** Every duplicate's passive from the leaves. */

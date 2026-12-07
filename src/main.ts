@@ -284,9 +284,13 @@ function start(): void {
       { label: 'Quit', when: isDesktop, pick: () => fullscreen.quit() },
     ],
   });
+  // One Esc press while the mouse is captured both releases it (opening the menu) and may still arrive
+  // as a key press: ignore an Esc that comes straight after the menu opened, or it closes again at once.
+  let menuOpenedAt = -1e9;
   const showMenu = (): void => {
     if (document.pointerLockElement) document.exitPointerLock();
     if (menu.open) return;
+    menuOpenedAt = performance.now();
     menu.show(snapshot());
   };
   const hideMenu = (): void => {
@@ -298,13 +302,24 @@ function start(): void {
   };
   if (title) menu.show();
   window.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
+    if (e.key !== 'Escape' || e.repeat) return;
     if (!menu.open) showMenu();
-    else if (!menu.back() && !title) hideMenu();
+    else if (performance.now() - menuOpenedAt < 350) return;
+    // Title: Esc steps back from settings. Pause menu: Esc resumes from any page (owner 2026-12-07).
+    else if (title) menu.back();
+    else hideMenu();
   });
   // Escape while the cursor is captured only releases it (the browser eats that key press): open the menu then too.
+  // Closing the menu with Esc captures the mouse at once, and that same Esc can release the new capture:
+  // only a release after the mouse was captured a while opens the menu (owner 2026-12-07: it reopened).
+  let lockedAt = 0;
   document.addEventListener('pointerlockchange', () => {
-    if (!document.pointerLockElement && !menu.open && !labPaused) showMenu();
+    if (document.pointerLockElement) {
+      lockedAt = performance.now();
+      return;
+    }
+    if (performance.now() - lockedAt < 600) return;
+    if (!menu.open && !labPaused) showMenu();
   });
   if (labPaused) pauseLab(true);
 
