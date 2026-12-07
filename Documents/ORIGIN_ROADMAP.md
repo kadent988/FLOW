@@ -1,6 +1,6 @@
 # ORIGIN Roadmap (round 2)
 
-**Version 1.6** (2026-12-07). Bump on every change; changelog at the bottom. The previous roadmap (milestones 0.2–0.9) is in `_archive/ORIGIN_ROADMAP.md`.
+**Version 1.7** (2026-12-07). Bump on every change; changelog at the bottom. The previous roadmap (milestones 0.2–0.9) is in `_archive/ORIGIN_ROADMAP.md`.
 
 The next round of ORIGIN work, from the owner's list of 2026-12-07. One branch and one playtest per milestone, off `main`. Labels:
 - **Decided:** the owner's own request (wording kept close to theirs).
@@ -70,8 +70,25 @@ The next round of ORIGIN work, from the owner's list of 2026-12-07. One branch a
 - Growth = a fraction of the eaten thing's area (already "mass = area"), so a hunter is worth many nutrients.
 - A short swell-and-settle on the main cell when eating something big, so the gain is felt, not read.
 
+**Decided (2026-12-07):** growth goes to the duplicate (or main cell) that ate. Built in 0.21.0: growth = the meal's mass in standard nutrients; leftover growth carries into up to 3 more divisions; a big meal swells the eater (proposal). The reorganize meter keeps its old values (proposal, to keep pacing).
+
+### Mass ranges and shedding (owner, 2026-12-07; next step of this milestone)
+
+**Decided**
+- Mass is a real, visible amount on every cell. Each reorganize sets a **mass range for the main cell** (example: 150–300) and a **range for new duplicates** (example: 50–100).
+- Eating adds the meal's mass. Above the main cell's maximum, it **sheds**: roll a mass in the duplicate range, spawn a duplicate of that mass, subtract it from the main cell; repeat until at or under the maximum. (Example: 290 + 70 = 360; roll 50 → 310, still over; roll again, and so on.)
+- Goal: duplicates visibly come out of your mass instead of appearing from nowhere.
+
+**Proposal**
+- The main cell's range must be at least as wide as the largest duplicate (300 − 150 ≥ 100), so shedding never drops it below its minimum.
+- Ranges scale with the tiers of milestone 4; a reorganize sums the group's mass into the new main cell.
+
+**Decided (2026-12-07):** duplicates follow the same rule with their own range: over their maximum they shed duplicates, each rolled so the parent never drops below its minimum (example: 90 + 15 = 105 in 50–100 sheds 50–55).
+
+**Built (0.21.0):** mass is measured in full-grown duplicates. Duplicates 0.5–1 (the sizes they already had). Main cell 0.5–1 times its reorganize growth squared (up to 2.6² ≈ 6.8). A division's worth of food (divisionCost nutrients) is one duplicate range (0.5). A duplicate range of min–2×min means a cell over its maximum can always shed. At the cell cap, extra mass is lost.
+
 **Open**
-- Does mass go to the eating duplicate, the main cell, or the group's banked total at reorganize?
+- What happens below the main cell's minimum (damage, hunger)?
 
 ## 4. Scale progression: backgrounds per reorganize (ORIGIN 0.22)
 
@@ -178,4 +195,5 @@ Source: the owner's "FLOW / ALONE design direction" PDF (2026-12-07), edited wit
 - 1.3 (2026-12-07): added milestone 8, ALONE echoes, Claude's edit of the owner's ALONE direction PDF.
 - 1.4 (2026-12-07): ALONE: borrowed shapes removed; four style directions; words now open.
 - 1.5 (2026-12-07): ALONE goes with the grid; style description added; other directions and the note idea removed.
-- 1.6 (2026-12-07): ALONE words removed. (Platform section later removed by owner.)
+- 1.6 (2026-12-07): ALONE words removed.
+- 1.7 (2026-12-07): milestone 3 extended: mass ranges and shedding duplicates from the main cell (owner). (Platform section later removed by owner.)

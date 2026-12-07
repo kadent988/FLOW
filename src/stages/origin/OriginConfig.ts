@@ -482,6 +482,10 @@ export interface OriginConfig {
    * What eating an enemy is worth, in nutrient units, per base radius of its size (so bigger ones are worth more):
    * prey are the most valuable things in the world; hunters are worth less.
    */
+  /** Growth from eating (owner, roadmap 0.21): a meal's mass in standard nutrients, times this. How much a big meal swells the eater (pulse, at most mealSwellMax). */
+  mealMassScale: number;
+  mealSwellMax: number;
+  /** What a kill adds to the reorganize meter (prey and hunters), per base radius of the enemy. */
   preyValue: number;
   hunterValue: number;
   /** When a hunter reaches the main cell: this fraction of unbanked progress (the reorganize meter) is lost... */
@@ -959,6 +963,8 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   despawnDistance: 1900,
   enemySpawnInterval: 0.6,
   eatRatio: 1.15,
+  mealMassScale: 1,
+  mealSwellMax: 1.5,
   preyValue: 14,
   hunterValue: 6,
   hurtLoss: 0.5,
@@ -1102,7 +1108,7 @@ export const OPENING = {
   foodSize: 1.6,
   preySize: 0.55,
   hunterSize: 0.95, // too big for you to eat, too small to hurt you, until it has taken your duplicate
-  hunterShrink: 0.8, // then it shrinks to this, and you can eat it
+  hunterShrink: 0.7, // was 0.8 (roadmap 0.21); then it shrinks to this (times your smallest size), and you can eat it
   carrierSize: 1.5,
   /** Your duplicate's size while the hunter is out (so the hunter can eat it, and you can eat the hunter). */
   dupSize: 0.85,

@@ -123,7 +123,8 @@ export class Opening {
         }
         if (sim.duplicateCount === 0) {
           // It has taken your duplicate: it shrinks, small enough for you to eat now.
-          if (this.hunter) this.hunter.units = this.hunter.home *= OPENING.hunterShrink / OPENING.hunterSize;
+          // Relative to your smallest size (just after dividing), so you can always eat it (roadmap 0.21: small prey grow you less).
+          if (this.hunter) this.hunter.units = this.hunter.home = Math.min(this.hunter.home, ((sim.targetRadius(0) * sim.mainScale) / sim.scale) * OPENING.hunterShrink);
           this.next();
         } else if (this.gone(this.hunter)) this.jumpTo('carrier');
         break;

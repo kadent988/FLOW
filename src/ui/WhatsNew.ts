@@ -12,6 +12,17 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.21.0',
+    date: '2026-12-07',
+    title: 'Origin: you grow by what you eat',
+    notes: [
+      'How much a cell grows now depends on how big its meal was: a prey twice the size of a food speck is worth four of them.',
+      'Every cell has a mass range. Eat past the top and new duplicates come out of your own mass, each a random size that never leaves you below your minimum.',
+      'A normal meal looks like a cell splitting roughly in half; a big kill can push out several duplicates at once.',
+      'A cell visibly swells after a big meal.',
+    ],
+  },
+  {
     version: '0.20.3',
     date: '2026-12-07',
     title: 'Fix',

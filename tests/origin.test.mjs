@@ -37,28 +37,28 @@ test('the main cell starts small, at a size between a fresh daughter and a full 
 
 test('a cell absorbs a nutrient it touches and grows', () => {
   const s = makeSim();
+  const [dMin, dMax] = s.massRange(null);
+  const before = s.cellMass(s.main);
   nutrientAt(s, 500, 500);
   s.drainEvents();
   s.step(1 / 60, MAIN);
   assert.equal(s.nutrients.length, 0);
-  assert.ok(Math.abs(s.main.growth - (0.3 + 1 / s.config.divisionCostBase)) < 1e-9, `growth ${s.main.growth}`);
+  // Roadmap 0.21: a division's worth of food (divisionCost nutrients) is one duplicate range of mass.
+  assert.ok(Math.abs(s.cellMass(s.main) - before - (dMax - dMin) / s.config.divisionCostBase) < 1e-9, `mass ${s.cellMass(s.main)}`);
   assert.ok(s.drainEvents().some((e) => e.type === 'eat'));
 });
 
-test('a full cell divides, and both cells end up half size', () => {
-  const s = makeSim(OLD_SIZES);
+test('a full cell divides: the duplicate comes out of its mass, both within their ranges (roadmap 0.21)', () => {
+  const s = makeSim();
   s.main.growth = 0.5;
-  for (let i = 0; i < 3; i++) nutrientAt(s, 500, 500); // 0.5 growth + 3/6 = full
-  const fullRadius = 18;
+  for (let i = 0; i < 4; i++) nutrientAt(s, 500, 500);
   s.drainEvents();
   s.step(1 / 60, MAIN);
   assert.equal(s.aliveCount, 2);
-  assert.equal(s.main.growth, 0);
-  assert.ok(s.drainEvents().some((e) => e.type === 'divide'));
-  run(s, 1.5);
   const [a, b] = [s.main, extras(s)[0]];
-  assert.ok(Math.abs(a.radius - fullRadius * 0.5) < 0.3, `main ${a.radius.toFixed(2)}`);
-  assert.ok(Math.abs(b.radius - fullRadius * 0.5) < 0.3, `daughter ${b.radius.toFixed(2)}`);
+  assert.ok(s.cellMass(a) >= s.massRange(a)[0] - 1e-9 && s.cellMass(a) < s.massRange(a)[1], `main ${s.cellMass(a)}`);
+  assert.ok(s.cellMass(b) >= s.massRange(null)[0] - 1e-9 && s.cellMass(b) <= s.massRange(null)[1] + 1e-9, `daughter ${s.cellMass(b)}`);
+  assert.ok(s.drainEvents().some((e) => e.type === 'divide'));
 });
 
 test('a cell grows back to full size as it eats', () => {
@@ -526,9 +526,11 @@ test('the main cell eats a smaller prey it touches', () => {
   const s = makeSim({ ...OLD_SIZES,  ...QUIET, enemyStartLevel: 99, divisionCostBase: 6 }); // one prey must not fill it to a division
   const prey = s.spawnEnemy('prey', 500, 500, s.main.radius * 0.5);
   s.main.growth = 0;
+  const [dMin, dMax] = s.massRange(null);
+  const before = s.cellMass(s.main);
   s.step(1 / 60, MAIN);
   assert.ok(prey.dying);
-  assert.ok(s.main.growth > 0.4);
+  assert.ok(Math.abs(s.cellMass(s.main) - before - (s.mealValue(prey.units) / 6) * (dMax - dMin)) < 1e-6, 'gains the mass of the meal (roadmap 0.21)');
   assert.ok(s.drainEvents().some((e) => e.type === 'eatEnemy'));
 });
 
@@ -1748,4 +1750,43 @@ test('no enemy spawns on screen, even while the camera is still pulled in after 
     }
   }
   assert.ok(fresh > 10, `${fresh} spawned`);
+});
+
+test('roadmap 0.21: a meal adds its mass; over the maximum a cell sheds duplicates out of its own mass', () => {
+  const s = makeSim({ enemyStartLevel: 99, maxCells: 200 });
+  assert.equal(s.mealValue(s.config.nutrientRadius), 1, 'a standard nutrient is 1');
+  assert.ok(Math.abs(s.mealValue(s.config.nutrientRadius * 2) - 4) < 1e-9, 'twice the radius: four times the mass');
+  const [dMin, dMax] = s.massRange(null);
+  assert.ok(dMax >= 2 * dMin - 1e-9, 'the range is at least as wide as its minimum, so a cell over its maximum can always shed');
+  // The owner's example, scaled: near its top, it eats a little and sheds one small duplicate.
+  const d = s.spawnExtra(700, 500);
+  s.setMass(d, 1.05);
+  const n0 = s.aliveCount;
+  s.step(1 / 60, MAIN);
+  assert.equal(s.aliveCount, n0 + 1, 'one duplicate');
+  const child = s.cells.at(-1);
+  assert.ok(s.cellMass(child) >= dMin - 1e-9 && s.cellMass(child) <= 1.05 - dMin + 1e-9, `child ${s.cellMass(child)} keeps the parent at its minimum`);
+  assert.ok(Math.abs(s.cellMass(child) + s.cellMass(d) - 1.05) < 1e-9, 'mass is conserved');
+  // A big meal sheds several, all in range, mass conserved.
+  const big = s.spawnExtra(300, 500);
+  s.setMass(big, 4.2);
+  const n1 = s.cells.length;
+  s.step(1 / 60, MAIN);
+  const born = s.cells.slice(n1);
+  assert.ok(born.length >= 3, `${born.length} duplicates`);
+  for (const c of [big, ...born]) assert.ok(s.cellMass(c) >= dMin - 1e-9 && s.cellMass(c) <= dMax + 1e-9, `${s.cellMass(c)} in range`);
+  const total = born.reduce((a, c) => a + s.cellMass(c), s.cellMass(big));
+  assert.ok(Math.abs(total - 4.2) < 1e-9, 'mass is conserved');
+  // The main cell's range grows with reorganizing and is always wide enough to shed from.
+  s.level = 6;
+  const [mMin, mMax] = s.massRange(s.main);
+  assert.ok(mMax > dMax && mMax - mMin >= dMin);
+  // A big meal swells the cell that ate it.
+  const e = s.spawnExtra(900, 500);
+  s.setMass(e, dMin);
+  const prey = s.spawnEnemy('prey', 900, 500, 3);
+  prey.units = s.config.nutrientRadius * 4;
+  prey.radius = e.radius * 0.5;
+  s.step(1 / 60, MAIN);
+  assert.ok(prey.dying && e.pulse > 1);
 });

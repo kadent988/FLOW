@@ -36,6 +36,8 @@ your third fuse than it did at the start.
 
 ## 3. Eating and growth (per-cell)
 
+> **Changed in 0.21.0 (entry 128):** a cell's growth now comes from the **mass** of its meal, `mealValue = (radius / nutrientRadius)²` (a standard nutrient = 1), for food, prey, hunters and carriers alike. Every cell has a mass range (`massRange`: duplicates ½–1 full duplicate, the main cell that × `mainScale`²); over its maximum it **sheds** duplicates out of its own mass (`tryDivide`): each a random mass in the duplicate range, capped so the parent stays at or above its minimum, repeated until it is under its maximum. Mass is conserved; a division is no longer an even halving. The values below still drive the **reorganize meter**.
+
 Every cell — main or duplicate — has its own `growth` value from 0 to 1. `targetRadius(growth)`
 turns that into an actual radius: half-size at `growth = 0` (right after dividing), full size at
 `growth = 1` (ready to divide again). `minSizeFrac` (0.5) sets that half-size floor normally; with

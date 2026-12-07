@@ -3,7 +3,7 @@
 Keep under ~100 lines. New entries: 5–10 lines at the bottom; roll entries older than the current phase into `_archive/DEVELOPMENT_LOG_HISTORY.md` (entries 1–124 are there).
 
 ## Status
-- Version 0.20.3 on branch `origin-birthing` (0.18.0 in `main`) (`package.json`; tag `v0.10.0` marks the older approved build).
+- Version 0.21.0 on branch `origin-mass` (0.20.3 in `main`) (`package.json`; tag `v0.10.0` marks the older approved build).
 - ORIGIN feature-complete but no ending and no full playtest since the roadmap build.
 - HUNT built, untouched since 2026-12-02. ALONE prototype built. BREATHE, CIVILIZATION, EXPANSION not in `main`.
 
@@ -14,7 +14,7 @@ Design decisions live in `design/`. Process rules live in `CLAUDE.md`.
 
 ## Current code state
 - Modules: `CODEMAP.md`. Tests: `npm test` (`tests/`).
-- Last recorded run: 485 pass, 0 fail (entry 126).
+- Last recorded run: 486 pass, 0 fail (entry 128).
 - Automated: rules of ORIGIN, HUNT, ALONE, handling, menus, run log.
 - Not verified by anyone: feel, sound, look at full size; most hyper abilities and finals live; FLOW.exe for recent versions; ALONE's song.
 
@@ -63,3 +63,12 @@ Design decisions live in `design/`. Process rules live in `CLAUDE.md`.
 - Tests: 485 pass, 0 fail.
 - 0.20.2 (owner: still glitched from Settings / Lineage): Esc there only stepped back to the pause list, needing a second press. In the pause menu Esc now resumes from any page; on the title it still steps back.
 - 0.20.3 (owner: Esc starts to close, then it reopens): closing recaptures the mouse at once and the same Esc can release it, which opened the menu. A release less than 600 ms after capture no longer opens the menu (the mouse just stays free until the next click). Likely cause, not reproducible headless.
+
+### 2026-12-07: entry 128, ORIGIN roadmap milestone 3: growth from eaten mass (0.21.0, branch `origin-mass`)
+- 0.19.0–0.20.3 committed and merged into `main` at the owner's request; merged branches `origin-birthing`, `alone`, `menus`, `mutation-tree` deleted. Unmerged `breathe-globe-spike`, `origin-styles` kept.
+- Owner: growth goes to the cell that ate. `mealValue(units)` = (radius / nutrientRadius)², so a standard nutrient is 1 and prey/hunters/carriers grow you by mass (no prey/hunter bonus). Small prey give less than before, a base-size enemy about the same, big ones far more.
+- Leftover growth (`fed`, at most `fedMax` 3 divisions) carries into the next divisions; a big meal swells the eater (`mealSwellMax`). Reorganize meter values unchanged (proposal). Numbers in `OriginConfig.ts`.
+- Opening: the hunter now shrinks relative to your smallest size and `hunterShrink` 0.8 → 0.7, since small prey grow you less (otherwise it could stay uneatable).
+- Fixed in passing: a meal that triggered a division lost its swell.
+- Tests: 486 pass, 0 fail (1 new, 2 updated to the mass rule). Not playtested: early pacing will be a little slower (small prey worth less).
+- Same day, still 0.21.0 (owner): mass ranges and shedding replace the carry-over. Every cell has a range (`massRange`: duplicates ½–1 full duplicate, main cell × `mainScale`²). Over the maximum it sheds duplicates out of its own mass: each rolled in the duplicate range, capped so the parent stays at its minimum, until under its maximum. Mass conserved; the split is no longer an even half (usually close to it). Daughters appear at their own size. `fedMax` removed. Tests rewritten to mass: 486 pass.

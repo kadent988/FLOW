@@ -61,6 +61,8 @@ export class Cell {
   vy = 0;
   /** Progress toward dividing, 0 to 1. */
   growth = 0;
+  /** Mass eaten beyond its maximum, in full-duplicate masses, still to be shed as duplicates (ORIGIN roadmap 0.21; see massRange). */
+  fed = 0;
   /** 0 = fed, 1 = starved. Always 0 for the main cell. */
   hunger = 0;
   state: CellState = 'follow';
@@ -918,7 +920,7 @@ export class OriginSim {
   // ---------------------------------------------------------------------------------------
 
   /** Radius for a cell at this growth: half size right after dividing, full size when ready to divide again. */
-  private targetRadius(growth: number): number {
+  targetRadius(growth: number): number {
     const c = this.config;
     const full = c.baseRadius * (1 + c.levelGrowth * this.sizeTier);
     return full * (this.minFrac + (1 - this.minFrac) * growth) * this.scale;
@@ -955,7 +957,30 @@ export class OriginSim {
     return this.stageSize(this.maxStage);
   }
 
-  /** What a nutrient of this size is worth, in nutrient units: bigger ones give clearly more. */
+  /**
+   * How much growth a meal of this radius (screen units) gives, in nutrient units (owner, ORIGIN roadmap
+   * 0.21: growth follows the mass of what you eat). Mass is area, so a standard nutrient is 1 and
+   * something twice its radius is 4.
+   */
+  mealValue(units: number): number {
+    const r = units / this.config.nutrientRadius;
+    return Math.max(0.25, r * r * this.config.mealMassScale);
+  }
+
+  /**
+   * The cell that ate gains the meal's mass (owner: the duplicate that ate). Over its maximum it sheds
+   * duplicates out of that mass (tryDivide); a big meal makes it swell visibly (proposal).
+   */
+  private feed(cell: Cell, value: number, share = 1): void {
+    // A division's worth of food (divisionCost) is one duplicate range of mass (½ a full duplicate).
+    const [dMin, dMax] = this.massRange(null);
+    const gain = (value * this.appetiteMul(cell) * share) / this.divisionCost();
+    this.setMass(cell, this.cellMass(cell) + gain * (dMax - dMin));
+    cell.pulse = Math.max(cell.pulse, 1 + Math.min(this.config.mealSwellMax, gain / (this.massRange(cell)[1] / dMax)));
+  }
+
+
+  /** What a nutrient of this size is worth to the reorganize meter, in nutrient units: bigger ones give clearly more. */
   nutrientValue(size: number): number {
     return Math.max(1, Math.round(Math.pow(size, 1.5)));
   }
@@ -1339,7 +1364,6 @@ export class OriginSim {
 
   private eatNutrients(cell: Cell): void {
     const c = this.config;
-    const cost = this.divisionCost();
     for (let i = this.nutrients.length - 1; i >= 0; i--) {
       const n = this.nutrients[i];
       if (!n) continue;
@@ -1353,8 +1377,7 @@ export class OriginSim {
         const value = this.nutrientValue(n.size ?? 1);
         if (!cell.isMain) this.extraEaten += this.meterGain(value);
         else if (this.leviathan) this.leviathan.mass = Math.min(this.config.leviathanMassMax, this.leviathan.mass + value * this.config.leviathanEat * 0.3);
-        cell.growth = Math.min(1, cell.growth + (value * this.appetiteMul(cell)) / cost);
-        cell.pulse = 1;
+        this.feed(cell, this.mealValue(c.nutrientRadius * (n.size ?? 1)));
         if (!cell.isMain) {
           const relief = Math.min(1, c.eatRelief * (1 + 0.1 * (value - 1)));
           cell.hunger = Math.max(0, cell.hunger - relief);
@@ -1782,7 +1805,7 @@ export class OriginSim {
           for (const o of players) if (isToxic(o.mutation) && o.state !== 'dying' && (!sick || Math.hypot(o.x - p.x, o.y - p.y) < Math.hypot(sick.x - p.x, sick.y - p.y))) sick = o;
           if (sick) this.cure(sick);
         }
-        p.growth = Math.min(1, p.growth + (value * this.appetiteMul(p)) / this.divisionCost());
+        this.feed(p, this.mealValue(e.units));
         if (!p.isMain) {
           this.extraEaten += this.meterGain(value);
           const relief = Math.min(1, c.eatRelief * (1 + 0.1 * (value - 1)));
@@ -4016,9 +4039,8 @@ export class OriginSim {
     this.extraEaten += value;
     const alive = touching.filter((p) => p.state !== 'dying');
     for (const p of alive) {
-      p.pulse = 1;
       p.hunger = 0;
-      p.growth = Math.min(1, p.growth + (value * this.appetiteMul(p)) / this.divisionCost() / Math.max(1, alive.length));
+      this.feed(p, this.mealValue(e.units), 1 / Math.max(1, alive.length));
     }
     this.events.push({ type: 'eatEnemy', x: e.x, y: e.y, value });
   }
@@ -4352,23 +4374,74 @@ export class OriginSim {
     if (cell.isMain && this.leviathan) {
       // Leviathan (owner): it never divides; what would have been a duplicate becomes mass.
       cell.growth = 0;
+      cell.fed = 0;
       this.leviathan.mass = Math.min(this.config.leviathanMassMax, this.leviathan.mass + 0.15);
       cell.pulse = 1;
       return;
     }
-    if (this.aliveCount >= this.config.maxCells) return;
-    cell.growth = 0;
-    cell.pulse = 1;
-    const angle = this.rng() * Math.PI * 2;
+    // Shedding (owner, roadmap 0.21): while the cell is at or over its maximum mass, roll a duplicate's mass
+    // between the duplicate minimum and what keeps the parent at its own minimum, and take it out of the
+    // parent. Usually one split near half; a big meal sheds several.
+    const [min, max] = this.massRange(cell);
+    const [dMin, dMax] = this.massRange(null);
+    let M = this.cellMass(cell);
+    const parts: number[] = [];
+    while (M >= max - 1e-9 && this.aliveCount + parts.length < this.config.maxCells) {
+      const hi = Math.min(dMax, M - min); // >= dMin always: max - min >= dMin for every range
+      const part = hi <= dMin ? dMin : dMin + this.rng() * (hi - dMin);
+      parts.push(part);
+      M -= part;
+    }
+    if (parts.length === 0) return;
+    this.setMass(cell, Math.min(M, max));
+    cell.pulse = Math.max(cell.pulse, 1); // keep a big meal's swell
+    const angle0 = this.rng() * Math.PI * 2;
+    parts.forEach((part, i) => this.birth(cell, angle0 + (i * Math.PI * 2) / parts.length, part, i === 0));
+    if (cell.mutation?.ability === 'outbreak') {
+      // Outbreak: its daughters are born ready to divide again.
+      for (const d of this.cells) if (d.state !== 'dying' && d.mutation === cell.mutation && d.growth <= 0.05 && d !== cell) d.growth = 0.6;
+    }
+    this.events.push({ type: 'divide', x: cell.x, y: cell.y });
+  }
+
+  /** A cell's mass range [min, max] in full-grown-duplicate masses: duplicates (null) ½–1, the main cell that times its growth from reorganizing. */
+  massRange(cell: Cell | null): [number, number] {
+    const k = cell?.isMain ? this.mainScale * this.mainScale : 1;
+    return [this.minFrac * this.minFrac * k, k];
+  }
+
+  /** A cell's mass (see massRange): its size from growth, plus anything eaten beyond its maximum and not yet shed. */
+  cellMass(cell: Cell): number {
+    const k = cell.isMain ? this.mainScale * this.mainScale : 1;
+    const f = this.minFrac + (1 - this.minFrac) * Math.min(1, Math.max(0, cell.growth));
+    return f * f * k + cell.fed;
+  }
+
+  /** Set a cell's mass: growth shows it up to the maximum; more waits in `fed` to be shed. */
+  setMass(cell: Cell, mass: number): void {
+    const [min, max] = this.massRange(cell);
+    const k = max;
+    if (mass >= max) {
+      cell.growth = 1;
+      cell.fed = mass - max;
+      return;
+    }
+    cell.fed = 0;
+    const m = Math.max(min, mass);
+    cell.growth = Math.min(1, Math.max(0, (Math.sqrt(m / k) - this.minFrac) / (1 - this.minFrac)));
+  }
+
+  /** One duplicate shed out of `cell`, with `mass` (duplicate range), and what it inherits. `first`: the division's own extras (plague) come once. */
+  private birth(cell: Cell, angle: number, mass: number, first: boolean): void {
     const kick = 350 * this.scale;
-    // Both cells end up half size: the parent shrinks (growth 0) and the daughter starts at the parent's current size, then shrinks too.
     const daughter = this.spawnExtra(cell.x, cell.y, Math.cos(angle) * kick, Math.sin(angle) * kick);
-    daughter.radius = cell.radius;
     daughter.sizeMul *= 1 + this.growthFor(cell);
+    this.setMass(daughter, mass);
+    daughter.radius = this.targetRadius(daughter.growth) * daughter.sizeMul * this.config.duplicateScale; // out at its own size
     // A healthy gene passes to the daughter; toxin does not (infection only comes from traps and toxic cells).
     // Only the main cell births mutants from mutations fused by reorganizing (owner, round 4).
-    const plague = Math.round(this.effects(cell).plague);
-    if (!cell.isMain && cell.mutation && plague > 0) {
+    const plague = first ? Math.round(this.effects(cell).plague) : 0;
+    if (!cell.isMain && cell.mutation && Math.round(this.effects(cell).plague) > 0) {
       // Plague (owner): divides into three instead of one, all carrying it (infected unless a complex tamed it).
       const m = cell.mutation;
       const give = (d: Cell): void => (m.toxic ? this.setMutation(d, m) : this.mutate(d, m));
@@ -4376,7 +4449,7 @@ export class OriginSim {
       for (let i = 0; i < plague && this.aliveCount < this.config.maxCells; i++) {
         const a = angle + ((i + 1) * Math.PI * 2) / (plague + 1);
         const extra = this.spawnExtra(cell.x, cell.y, Math.cos(a) * kick, Math.sin(a) * kick);
-        extra.radius = cell.radius;
+        extra.radius = daughter.radius;
         give(extra);
       }
     } else if (cell.mutation && !isToxic(cell.mutation)) this.mutate(daughter, cell.mutation);
@@ -4395,17 +4468,13 @@ export class OriginSim {
       for (let i = 0; i < plague && this.aliveCount < this.config.maxCells; i++) {
         const a = angle + ((i + 1) * Math.PI * 2) / (plague + 1);
         const extra = this.spawnExtra(cell.x, cell.y, Math.cos(a) * kick, Math.sin(a) * kick);
-        extra.radius = cell.radius;
+        extra.radius = daughter.radius;
         this.bornOfMain(extra);
       }
     }
     if (!cell.isMain && cell.hybrid) daughter.hybrid = cell.hybrid; // a hybrid's line passes it on
-    if (cell.mutation?.ability === 'outbreak') {
-      // Outbreak: its daughters are born ready to divide again.
-      for (const d of this.cells) if (d.state !== 'dying' && d.mutation === cell.mutation && d.growth === 0 && d !== cell) d.growth = 0.6;
-    }
-    this.events.push({ type: 'divide', x: cell.x, y: cell.y });
   }
+
 
   /** Soft collisions. The main cell is steered by the player, so only followers get pushed. */
   private separate(): void {
