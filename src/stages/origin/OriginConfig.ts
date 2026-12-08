@@ -245,6 +245,12 @@ export interface OriginConfig {
    */
   massGrowth: boolean;
   /**
+   * Scale tiers (owner, ORIGIN roadmap 0.22): every reorganize is one tier (up to sizeLevelCap). Cells
+   * grow (levelGrowth), the camera pulls out a little (zoomExponent), and one bigger size class of food
+   * and enemies joins the world. Replaces the world shrinking around you (massGrowth keeps its mass rules).
+   */
+  tiers: boolean;
+  /**
    * Outgrown things (proposals): enemies smaller than `outgrownBelow` (x baseRadius) drift together within
    * `clumpRange` (screen units) at `clumpPull` units/s and merge into one clump of their summed mass
    * (a harmless prey); below `fadeBelow` they fade away. Food smaller than `foodFadeBelow` (size) goes.
@@ -709,7 +715,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   levelGrowth: 0.55, // was 0.8; owner: grow less on reorganizing (2026-12-02)
   minSizeFrac: 0.5,
   startGrowth: 0.3,
-  fuseGrowth: 0.6,
+  fuseGrowth: 0, // was 0.6; owner 2026-12-07: the fused mass is your new minimum
 
   nutrientRadius: 5,
   nutrientDensity: 4.3, // was 5; owner: slightly less food
@@ -841,6 +847,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   goal: Infinity, // owner 2026-12-03: no points ending any more (the boss is the stage's climax); tests may set one
   sizeLevelCap: 6,
   massGrowth: true,
+  tiers: true,
   // Owner 2026-12-04: only things far smaller than you clump (was 0.3 and 0.08), so you meet and eat
   // the things you outgrew for longer and feel bigger.
   outgrownBelow: 0.12,
@@ -1020,7 +1027,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   minAppetiteMul: 0.5,
   minStarveAt: 0.6,
   // Final hybrids and hyper-mutations (entry 116; proposals).
-  mainGrowPerLevel: 0.2,
+  mainGrowPerLevel: 0.04, // was 0.2; owner 2026-12-07: only a very slight zoom-in per reorganize
   mainGrowMax: 2.6,
   leviathanScale: 3.5,
   noFuseAfterFinal: true,

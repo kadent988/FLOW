@@ -36,6 +36,8 @@ your third fuse than it did at the start.
 
 ## 3. Eating and growth (per-cell)
 
+> **Changed in 0.22.1 (entry 130), owner:** mass is literal. A cell's mass is its size² in world units without swelling (shown as true mass, ÷ world scale²). Eating adds exactly the meal's mass (size²); shedding conserves mass; a reorganize sums every cell's mass into the main cell's new **minimum** (`fuseGrowth` 0) with `f = now / √mass` (no cap), so you keep your size on screen while the world rescales; `mainGrowPerLevel` 0.04 gives a very slight zoom-in. Tiers only open size classes. Where §4–§5 below differ, this note wins.
+
 > **Changed in 0.21.0 (entry 128):** a cell's growth now comes from the **mass** of its meal, `mealValue = (radius / nutrientRadius)²` (a standard nutrient = 1), for food, prey, hunters and carriers alike. Every cell has a mass range (`massRange`: duplicates ½–1 full duplicate, the main cell that × `mainScale`²); over its maximum it **sheds** duplicates out of its own mass (`tryDivide`): each a random mass in the duplicate range, capped so the parent stays at or above its minimum, repeated until it is under its maximum. Mass is conserved; a division is no longer an even halving. The values below still drive the **reorganize meter**.
 
 Every cell — main or duplicate — has its own `growth` value from 0 to 1. `targetRadius(growth)`

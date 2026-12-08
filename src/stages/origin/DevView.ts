@@ -28,8 +28,8 @@ export interface DevTarget {
   info: () => DevInfo;
 }
 
-export function cellInfo(c: Cell): DevInfo {
-  const lines = [`Mass ${round(massOf(c.radius))}`, `Radius ${round(c.radius)}`];
+export function cellInfo(c: Cell, mass: number): DevInfo {
+  const lines = [`Mass ${round(mass)}`, `Radius ${round(c.radius)}`];
   if (c.isMain) lines.push('Hunger —  (the main cell is never hungry)');
   else lines.push(`Hunger ${pct(c.hunger)}`, `Growth ${pct(c.growth)}`, `State ${c.state}`);
   if (c.mutation) lines.push(`Mutation ${mutationName(c.mutation)}${c.mutation.toxic ? ' (toxic)' : ''}`);
@@ -38,8 +38,8 @@ export function cellInfo(c: Cell): DevInfo {
   return { title: c.isMain ? 'Main cell' : 'Duplicate', lines };
 }
 
-export function enemyInfo(e: Enemy): DevInfo {
-  const lines = [`Mass ${round(massOf(e.radius))}`, `Radius ${round(e.radius)}`, `Size stage ${e.stage}`];
+export function enemyInfo(e: Enemy, mass: number): DevInfo {
+  const lines = [`Mass ${round(mass)}`, `Radius ${round(e.radius)}`, `Size stage ${e.stage}`];
   if (e.kind === 'hunter') {
     lines.push(e.breeder ? 'Breeder (slow, divides often)' : 'Chaser (fast, rarely divides)', `Eaten ${e.eaten}`, `Divides in ${round(e.divideTimer)} s`, `Generation ${e.generation}`);
   } else if (e.kind === 'prey') {
@@ -61,12 +61,12 @@ export function enemyInfo(e: Enemy): DevInfo {
   return { title: cap(e.kind) + (e.minion ? ' minion' : ''), lines: lines.filter(Boolean) };
 }
 
-export function nutrientInfo(n: Nutrient, radius: number): DevInfo {
-  return { title: 'Food', lines: [`Mass ${round(massOf(radius))}`, `Radius ${round(radius)}`, `Size ${n.size ?? 1}×`] };
+export function nutrientInfo(n: Nutrient, radius: number, mass: number): DevInfo {
+  return { title: 'Food', lines: [`Mass ${round(mass)}`, `Radius ${round(radius)}`, `Size ${n.size ?? 1}×`] };
 }
 
-export function trapInfo(t: Trap): DevInfo {
-  return { title: t.bait ? 'Bait (looks like food)' : 'Toxic trap', lines: [`Mass ${round(massOf(t.radius))}`, `Radius ${round(t.radius)}`] };
+export function trapInfo(t: Trap, mass: number): DevInfo {
+  return { title: t.bait ? 'Bait (looks like food)' : 'Toxic trap', lines: [`Mass ${round(mass)}`, `Radius ${round(t.radius)}`] };
 }
 
 function cap(s: string): string {

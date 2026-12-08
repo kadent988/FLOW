@@ -589,3 +589,57 @@ test('Hive drains its host; Rabid attacks a healthy mutant; Ravager clings to th
   }
   assert.equal(withered, 2, 'every other birth withers');
 });
+
+// --- Dull leaves and scale tiers (owner, ORIGIN roadmap 0.22) ------------------------------------
+
+test('dull: a reorganize with no mutation writes a dull leaf; it births plain duplicates', () => {
+  const s = makeSim();
+  for (let i = 0; i < 3; i++) s.spawnExtra(520 + i * 5, 500);
+  s.extraEaten = 1e6;
+  s.step(1 / 60, MAIN);
+  assert.equal(s.requestFuse(), true);
+  run(s, 1.5);
+  assert.deepEqual(s.dna.leaves, ['dull'], 'every reorganize advances the DNA');
+  assert.deepEqual(birthShares(s.dna), [], 'a lone dull leaf births plain duplicates');
+  assert.equal(canWriteLeaf(['dull'], 'spikes'), true, 'a main can still come after');
+  assert.equal(mainOf(['dull', 'spikes']), 'spikes');
+});
+
+test('dull pairs: spikes + dull stays spikes born at 50%; dull + dull births dull duplicates at 50%', () => {
+  const t = emptyTree();
+  for (const k of ['spikes', 'dull', 'dull', 'dull', null]) treeStep(t, k);
+  const s = birthShares(t);
+  assert.equal(s.length, 2);
+  assert.deepEqual([s[0].mutation.kind, s[0].mutation.name ?? null, s[0].mutation.ability ?? null, s[0].share], ['spikes', null, null, 0.5], 'no hyper: just spikes, at the hyper share');
+  assert.deepEqual([s[1].mutation.kind, s[1].share], ['dull', 0.5]);
+  assert.notEqual(finalKindOf(['spikes', 'dull', 'spikes', 'dull']), 'mirror', 'dull is not a support: no Mirror');
+});
+
+test('dull duplicates do nothing: they do not wear down a carrier and are not counted at reorganize', () => {
+  const s = makeSim();
+  const car = s.spawnEnemy('carrier', 600, 500, 30);
+  const hp = car.hp;
+  for (let i = 0; i < 4; i++) {
+    const d = s.spawnExtra(600 + car.radius * Math.cos(i), 500 + car.radius * Math.sin(i));
+    s.setMutation(d, mutationOfKind('dull'));
+  }
+  run(s, 1);
+  assert.equal(car.hp, hp, 'no wear');
+});
+
+test('tiers: every reorganize is a tier; one new size class opens, the summed mass rescales the world (0.22)', () => {
+  const s = makeSim();
+  assert.equal(s.tiersOn, true);
+  for (let k = 1; k <= 3; k++) {
+    for (let i = 0; i < 4; i++) s.spawnExtra(520 + i * 5, 500);
+    s.extraEaten = 1e6;
+    s.step(1 / 60, MAIN);
+    assert.equal(s.requestFuse(), true);
+    run(s, 1.5);
+    assert.equal(s.tier, k);
+    assert.equal(s.maxStage, k, 'one bigger size class of food and enemies per reorganize');
+  }
+  assert.ok(s.drainEvents().some((e) => e.type === 'rescale'), 'the world rescales so you keep your size on screen');
+  assert.ok(s.stageSize(s.maxStage) > s.stageSize(0), 'bigger food and enemies now');
+  assert.equal(s.nutrientSize(0), s.stageSize(0), 'small food still spawns');
+});

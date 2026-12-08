@@ -33,6 +33,7 @@ const TRY: Record<MutationKind, string> = {
   bloat: 'Infected cells swell, lag behind the group and get hungry more slowly.',
   contagion: 'Infected cells starve sooner and the toxin spreads to neighbours fast.',
   plague: 'Very hungry, and when one divides it makes three, all infected (hunger on, then spawn food).',
+  dull: 'Written when a reorganize has no mutation to write (roadmap 0.22). Alone it births plain duplicates; with a mutation the pair births that mutation at 50%; two make dull duplicates, which do nothing (no fighting carriers or minions).',
   parasite: 'Infect 2: they shrink and cling to healthy duplicates, making each host 50% hungrier per parasite, and breed every 18 s. Clear all but parasites: alone they wander off and die in about 10 s. They do not spread toxicity.',
 };
 

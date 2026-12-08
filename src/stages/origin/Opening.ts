@@ -109,7 +109,8 @@ export class Opening {
         break;
       case 'hunter':
         // Small enough for the hunter to eat; the hunter stays small enough for you to eat.
-        for (const c of sim.cells) if (!c.isMain) c.sizeMul = Math.min(c.sizeMul, OPENING.dupSize);
+        // Literal mass (0.22): the duplicate is set to its smallest mass rather than drawn smaller.
+        for (const c of sim.cells) if (!c.isMain) sim.setMass(c, sim.massRange(null)[0]);
         // It goes for the duplicate, not you, and is kept just outside your cell.
         if (this.hunter && !this.hunter.dying) {
           const h = this.hunter;

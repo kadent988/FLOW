@@ -24,7 +24,8 @@ const BOSS_SEED = 0x0b055eed;
 import { CellLibrary, loadCellSeeds } from './CellSeeds.js';
 import { LiquidPanel, loadLiquidSettings } from './liquid/LiquidPanel.js';
 import { carrierHealth, carrierRadius, carrierShell, paintedCarrier, paintedTrap, stutter, opticsOn, setOptics } from './PaintedOrigin.js';
-import { blankCell, mixDesign, type CellDesign } from '../../core/painting/CellDesign.js';
+import { blankCell, mixDesign, tierPour, type CellDesign, type PourDesign } from '../../core/painting/CellDesign.js';
+import { GHOSTS, TierGhosts } from './TierGhosts.js';
 import { Opening } from './Opening.js';
 import { OPENING } from './OriginConfig.js';
 import type { BackdropFrame, ZoneGrid } from './Backdrop.js';
@@ -119,7 +120,7 @@ function hash2(ix: number, iy: number, k: number): number {
 const MIN_ZOOM = 0.25;
 const ZOOM_RATE = 0.8; // per second, how quickly the zoom eases toward its target
 /** Mass growth: how quickly the camera pulls back out after you grow (per second; about 12 s to settle). Proposal. */
-const GROW_ZOOM_RATE = 0.15;
+const GROW_ZOOM_RATE = 0.6; // was 0.15; owner 2026-12-07: the camera settles to your new size, then a slight zoom-in
 /** The boss clock's heartbeat starts this many seconds before time runs out (ORIGIN 0.9, proposal). */
 const BOSS_BEAT_FROM = 20;
 /** Mass growth: the background drifts past more slowly the bigger you have grown, per reorganize, down to a floor (owner plan, numbers proposals). */
@@ -200,6 +201,12 @@ export class OriginStage implements PlayableStage {
   private vignetteCanvas: HTMLCanvasElement | null = null;
   /** Zone tints (milestone 3): a small picture of the zones on screen, stretched over it (one to darken, one to lighten). */
   private zones: ZoneGrid | null = null;
+  /** Scale tiers (roadmap milestone 4): each tier's background, made when first needed. */
+  private readonly tierPours = new Map<number, PourDesign>();
+  /** The next tier's creatures, blurred, far behind. */
+  private readonly ghosts = new TierGhosts();
+  private ghostCamX = NaN;
+  private ghostCamY = NaN;
   private zoneShade: HTMLCanvasElement | null = null;
   private zoneGlow: HTMLCanvasElement | null = null;
   private zoneTimer = 0;
@@ -689,6 +696,7 @@ export class OriginStage implements PlayableStage {
     const [sx, sy] = this.sway();
     return {
       backdrop: this.backdropFrame(width, height, pixelRatio),
+      ghosts: this.tierGhosts(width, height),
       finish: opticsOn(),
       fx,
       bodies,
@@ -995,6 +1003,8 @@ export class OriginStage implements PlayableStage {
     const scale = this.uiScale;
     if (background) {
       this.drawBackground(ctx, width, height);
+      const ghosts = this.tierGhosts(width, height);
+      if (ghosts) ctx.drawImage(ghosts, 0, 0, width, height);
       if (!this.ending) this.drawZones(ctx, width, height);
     }
     ctx.save();
@@ -1366,24 +1376,28 @@ export class OriginStage implements PlayableStage {
       if (c.state === 'dying') continue;
       const p = place(c.x, c.y, c.radius);
       if (!p) continue;
-      targets.push({ ...p, mass: massOf(c.radius), info: () => cellInfo(c) });
+      const m = this.sim.trueMass(c); // true mass, without swelling (owner 2026-12-07)
+      targets.push({ ...p, mass: m, info: () => cellInfo(c, m) });
     }
     for (const e of this.sim.enemies) {
       if (e.dying) continue;
       const p = place(e.x, e.y, e.radius);
       if (!p) continue;
-      targets.push({ ...p, mass: massOf(e.radius), info: () => enemyInfo(e) });
+      const m = this.sim.trueMassOfRadius(e.radius);
+      targets.push({ ...p, mass: m, info: () => enemyInfo(e, m) });
     }
     for (const n of this.sim.nutrients) {
       const r = this.sim.nutrientRadius(n);
       const p = place(n.x, n.y, r);
       if (!p) continue;
-      targets.push({ ...p, mass: massOf(r), info: () => nutrientInfo(n, r) });
+      const m = this.sim.trueMassOfRadius(r);
+      targets.push({ ...p, mass: m, info: () => nutrientInfo(n, r, m) });
     }
     for (const t of this.sim.traps) {
       const p = place(t.x, t.y, t.radius);
       if (!p) continue;
-      targets.push({ ...p, mass: massOf(t.radius), info: () => trapInfo(t) });
+      const m = this.sim.trueMassOfRadius(t.radius);
+      targets.push({ ...p, mass: m, info: () => trapInfo(t, m) });
     }
     for (const t of targets) drawMassTag(ctx, t.x, t.y, t.r, t.mass, scale);
     // The full card only while the lab is paused: the mouse is then free and `input.x/y` is where it points.
@@ -1467,6 +1481,7 @@ export class OriginStage implements PlayableStage {
 
   /** Colour of a mutation: the body paint of its species (toxic ones: a seed-made murky tint). */
   mutationColour(m: Mutation): [number, number, number] {
+    if (m.kind === 'dull') return [150, 148, 140]; // dull (roadmap 0.22): grey; look is a proposal
     return m.toxic ? this.cells.toxic(null, m.seed).body : this.cells.mutant(m.seed).body;
   }
 
@@ -2434,12 +2449,56 @@ export class OriginStage implements PlayableStage {
     return { x: this.bgX, y: this.bgY, shrink: this.ending ? this.zoom / this.endZoom : grow };
   }
 
+  /**
+   * The background at your scale tier (roadmap milestone 4, proposal): a new pour pattern per tier, a
+   * little deeper and darker each time. When the group is ready to reorganize, the next tier's tiles are
+   * painted between frames, so the change at the reorganize does not hitch.
+   */
+  private backgroundPour(w: number, h: number, px: number, x: number, y: number, shrink: number): PourDesign {
+    const sim = this.sim;
+    if (!sim.tiersOn || this.ending) return this.cells.pour;
+    const at = (tier: number): PourDesign => {
+      let d = this.tierPours.get(tier);
+      if (!d) {
+        d = tier === 0 ? this.cells.pour : tierPour(this.cells.pour.seed, tier);
+        this.tierPours.set(tier, d);
+        // Warm the tiles once (painted between frames, since tiles for this size already exist).
+        if (tier > sim.tier) backdropLayers(w, h, px, x, y, this.uiScale, d, shrink, this.time);
+      }
+      return d;
+    };
+    if (sim.groupReady && sim.tier < sim.config.sizeLevelCap) at(sim.tier + 1);
+    return at(sim.tier);
+  }
+
+  /**
+   * The next tier's creatures for this frame: moved, then painted on their small blurred canvas (null when
+   * none show: no tiers, the top tier, the opening, the ending).
+   */
+  private tierGhosts(w: number, h: number): HTMLCanvasElement | null {
+    const sim = this.sim;
+    const next = sim.tiersOn && !this.ending && !this.opening && sim.maxStage < sim.config.sizeLevelCap ? sim.maxStage + 1 : null;
+    const moveX = Number.isFinite(this.ghostCamX) ? (this.camX - this.ghostCamX) * this.view : 0;
+    const moveY = Number.isFinite(this.ghostCamY) ? (this.camY - this.ghostCamY) * this.view : 0;
+    this.ghostCamX = this.camX;
+    this.ghostCamY = this.camY;
+    // As big on screen as they will be, a size class up (before the zoom of reaching it).
+    const r = next === null ? 0 : sim.enemyBaseUnits(next) * sim.scale * this.view;
+    this.ghosts.update(this.frameDt, w, h, moveX, moveY, next, r * 2);
+    const sink = rgba(mix(this.backgroundPour(w, h, 1, this.bgX, this.bgY, 1).base, [0, 0, 0], 0.2), 0.4);
+    return this.ghosts.draw(w, h, r, (ctx, g, x, y, rr, alpha) => {
+      const e = { id: g.id, kind: g.kind, x, y, vx: g.vx, vy: g.vy, radius: rr, alpha, pulse: 0 };
+      paintedEnemy(ctx, e, this.time, this.uiScale / GHOSTS.blur, this.cells.individual(g.kind, g.id));
+    }, sink);
+  }
+
   /** The background for the GPU: the painted tiles, the veil and the zones. */
   private backdropFrame(w: number, h: number, pixelRatio: number): BackdropFrame {
     const { x, y, shrink } = this.moveBackground();
-    const veil = backdropVeil(this.cells.pour);
+    const pour = this.backgroundPour(w, h, pixelRatio, x, y, shrink);
+    const veil = backdropVeil(pour);
     return {
-      layers: backdropLayers(w, h, pixelRatio, x, y, this.uiScale, this.cells.pour, shrink, this.time),
+      layers: backdropLayers(w, h, pixelRatio, x, y, this.uiScale, pour, shrink, this.time),
       veil: veil.colour,
       veilAmount: veil.amount,
       zones: this.ending ? null : this.zoneGrid(w, h),
@@ -2486,7 +2545,8 @@ export class OriginStage implements PlayableStage {
   private drawBackground(ctx: CanvasRenderingContext2D, w: number, h: number): void {
     if (this.painted) {
       const { x, y, shrink } = this.moveBackground();
-      paintedOriginBackground(ctx, w, h, x, y, this.uiScale, this.cells.pour, shrink, this.time);
+      const px = Math.abs(ctx.getTransform().a) || 1;
+      paintedOriginBackground(ctx, w, h, x, y, this.uiScale, this.backgroundPour(w, h, px, x, y, shrink), shrink, this.time);
       return;
     }
     const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.hypot(w, h) * 0.6);

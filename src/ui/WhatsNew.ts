@@ -12,6 +12,36 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.23.0',
+    date: '2026-12-07',
+    title: 'Origin: a new background every tier',
+    notes: [
+      'Every reorganize takes you into a new background: new currents of colour, a little deeper and darker each time.',
+      'Far behind, blurred, drift the creatures of the next size up. Reorganize and you will meet them.',
+    ],
+  },
+  {
+    version: '0.22.1',
+    date: '2026-12-07',
+    title: 'Origin: mass adds up',
+    notes: [
+      'Mass is now simply how big something is. Eat something and you gain exactly its mass; swelling after a big meal no longer counts.',
+      'A duplicate splitting off takes its mass out of yours, so the two always add up to what you were.',
+      'Reorganizing adds up the mass of your whole group: fuse 50 duplicates and you come out far bigger than with 5.',
+      'The camera keeps you the same size on screen as the world rescales, then zooms in only very slightly.',
+    ],
+  },
+  {
+    version: '0.22.0',
+    date: '2026-12-07',
+    title: 'Origin: scale tiers',
+    notes: [
+      'Every reorganize now takes you up a tier: your cells grow, the view pulls back a little, and a bigger class of food and creatures joins the world.',
+      'You start among only the smallest food. The world no longer shrinks around you when you reorganize.',
+      'Every reorganize now writes to your DNA. With no mutations among your duplicates it writes a dull leaf: alone it makes plain duplicates, paired with a mutation it makes that mutation more often, and two dull leaves make dull grey duplicates that do nothing.',
+    ],
+  },
+  {
     version: '0.21.0',
     date: '2026-12-07',
     title: 'Origin: you grow by what you eat',

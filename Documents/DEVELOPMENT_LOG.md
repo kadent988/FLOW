@@ -3,7 +3,7 @@
 Keep under ~100 lines. New entries: 5–10 lines at the bottom; roll entries older than the current phase into `_archive/DEVELOPMENT_LOG_HISTORY.md` (entries 1–124 are there).
 
 ## Status
-- Version 0.21.0 on branch `origin-mass` (0.20.3 in `main`) (`package.json`; tag `v0.10.0` marks the older approved build).
+- Version 0.22.0 on branch `origin-tiers` (0.21.0 in `main`) (`package.json`; tag `v0.10.0` marks the older approved build).
 - ORIGIN feature-complete but no ending and no full playtest since the roadmap build.
 - HUNT built, untouched since 2026-12-02. ALONE prototype built. BREATHE, CIVILIZATION, EXPANSION not in `main`.
 
@@ -14,7 +14,7 @@ Design decisions live in `design/`. Process rules live in `CLAUDE.md`.
 
 ## Current code state
 - Modules: `CODEMAP.md`. Tests: `npm test` (`tests/`).
-- Last recorded run: 486 pass, 0 fail (entry 128).
+- Last recorded run: 490 pass, 0 fail (entry 129).
 - Automated: rules of ORIGIN, HUNT, ALONE, handling, menus, run log.
 - Not verified by anyone: feel, sound, look at full size; most hyper abilities and finals live; FLOW.exe for recent versions; ALONE's song.
 
@@ -72,3 +72,24 @@ Design decisions live in `design/`. Process rules live in `CLAUDE.md`.
 - Fixed in passing: a meal that triggered a division lost its swell.
 - Tests: 486 pass, 0 fail (1 new, 2 updated to the mass rule). Not playtested: early pacing will be a little slower (small prey worth less).
 - Same day, still 0.21.0 (owner): mass ranges and shedding replace the carry-over. Every cell has a range (`massRange`: duplicates ½–1 full duplicate, main cell × `mainScale`²). Over the maximum it sheds duplicates out of its own mass: each rolled in the duplicate range, capped so the parent stays at its minimum, until under its maximum. Mass conserved; the split is no longer an even half (usually close to it). Daughters appear at their own size. `fedMax` removed. Tests rewritten to mass: 486 pass.
+
+### 2026-12-07: entry 129, ORIGIN roadmap milestone 4, rules pass: scale tiers and dull leaves (0.22.0, branch `origin-tiers`)
+- 0.21.0 committed and merged into `main` (owner); `origin-mass` deleted.
+- Tiers (`tiers`, on with `massGrowth`): tier = reorganizes up to 6. Cells grow by `levelGrowth`, the camera pulls out, `maxStage` = tier so one bigger food/enemy class opens per reorganize; no world rescale. Tests that pin the old relative rescale run with `tiers: false`.
+- Dull kind (owner): written when a reorganize has nothing writable; lone dull births plain; dull + X = X at 50% (no hyper); dull + dull = dull duplicates (grey, skip carrier/minion fights, not tallied). No Mirror with dull; all-dull falls to Spear (proposal).
+- Headless check, tier 0/3/6: ~0.1–0.17 ms/step; main cell on screen 11 → 34 px (reorganize growth plus tiers): owner to judge.
+- Tests: 490 pass, 0 fail (4 new). Not playtested. Next: the tier art pass (backgrounds, next-tier creatures blurred behind).
+
+### 2026-12-07: entry 130, literal mass (0.22.1, branch `origin-tiers`)
+- Owner: the shown masses did not add up (swell counted, division cost conversion, a fuse that did not sum). Mass is now literal: a cell's size² in world units, without swell; shown as true mass (÷ world scale²).
+- Eating adds exactly the meal's mass (`mealValue` = size²). Shedding conserves mass. A reorganize sums every cell's mass into the main cell's new minimum (`fuseGrowth` 0) and rescales the world so you keep your size on screen; `mainGrowPerLevel` 0.2 → 0.04 for a very slight zoom-in, `GROW_ZOOM_RATE` 0.15 → 0.6 so the camera settles first.
+- So the 0.22.0 tier sizing is reverted: tiers now only open size classes (`maxStage`); the world rescales again. `sizeMul` no longer changes size (variety comes from rolled masses); the opening shrinks its duplicate by mass instead.
+- Headless: food 204.8 + 25.0 = 229.8; shedding 2226.7 before and after; fuse sum equals the new main mass.
+- Tests: 490 pass, 0 fail (9 updated to literal units). Not playtested: feel of the camera and growth pace.
+
+### 2026-12-07: entry 131, tier backgrounds (0.23.0, branch `origin-tiers`)
+- Owner asked for the background changes (roadmap milestone 4 art pass). Proposal look, flagged in the roadmap.
+- Each tier: its own pour pattern (`tierPour`), still blues, deeper and darker per tier (up to 45% toward near-black). Pre-painted while the group is ready to reorganize, so the switch does not hitch. Cells, wakes and shade keep the run's own pour colour.
+- `TierGhosts.ts`: 3 creatures of the next size class (prey and hunter) drift behind with parallax 0.3, painted on a 1/5-size canvas, blurred and sunk into the water colour, fading over 1.5 s when the class changes. GPU: their own sprite above the backdrop (small upload); 2D canvas: drawn after the background.
+- `enemyBaseUnits` made public for the ghosts' size.
+- Checked in the browser lab at tier 0 and tier 3 (screenshots): the background changes, the ghosts read as blurred and far behind; no console errors. Tests: 490 pass. Not playtested: how strong the ghosts should be, the darkening per tier, the moment of the switch.

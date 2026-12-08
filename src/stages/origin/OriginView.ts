@@ -67,6 +67,9 @@ export class OriginView {
   /** Drawn over the cells; cleared by `beginOver`. */
   private readonly over: CanvasRenderingContext2D;
   private readonly underLayer: CanvasLayer;
+  /** The next tier's creatures (TierGhosts): a small canvas, stretched; the linear scaling is the blur. */
+  private readonly ghostSprite = new Sprite();
+  private ghostSource: CanvasSource | null = null;
   private readonly overLayer: CanvasLayer;
   private readonly scene = new Container();
   private readonly liquid: LiquidLayer;
@@ -115,7 +118,7 @@ export class OriginView {
     this.underLayer = new CanvasLayer(source, sourceCtx);
     this.overLayer = new CanvasLayer(overCanvas, ctx);
     this.liquid = new LiquidLayer(width, height);
-    this.scene.addChild(this.backdrop.mesh, this.underLayer.sprite, this.liquid.view, this.overLayer.sprite);
+    this.scene.addChild(this.backdrop.mesh, this.ghostSprite, this.underLayer.sprite, this.liquid.view, this.overLayer.sprite);
     // dynamic: the sprite showing it must follow when the automatic resolution or the window resizes it,
     // or the picture is shown enlarged from its top left corner (log entry 52's fix).
     this.picture = RenderTexture.create({ width, height, resolution: 1, dynamic: true, scaleMode: 'linear', antialias: false });
@@ -163,9 +166,11 @@ export class OriginView {
     this.underLayer.upload();
     this.liquid.view.visible = frame !== null;
     this.backdrop.mesh.visible = frame !== null;
+    if (!frame) this.ghostSprite.visible = false;
     this.finish.prepare(frame !== null && frame.finish);
     if (frame) {
       this.backdrop.prepare(frame.backdrop, frame.view, frame.pixelRatio);
+      this.showGhosts(frame.ghosts, width, height);
       this.overLayer.upload();
       this.liquid.prepare(this.renderer, frame, settings);
       const fx = this.fxLayers(frame.fx);
@@ -188,6 +193,21 @@ export class OriginView {
     this.scene.addChildAt(fx.over.mesh, this.scene.getChildIndex(this.overLayer.sprite));
     this.fx = fx;
     return fx;
+  }
+
+  private showGhosts(canvas: HTMLCanvasElement | null, width: number, height: number): void {
+    this.ghostSprite.visible = canvas !== null;
+    if (!canvas) return;
+    const s = this.ghostSource;
+    if (s && s.resource === canvas && s.pixelWidth === canvas.width && s.pixelHeight === canvas.height) s.update();
+    else {
+      const old = this.ghostSprite.texture;
+      this.ghostSource = new CanvasSource({ resource: canvas, resolution: 1, autoDensity: false, scaleMode: 'linear' });
+      this.ghostSprite.texture = new Texture({ source: this.ghostSource });
+      if (old !== Texture.EMPTY) old.destroy(true);
+    }
+    this.ghostSprite.width = width;
+    this.ghostSprite.height = height;
   }
 
   /** The picture on screen now, as a 2D canvas (for cross-fading between stages). */

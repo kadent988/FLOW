@@ -33,7 +33,7 @@ test('every named mutation exists with its own seed and look', () => {
   assert.equal(HEALTHY_KINDS.length, 7);
   assert.equal(TOXIC_KINDS.length, 3);
   const seeds = new Set(ALL_KINDS.map((k) => mutationOfKind(k).seed));
-  assert.equal(seeds.size, 15);
+  assert.equal(seeds.size, 16, 'dull included (roadmap 0.22)');
 });
 
 test('spikes: many hunter bites fail and the hunter recoils', () => {

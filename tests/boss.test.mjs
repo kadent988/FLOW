@@ -249,7 +249,7 @@ test('boss stage: the fight has a clock; while it runs no ordinary enemies or mu
 });
 
 test('boss stage: out of time you lose your mutations and shrink a level; the group stays; it comes back later', () => {
-  const s = makeSim({ bossTimeLimit: { toxic: 2, shielded: 2, shadow: 2 }, bossGift: 0 });
+  const s = makeSim({ tiers: false, bossTimeLimit: { toxic: 2, shielded: 2, shadow: 2 }, bossGift: 0 }); // pins the relative rescale
   // Two reorganizes, so there is a growth step to undo.
   for (let k = 0; k < 2; k++) {
     for (let i = 0; i < 6; i++) s.spawnExtra(480 + i * 6, 520);

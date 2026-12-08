@@ -1,6 +1,6 @@
 import { DEFAULT_ORIGIN, type BossType, type OriginConfig } from './OriginConfig.js';
 import { byZone, currentAt, zoneAt, type WorldSettings, type ZoneMix } from './World.js';
-import { addEffects, ALL_KINDS, applyLeaf, birthPool, birthShares, capEffects, EFFECT_LIMITS, emptyTree, finalPowers, isMainKind, KIND_EFFECTS, kindOf, kindSeed, mainOf, MAIN_KINDS, makeMutation, mutationOfKind, noEffects, passiveEffects, pickLeaf, rollBirth, treeStep, type BirthShare, type DNATree, type Effects, type FinalKind, type HybridKind, type HyperAbility, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
+import { addEffects, ALL_KINDS, applyLeaf, birthPool, birthShares, canWriteLeaf, capEffects, EFFECT_LIMITS, emptyTree, finalPowers, isMainKind, KIND_EFFECTS, kindOf, kindSeed, mainOf, MAIN_KINDS, makeMutation, mutationOfKind, noEffects, passiveEffects, pickLeaf, rollBirth, treeStep, type BirthShare, type DNATree, type Effects, type FinalKind, type HybridKind, type HyperAbility, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
 
 /**
  * ORIGIN's rules, with no drawing code so they can be tested. The main cell is steered by the
@@ -587,6 +587,11 @@ export class OriginSim {
     return Math.min(this.level, this.config.sizeLevelCap);
   }
 
+  /** Scale tiers (roadmap 0.22): on with mass growth unless switched off (the older relative rescale). */
+  get tiersOn(): boolean {
+    return this.config.massGrowth && this.config.tiers;
+  }
+
   /** The level that sets sizes: always 0 with mass growth (sizes are relative; the world shrinks instead). */
   get sizeTier(): number {
     return this.config.massGrowth ? 0 : this.tier;
@@ -934,7 +939,7 @@ export class OriginSim {
 
   /** Highest size stage available: it goes up by one every second reorganization. */
   get maxStage(): number {
-    return Math.floor(this.sizeTier / 2);
+    return this.tiersOn ? this.tier : Math.floor(this.sizeTier / 2); // tiers: one new size class per reorganize
   }
 
   /** Size multiplier of a stage: the same factor the camera zooms out by at that point, so things stay about as large on screen. */
@@ -958,26 +963,24 @@ export class OriginSim {
   }
 
   /**
-   * How much growth a meal of this radius (screen units) gives, in nutrient units (owner, ORIGIN roadmap
-   * 0.21: growth follows the mass of what you eat). Mass is area, so a standard nutrient is 1 and
-   * something twice its radius is 4.
+   * The mass of a meal of this radius (screen units): its area, radius squared (owner, roadmap 0.21).
    */
   mealValue(units: number): number {
-    const r = units / this.config.nutrientRadius;
-    return Math.max(0.25, r * r * this.config.mealMassScale);
+    return units * units * this.config.mealMassScale;
   }
 
   /**
    * The cell that ate gains the meal's mass (owner: the duplicate that ate). Over its maximum it sheds
    * duplicates out of that mass (tryDivide); a big meal makes it swell visibly (proposal).
    */
-  private feed(cell: Cell, value: number, share = 1): void {
-    // A division's worth of food (divisionCost) is one duplicate range of mass (½ a full duplicate).
-    const [dMin, dMax] = this.massRange(null);
-    const gain = (value * this.appetiteMul(cell) * share) / this.divisionCost();
-    this.setMass(cell, this.cellMass(cell) + gain * (dMax - dMin));
-    cell.pulse = Math.max(cell.pulse, 1 + Math.min(this.config.mealSwellMax, gain / (this.massRange(cell)[1] / dMax)));
+  private feed(cell: Cell, mass: number, share = 1): void {
+    // Owner 2026-12-07: eating adds the meal's mass to yours, exactly (appetite effects aside).
+    const gain = mass * this.appetiteMul(cell) * share;
+    const [min, max] = this.massRange(cell);
+    this.setMass(cell, this.cellMass(cell) + gain);
+    cell.pulse = Math.max(cell.pulse, 1 + Math.min(this.config.mealSwellMax, gain / (max - min)));
   }
+
 
 
   /** What a nutrient of this size is worth to the reorganize meter, in nutrient units: bigger ones give clearly more. */
@@ -1391,7 +1394,7 @@ export class OriginSim {
   // Enemies (proposals). Bigger cells eat smaller ones. Level 0 has none; prey appear first, then hunters.
 
   /** Reference enemy size (screen units) at a size stage. Higher stages start spawning every second reorganization, alongside the smaller ones. */
-  private enemyBaseUnits(stage: number): number {
+  enemyBaseUnits(stage: number): number {
     return this.config.baseRadius * (1 + this.config.enemyLevelGrowth * this.sizeTier) * this.stageSize(stage);
   }
 
@@ -2098,7 +2101,7 @@ export class OriginSim {
     const c = this.config;
     let n = 0;
     for (const p of players) {
-      if (p.isMain || p.state === 'dying') continue;
+      if (p.isMain || p.state === 'dying' || p.mutation?.kind === 'dull') continue; // dull duplicates do nothing (roadmap 0.22)
       if (Math.hypot(p.x - e.x, p.y - e.y) > e.radius + p.radius * 0.95) continue;
       n++;
       if (e.venom && !isToxic(p.mutation)) this.infect(p);
@@ -4020,7 +4023,7 @@ export class OriginSim {
     let n = 0;
     const touching: Cell[] = [];
     for (const p of players) {
-      if (p.isMain || p.state === 'dying') continue;
+      if (p.isMain || p.state === 'dying' || p.mutation?.kind === 'dull') continue; // dull duplicates do nothing (roadmap 0.22)
       if (Math.hypot(p.x - e.x, p.y - e.y) > e.radius + p.radius * 0.95) continue;
       n++;
       touching.push(p);
@@ -4067,7 +4070,7 @@ export class OriginSim {
         }
         continue;
       }
-      if (d > e.radius + p.radius * 0.95) continue;
+      if (d > e.radius + p.radius * 0.95 || p.mutation?.kind === 'dull') continue; // dull duplicates do nothing (roadmap 0.22)
       n++;
       touching.push(p);
       // Duplicates press against the armour instead of sinking into it.
@@ -4404,40 +4407,58 @@ export class OriginSim {
     this.events.push({ type: 'divide', x: cell.x, y: cell.y });
   }
 
-  /** A cell's mass range [min, max] in full-grown-duplicate masses: duplicates (null) ½–1, the main cell that times its growth from reorganizing. */
+  /** A cell's radius in screen units at this growth, without swelling: its mass is this squared (owner: mass is how big it looks). */
+  private unitRadius(isMain: boolean, growth: number): number {
+    return (this.targetRadius(growth) / this.scale) * (isMain ? this.mainScale : this.config.duplicateScale);
+  }
+
+  /** A cell's mass range [min, max] (screen units squared): a duplicate's (null) or the main cell's. Max is always twice min, so a cell over its max can always shed. */
   massRange(cell: Cell | null): [number, number] {
-    const k = cell?.isMain ? this.mainScale * this.mainScale : 1;
-    return [this.minFrac * this.minFrac * k, k];
+    const main = cell?.isMain ?? false;
+    return [this.unitRadius(main, 0) ** 2, this.unitRadius(main, 1) ** 2];
   }
 
-  /** A cell's mass (see massRange): its size from growth, plus anything eaten beyond its maximum and not yet shed. */
+  /** A cell's mass: its size (screen units squared, no swelling), plus anything over its maximum not yet shed. */
   cellMass(cell: Cell): number {
-    const k = cell.isMain ? this.mainScale * this.mainScale : 1;
-    const f = this.minFrac + (1 - this.minFrac) * Math.min(1, Math.max(0, cell.growth));
-    return f * f * k + cell.fed;
+    return this.unitRadius(cell.isMain, Math.min(1, Math.max(0, cell.growth))) ** 2 + cell.fed;
   }
 
-  /** Set a cell's mass: growth shows it up to the maximum; more waits in `fed` to be shed. */
+  /** Set a cell's mass: its size shows it up to the maximum; more waits in `fed` to be shed. */
   setMass(cell: Cell, mass: number): void {
     const [min, max] = this.massRange(cell);
-    const k = max;
     if (mass >= max) {
       cell.growth = 1;
       cell.fed = mass - max;
       return;
     }
     cell.fed = 0;
-    const m = Math.max(min, mass);
-    cell.growth = Math.min(1, Math.max(0, (Math.sqrt(m / k) - this.minFrac) / (1 - this.minFrac)));
+    const r = Math.sqrt(Math.max(min, mass) / max);
+    cell.growth = Math.min(1, Math.max(0, (r - this.minFrac) / (1 - this.minFrac)));
+  }
+
+  /** How much the world has been scaled by reorganizing (the product of every rescale). */
+  get worldScale(): number {
+    let w = 1;
+    for (const f of this.growthSteps) w *= f;
+    return w;
+  }
+
+  /** True mass, the same however often the world rescaled: what the dev view shows (owner 2026-12-07). */
+  trueMass(cell: Cell): number {
+    return this.cellMass(cell) / this.worldScale ** 2;
+  }
+
+  /** True mass of anything round, from its radius in pixels. */
+  trueMassOfRadius(px: number): number {
+    return (px / this.scale / this.worldScale) ** 2;
   }
 
   /** One duplicate shed out of `cell`, with `mass` (duplicate range), and what it inherits. `first`: the division's own extras (plague) come once. */
   private birth(cell: Cell, angle: number, mass: number, first: boolean): void {
     const kick = 350 * this.scale;
     const daughter = this.spawnExtra(cell.x, cell.y, Math.cos(angle) * kick, Math.sin(angle) * kick);
-    daughter.sizeMul *= 1 + this.growthFor(cell);
     this.setMass(daughter, mass);
-    daughter.radius = this.targetRadius(daughter.growth) * daughter.sizeMul * this.config.duplicateScale; // out at its own size
+    daughter.radius = Math.sqrt(mass) * this.scale; // out at its own size
     // A healthy gene passes to the daughter; toxin does not (infection only comes from traps and toxic cells).
     // Only the main cell births mutants from mutations fused by reorganizing (owner, round 4).
     const plague = first ? Math.round(this.effects(cell).plague) : 0;
@@ -4516,7 +4537,7 @@ export class OriginSim {
       }
       const tiny = cell.mutation?.kind === 'parasite' || cell.mutation?.ability === 'ravage' || cell.symbiote ? this.config.parasiteSize : 1;
       const levi = cell.isMain ? this.mainScale * (this.leviathan ? this.config.leviathanScale * Math.sqrt(this.leviathan.mass) : 1) : 1;
-      const target = this.targetRadius(cell.growth) * (1 + 0.12 * cell.pulse) * (cell.isMain ? levi : cell.sizeMul * this.config.duplicateScale * tiny);
+      const target = this.targetRadius(cell.growth) * (1 + 0.12 * cell.pulse) * (cell.isMain ? levi : this.config.duplicateScale * tiny); // size is mass: no per-cell size variety
       cell.radius += (target - cell.radius) * ease;
     }
   }
@@ -4716,25 +4737,29 @@ export class OriginSim {
     const tally = new Map<MutationKind, number>();
     for (const cell of this.cells) {
       if (cell.isMain || cell.state === 'dying' || !cell.mutation) continue;
-      for (const k of cell.mutation.pair ?? [cell.mutation.kind]) tally.set(k, (tally.get(k) ?? 0) + 1);
+      for (const k of cell.mutation.pair ?? [cell.mutation.kind]) if (k !== 'dull') tally.set(k, (tally.get(k) ?? 0) + 1);
     }
-    const leaf = pickLeaf(this.dna.leaves, tally);
+    // Every reorganize advances the DNA (owner, roadmap 0.22): nothing to write writes a dull leaf.
+    const leaf = pickLeaf(this.dna.leaves, tally) ?? (canWriteLeaf(this.dna.leaves, 'dull') ? 'dull' : null);
     const step = this.bondDNA(leaf);
     const written: Mutation[] = step.leaf ? [mutationOfKind(step.leaf)] : [];
     const newHybrids = [...step.complexes.map((m) => m.name ?? m.kind), ...(step.final ? [step.final.name] : [])];
     this.engaged = null;
-    // Mass adds up: the new main cell holds the area of every cell fused (pixels squared).
+    // Mass adds up (owner 2026-12-07): the new main cell holds the summed mass of every cell fused, as its
+    // new minimum; more duplicates fused, more mass.
     let mass = 0;
-    for (const cell of this.cells) if (cell.state !== 'dying') mass += cell.radius * cell.radius;
+    for (const cell of this.cells) if (cell.state !== 'dying') mass += this.cellMass(cell);
     this.cells = [mainCell];
-    // The reorganized cell is a bigger, more complex cell (see targetRadius), already well grown.
     mainCell.growth = this.config.fuseGrowth;
+    mainCell.fed = 0;
     if (this.config.massGrowth) {
       // You keep your size on screen and in the rules; the world shrinks around you instead, by how much
       // bigger the fused mass is than the cell you become. Nothing grows without bound.
+      // The camera keeps you the same size on screen (the world rescales by f), then the slight mainScale
+      // growth makes you look a little bigger. f > 1 (a lone cell) grows the world back a touch.
       const now = this.targetRadius(mainCell.growth) * this.mainScale;
-      const f = Math.min(1, now / Math.sqrt(Math.max(1e-9, mass)));
-      if (f < 0.999) {
+      const f = now / this.scale / Math.sqrt(Math.max(1e-9, mass));
+      if (Math.abs(f - 1) > 0.001) {
         this.rescaleWorld(f, mainCell.x, mainCell.y);
         this.growthSteps.push(f);
         this.events.push({ type: 'rescale', x: mainCell.x, y: mainCell.y, f });

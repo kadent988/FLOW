@@ -431,3 +431,17 @@ export function mixDesign(a: CellDesign, b: CellDesign, t: number): CellDesign {
     spotColour: m(a.spotColour, b.spotColour),
   };
 }
+
+/**
+ * The background at a scale tier (roadmap milestone 4, proposal): tier 0 is the run's own pours; each
+ * tier after it is a new pour pattern, a little deeper and darker, still blues.
+ */
+export function tierPour(seed: number, tier: number): PourDesign {
+  if (tier <= 0) return designPour(seed);
+  const s = mixSeed(seed, 7000 + tier);
+  const d = designPour(s);
+  const deep = Math.min(0.45, 0.075 * tier);
+  const abyss: Rgb = [4, 6, 22];
+  const sink = (k: number) => (c: Rgb): Rgb => mix(c, abyss, k);
+  return { ...d, base: sink(deep)(d.base), colours: d.colours.map(sink(deep)), nearColours: d.nearColours.map(sink(deep * 0.6)), lace: d.lace.map(sink(deep * 0.5)) };
+}
