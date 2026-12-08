@@ -74,9 +74,9 @@ export class LineageView {
   }
 
   click(x: number, y: number): boolean {
-    // An open card closes on any click.
+    // An open card: its buttons act (MORE, BACK); any other click closes it.
     if (this.card.open) {
-      this.card.close();
+      this.card.click(x, y);
       return true;
     }
     const s = this.spotAt(x, y);

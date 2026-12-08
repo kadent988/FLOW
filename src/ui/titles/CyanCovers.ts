@@ -26,11 +26,13 @@ function rng(seed: number): () => number {
   };
 }
 
+// Not willReadFrequently: that keeps the canvas on the CPU, where every blur filter is very slow (the title
+// took about 4.5 s to paint its covers). Each canvas is read back only once or twice.
 function canvas(w = CYAN_W, h = CYAN_H): { c: HTMLCanvasElement; x: CanvasRenderingContext2D } {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
-  return { c, x: c.getContext('2d', { willReadFrequently: true })! };
+  return { c, x: c.getContext('2d')! };
 }
 
 /** A plate to expose: `ink(a)` lays ink of density a, `cut(a)` takes it back off (paper shows). */

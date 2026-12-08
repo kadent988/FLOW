@@ -396,3 +396,70 @@ test('a duplicate\'s daughters follow the DNA\'s birth shares (owner 2026-12-08:
   assert.ok((tally.plague ?? 0) > 0, `plague daughters too: ${JSON.stringify(tally)}`);
   assert.ok((tally.Outbreak ?? 0) > 0, `Outbreak daughters too: ${JSON.stringify(tally)}`);
 });
+
+test('antibody pairs have small abilities (gameplay update part two, proposals)', () => {
+  for (const [a, b, ab] of [['cleanser', 'antibody', 'vaccine'], ['antibody', 'antibody', 'serum'], ['glow', 'antibody', 'beacon'], ['tendrils', 'antibody', 'filter'], ['leech', 'antibody', 'phage'], ['spores', 'antibody', 'inoculum']]) {
+    assert.equal(hyperInfo(a, b).ability, ab, `${a} + ${b}`);
+  }
+});
+
+test('Filter: a duplicate near it cannot be infected; Vaccine: a toxic enemy near it makes its neighbours immune', () => {
+  let s = makeSim();
+  const f = dup(s, null, s.main.x + 200, s.main.y);
+  f.mutation = complexOf('tendrils', 'antibody');
+  const near = s.spawnExtra(f.x + 20, f.y);
+  s['infect'](near);
+  assert.ok(!isToxic(near.mutation), 'filtered');
+  const far = s.spawnExtra(f.x + 600, f.y);
+  s['infect'](far);
+  assert.ok(isToxic(far.mutation), 'out of reach: infected');
+  s = makeSim();
+  const v = s.spawnExtra(s.main.x + 200, s.main.y);
+  v.mutation = complexOf('cleanser', 'antibody');
+  const friend = s.spawnExtra(v.x + 20, v.y);
+  s.spawnEnemy('toxic', v.x + 40, v.y + 40, s.spawnUnits('toxic'));
+  run(s, 1 / 30);
+  assert.ok(friend.resistTime > 1, `immune ${friend.resistTime}`);
+});
+
+test('Serum cures one infected duplicate now and then; Inoculum cures near it and withers a toxic enemy', () => {
+  let s = makeSim();
+  const h = s.spawnExtra(s.main.x + 60, s.main.y);
+  h.mutation = complexOf('antibody', 'antibody');
+  const sick = s.spawnExtra(s.main.x - 60, s.main.y);
+  s.poison(sick, s.mutationFor(7, true));
+  assert.ok(isToxic(sick.mutation));
+  run(s, 1 / 30);
+  assert.ok(!isToxic(sick.mutation), 'cured');
+  s = makeSim();
+  const i = s.spawnExtra(s.main.x + 200, s.main.y);
+  i.mutation = complexOf('spores', 'antibody');
+  const ill = s.spawnExtra(i.x + 20, i.y);
+  s.poison(ill, s.mutationFor(7, true));
+  const t = s.spawnEnemy('toxic', i.x + 50, i.y, s.spawnUnits('toxic'));
+  const r0 = t.radius;
+  run(s, 1 / 30);
+  assert.ok(!isToxic(ill.mutation), 'cured');
+  assert.ok(t.dying || t.radius < r0 * 0.6, 'withered');
+});
+
+test('Phage drains a toxic enemy it touches; Beacon draws toxic enemies away from you', () => {
+  let s = makeSim();
+  const p = s.spawnExtra(s.main.x + 200, s.main.y);
+  p.mutation = complexOf('leech', 'antibody');
+  const t = s.spawnEnemy('toxic', p.x + p.radius, p.y, s.spawnUnits('toxic'));
+  const r0 = t.radius;
+  for (let k = 0; k < 30; k++) {
+    t.x = p.x + p.radius;
+    t.y = p.y;
+    s.step(1 / 60, MAIN);
+  }
+  assert.ok(t.dying || t.radius < r0 * 0.9, `drained ${r0} -> ${t.radius}`);
+  s = makeSim();
+  const b = s.spawnExtra(s.main.x + 100, s.main.y);
+  b.mutation = complexOf('glow', 'antibody');
+  const e = s.spawnEnemy('toxic', b.x, b.y + 150, s.spawnUnits('toxic'));
+  const d0 = Math.hypot(e.x - s.main.x, e.y - s.main.y);
+  s['stepHypers'](1, s.cells.filter((c) => !c.isMain), 0);
+  assert.ok(Math.hypot(e.x - s.main.x, e.y - s.main.y) > d0, 'away from the main cell');
+});

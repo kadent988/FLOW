@@ -32,6 +32,7 @@ Setups put enemies into a state; payoffs punish it.
 
 ### New supports, to give every main an answer to every boss
 - **Antibody** (support, confirmed): pushes toxic enemies away (owner). Proposed pairs: Lancet (spikes), Mantle (shell), Vaccine (cleanser), Serum, Beacon, Filter, Phage, Inoculum.
+  - Built (0.47.0 and 0.49.0): Lancet, Mantle, and the small abilities of Vaccine, Serum, Beacon, Filter, Phage and Inoculum (abilities and numbers are proposals; log entry 160).
 - **Jet** (support, attack): pushes enemies away in a stream. It is a second way to gather, against walls or currents.
 
 ### Routes: main × boss

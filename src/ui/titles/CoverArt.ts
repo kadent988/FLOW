@@ -12,8 +12,8 @@ import { CYAN_H, CYAN_W, paintCyanCover, type CyanPrint } from './CyanCovers.js'
 type Cut = { colour: HTMLCanvasElement; plain: HTMLCanvasElement; grey: HTMLCanvasElement; w: number; h: number; focus: number };
 
 const cuts: (Cut | null)[] = [];
-/** Covers are made one a frame, so the title never stalls. */
-let paintedThisFrame = -1;
+/** Covers are made one a frame, so the title never stalls: set while a cover was painted in this frame's task. */
+let paintedThisFrame = false;
 
 /** Depth of field (proposals): blur near and far, in cover pixels; the sharp band's half-width and tilt. */
 export const DOF = { near: 1.6, far: 5, band: 0.1, soft: 0.3, tilt: 0.22, split: 3 };
@@ -22,7 +22,7 @@ function layer(src: CanvasImageSource, filter: string): { c: HTMLCanvasElement; 
   const c = document.createElement('canvas');
   c.width = CYAN_W;
   c.height = CYAN_H;
-  const x = c.getContext('2d', { willReadFrequently: true })!;
+  const x = c.getContext('2d')!; // on the GPU: blur filters are slow on a willReadFrequently canvas
   x.filter = filter;
   x.drawImage(src, 0, 0);
   x.filter = 'none';
@@ -82,9 +82,10 @@ function focused(p: CyanPrint, i: number): HTMLCanvasElement {
 /** Each cover made once, focused and in grey (a filter every frame would cost more). */
 function cut(i: number): Cut | null {
   if (cuts[i] !== undefined) return cuts[i]!;
-  const frame = Math.floor(performance.now() / 16);
-  if (frame === paintedThisFrame) return null;
-  paintedThisFrame = frame;
+  // (The old guard used the clock, which moved on while a cover painted, so all six were painted in the first frame.)
+  if (paintedThisFrame) return null;
+  paintedThisFrame = true;
+  queueMicrotask(() => (paintedThisFrame = false));
   const p = paintCyanCover(i);
   cuts[i] = { colour: focused(p, i), plain: p.print, grey: layer(p.print, 'grayscale(1) brightness(0.75) contrast(1.1)').c, w: CYAN_W, h: CYAN_H, focus: 0.5 };
   return cuts[i]!;

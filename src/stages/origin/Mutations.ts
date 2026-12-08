@@ -524,7 +524,8 @@ export type HyperAbility =
   | 'latch' | 'picky'
   | 'drain' | 'rabid' | 'ravage'
   // Gameplay update (owner 2026-12-08): Antibody's pairs.
-  | 'lance' | 'mantle';
+  | 'lance' | 'mantle'
+  | 'vaccine' | 'serum' | 'beacon' | 'filter' | 'phage' | 'inoculum';
 
 export interface HyperInfo {
   name: string;
@@ -558,7 +559,7 @@ const HYPER_LIST: [MutationKind, MutationKind, HyperInfo][] = [
   // Antibody (owner 2026-12-08, gameplay update): spikes and shell get their toxin counter from it.
   ['spikes', 'antibody', { name: 'Lancet', ability: 'lance', text: 'kills a toxic enemy it touches at once, and is never infected by one' }],
   ['shell', 'antibody', { name: 'Mantle', ability: 'mantle', text: 'a membrane toxic enemies cannot come close to' }],
-  ['cleanser', 'antibody', { name: 'Vaccine' }],
+  ['cleanser', 'antibody', { name: 'Vaccine', ability: 'vaccine', text: 'when a toxic enemy comes near, the duplicates around it are immune for a while' }],
   // Any healthy kind + a toxic support (owner 2026-12-07): one Happy mutation each (listed once).
   ['spikes', 'parasite', HAPPY_PARASITE_INFO],
   ['spikes', 'frenzy', HAPPY_FRENZY_INFO],
@@ -573,11 +574,11 @@ const HYPER_LIST: [MutationKind, MutationKind, HyperInfo][] = [
   ['tendrils', 'leech', { name: 'Strangler' }],
   ['tendrils', 'spores', { name: 'Mycelium' }],
   ['leech', 'spores', { name: 'Tick' }],
-  ['antibody', 'antibody', { name: 'Serum' }],
-  ['glow', 'antibody', { name: 'Beacon' }],
-  ['tendrils', 'antibody', { name: 'Filter' }],
-  ['leech', 'antibody', { name: 'Phage' }],
-  ['spores', 'antibody', { name: 'Inoculum' }],
+  ['antibody', 'antibody', { name: 'Serum', ability: 'serum', text: 'every so often one infected duplicate in the group is cured' }],
+  ['glow', 'antibody', { name: 'Beacon', ability: 'beacon', text: 'draws toxic enemies away from the group into one clump' }],
+  ['tendrils', 'antibody', { name: 'Filter', ability: 'filter', text: 'duplicates near it cannot be infected' }],
+  ['leech', 'antibody', { name: 'Phage', ability: 'phage', text: 'feeds on toxic enemies it touches, draining them to death' }],
+  ['spores', 'antibody', { name: 'Inoculum', ability: 'inoculum', text: 'now and then a spore puff cures an infected duplicate near it and withers a toxic enemy' }],
   // Toxic support pairs (owner 2026-12-07): harmful abilities.
   ['parasite', 'parasite', { name: 'Hive', ability: 'drain', text: 'slowly drains its host' }],
   ['frenzy', 'frenzy', { name: 'Rabid', ability: 'rabid', text: 'now and then attacks a duplicate with a healthy mutation' }],

@@ -775,6 +775,21 @@ export interface OriginConfig {
   repelSpeed: number;
   /** Mantle: toxic enemies cannot come nearer than this to its edge (units). Proposal. */
   mantleRange: number;
+  /** Antibody pairs (gameplay update part two; all proposals). Vaccine: seconds of immunity it gives, and between uses. */
+  vaccineTime: number;
+  vaccineCooldown: number;
+  /** Serum: seconds between cures. */
+  serumCooldown: number;
+  /** Beacon: reach (units), pull speed (units/s), and how far beyond itself (away from you) it gathers them (units). */
+  beaconRange: number;
+  beaconPull: number;
+  beaconOffset: number;
+  /** Phage: drain rate on a toxic enemy it touches (fraction of size per second) and food it gives the group. */
+  phageDrain: number;
+  phageFeed: number;
+  /** Inoculum: seconds between puffs, and how much of a toxic enemy's size a puff strips. */
+  inoculumCooldown: number;
+  inoculumShrink: number;
   /** Quils (owner 2026-12-05): how far it shoots, in its own radii. */
   quillRange: number;
   /** Quils: seconds between shots. */
@@ -1195,6 +1210,16 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   repelRange: 120,
   repelSpeed: 120,
   mantleRange: 140,
+  vaccineTime: 6,
+  vaccineCooldown: 10,
+  serumCooldown: 12,
+  beaconRange: 260,
+  beaconPull: 70,
+  beaconOffset: 160,
+  phageDrain: 0.35,
+  phageFeed: 0.4,
+  inoculumCooldown: 8,
+  inoculumShrink: 0.5,
   quillRange: 10, // owner 2026-12-08: longer reach (was 6; 10 is a proposal)
   quillCooldown: 0.6,
   quillShrink: 0.4,

@@ -3150,6 +3150,12 @@ export class OriginSim {
       this.events.push({ type: 'resist', x: cell.x, y: cell.y });
       return;
     }
+    if (this.near('filter', cell.x, cell.y, this.config.hyperAura * this.scale)) {
+      // Filter (gameplay update part two, proposal): duplicates near it cannot be infected.
+      cell.resistTime = this.config.resistTime;
+      this.events.push({ type: 'resist', x: cell.x, y: cell.y });
+      return;
+    }
     const immunity = Math.min(1, Math.max(0, this.effects(cell).immunity));
     if (immunity > 0 && this.rng() < immunity) {
       cell.resistTime = this.config.resistTime;
@@ -3735,6 +3741,81 @@ export class OriginSim {
             }
           }
           break;
+        case 'vaccine': {
+          // Vaccine (part two, proposal): a toxic enemy near it makes the duplicates around it immune for a while.
+          if (h.abilityTime > 0) break;
+          if (!this.enemies.some((e) => !e.dying && (e.kind === 'toxic' || e.venom) && Math.hypot(e.x - h.x, e.y - h.y) <= auraR)) break;
+          for (const o of followers) if (Math.hypot(o.x - h.x, o.y - h.y) <= auraR && !isToxic(o.mutation)) o.resistTime = Math.max(o.resistTime, c.vaccineTime);
+          h.abilityTime = c.vaccineCooldown;
+          this.events.push({ type: 'hyper', ability: 'vaccine', x: h.x, y: h.y });
+          break;
+        }
+        case 'serum': {
+          // Serum (part two, proposal): every so often the group shrugs off one infection.
+          if (h.abilityTime > 0) break;
+          const sick = followers.find((o) => isToxic(o.mutation) && o.state !== 'dying');
+          if (!sick) break;
+          this.cure(sick);
+          h.abilityTime = c.serumCooldown;
+          this.events.push({ type: 'hyper', ability: 'serum', x: sick.x, y: sick.y });
+          break;
+        }
+        case 'beacon': {
+          // Beacon (part two, proposal): toxic enemies near it are drawn to one spot beyond it, away from you.
+          const m = this.main;
+          const ax = h.x - m.x;
+          const ay = h.y - m.y;
+          const ad = Math.hypot(ax, ay) || 1;
+          const px = h.x + (ax / ad) * c.beaconOffset * s;
+          const py = h.y + (ay / ad) * c.beaconOffset * s;
+          for (const e of this.enemies) {
+            if (e.dying || (e.kind !== 'toxic' && !e.venom)) continue;
+            if (Math.hypot(e.x - h.x, e.y - h.y) > c.beaconRange * s) continue;
+            const dx = px - e.x;
+            const dy = py - e.y;
+            const d = Math.hypot(dx, dy);
+            if (d < e.radius) continue;
+            const step = Math.min(d - e.radius, c.beaconPull * s * dt);
+            e.x += (dx / d) * step;
+            e.y += (dy / d) * step;
+          }
+          break;
+        }
+        case 'phage':
+          // Phage (part two, proposal): drains toxic enemies it touches to death, feeding the group.
+          for (const e of this.enemies) {
+            if (e.dying || (e.kind !== 'toxic' && !e.venom)) continue;
+            if (Math.hypot(e.x - h.x, e.y - h.y) <= e.radius + h.radius * 1.2) this.drainEnemy(e, c.phageDrain, c.phageFeed, dt);
+          }
+          break;
+        case 'inoculum': {
+          // Inoculum (part two, proposal): a spore puff cures an infected duplicate near it and withers a toxic enemy.
+          if (h.abilityTime > 0) break;
+          const sick = followers.find((o) => isToxic(o.mutation) && o.state !== 'dying' && Math.hypot(o.x - h.x, o.y - h.y) <= auraR);
+          let foe: Enemy | null = null;
+          for (const e of this.enemies) {
+            if (e.dying || (e.kind !== 'toxic' && !e.venom)) continue;
+            if (Math.hypot(e.x - h.x, e.y - h.y) <= auraR) {
+              foe = e;
+              break;
+            }
+          }
+          if (!sick && !foe) break;
+          if (sick) this.cure(sick);
+          if (foe) {
+            const k = 1 - c.inoculumShrink;
+            foe.units *= k;
+            foe.home *= k;
+            foe.radius *= k;
+            if (foe.radius < c.clingKillBelow * s) {
+              foe.dying = true;
+              foe.deathTime = 0;
+            }
+          }
+          h.abilityTime = c.inoculumCooldown;
+          this.events.push({ type: 'hyper', ability: 'inoculum', x: h.x, y: h.y });
+          break;
+        }
         case 'decoy':
           if (h.abilityTime <= 0 && this.enemies.some((e) => !e.dying && e.kind === 'hunter' && Math.hypot(e.x - h.x, e.y - h.y) < c.hunterSight * s)) {
             this.decoys.push({ x: h.x, y: h.y, t: c.decoyTime });
@@ -4937,6 +5018,36 @@ export class OriginSim {
   }
 
   /** One duplicate shed out of `cell`, with `mass` (duplicate range), and what it inherits. `first`: the division's own extras (plague) come once. */
+  /**
+   * The lab (owner 2026-12-08): a duplicate born out of the main cell as in a real division (it pops out, its
+   * mass rolled in its own range, so a hyper-mutation comes out bigger), without costing the main cell mass.
+   * `m` undefined: what the DNA's birth shares give; null: plain; else that mutation.
+   */
+  labBirth(m?: Mutation | null): Cell | null {
+    if (this.aliveCount >= this.cellCap) return null;
+    const main = this.main;
+    const n = this.cells.length;
+    this.birth(main, this.rng() * Math.PI * 2, this.massRange(null)[0], false);
+    const d = this.cells[n];
+    if (!d) return null;
+    if (m === null) {
+      d.mutation = null;
+      d.lookSeed = null;
+      this.fxVersion++;
+    } else if (m) {
+      this.setMutation(d, m);
+      d.lookSeed = m.seed;
+      if (m.toxic) d.toxicLife = 1e6; // the lab keeps a toxic kind alive to watch it
+    }
+    const [lo, hi] = this.massRange(d);
+    const mass = lo + this.rng() * (hi - lo);
+    this.setMass(d, mass);
+    d.radius = Math.sqrt(mass) * this.scale;
+    main.pulse = Math.max(main.pulse, 1);
+    this.events.push({ type: 'divide', x: main.x, y: main.y });
+    return d;
+  }
+
   private birth(cell: Cell, angle: number, mass: number, first: boolean): void {
     const kick = 350 * this.scale;
     const daughter = this.spawnExtra(cell.x, cell.y, Math.cos(angle) * kick, Math.sin(angle) * kick);
@@ -5279,7 +5390,8 @@ export class OriginSim {
     // (healthy or toxic; a complex duplicate counts for both its kinds) is written as a new leaf.
     const leaf = this.leafToWrite();
     // The opening's reorganize writes no DNA (owner 2026-12-07).
-    const step = this.introFuse ? { leaf: null, complexes: [], final: null } : this.bondDNA(leaf);
+    const intro = this.introFuse;
+    const step = intro ? { leaf: null, complexes: [], final: null } : this.bondDNA(leaf);
     this.introFuse = false;
     const written: Mutation[] = step.leaf ? [mutationOfKind(step.leaf)] : [];
     const newHybrids = [...step.complexes.map((m) => m.name ?? m.kind), ...(step.final ? [step.final.name] : [])];
@@ -5292,7 +5404,16 @@ export class OriginSim {
     mainCell.growth = this.config.fuseGrowth;
     mainCell.fed = 0;
     let crossed = true;
-    if (this.thresholdsOn) {
+    if (this.thresholdsOn && intro) {
+      // The opening's practice reorganize (owner 2026-12-08): the run starts at the same size as the lab,
+      // the starting size, not the tutorial group's summed mass.
+      this.mainTop = 0;
+      const [lo, hi] = this.massRange(mainCell);
+      const start = lo + (hi - lo) * this.config.startGrowth;
+      this.setMass(mainCell, start);
+      mainCell.radius = Math.sqrt(start) * this.scale;
+      crossed = false;
+    } else if (this.thresholdsOn) {
       // Mass thresholds (owner 2026-12-08): you keep all the mass as your new top; only passing the
       // threshold resets the scale (one threshold per reorganize at most).
       const r = reorganize(mass, this.top, this.era, this.massPlan);

@@ -394,7 +394,7 @@ export class OriginStage implements PlayableStage {
     if (this.findCard.open) {
       // The game waits under the card; the mouse steers nothing meanwhile.
       this.input.takeDelta();
-      this.findCard.update(dt, this.input.isDown(0));
+      this.findCard.update(dt, this.input.isDown(0), this.input.isDown(2)); // right click: MORE
       this.hold();
       return;
     }

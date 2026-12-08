@@ -12,6 +12,58 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.51.0',
+    date: '2026-12-08',
+    title: 'Mutation cards say more',
+    notes: [
+      'A hyper-mutation card now shows the two mutations that made it (Glow + Spikes).',
+      'MORE opens a larger page: a fuller description and every number it changes.',
+      'In a run, right click opens MORE (left click still goes on). On the Lineage page, click the MORE button.',
+    ],
+  },
+  {
+    version: '0.50.1',
+    date: '2026-12-08',
+    title: 'A simpler lab Group page',
+    notes: [
+      'The lab Group page is three steps: pick a mutation, the group, the DNA. Each pick shows one short line, with its effects folded away.',
+      'The DNA shows as slots that fill: four leaves, two hyper-mutations, the final. Building a final is folded away until you need it.',
+      'Infect 2 shows only for a toxic pick, and the carrier of the picked leaf moved to the World page.',
+    ],
+  },
+  {
+    version: '0.50.0',
+    date: '2026-12-08',
+    title: 'Same start size, new lab',
+    notes: [
+      'After the opening you are the starting size again, the same as in the lab. The practice reorganize no longer keeps the mass of the tutorial group.',
+      'The lab is redesigned: four pages (Group, World, Info, Tools), one picker for every mutation and hyper-mutation with one card, and cleaner buttons.',
+      'Duplicates made in the lab are born out of your cell like a real division, each with its own mass, so hyper-mutations come out bigger.',
+      'Old lab tools are gone: the old looks switch, the help for retired mutations, and a few buttons nobody needed.',
+    ],
+  },
+  {
+    version: '0.49.1',
+    date: '2026-12-08',
+    title: 'Faster start',
+    notes: [
+      'The game starts much faster: the title covers paint in about a tenth of the time, one at a time, instead of holding up the title for several seconds.',
+    ],
+  },
+  {
+    version: '0.49.0',
+    date: '2026-12-08',
+    title: 'Gameplay update, part two: the Antibody pairs',
+    notes: [
+      'Vaccine (cleanser and Antibody): when a toxic enemy comes near, the duplicates around it are immune for a while.',
+      'Serum (two Antibody): every so often one infected duplicate in your group is cured.',
+      'Beacon (glow and Antibody): draws toxic enemies away from your group into one clump.',
+      'Filter (tendrils and Antibody): duplicates near it cannot be infected.',
+      'Phage (leech and Antibody): drains toxic enemies it touches to death, and the group feeds on them.',
+      'Inoculum (spores and Antibody): now and then a spore puff cures an infected duplicate near it and withers a toxic enemy.',
+    ],
+  },
+  {
     version: '0.48.0',
     date: '2026-12-08',
     title: 'Mass thresholds',

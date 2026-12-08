@@ -1,11 +1,12 @@
 /**
  * The lab (the menu's "Lab", or ?stage=lab): ORIGIN with the opening skipped and nothing spawning by
  * itself, plus one side panel with every developer tool. Nothing here exists in the normal game.
- *   Play   give duplicates any named mutation, set the DNA, spawn what shows it off, the bosses, the world
- *   Info   everything the game knows, live: frame time, the group, DNA, hybrids, infections (it replaces
- *          the old Y icons, Y panel, G text, score number and frame rate counter)
- *   Tools  looks, liquid and handling sliders, jumps to other stages, with their keys, and the last
- *          logged run (the quiet run log, log entry 98; the lab's own play is never logged)
+ * Redesigned 2026-12-08 (owner: cleaner, more usable, only what is needed):
+ *   Group  pick any mutation (leaf or hyper-mutation) and birth it, the group's own actions, the DNA tree
+ *   World  spawn enemies, food and carriers, the bosses, world switches
+ *   Info   everything the game knows, live: frames, the group and its mass, the world, DNA, mutants, infections
+ *   Tools  picture, dev view, sliders, movement, music, discoveries, runs, jumps to other stages
+ * Duplicates are born out of the main cell as in a real division (sim.labBirth), never placed at a fixed size.
  */
 import { allFinds, forgetDiscovered, saveDiscovered } from './Discovery.js';
 import { addEffects, ALL_HYPER_PAIRS, capEffects, complexOf, describeEffect, describeMutation, FINALS, kindSeed, MAIN_KINDS, noEffects, SUPPORT_KINDS, mutationName, mutationOfKind, TOXIC_KINDS, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
@@ -18,29 +19,20 @@ import { MOVEMENT_STYLES, MOVEMENTS, type MovementStyle } from '../../core/handl
 import { SONG_TITLES, SONGS, songForBoss } from '../../core/audio/PocketSongs.js';
 import { MAX_LAYERS } from '../../core/audio/MusicLayers.js';
 
-/** What to try with each mutation to see it work. */
-const TRY: Record<MutationKind, string> = {
-  spikes: 'Spawn a hunter: about half of its bites fail and it is thrown back (white flash).',
-  flagella: 'Stand still near food further out: they fetch it from twice as far. Turn on the current: they hold their place.',
-  glow: 'Spawn prey: prey nearby drift into the warm light.',
-  spores: 'Kill one: it leaves a green spore that hatches a new duplicate after 5 s (unless an enemy touches it).',
-  magnet: 'Spawn food: nearby food slides toward them.',
-  camouflage: 'Spawn a hunter: it only notices them from close by (they are drawn faint).',
-  leech: 'Spawn prey and eat it with a leech: every duplicate is fed (pink ring).',
-  shell: 'Spawn a hunter: the first bite cracks the shell; it regrows in about 20 s (the rim fills back in).',
-  tendrils: 'Every duplicate within thread reach of a tendril cell is linked: it ignores traps, toxic pulls, currents and frenzy, and the more are linked the less hungry each gets (turn hunger on). Spawn a trap or turn on the current.',
-  cleanser: 'Infect some duplicates (pick a toxic mutation, then Infect): cleansers cure those touching them and never catch it.',
-  frenzy: 'Spawn prey or a hunter anywhere nearby: frenzied cells rush off to attack the closest thing (eat it, or bite it smaller). Never hungry. Click to call them back (calm for 6 s).',
-  bloat: 'Infected cells swell, lag behind the group and get hungry more slowly.',
-  contagion: 'Infected cells starve sooner and the toxin spreads to neighbours fast.',
-  plague: 'Very hungry, and when one divides it makes three, all infected (hunger on, then spawn food).',
-  parasite: 'Infect 2: they shrink and cling to healthy duplicates, making each host 50% hungrier per parasite, and breed every 18 s. Clear all but parasites: alone they wander off and die in about 10 s. They do not spread toxicity.',
-  antibody: 'Spawn a toxic cell nearby: antibody duplicates push it away from them.',
+/** What to try with each leaf to see it work (only the kinds still in the game). */
+const TRY: Partial<Record<MutationKind, string>> = {
+  spikes: 'Spawn a hunter: about half of its bites fail and it is thrown back.',
+  shell: 'Spawn a hunter: the first bite cracks the shell; it regrows in about 20 s.',
+  cleanser: 'Infect a few duplicates: cleansers cure those touching them and never catch it.',
+  plague: 'Very hungry; when one divides it makes three, all infected (hunger on, then food).',
+  glow: 'Spawn prey: prey nearby drift into the light.',
+  tendrils: 'Linked duplicates ignore traps, toxic pulls, currents and frenzy. Spawn a trap or turn on the current.',
+  leech: 'Spawn prey and eat it with a leech: every duplicate is fed.',
+  spores: 'Kill one: it leaves a spore that hatches a new duplicate after 5 s, unless an enemy touches it.',
+  antibody: 'Spawn a toxic cell nearby: antibody duplicates push it away.',
+  parasite: 'They cling to healthy duplicates, making each host hungrier, and breed. Alone they wander off and die.',
+  frenzy: 'Spawn prey or a hunter: frenzied cells rush off to attack it. Click to call them back.',
 };
-
-function cap1(s: string): string {
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
 
 /** How the last half second of frames went (measured by the game loop). */
 export interface FrameStats {
@@ -62,38 +54,60 @@ export interface LabHost {
   jump(to: 'origin' | 'origin-end' | 'hunt' | 'hunt-end'): void;
 }
 
-const TABS = ['Play', 'Info', 'Tools'] as const;
+const TABS = ['Group', 'World', 'Info', 'Tools'] as const;
 type Tab = (typeof TABS)[number];
-const TEAL = '160,230,215';
+const TEAL = '120,220,200';
 const RED = '255,140,110';
-const GOLD = '255,215,120';
+const GOLD = '255,210,120';
 const REFRESH_MS = 250;
 
 const CSS = `
 .flow-lab { position: fixed; right: 10px; top: 10px; bottom: 10px; width: 310px; z-index: 30; display: flex; flex-direction: column;
-  font: 12px/1.35 system-ui, sans-serif; color: #dff4ef; background: rgba(8,16,22,0.88); border: 1px solid rgba(${TEAL},0.3); border-radius: 8px; }
-.flow-lab-paused { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 29; padding: 8px 16px; pointer-events: none; text-align: center;
-  font: 13px/1.4 system-ui, sans-serif; color: #eafffa; background: rgba(8,16,22,0.85); border: 1px solid rgba(${TEAL},0.4); border-radius: 8px; }
-.flow-lab header { padding: 10px 10px 0; }
-.flow-lab .status { margin: 2px 0 8px; opacity: .8; font-variant-numeric: tabular-nums; }
-.flow-lab nav { display: flex; gap: 4px; border-bottom: 1px solid rgba(${TEAL},0.25); }
-.flow-lab nav button { flex: 1; padding: 6px 0; border: 0; border-bottom: 2px solid transparent; background: none; color: inherit; font: inherit; cursor: pointer; opacity: .65; }
-.flow-lab nav button.on { opacity: 1; border-color: #7fe3cf; font-weight: 600; }
-.flow-lab section { flex: 1; overflow-y: auto; padding: 4px 10px 10px; }
+  font: 12px/1.4 system-ui, sans-serif; color: #dcefeb; background: rgba(9,14,19,0.92); border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,0.35); overflow: hidden; }
+.flow-lab-paused { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 29; padding: 7px 14px; pointer-events: none; text-align: center;
+  font: 12px/1.4 system-ui, sans-serif; color: #eafffa; background: rgba(9,14,19,0.88); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; }
+.flow-lab header { padding: 10px 12px 0; }
+.flow-lab .top { display: flex; align-items: baseline; justify-content: space-between; }
+.flow-lab .top b { font-size: 14px; letter-spacing: .04em; }
+.flow-lab .hint { font-size: 11px; opacity: .5; }
+.flow-lab .status { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 8px; }
+.flow-lab .status span { padding: 1px 7px; border-radius: 10px; background: rgba(255,255,255,0.07); font-variant-numeric: tabular-nums; font-size: 11px; }
+.flow-lab nav { display: flex; border-bottom: 1px solid rgba(255,255,255,0.08); }
+.flow-lab nav button { flex: 1; padding: 7px 0 6px; border: 0; border-bottom: 2px solid transparent; background: none; color: inherit; font: inherit; cursor: pointer; opacity: .55; }
+.flow-lab nav button:hover { opacity: .85; }
+.flow-lab nav button.on { opacity: 1; border-color: rgb(${TEAL}); font-weight: 600; }
+.flow-lab section { flex: 1; overflow-y: auto; padding: 8px 10px 12px; scrollbar-width: thin; }
 .flow-lab section[hidden] { display: none; }
-.flow-lab h3 { margin: 10px 0 4px; font-size: 12px; opacity: .85; }
+.flow-lab .box { margin: 0 0 8px; padding: 8px 9px 9px; border-radius: 8px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.05); }
+.flow-lab h3 { margin: 0 0 6px; font-size: 10px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; opacity: .55; }
+.flow-lab h4 { margin: 6px 0 3px; font-size: 11px; font-weight: 500; opacity: .5; }
 .flow-lab .row { display: flex; flex-wrap: wrap; gap: 4px; }
-.flow-lab .row button { padding: 4px 7px; font: inherit; color: #eafffa; background: rgba(var(--tone),0.14); border: 1px solid rgba(var(--tone),0.45); border-radius: 5px; cursor: pointer; }
-.flow-lab .row button:hover { background: rgba(var(--tone),0.28); }
-.flow-lab .row button.on { outline: 2px solid #fff; }
-.flow-lab kbd { margin-left: 5px; padding: 0 4px; border-radius: 3px; background: rgba(255,255,255,0.14); font: 11px ui-monospace, Consolas, monospace; }
-.flow-lab .card { margin: 8px 0; padding: 8px; border-radius: 6px; background: rgba(255,255,255,0.06); min-height: 90px; }
+.flow-lab .row + .row, .flow-lab .row + h4 { margin-top: 4px; }
+.flow-lab .row button { padding: 3px 8px; font: inherit; color: #eafffa; background: rgba(var(--tone),0.1); border: 1px solid rgba(var(--tone),0.3); border-radius: 12px; cursor: pointer; }
+.flow-lab .row button:hover { background: rgba(var(--tone),0.24); }
+.flow-lab .row button.on { background: rgba(var(--tone),0.55); border-color: rgba(var(--tone),0.9); color: #08110f; font-weight: 600; }
+.flow-lab .row.act button { border-radius: 6px; padding: 4px 9px; }
+.flow-lab .seg { display: flex; margin-bottom: 6px; border-radius: 6px; overflow: hidden; border: 1px solid rgba(255,255,255,0.1); }
+.flow-lab .seg button { flex: 1; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; opacity: .6; }
+.flow-lab .seg button.on { background: rgba(${TEAL},0.18); opacity: 1; font-weight: 600; }
+.flow-lab kbd { margin-left: 5px; padding: 0 4px; border-radius: 3px; background: rgba(255,255,255,0.12); font: 10px ui-monospace, Consolas, monospace; }
+.flow-lab .card { margin: 8px 0 6px; padding: 7px 8px; border-radius: 6px; background: rgba(0,0,0,0.25); }
+.flow-lab .card .name { font-weight: 600; font-size: 13px; }
+.flow-lab .card ul { margin: 3px 0 0; padding-left: 15px; }
+.flow-lab .card p { margin: 5px 0 0; opacity: .8; }
+.flow-lab .slots { display: flex; align-items: center; gap: 4px; margin: 2px 0; }
+.flow-lab .slots .dim { width: 46px; font-size: 11px; }
+.flow-lab .slot { padding: 1px 7px; border-radius: 10px; background: rgba(var(--tone),0.14); border: 1px solid rgba(var(--tone),0.35); font-size: 11px; }
+.flow-lab .slot.empty { min-width: 22px; text-align: center; border: 1px dashed rgba(255,255,255,0.18); background: none; opacity: .5; }
+.flow-lab details summary { font-size: 11px; margin-top: 4px; }
 .flow-lab dl { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; margin: 0; }
-.flow-lab dt { opacity: .6; } .flow-lab dd { margin: 0; font-variant-numeric: tabular-nums; }
-.flow-lab i { display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 50%; }
-.flow-lab .dim { opacity: .6; }
+.flow-lab dt { opacity: .55; } .flow-lab dd { margin: 0; font-variant-numeric: tabular-nums; }
+.flow-lab i { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; }
+.flow-lab .dim { opacity: .55; }
+.flow-lab .note { margin: 6px 0 0; font-size: 11px; opacity: .55; }
 .flow-lab pre { margin: 6px 0 0; padding: 6px; max-height: 260px; overflow: auto; white-space: pre-wrap; font: 11px/1.35 ui-monospace, Consolas, monospace;
-  background: rgba(255,255,255,0.06); border-radius: 5px; user-select: text; }
+  background: rgba(0,0,0,0.25); border-radius: 5px; user-select: text; }
 `;
 
 /** A button or key of the lab. */
@@ -102,10 +116,15 @@ interface Command {
   key?: string;
   run: () => void;
   tone?: string;
+  /** Shown filled while this is true. */
+  on?: () => boolean;
+  /** Hidden while this is false. */
+  shown?: () => boolean;
 }
 
 const dot = (c: readonly number[]): string => `<i style="background:rgb(${c.map(Math.round).join(',')})"></i>`;
 const table = (rows: readonly (readonly [string, string])[]): string => `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+const cap1 = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** A tree that makes each final hybrid (MAIN = the picked main, or spikes). */
 const FINAL_TREES: [string, string[]][] = [
@@ -118,6 +137,20 @@ const FINAL_TREES: [string, string[]][] = [
   ['Blight', ['spikes', 'parasite', 'spikes', 'frenzy']],
 ];
 
+/** The hyper-mutations, in families for the picker. */
+const HYPER_FAMILIES: [string, number[]][] = (() => {
+  const fam = new Map<string, number[]>();
+  ALL_HYPER_PAIRS.forEach(([a, b], i) => {
+    const toxicPair = (TOXIC_KINDS as readonly string[]).includes(a) && (TOXIC_KINDS as readonly string[]).includes(b);
+    const name = (MAIN_KINDS as readonly string[]).includes(a) && a !== 'plague' ? cap1(a) : a === 'plague' || b === 'plague' ? 'Plague' : toxicPair ? 'Toxic pairs' : 'Support pairs';
+    if (!fam.has(name)) fam.set(name, []);
+    fam.get(name)!.push(i);
+  });
+  return [...fam];
+})();
+
+type Pick = { hyper: false; kind: MutationKind } | { hyper: true; idx: number };
+
 export class MutationLab {
   private readonly style = document.createElement('style');
   private readonly el = document.createElement('div');
@@ -127,15 +160,17 @@ export class MutationLab {
   private readonly pausedNote = document.createElement('div');
   private readonly moveNote = document.createElement('p');
   private readonly card = document.createElement('div');
-  private readonly hyperCard = document.createElement('div');
+  private readonly groupLine = document.createElement('p');
   private readonly dnaInfo = document.createElement('div');
+  private readonly leafPane = document.createElement('div');
+  private readonly hyperPane = document.createElement('div');
   private readonly keys = new Map<string, () => void>();
-  /** Buttons whose text shows a state. */
+  /** Buttons whose text, fill or visibility shows a state. */
   private readonly live: { b: HTMLButtonElement; c: Command }[] = [];
   private readonly timer: number;
-  private tab: Tab = 'Play';
-  private selected: MutationKind = 'spikes';
-  private selectedHyperIdx = 0;
+  private tab: Tab = 'Group';
+  private pick: Pick = { hyper: false, kind: 'spikes' };
+  private showHypers = false;
   private hungerOff = true;
   private savedHunger: number[];
   /** Natural spawning (owner 2026-12-08): the world fills itself as in a real run. The game's own values, saved before the lab quietens them. */
@@ -158,7 +193,7 @@ export class MutationLab {
     stage.skipOpening();
     sim.config.bossOnFinal = false; // the lab calls bosses with its own buttons
     stage.opening = null;
-    // A quiet world: nothing spawns by itself, no zones, no hunger (toggle), so each mutation can be seen alone.
+    // A quiet world: nothing spawns by itself, no zones, no hunger (switches), so each mutation can be seen alone.
     const c = sim.config;
     this.savedWorld = { enemyStartLevel: c.enemyStartLevel, hunterStartLevel: c.hunterStartLevel, mutationStartLevel: c.mutationStartLevel, zonesOn: c.zonesOn, currentsOn: c.currentsOn };
     c.enemyStartLevel = 99;
@@ -172,14 +207,14 @@ export class MutationLab {
     c.hungerRates = [0];
     sim.enemies.length = 0;
     sim.traps.length = 0;
-    for (let i = 0; i < 4; i++) this.addDuplicate(null);
+    for (let i = 0; i < 4; i++) sim.labBirth(null);
 
     this.style.textContent = CSS;
     document.head.appendChild(this.style);
     this.el.className = 'flow-lab';
     for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click', 'wheel'] as const) this.el.addEventListener(type, (e) => e.stopPropagation());
     const head = document.createElement('header');
-    head.innerHTML = '<b style="font-size:14px">Lab</b> <span class="dim">Middle click: pause and use the mouse here · Tab hides this panel</span>';
+    head.innerHTML = '<div class="top"><b>LAB</b><span class="hint">Middle click pauses · Tab hides</span></div>';
     this.status.className = 'status';
     const nav = document.createElement('nav');
     head.append(this.status, nav);
@@ -197,11 +232,12 @@ export class MutationLab {
       this.pages[name] = document.createElement('section');
       this.el.append(this.pages[name]);
     }
-    this.buildPlay(this.pages.Play);
+    this.buildGroup(this.pages.Group);
+    this.buildWorld(this.pages.World);
     this.buildTools(this.pages.Tools);
     this.keys.set('tab', () => (this.el.style.display = this.el.style.display === 'none' ? 'flex' : 'none'));
     this.pausedNote.className = 'flow-lab-paused';
-    this.pausedNote.innerHTML = '<b>Paused</b> · the mouse is free for the panels<br><span style="opacity:.75">Middle click, or click on the game, to play</span>';
+    this.pausedNote.innerHTML = '<b>Paused</b> · the mouse is free for the panel<br><span style="opacity:.7">Middle click, or click the game, to play</span>';
     this.pausedNote.hidden = true;
     document.body.append(this.el, this.pausedNote);
     window.addEventListener('keydown', this.onKey);
@@ -244,18 +280,29 @@ export class MutationLab {
     if (this.el.style.visibility !== v) this.el.style.visibility = this.pausedNote.style.visibility = v;
   }
 
-  /** A titled row of buttons. */
-  private group(page: HTMLElement, title: string, commands: readonly Command[]): HTMLButtonElement[] {
+  // --- Building blocks -------------------------------------------------------------------------------
+
+  /** A titled box on a page. */
+  private box(page: HTMLElement, title: string): HTMLElement {
+    const box = document.createElement('div');
+    box.className = 'box';
     const h = document.createElement('h3');
     h.textContent = title;
+    box.append(h);
+    page.append(box);
+    return box;
+  }
+
+  /** A row of buttons (`act`: square action buttons rather than pills). */
+  private row(parent: HTMLElement, commands: readonly Command[], act = false): HTMLButtonElement[] {
     const row = document.createElement('div');
-    row.className = 'row';
-    page.append(h, row);
+    row.className = act ? 'row act' : 'row';
+    parent.append(row);
     return commands.map((c) => {
       const b = document.createElement('button');
       b.style.setProperty('--tone', c.tone ?? TEAL);
       this.label(b, c);
-      if (typeof c.label === 'function') this.live.push({ b, c });
+      if (typeof c.label === 'function' || c.on || c.shown) this.live.push({ b, c });
       if (c.key) this.keys.set(c.key, c.run);
       b.addEventListener('click', () => {
         c.run();
@@ -267,145 +314,225 @@ export class MutationLab {
     });
   }
 
+  private note(parent: HTMLElement, text: string): HTMLParagraphElement {
+    const p = document.createElement('p');
+    p.className = 'note';
+    p.textContent = text;
+    parent.append(p);
+    return p;
+  }
+
   private label(b: HTMLButtonElement, c: Command): void {
     const text = typeof c.label === 'function' ? c.label() : c.label;
     const html = `${text}${c.key ? `<kbd>${c.key.toUpperCase()}</kbd>` : ''}`;
     if (b.innerHTML !== html) b.innerHTML = html;
+    if (c.on) b.classList.toggle('on', c.on());
+    if (c.shown) b.hidden = !c.shown();
   }
 
-  // --- Play ------------------------------------------------------------------------------------------
+  // --- Group -----------------------------------------------------------------------------------------
 
-  private buildPlay(page: HTMLElement): void {
+  /** The picked mutation. */
+  private picked(): Mutation {
+    if (!this.pick.hyper) return mutationOfKind(this.pick.kind);
+    const [a, b] = ALL_HYPER_PAIRS[this.pick.idx]!;
+    return complexOf(a, b);
+  }
+
+  private birth(m: Mutation | null | undefined, n: number): void {
+    for (let i = 0; i < n; i++) if (!this.stage.sim.labBirth(m)) break;
+  }
+
+  private buildGroup(page: HTMLElement): void {
     const sim = this.stage.sim;
-    const { handling } = this.stage;
-    this.group(page, 'Movement (in the lab only)', MOVEMENT_STYLES.map((style) => ({
-      label: () => `${MOVEMENTS[style].label}${handling.style === style ? ' ✓' : ''}`,
-      tone: GOLD,
-      run: () => this.host.setMovement(style),
-    })));
-    this.moveNote.className = 'dim';
-    this.moveNote.style.margin = '4px 0 0';
-    page.append(this.moveNote);
-    const pickers = (title: string, kinds: readonly MutationKind[], tone: string): void => {
-      const buttons = this.group(page, title, kinds.map((k) => ({ label: k, tone, run: () => (this.selected = k) })));
-      buttons.forEach((b, i) => (b.dataset.kind = kinds[i]));
-    };
-    pickers('Mains (one per run)', MAIN_KINDS, TEAL);
-    pickers('Supports', SUPPORT_KINDS, TEAL);
-    this.card.className = 'card';
-    page.append(this.card);
+    const kindTone = (k: MutationKind): string => ((TOXIC_KINDS as readonly string[]).includes(k) ? RED : TEAL);
 
-    const toxicPicked = (): boolean => (TOXIC_KINDS as readonly string[]).includes(this.selected);
-    const three = (kind: () => MutationKind | null) => (): void => {
-      for (let i = 0; i < 3; i++) this.addDuplicate(kind());
+    // 1. Pick a mutation and birth it (owner 2026-12-08: simpler and clearer).
+    const pickBox = this.box(page, '1 · Pick a mutation');
+    const seg = document.createElement('div');
+    seg.className = 'seg';
+    for (const [text, hypers] of [['Leaves', false], ['Hyper-mutations', true]] as const) {
+      const b = document.createElement('button');
+      b.textContent = text;
+      b.addEventListener('click', () => {
+        this.showHypers = hypers;
+        b.blur();
+        this.refresh();
+      });
+      b.dataset.seg = String(hypers);
+      seg.append(b);
+    }
+    pickBox.append(seg, this.leafPane, this.hyperPane);
+    const leaves = (title: string, kinds: readonly MutationKind[]): void => {
+      const h = document.createElement('h4');
+      h.textContent = title;
+      this.leafPane.append(h);
+      this.row(this.leafPane, kinds.map((k) => ({ label: k, tone: kindTone(k), on: () => !this.pick.hyper && this.pick.kind === k, run: () => (this.pick = { hyper: false, kind: k }) })));
     };
-    this.group(page, 'Duplicates', [
-      { label: '+3 with it', run: three(() => this.selected) },
-      { label: '+3 plain', run: three(() => null) },
-      { label: 'Fill the group', run: () => { for (let i = sim.aliveCount; i < sim.cellCap; i++) this.addDuplicate(null); } },
-      { label: 'Whole group gets it', run: () => { for (const cell of this.dups()) sim.setMutation(cell, mutationOfKind(this.selected)); } },
-      { label: 'Infect 2 plain ones', run: () => { for (const cell of this.dups().filter((c) => c.mutation === null).slice(0, 2)) sim.setMutation(cell, mutationOfKind(toxicPicked() ? this.selected : 'plague')); } },
-      { label: 'Kill one', run: () => {
+    leaves('Mains', MAIN_KINDS);
+    leaves('Supports', SUPPORT_KINDS.filter((k) => !(TOXIC_KINDS as readonly string[]).includes(k)));
+    leaves('Toxic', SUPPORT_KINDS.filter((k) => (TOXIC_KINDS as readonly string[]).includes(k)));
+    for (const [family, idxs] of HYPER_FAMILIES) {
+      const h = document.createElement('h4');
+      h.textContent = family;
+      this.hyperPane.append(h);
+      this.row(this.hyperPane, idxs.map((i) => ({
+        label: ALL_HYPER_PAIRS[i]![2].name,
+        tone: ALL_HYPER_PAIRS[i]![2].ability === undefined ? TEAL : GOLD,
+        on: () => this.pick.hyper && this.pick.idx === i,
+        run: () => (this.pick = { hyper: true, idx: i }),
+      })));
+    }
+    this.card.className = 'card';
+    pickBox.append(this.card);
+    this.row(pickBox, [
+      { label: () => `Birth 1 ${this.pickName()}`, run: () => this.birth(this.picked(), 1) },
+      { label: 'Birth 3', run: () => this.birth(this.picked(), 3) },
+      { label: 'Give to all', shown: () => !this.picked().toxic, run: () => {
+        const m = this.picked();
+        for (const cell of this.dups()) sim.setMutation(cell, m);
+      } },
+      { label: 'Infect 2', tone: RED, shown: () => this.picked().toxic, run: () => {
+        const toxin = this.picked();
+        for (const cell of this.dups().filter((c) => !isToxic(c.mutation)).slice(0, 2)) sim.setMutation(cell, toxin);
+      } },
+    ], true);
+
+    // 2. The group as a whole.
+    const group = this.box(page, '2 · Group');
+    this.groupLine.className = 'note';
+    this.groupLine.style.margin = '0 0 6px';
+    group.append(this.groupLine);
+    this.row(group, [
+      { label: 'Birth 3 by DNA', run: () => this.birth(undefined, 3) },
+      { label: 'Fill', run: () => this.birth(undefined, sim.cellCap) },
+      { label: 'Ready to reorganize', tone: GOLD, run: () => (sim.extraEaten = sim.reorganizeNeed) },
+    ], true);
+    this.row(group, [
+      { label: 'Kill one', tone: RED, run: () => {
         const list = this.dups();
-        const victim = list.find((c) => c.mutation?.kind === this.selected) ?? list[0];
+        const victim = list[list.length - 1];
         if (victim) victim.hunger = 1;
       } },
-      { label: 'Clear all', run: () => {
+      { label: 'Clear all', tone: RED, run: () => {
         for (const cell of this.dups()) cell.state = 'dying';
         sim.spores.length = 0;
       } },
-      { label: 'Group ready', run: () => (sim.extraEaten = sim.reorganizeNeed) },
-    ]);
+    ], true);
+    this.note(group, 'By DNA: what your DNA would birth. Ready: hold the mouse to reorganize.');
 
-    // The mutation tree (entry 115): leaves, bonds as a reorganize would, and the births of each branch.
-    this.group(page, 'DNA tree', [
-      { label: 'Add leaf', tone: GOLD, run: () => sim.addToDNA(mutationOfKind(this.selected)) },
-      { label: 'Bond (as a reorganize)', tone: GOLD, run: () => sim.bondDNA() },
-      ...FINAL_TREES.map(([name, leaves]) => ({ label: name, tone: GOLD, run: () => {
-        sim.clearDNA();
-        const main = (['spikes', 'shell', 'cleanser'] as string[]).includes(this.selected) ? this.selected : 'spikes';
-        for (const k of leaves) sim.addToDNA(mutationOfKind(k === 'MAIN' ? main : (k as MutationKind)));
-        sim.bondDNA();
-        sim.bondDNA();
-        for (let i = sim.aliveCount; i < 16; i++) this.addDuplicate(null);
-      } })),
-      { label: '+3 of the top', tone: GOLD, run: () => {
-        const pool = sim.unlocked;
-        for (let i = 0; i < 3 && pool.length; i++) {
-          const m = pool[i % pool.length] as Mutation;
-          const c = sim.spawnExtra(sim.main.x + 30, sim.main.y);
-          sim.setMutation(c, m);
-          if (m.toxic) c.toxicLife = 1e6;
-        }
-      } },
-      { label: 'Clear DNA', tone: GOLD, run: () => sim.clearDNA() },
-    ]);
-    this.dnaInfo.style.cssText = 'margin-top:4px;opacity:.85';
-    page.append(this.dnaInfo);
-    // Hyper-mutations (owner, entry 117; every pair, not just the ones with an ability, since entry 121):
-    // each button adds three duplicates carrying it and selects it below, same as picking a plain kind.
-    const hyperButtons = this.group(page, 'Hyper-mutations (+3 each; click to read)', ALL_HYPER_PAIRS.map(([a, b, h], i) => ({ label: h.name, tone: GOLD, run: () => {
-      this.selectedHyperIdx = i;
-      const m = complexOf(a, b);
-      for (let k = 0; k < 3 && sim.cells.length < sim.cellCap; k++) {
-        const c = sim.spawnExtra(sim.main.x + 30, sim.main.y);
-        sim.setMutation(c, m);
-        if (m.toxic) c.toxicLife = 1e6;
-      }
+    // 3. The DNA tree (entry 115): slots, then the buttons; finals folded away.
+    const dna = this.box(page, '3 · DNA');
+    this.dnaInfo.style.margin = '0 0 6px';
+    dna.append(this.dnaInfo);
+    this.row(dna, [
+      { label: () => `Add ${this.pick.hyper ? 'leaf' : this.pick.kind}`, tone: GOLD, shown: () => !this.pick.hyper, run: () => !this.pick.hyper && sim.addToDNA(mutationOfKind(this.pick.kind)) },
+      { label: 'Bond', tone: GOLD, run: () => sim.bondDNA() },
+      { label: 'Clear', tone: RED, run: () => sim.clearDNA() },
+    ], true);
+    const finals = document.createElement('details');
+    finals.style.marginTop = '6px';
+    finals.innerHTML = '<summary class="dim" style="cursor:pointer">Build a final</summary>';
+    dna.append(finals);
+    this.row(finals, FINAL_TREES.map(([name, tree]) => ({ label: name, tone: GOLD, run: () => {
+      sim.clearDNA();
+      const main = !this.pick.hyper && (['spikes', 'shell', 'cleanser'] as string[]).includes(this.pick.kind) ? this.pick.kind : 'spikes';
+      for (const k of tree) sim.addToDNA(mutationOfKind(k === 'MAIN' ? main : (k as MutationKind)));
+      sim.bondDNA();
+      sim.bondDNA();
+      this.birth(undefined, Math.max(0, 16 - sim.aliveCount));
     } })));
-    hyperButtons.forEach((b, i) => (b.dataset.hyper = String(i)));
-    this.hyperCard.className = 'card';
-    page.append(this.hyperCard);
+  }
 
-    this.group(page, 'Spawn', [
-      { label: 'Hunter', run: () => {
-        const p = this.around(320);
-        const h = sim.spawnEnemy('hunter', p.x, p.y, this.dupUnits() * 2.4, false);
-        h.home = h.units;
-      } },
-      { label: 'Giant', run: () => {
-        const p = this.around(420);
-        sim.spawnGiant(p.x, p.y, sim.enemyBaseUnits(sim.maxStage) * 3.5, sim.maxStage);
+  /** The picked mutation's name, for button labels. */
+  private pickName(): string {
+    return this.pick.hyper ? ALL_HYPER_PAIRS[this.pick.idx]![2].name : this.pick.kind;
+  }
+
+  /** The DNA tree as slots: four leaves, two hyper-mutations, the final. */
+  private dnaHtml(): string {
+    const t = this.stage.sim.dna;
+    const slot = (text: string | null, tone: string): string =>
+      text ? `<span class="slot" style="--tone:${tone}">${text}</span>` : '<span class="slot empty">·</span>';
+    const leaves = [0, 1, 2, 3].map((i) => slot(t.leaves[i] ?? null, TEAL)).join('');
+    const hypers = [0, 1].map((i) => slot(t.complexes[i]?.name ?? null, GOLD)).join('');
+    return `<div class="slots"><span class="dim">Leaves</span>${leaves}</div><div class="slots"><span class="dim">Hypers</span>${hypers}</div>` +
+      `<div class="slots"><span class="dim">Final</span>${slot(t.final?.name ?? null, GOLD)}</div>`;
+  }
+
+  private cardHtml(): string {
+    const effects = (m: Mutation): string => `<details><summary class="dim" style="cursor:pointer">Effects</summary><ul>${describeMutation(m).map((d) => `<li>${d}</li>`).join('')}</ul></details>`;
+    if (!this.pick.hyper) {
+      const k = this.pick.kind;
+      const m = mutationOfKind(k);
+      return `<div class="name" style="color:${m.toxic ? '#ffb9a6' : '#bff5e6'}">${cap1(k)}${m.toxic ? ' <span class="dim">toxic</span>' : ''}</div>` +
+        (TRY[k] ? `<p>${TRY[k]}</p>` : '') + effects(m);
+    }
+    const [a, b, info] = ALL_HYPER_PAIRS[this.pick.idx]!;
+    const hm = complexOf(a, b);
+    const shown: Mutation = { ...hm, effects: capEffects(addEffects(noEffects(), hm)) }; // capped, as it acts on a duplicate
+    return `<div class="name" style="color:#ffe3a0">${info.name} <span class="dim">${cap1(a)} + ${cap1(b)}${hm.toxic ? ', toxic' : ''}</span></div>` +
+      `<p>${info.text ? cap1(info.text) + '.' : 'No ability of its own: both parents\u2019 effects add up.'}</p>` + effects(shown);
+  }
+
+  // --- World -----------------------------------------------------------------------------------------
+
+  private buildWorld(page: HTMLElement): void {
+    const sim = this.stage.sim;
+    const spawn = this.box(page, 'Spawn');
+    this.row(spawn, [
+      { label: 'Food ×8', run: () => {
+        const p = this.around(280);
+        for (let i = 0; i < 8; i++) sim.nutrients.push({ x: p.x + (Math.random() - 0.5) * 120 * sim.scale, y: p.y + (Math.random() - 0.5) * 120 * sim.scale, vx: 0, vy: 0, phase: Math.random() * 6 });
       } },
       { label: 'Prey ×5', run: () => {
         const p = this.around(260);
         for (let i = 0; i < 5; i++) sim.spawnEnemy('prey', p.x + (Math.random() - 0.5) * 80 * sim.scale, p.y + (Math.random() - 0.5) * 80 * sim.scale, this.dupUnits() * 0.6);
       } },
-      { label: 'Food ×8', run: () => {
-        const p = this.around(280);
-        for (let i = 0; i < 8; i++) sim.nutrients.push({ x: p.x + (Math.random() - 0.5) * 120 * sim.scale, y: p.y + (Math.random() - 0.5) * 120 * sim.scale, vx: 0, vy: 0, phase: Math.random() * 6 });
+      { label: 'Hunter', tone: RED, run: () => {
+        const p = this.around(320);
+        const h = sim.spawnEnemy('hunter', p.x, p.y, this.dupUnits() * 2.4, false);
+        h.home = h.units;
       } },
-      { label: 'Trap', run: () => {
-        const p = this.around(240);
-        sim.spawnTrap(p.x, p.y, 30);
+      { label: 'Giant', tone: RED, run: () => {
+        const p = this.around(420);
+        sim.spawnGiant(p.x, p.y, sim.enemyBaseUnits(sim.maxStage) * 3.5, sim.maxStage);
       } },
-      { label: 'Toxic cell', run: () => {
+      { label: 'Toxic cell', tone: RED, run: () => {
         const p = this.around(300);
         sim.spawnEnemy('toxic', p.x, p.y, this.dupUnits() * 1.6);
       } },
-      { label: 'Carrier (this kind)', run: () => {
-        if (toxicPicked()) return;
-        const p = this.around(320);
-        sim.spawnCarrier(p.x, p.y, this.dupUnits() * 3, 0, kindSeed(this.selected));
+      { label: 'Trap', tone: RED, run: () => {
+        const p = this.around(240);
+        sim.spawnTrap(p.x, p.y, 30);
       } },
       { label: 'Antidote carrier', run: () => {
         const p = this.around(320);
         sim.spawnCarrier(p.x, p.y, this.dupUnits() * 3, 0).antidote = true;
       } },
-      { label: 'Clear enemies', run: () => {
-        sim.enemies.length = 0;
-        sim.traps.length = 0;
-      } },
-    ]);
-    this.group(page, 'Bosses', (['toxic', 'shielded', 'shadow'] as const).map((type) => ({ label: `${BOSS_NAMES[type]} (${type})`, tone: RED, run: () => sim.swapBoss(type) })));
-    this.group(page, 'World', [
-      { label: () => `Spawning: ${this.natural ? 'natural' : 'off'}`, run: () => this.setNatural(!this.natural) },
-      { label: () => `Current: ${sim.forcedCurrent ? 'on' : 'off'}`, run: () => (sim.forcedCurrent = sim.forcedCurrent ? null : { vx: sim.config.currentSpeed * sim.scale, vy: 0 }) },
-      { label: () => `Hunger: ${this.hungerOff ? 'off' : 'on'}`, run: () => {
+    ], true);
+    this.row(spawn, [{ label: () => `Carrier of ${this.pick.hyper ? '…' : this.pick.kind}`, shown: () => !this.pick.hyper && !this.picked().toxic, run: () => {
+      if (this.pick.hyper) return;
+      const p = this.around(320);
+      sim.spawnCarrier(p.x, p.y, this.dupUnits() * 3, 0, kindSeed(this.pick.kind));
+    } }], true);
+    this.note(spawn, 'The carrier carries the leaf picked on the Group page.');
+    this.row(spawn, [{ label: 'Clear enemies', tone: RED, run: () => {
+      sim.enemies.length = 0;
+      sim.traps.length = 0;
+    } }], true);
+    const bosses = this.box(page, 'Bosses');
+    this.row(bosses, (['toxic', 'shielded', 'shadow'] as const).map((type) => ({ label: `${BOSS_NAMES[type]} <span class="dim">${type}</span>`, tone: RED, run: () => sim.swapBoss(type) })), true);
+    const world = this.box(page, 'World');
+    this.row(world, [
+      { label: () => `Spawning ${this.natural ? 'natural' : 'off'}`, on: () => this.natural, run: () => this.setNatural(!this.natural) },
+      { label: 'Current', on: () => sim.forcedCurrent !== null, run: () => (sim.forcedCurrent = sim.forcedCurrent ? null : { vx: sim.config.currentSpeed * sim.scale, vy: 0 }) },
+      { label: 'Hunger', on: () => !this.hungerOff, run: () => {
         this.hungerOff = !this.hungerOff;
         sim.config.hungerRates = this.hungerOff ? [0] : [...this.savedHunger];
       } },
     ]);
+    this.note(world, 'Natural spawning fills the world as in a real run: enemies, carriers, zones, currents and hunger.');
   }
 
   /**
@@ -425,23 +552,19 @@ export class MutationLab {
 
   private buildTools(page: HTMLElement): void {
     const s = this.stage;
-    this.group(page, 'Picture', [
-      { label: () => `Look: ${s.look}`, key: 'p', run: () => s.nextLook() },
-      { label: () => `Optics: ${opticsOn() ? 'on' : 'off'}`, key: 'o', run: () => setOptics(!opticsOn()) },
-      { label: () => `Pointer mark: ${s.showMarker ? 'on' : 'off'}`, key: 'k', run: () => (s.showMarker = !s.showMarker) },
+    const { handling } = s;
+    const picture = this.box(page, 'Picture');
+    // The dev view (entry 120): a mass number over everything; pause and point at a body for its full card.
+    this.row(picture, [
+      { label: 'Dev view', key: 'v', on: () => s.devView, run: () => (s.devView = !s.devView) },
+      { label: 'Optics', key: 'o', on: () => opticsOn(), run: () => setOptics(!opticsOn()) },
+      { label: 'Pointer mark', key: 'k', on: () => s.showMarker, run: () => (s.showMarker = !s.showMarker) },
     ]);
-    // The dev view (entry 120): a mass number over everything; middle click pauses the lab, and the body
-    // under the free cursor gets a full card (kind, mass, hunger, and the rest).
-    this.group(page, 'Dev view', [
-      { label: () => `Dev view: ${s.devView ? 'on' : 'off'}`, key: 'v', run: () => (s.devView = !s.devView) },
-    ]);
-    const devNote = document.createElement('p');
-    devNote.className = 'dim';
-    devNote.textContent = 'Shows every mass (the main cell, duplicates, prey, hunters, carriers, the boss, food, traps). Middle click to pause and point at one for its full detail.';
-    page.append(devNote);
+    this.note(picture, 'Dev view shows every mass; pause (middle click) and point at a body for its detail.');
     // Both slider panels open on the left, so one closes the other.
-    this.group(page, 'Sliders', [
-      { label: 'Liquid', key: 'l', run: () => {
+    const sliders = this.box(page, 'Sliders');
+    this.row(sliders, [
+      { label: 'Liquid', key: 'l', on: () => s.liquidPanel.open, run: () => {
         this.host.tuneHandling(false);
         s.liquidPanel.toggle();
       } },
@@ -450,62 +573,59 @@ export class MutationLab {
         this.host.tuneHandling();
       } },
     ]);
-    this.group(page, 'Jump (leaves the lab)', [
-      { label: 'ORIGIN', key: '1', run: () => this.host.jump('origin') },
-      { label: "ORIGIN's ending", key: '2', run: () => this.host.jump('origin-end') },
-      { label: 'HUNT', key: '3', run: () => this.host.jump('hunt') },
-      { label: "HUNT's ending", key: '4', run: () => this.host.jump('hunt-end') },
-    ]);
+    const move = this.box(page, 'Movement');
+    this.row(move, MOVEMENT_STYLES.map((style) => ({ label: MOVEMENTS[style].label, on: () => handling.style === style, run: () => this.host.setMovement(style) })));
+    this.moveNote.className = 'note';
+    move.append(this.moveNote);
     // The boss songs (owner 2026-12-04, entry 100): by default the run's boss picks; here any can be chosen.
     const audio = s.audio;
-    this.group(page, 'Music (M turns it on or off)', [
-      { label: () => `By boss${audio.songOverride === null ? ': ' + SONG_TITLES[songForBoss(s.sim.upcomingBoss)] + ' ✓' : ''}`, run: () => (audio.songOverride = null) },
-      ...SONGS.map((name) => ({ label: () => `${SONG_TITLES[name]}${audio.songOverride === name ? ' ✓' : ''}`, tone: GOLD, run: () => (audio.songOverride = name) })),
-      { label: () => `Layers: ${audio.layerOverride === null ? 'by group' : 'all'}`, run: () => {
-        audio.layerOverride = audio.layerOverride === null ? MAX_LAYERS : null;
-        audio.setMusicLayers(MAX_LAYERS);
-      } },
+    const music = this.box(page, 'Music');
+    this.row(music, [
+      { label: () => `By boss: ${SONG_TITLES[songForBoss(s.sim.upcomingBoss)]}`, on: () => audio.songOverride === null, run: () => (audio.songOverride = null) },
+      ...SONGS.map((name) => ({ label: SONG_TITLES[name], tone: GOLD, on: () => audio.songOverride === name, run: () => (audio.songOverride = name) })),
     ]);
-    const musicNote = document.createElement('p');
-    musicNote.className = 'dim';
-    musicNote.textContent = 'Layers grow with the group: soft kick and pad, then bass (1 duplicate), melody and hats (5), snare and percussion (15), arpeggio (30), extras (50). "All" plays the whole song.';
-    page.append(musicNote);
-
+    this.row(music, [{ label: 'All layers', on: () => audio.layerOverride !== null, run: () => {
+      audio.layerOverride = audio.layerOverride === null ? MAX_LAYERS : null;
+      audio.setMusicLayers(MAX_LAYERS);
+    } }]);
+    this.note(music, 'M turns music on or off. Layers grow with the group; All layers plays the whole song.');
+    const finds = this.box(page, 'Discoveries');
+    this.row(finds, [
+      // Owner 2026-12-08: unlock everything in the Lineage page (developer tools live in the lab).
+      { label: 'Unlock all', run: () => saveDiscovered(new Set(allFinds())) },
+      { label: 'Forget all', tone: RED, run: () => forgetDiscovered() },
+    ], true);
     // The quiet run log: the last ORIGIN run played outside the lab.
+    const runs = this.box(page, 'Runs');
     const runText = document.createElement('pre');
     runText.hidden = true;
-    const runNote = document.createElement('p');
-    runNote.className = 'dim';
     const showRun = (): string | null => {
       const text = lastRunSummary();
-      runText.textContent = text ?? 'No run logged yet. Play ORIGIN from the menu (not the lab); each run is saved as it goes.';
+      runText.textContent = text ?? 'No run logged yet. Play ORIGIN from the menu (not the lab).';
       runText.hidden = false;
       return text;
     };
-    this.group(page, 'Discoveries', [
-      { label: 'Forget all', run: () => forgetDiscovered() },
-      // Owner 2026-12-08: a developer button to unlock everything in the Lineage page (dev tools live in the lab).
-      { label: 'Unlock all', run: () => saveDiscovered(new Set(allFinds())) },
-    ]);
-    this.group(page, 'Runs', [
-      { label: 'Last run', run: () => void showRun() },
+    let runNote: HTMLParagraphElement | null = null;
+    this.row(runs, [
+      { label: 'Show last run', run: () => void showRun() },
       { label: 'Copy last run', run: () => {
         const text = showRun();
         if (!text) return;
         navigator.clipboard.writeText(text).then(
-          () => (runNote.textContent = 'Copied.'),
-          () => (runNote.textContent = 'Could not copy: select the text above and press Ctrl+C.'),
+          () => runNote && (runNote.textContent = 'Copied.'),
+          () => runNote && (runNote.textContent = 'Could not copy: select the text and press Ctrl+C.'),
         );
       } },
-    ]);
-    runNote.textContent = window.location.protocol === 'app:'
-      ? 'Each run is also a JSON file in the runs folder next to FLOW.exe.'
-      : 'In a browser the last 10 runs stay in its storage only; FLOW.exe writes JSON files.';
-    page.append(runText, runNote);
-    const note = document.createElement('p');
-    note.className = 'dim';
-    note.textContent = 'In HUNT opened from here: G shows its debug text, K the pointer, P the old fish. Esc, then Lab, comes back.';
-    page.append(note);
+    ], true);
+    runs.append(runText);
+    runNote = this.note(runs, window.location.protocol === 'app:' ? 'Each run is also a JSON file in the runs folder next to FLOW.exe.' : 'In a browser the last 10 runs stay in its storage only.');
+    const jump = this.box(page, 'Jump (leaves the lab)');
+    this.row(jump, [
+      { label: 'ORIGIN', key: '1', run: () => this.host.jump('origin') },
+      { label: 'ORIGIN ending', key: '2', run: () => this.host.jump('origin-end') },
+      { label: 'HUNT', key: '3', run: () => this.host.jump('hunt') },
+      { label: 'HUNT ending', key: '4', run: () => this.host.jump('hunt-end') },
+    ], true);
   }
 
   // --- Info ------------------------------------------------------------------------------------------
@@ -518,19 +638,20 @@ export class MutationLab {
     const colour = (m: Mutation): string => dot(this.stage.mutationColour(m));
     const does = (m: Mutation): string => `<span class="dim">${describeMutation(m).join(', ')}</span>`;
     const out: string[] = [];
-    const part = (title: string, html: string): void => void out.push(`<h3>${title}</h3>${html}`);
+    const part = (title: string, html: string): void => void out.push(`<div class="box"><h3>${title}</h3>${html}</div>`);
 
     part('Frames', table([
       ['Rate', `${f.fps} fps`],
       ['Work per frame', `${f.work.toFixed(1)} ms`],
       ['Longest wait', `${f.worst.toFixed(1)} ms`],
-      ['Picture', `${f.width} × ${f.height}, full resolution`],
+      ['Picture', `${f.width} × ${f.height}`],
     ]));
     const hungry = dups.length ? dups.reduce((a, c) => a + c.hunger, 0) / dups.length : 0;
     part('Group', table([
       ['Duplicates', `${dups.length} / ${sim.cellCap - 1}`],
-      ['Level', String(sim.level)],
-      ['Mass', sim.thresholdsOn ? `${Math.round(sim.groupMass)} / ${Math.round(sim.threshold)} (era ${sim.era})` : '-'],
+      ['Mass', sim.thresholdsOn ? `${Math.round(sim.groupMass)} / ${Math.round(sim.threshold)}` : '-'],
+      ['Main cell', `${Math.round(sim.cellMass(sim.main))} (range ${sim.massRange(sim.main).map(Math.round).join('–')})`],
+      ['Era · level', `${sim.era} · ${sim.level}`],
       ['Meter', `${sim.extraEaten} / ${sim.reorganizeNeed}${sim.groupReady ? ' · <b>ready</b>' : ''}`],
       ['Score', String(sim.banked)],
       ['Hunger', `${Math.round(hungry * 100)}% on average, ${alive((c) => c.state === 'forage')} wandering`],
@@ -550,10 +671,10 @@ export class MutationLab {
     ]));
 
     const t = sim.dna;
-    part(`DNA tree: ${t.leaves.length} / 4 leaves`,
-      (t.leaves.length ? `<div>Leaves: <b>${t.leaves.join(', ')}</b> <span class="dim">(each gives every duplicate a weak passive)</span></div>` : '<div class="dim">empty: each reorganize writes the kind most of the group carries</div>') +
+    part(`DNA tree · ${t.leaves.length} / 4 leaves`,
+      (t.leaves.length ? `<div>Leaves: <b>${t.leaves.join(', ')}</b></div>` : '<div class="dim">Empty: each reorganize writes the kind most of the group carries.</div>') +
       t.complexes.map((m, i) => m ? `<div>${colour(m)}<b>${mutationName(m)}</b> ×${alive((c) => c.mutation === m || c.mutation?.name === m.name)} ${does(m)}</div>` : `<div class="dim">Pair ${i + 1}: ${t.leaves.length >= 2 * i + 2 ? 'bonds at the next reorganize' : 'not full'}</div>`).join('') +
-      (t.final ? `<div><b style="color:#ffe3a0">${t.final.name}</b> (final hybrid, on the main cell): ${(Object.entries(sim.power.main) as [MutationStat, number][]).filter(([, v]) => v > 0).map(([k, v]) => describeEffect(k, v)).join('; ')}</div>` : '<div class="dim">Final hybrid: after both pairs bond</div>'));
+      (t.final ? `<div><b style="color:#ffe3a0">${t.final.name}</b> (final, on the main cell): ${(Object.entries(sim.power.main) as [MutationStat, number][]).filter(([, v]) => v > 0).map(([k, v]) => describeEffect(k, v)).join('; ')}</div>` : '<div class="dim">Final: after both pairs bond.</div>'));
     const kinds = new Map<string, { m: Mutation; n: number }>();
     for (const c of dups) {
       if (!c.mutation || isToxic(c.mutation)) continue;
@@ -561,51 +682,40 @@ export class MutationLab {
       if (k) k.n++;
       else kinds.set(mutationName(c.mutation), { m: c.mutation, n: 1 });
     }
-    part('Mutants alive', [...kinds].map(([name, { m, n }]) => `<div>${colour(m)}<b>${name}</b> ×${n} ${sim.genes.some((g) => g.mutation.kind === m.kind) ? '' : does(m)}</div>`).join('') || '<div class="dim">none</div>');
+    part('Mutants alive', [...kinds].map(([name, { m, n }]) => `<div>${colour(m)}<b>${name}</b> ×${n}</div>`).join('') || '<div class="dim">none</div>');
     const sick = dups.filter((c) => isToxic(c.mutation));
-    part(`Infected ${sick.length}`, sick.slice(0, 8).map((c) => `<div>${colour(c.mutation!)}<b>${mutationName(c.mutation!)}</b> ${Math.ceil(c.toxicLife)} s left ${does(c.mutation!)}</div>`).join('') || '<div class="dim">none</div>');
+    part(`Infected · ${sick.length}`, sick.slice(0, 8).map((c) => `<div>${colour(c.mutation!)}<b>${mutationName(c.mutation!)}</b> ${c.toxicLife > 1e5 ? 'kept alive' : `${Math.ceil(c.toxicLife)} s left`}</div>`).join('') || '<div class="dim">none</div>');
     return out.join('');
   }
 
   private refresh(): void {
     const { sim } = this.stage;
     const f = this.host.stats;
-    this.status.textContent = `${f.fps} fps · ${f.work.toFixed(1)} ms work · ${this.dups().length} duplicates · score ${sim.banked}`;
+    const chips = [`${f.fps} fps`, `${f.work.toFixed(1)} ms`, `${this.dups().length} / ${sim.cellCap - 1} duplicates`, sim.thresholdsOn ? `mass ${Math.round(sim.groupMass)} / ${Math.round(sim.threshold)}` : '', `era ${sim.era}`];
+    const html = chips.filter(Boolean).map((c) => `<span>${c}</span>`).join('');
+    if (this.status.innerHTML !== html) this.status.innerHTML = html;
     for (const t of TABS) {
       this.pages[t].hidden = t !== this.tab;
       this.tabs[t].classList.toggle('on', t === this.tab);
     }
     for (const { b, c } of this.live) this.label(b, c);
     if (this.tab === 'Info') this.pages.Info.innerHTML = this.infoHtml();
-    if (this.tab !== 'Play') return;
     const about = MOVEMENTS[this.stage.handling.style].about;
     if (this.moveNote.textContent !== about) this.moveNote.textContent = about;
-    const m = mutationOfKind(this.selected);
-    const card =
-      `<div style="font-weight:bold;font-size:13px;color:${m.toxic ? '#ffb9a6' : '#bff5e6'}">${this.selected}${m.toxic ? ' (toxic)' : ''}</div>` +
-      describeMutation(m).map((d) => `<div>• ${d}</div>`).join('') +
-      `<div style="margin-top:6px;opacity:.85"><b>Try:</b> ${TRY[this.selected]}</div>`;
-    if (this.card.dataset.kind !== this.selected) this.card.innerHTML = card;
-    this.card.dataset.kind = this.selected;
-    for (const b of this.el.querySelectorAll<HTMLButtonElement>('button[data-kind]')) b.classList.toggle('on', b.dataset.kind === this.selected);
+    if (this.tab !== 'Group') return;
+    this.leafPane.hidden = this.showHypers;
+    this.hyperPane.hidden = !this.showHypers;
+    for (const b of this.el.querySelectorAll<HTMLButtonElement>('button[data-seg]')) b.classList.toggle('on', b.dataset.seg === String(this.showHypers));
+    const key = this.pick.hyper ? `h${this.pick.idx}` : `k${this.pick.kind}`;
+    if (this.card.dataset.key !== key) {
+      this.card.innerHTML = this.cardHtml();
+      this.card.dataset.key = key;
+    }
+    const line = `${this.dups().length} duplicates, up to ${sim.cellCap - 1} · main cell ${Math.round(sim.cellMass(sim.main))} mass`;
+    if (this.groupLine.textContent !== line) this.groupLine.textContent = line;
     const t = sim.dna;
-    this.dnaInfo.innerHTML =
-      `Leaves: ${t.leaves.join(', ') || 'none'}<br>Complexes: ${t.complexes.map((m) => m?.name ?? '—').join(', ')}<br>` +
-      (t.final ? `<b style="color:#ffe3a0">${t.final.name}</b>: ${FINALS[t.final.kind].group}. Right click (left click too, once it has formed): ${FINALS[t.final.kind].ability}` : 'No final hybrid yet. A final button builds its tree (Leviathan uses the picked main).');
-
-    // The hyper-mutation card (entry 121): same idea as the plain-kind card above, for whichever one was
-    // last clicked. Effects are shown capped the way they actually act on a duplicate, not the raw sum.
-    const [ha, hb, hinfo] = ALL_HYPER_PAIRS[this.selectedHyperIdx]!;
-    const hm = complexOf(ha, hb);
-    const shown: Mutation = { ...hm, effects: capEffects(addEffects(noEffects(), hm)) };
-    const hyperCard =
-      `<div style="font-weight:bold;font-size:13px;color:#ffe3a0">${hinfo.name}</div>` +
-      `<div class="dim">${cap1(ha)} + ${cap1(hb)}${hm.toxic ? ' (toxic)' : ''}</div>` +
-      describeMutation(shown).map((d) => `<div>• ${d}</div>`).join('') +
-      (hinfo.text ? `<div style="margin-top:6px;opacity:.85"><b>${hinfo.ability ? 'Ability' : 'Also'}:</b> ${hinfo.text}</div>` : '');
-    if (this.hyperCard.dataset.hyper !== String(this.selectedHyperIdx)) this.hyperCard.innerHTML = hyperCard;
-    this.hyperCard.dataset.hyper = String(this.selectedHyperIdx);
-    for (const b of this.el.querySelectorAll<HTMLButtonElement>('button[data-hyper]')) b.classList.toggle('on', b.dataset.hyper === String(this.selectedHyperIdx));
+    const dna = this.dnaHtml() + (t.final ? `<p class="note">${FINALS[t.final.kind].group}. ${FINALS[t.final.kind].ability}</p>` : '');
+    if (this.dnaInfo.innerHTML !== dna) this.dnaInfo.innerHTML = dna;
   }
 
   // --- Helpers ---------------------------------------------------------------------------------------
@@ -618,15 +728,6 @@ export class MutationLab {
   private dupUnits(): number {
     const s = this.stage.sim;
     return (this.dups()[0]?.radius ?? s.main.radius * 0.75) / s.scale;
-  }
-
-  private addDuplicate(kind: MutationKind | null): void {
-    const s = this.stage.sim;
-    if (s.aliveCount >= s.cellCap) return;
-    const m = s.main;
-    const a = Math.random() * Math.PI * 2;
-    const cell = s.spawnExtra(m.x + Math.cos(a) * 40 * s.scale, m.y + Math.sin(a) * 40 * s.scale);
-    if (kind) s.setMutation(cell, mutationOfKind(kind));
   }
 
   /** A point this far (screen units) from the main cell, in a random direction. */

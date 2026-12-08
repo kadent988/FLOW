@@ -202,3 +202,11 @@ test('skipping with a poisoned duplicate cures it', () => {
   opening.skip();
   assert.ok(sim.cells.every((c) => !c.mutation?.toxic));
 });
+
+test('after the opening you are the starting size, as in the lab (owner 2026-12-08)', () => {
+  const { sim, opening } = setup();
+  const start = sim.cellMass(sim.main);
+  play(sim, opening);
+  assert.ok(Math.abs(sim.cellMass(sim.main) - start) < 1, `${sim.cellMass(sim.main)} vs ${start}`);
+  assert.equal(sim.era, 0);
+});
