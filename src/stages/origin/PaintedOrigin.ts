@@ -903,7 +903,7 @@ export function carrierShell(ctx: CanvasRenderingContext2D, e: CarrierLike, time
       const a = a0 + ((a1 - a0) * k) / 4;
       pts.push({ x: e.x + Math.cos(a) * r * 0.85, y: e.y + Math.sin(a) * r * 0.85 });
     }
-    fill(ctx, pts, e.antidote ? mix(P('lemon'), P('white'), 0.45) : mix(mix(P('slate'), P('ink'), 0.35), d.skin, 0.15));
+    fill(ctx, pts, e.antidote ? [190, 238, 214] : mix(mix(P('slate'), P('ink'), 0.35), d.skin, 0.15));
     const mid = (a0 + a1) / 2;
     fill(ctx, blob(e.x + Math.cos(mid) * r * 1.1, e.y + Math.sin(mid) * r * 1.1, r * 0.06, r * 0.045, e.id + i, 0.2, 6, mid), mix(P('slate'), P('white'), 0.35), 0.8);
   }

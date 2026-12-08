@@ -290,5 +290,3 @@ export function corners(s: TitleState, lay: TitleLayout, c: Rgb = [255, 255, 255
 /** Whether a stage can be played. */
 export const isOpen = (s: TitleState, i: number): boolean => s.stages[i]?.open ?? false;
 export const stageName = (s: TitleState, i: number): string => (s.stages[i]?.name ?? '').toUpperCase();
-/** A short line for each stage (proposals, from the design docs' one-liners). */
-export const STAGE_LINES = ['A single cell in warm water', 'Teeth, fins, the open sea', 'The first breath of air', 'Fire, walls and words', 'Beyond the sky', 'Nowhere'];

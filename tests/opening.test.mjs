@@ -22,6 +22,11 @@ function goal(sim, o) {
   if (o.step === 'food') return sim.nutrients[0] ?? null;
   if (o.step === 'prey') return sim.enemies.find((e) => !e.dying) ?? null;
   if (o.step === 'kill') return o.hunter;
+  if (o.step === 'antidote') {
+    const shard = sim.enemies.find((e) => e.shardGroup > 0 && !e.dying);
+    if (shard) return shard;
+    return o.cure && Math.hypot(o.cure.x - sim.main.x, o.cure.y - sim.main.y) > o.cure.radius + sim.main.radius * 3 ? o.cure : null;
+  }
   // A player stops beside the carrier while the duplicate strips it (ramming it pushes it away).
   if (o.step === 'carrier') return o.carrier && Math.hypot(o.carrier.x - sim.main.x, o.carrier.y - sim.main.y) > o.carrier.radius + sim.main.radius * 3 ? o.carrier : null;
   return null;
@@ -49,7 +54,7 @@ function play(sim, o, seconds = 90, until = 'done') {
 test('the opening runs through every step in order, then the fog clears and the map opens', () => {
   const { sim, opening } = setup();
   const seen = play(sim, opening);
-  assert.deepEqual(seen, ['food', 'prey', 'first', 'hunter', 'kill', 'second', 'carrier', 'hold', 'done']);
+  assert.deepEqual(seen, ['food', 'prey', 'first', 'hunter', 'kill', 'second', 'toxic', 'antidote', 'carrier', 'hold', 'done']);
   assert.equal(sim.calm, false, 'the world spawns again');
   assert.equal(sim.level, 1, 'the hold reorganized once');
   for (let i = 0; i < 60 * 4; i++) frame(sim, opening, sim.main.x, sim.main.y);
@@ -154,4 +159,46 @@ test('at the end the sight opens to the whole screen, then the fog is gone', () 
   for (let i = 0; i < 60 * 4; i++) frame(sim, opening, sim.main.x, sim.main.y);
   assert.ok(opening.sight > 2.6);
   assert.equal(opening.fog, 0);
+});
+
+test('a toxic cell poisons your duplicate, then the antidote cures it', () => {
+  for (const seed of [7, 1, 2, 3, 99]) {
+    const { sim, opening } = setup(seed);
+    play(sim, opening, 80, 'antidote');
+    assert.equal(opening.step, 'antidote', `seed ${seed}`);
+    assert.equal(sim.cells.filter((c) => c.mutation?.toxic).length, 1);
+    play(sim, opening, 60, 'carrier');
+    assert.equal(opening.step, 'carrier', `seed ${seed}: cured`);
+    assert.ok(sim.duplicateCount >= 1);
+    assert.ok(sim.cells.every((c) => !c.mutation));
+  }
+});
+
+test('you are held still only while a hunter or a toxic cell comes, and each step says what to do', () => {
+  const { sim, opening } = setup();
+  const said = new Map();
+  let x = sim.main.x;
+  let y = sim.main.y;
+  for (let i = 0; i < 90 * 60 && opening.step !== 'done'; i++) {
+    const g = goal(sim, opening);
+    if (g) {
+      const d = Math.hypot(g.x - x, g.y - y);
+      if (d > 0) {
+        x += ((g.x - x) / d) * Math.min(d, 6);
+        y += ((g.y - y) / d) * Math.min(d, 6);
+      }
+    }
+    frame(sim, opening, x, y, opening.step === 'hold');
+    if (opening.held) assert.ok(opening.step === 'hunter' || opening.step === 'toxic');
+    const guide = opening.guide();
+    if (guide) said.set(opening.step, (said.get(opening.step) ?? new Set()).add(guide.words));
+  }
+  for (const step of ['food', 'prey', 'hunter', 'kill', 'toxic', 'antidote', 'carrier', 'hold']) assert.ok(said.has(step), step);
+});
+
+test('skipping with a poisoned duplicate cures it', () => {
+  const { sim, opening } = setup();
+  play(sim, opening, 80, 'antidote');
+  opening.skip();
+  assert.ok(sim.cells.every((c) => !c.mutation?.toxic));
 });

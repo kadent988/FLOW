@@ -1,95 +1,80 @@
 /**
- * ALONE's rules (GAME_DESIGN.md, stage 6): a white void where moving leaves a trail of simple, colourful
- * abstract shapes. Nothing else: no enemies, goals, score or timer. Pure and seedable, no DOM; the stage draws.
+ * ALONE's rules: the grid (ORIGIN_ROADMAP.md section 8, owner 2026-12-07). Moving fills the cells you cross
+ * with small flat squares; squares never overlap. Speed picks the colour, direction shifts it a little;
+ * crossing an old square deepens it one step. Now and then a block of your old squares comes back elsewhere,
+ * pale and incomplete, a little more wrong each time ("echoes": never announced, never timed). No words, no
+ * symbols, no shapes from earlier stages. Pure and seedable, no DOM; the stage draws.
  *
- * Proposals (not owner-decided): how movement picks a shape (slow = circles, steady = squares, sharp turns =
- * triangles, fast = bars), colour drifting with distance, lingering growing a ring, a click scattering shapes.
- * Owner, 2026-12-05 (entry 124): letters, numbers and symbols too; which phrases, and when, are proposals.
- * Every number here is a proposal. Distances are screen units, times seconds.
+ * Decided by the owner: the grid, squares never overlap, no borrowed shapes, no words. Every number here is
+ * a proposal. Distances are screen units (the world), times seconds; cells are counted in whole cells.
  */
 import { mulberry32 } from '../../core/painting/Random.js';
 
 export type Rgb = [number, number, number];
-export type ShapeKind = 'circle' | 'square' | 'triangle' | 'bar' | 'ring' | 'glyph';
-export const SHAPE_KINDS: readonly ShapeKind[] = ['circle', 'square', 'triangle', 'bar', 'ring', 'glyph'];
 
 export const ALONE = {
-  /** World chunk size: shapes are kept per chunk, and the stage bakes each chunk into one picture. */
-  chunk: 480,
-  /** Distance between shapes, slow to fast. */
-  spacingSlow: 22,
-  spacingFast: 40,
-  /** Shape radius, slow to fast. */
-  sizeSlow: 7,
-  sizeFast: 28,
-  /** Below this share of top speed you lay circles; above `fast` bars. */
-  slow: 0.16,
-  fast: 0.62,
-  /** Turning faster than this (rad/s) lays triangles. */
-  sharpTurn: 3,
-  /** Distance travelled per colour of the palette (colours blend into each other). */
-  colourLength: 1600,
-  /** Slower than this (units/s) counts as lingering. */
-  stillSpeed: 60,
-  /** Lingering this long starts a ring growing where you are. */
-  bloomDelay: 0.7,
-  bloomRate: 55,
-  bloomMax: 170,
-  /** A ring smaller than this when you move on is not kept. */
-  bloomMin: 24,
-  /** A click scatters this many shapes this far around you. */
-  burstCount: 8,
-  burstReach: 70,
-  /** Seconds a new shape animates in before it settles into the world. */
-  live: 0.9,
-  /** The trail writes a phrase every so often: the gap in distance between phrases (from .. to). */
-  phraseGapMin: 1800,
-  phraseGapMax: 4200,
-  /** Letters are this much bigger than the shapes they replace, and this far apart (their own size times). */
-  letterScale: 1.35,
-  letterSpacing: 1.7,
-  /** Share of ordinary shapes that come out as a stray number or symbol instead. */
-  strayGlyph: 0.03,
-  /** Share of a click's shapes that are symbols. */
-  burstGlyph: 0.5,
+  /** One grid cell, in world units (open: the cell size on screen). */
+  cell: 18,
+  /** The white gap round each square, each side, in world units. */
+  gap: 1.5,
+  /** Cells per side of a chunk: cells are kept, and the stage bakes pictures, per chunk. */
+  chunk: 32,
+  /** Crossing an old square deepens it, up to this many steps, each this much darker. */
+  maxDepth: 6,
+  deepen: 0.1,
+  /** How far direction shifts the colour, in palette steps. */
+  turnShift: 0.35,
+  /** Seconds a new square takes to settle in (scale 0, a little over, 1). */
+  live: 0.32,
+  /** Distance travelled between echoes (from .. to). */
+  echoGapMin: 2600,
+  echoGapMax: 6200,
+  /** An echo copies a block this many cells across (from .. to)... */
+  echoMin: 4,
+  echoMax: 9,
+  /** ...to somewhere this many cells away (from .. to). */
+  echoReachMin: 9,
+  echoReachMax: 24,
+  /** How strongly an echo shows: its colour this share of the way from the paper. */
+  echoShade: 0.34,
+  /** The share of an echo's cells missing, growing with each echo, up to a limit. */
+  echoMissing: 0.2,
+  echoMissingGrowth: 0.035,
+  echoMissingMax: 0.6,
+  /** The chance an echo's cell lands a cell off, growing with each echo, up to a limit. */
+  echoShifted: 0.04,
+  echoShiftedGrowth: 0.025,
+  echoShiftedMax: 0.35,
+  /** The music thins after this long in ALONE, losing a layer every `thinStep` seconds. */
+  thinStart: 300,
+  thinStep: 150,
 } as const;
 
-/** What the trail writes now and then: lonely, a little funny. */
-export const PHRASES: readonly string[] = [
-  'hello?', 'is anyone there', 'nothing', 'alone', 'still here', 'where am i', 'just me', 'echo echo echo',
-  'far away', 'hum hum hum', '1 2 3 4', '????', '...', 'a b c', 'so quiet', 'keep going', 'no one', 'zero',
-  'time?', 'more nothing', 'hi', 'wait', 'la la la', '9 8 7 6 5', 'up?', 'down?', 'forever', '∞',
-];
-/** Stray marks: numbers and symbols. */
-export const SYMBOLS: readonly string[] = [
-  '★', '♪', '?', '!', '✶', '♥', '∞', '@', '&', '#', '%', '~', '*', '+', '×', '÷', '=', '0', '1', '3', '7', '9', '☾', '✿', '♫', '§', '¿',
-];
+/** The paper's colour (almost pure white, very slightly warm). */
+export const PAPER: Rgb = [252, 251, 247];
 
-/** The soft colours of the title's ALONE column: rose, sky, sun, mint, lilac. */
+/** Soft, saturated-but-chalky colours, slow to fast: lilac, sky, mint, butter, coral. */
 export const PALETTE: readonly Rgb[] = [
-  [240, 120, 130],
-  [120, 170, 240],
-  [250, 200, 90],
-  [130, 210, 160],
-  [190, 140, 230],
+  [190, 168, 232],
+  [134, 186, 240],
+  [140, 216, 178],
+  [246, 210, 112],
+  [244, 140, 124],
 ];
 
-export interface Shape {
+export interface Cell {
   id: number;
-  kind: ShapeKind;
-  /** The character of a glyph. */
-  char?: string;
-  /** Where it rests. */
-  x: number;
-  y: number;
-  /** Where it starts when it animates in (a click's shapes fly out from you). */
-  fromX: number;
-  fromY: number;
-  r: number;
-  angle: number;
+  i: number;
+  j: number;
+  /** The colour as laid (before deepening). */
   colour: Rgb;
-  alpha: number;
-  /** Sim time it was made. */
+  /** Times crossed again, 0..maxDepth. */
+  depth: number;
+  /** A pale, incomplete copy of old squares. Crossing it makes it yours. */
+  echo: boolean;
+  /** A folded drawing shrunk into this cell (the stage keeps the picture under this number). */
+  picture?: number;
+  /** Sim time it was made (or last changed into a square of yours). */
   born: number;
 }
 
@@ -103,71 +88,73 @@ export interface Mover {
   turn: number;
 }
 
-/** A ring growing while you linger. */
-export interface Bloom {
-  x: number;
-  y: number;
-  r: number;
-}
-
+/** Cells drawn so far, in cell indices (inclusive). */
 export interface Bounds {
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
+  i0: number;
+  j0: number;
+  i1: number;
+  j1: number;
 }
 
-/** Which shape the way you move lays down. */
-export function kindFor(speedNorm: number, turn: number): ShapeKind {
-  if (speedNorm < ALONE.slow) return 'circle';
-  if (Math.abs(turn) > ALONE.sharpTurn) return 'triangle';
-  if (speedNorm > ALONE.fast) return 'bar';
-  return 'square';
+export const cellOf = (v: number): number => Math.floor(v / ALONE.cell);
+export const cellKey = (i: number, j: number): string => `${i},${j}`;
+export const chunkOf = (i: number): number => Math.floor(i / ALONE.chunk);
+export const chunkKey = (ci: number, cj: number): string => `${ci},${cj}`;
+
+const mix = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+/** The colour for moving at `speedNorm` (0..1) toward `heading`: speed picks the band, direction shifts it. */
+export function colourFor(speedNorm: number, heading: number): Rgb {
+  const n = PALETTE.length - 1;
+  const f = Math.max(0, Math.min(n, Math.max(0, Math.min(1, speedNorm)) * n + ALONE.turnShift * Math.sin(heading)));
+  const i = Math.min(n - 1, Math.floor(f));
+  return mix(PALETTE[i]!, PALETTE[i + 1]!, f - i);
 }
 
-/** The trail's colour after travelling `d`: the palette in a loop, each colour blending into the next. */
-export function colourAt(d: number): Rgb {
-  const n = PALETTE.length;
-  const f = (((d / ALONE.colourLength) % n) + n) % n;
-  const i = Math.floor(f);
-  const t = f - i;
-  const a = PALETTE[i]!;
-  const b = PALETTE[(i + 1) % n]!;
-  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+/** A cell's colour as drawn: deepened by crossings, or pale if it is an echo. */
+export function shade(c: Cell): Rgb {
+  if (c.echo) return mix(PAPER, c.colour, ALONE.echoShade);
+  const k = 1 - ALONE.deepen * c.depth;
+  return [c.colour[0] * k, c.colour[1] * k, c.colour[2] * k];
 }
 
-/** How many of the song's layers play for a drawing of `count` shapes: almost nothing at first, all of it later. */
-export function layersFor(count: number): number {
+/**
+ * How many of the song's layers play: almost nothing at first, more as the drawing grows, then, over a long
+ * session (`seconds` in ALONE), thinning again until nearly silent (roadmap: keep "Nowhere", thinning).
+ */
+export function layersFor(count: number, seconds = 0): number {
   const steps = [40, 150, 400, 900, 1800];
   let n = 0;
   for (const s of steps) if (count >= s) n++;
-  return n;
+  const thin = seconds <= ALONE.thinStart ? 5 : 5 - Math.floor((seconds - ALONE.thinStart) / ALONE.thinStep);
+  return Math.max(0, Math.min(n, thin));
 }
-
-export const chunkOf = (v: number): number => Math.floor(v / ALONE.chunk);
-export const chunkKey = (cx: number, cy: number): string => `${cx},${cy}`;
-
-const lerp = (a: number, b: number, t: number): number => a + (b - a) * Math.max(0, Math.min(1, t));
 
 export class AloneSim {
   time = 0;
   /** Total distance travelled. */
   travelled = 0;
-  /** Every shape ever made, by chunk. Nothing is ever removed: the trace is permanent. */
-  readonly chunks = new Map<string, Shape[]>();
+  /** Every cell filled, by key. Nothing is removed: the trace is permanent. */
+  readonly cells = new Map<string, Cell>();
+  /** The same cells, by chunk, for drawing. */
+  readonly chunks = new Map<string, Cell[]>();
+  /** Squares of yours (echoes not counted). */
   count = 0;
-  /** Shapes made since the stage last emptied this (it animates them and plays their sounds). */
-  fresh: Shape[] = [];
-  /** A ring kept when you moved on from lingering, since the stage last emptied this. */
-  bloomsKept: Shape[] = [];
-  bloom: Bloom | null = null;
-  /** Everything drawn so far fits in here (null before the first shape). */
+  /** Echoes made so far. */
+  echoes = 0;
+  /** Cells new or turned from echo to yours since the stage last emptied this (it pops them in). */
+  fresh: Cell[] = [];
+  /** Cells deepened since the stage last emptied this (it repaints them). */
+  changed: Cell[] = [];
+  /** Echo cells made since the stage last emptied this. */
+  echoed: Cell[] = [];
   bounds: Bounds | null = null;
-  /** The phrase being written along the path, and the next letter. */
-  phrase: { text: string; at: number } | null = null;
-  private nextPhraseAt: number;
-  private still = 0;
-  private sinceDrop = 0;
+  /** The cell under you. */
+  ci = NaN;
+  cj = NaN;
+  private nextEchoAt: number;
+  /** Your most recent squares, where echoes are taken from. */
+  private recent: Cell[] = [];
   private lastX = NaN;
   private lastY = NaN;
   private nextId = 1;
@@ -175,159 +162,151 @@ export class AloneSim {
 
   constructor(seed = 1) {
     this.rng = mulberry32(seed);
-    this.nextPhraseAt = 600 + this.rng() * 900;
+    this.nextEchoAt = ALONE.echoGapMin + this.rng() * (ALONE.echoGapMax - ALONE.echoGapMin);
   }
 
-  /** One step. `burst`: the player clicked. */
-  step(dt: number, m: Mover, burst = false): void {
+  /** One step: every cell crossed since the last step is entered in order, even after a long frame. */
+  step(dt: number, m: Mover): void {
     this.time += dt;
     if (Number.isNaN(this.lastX)) {
       this.lastX = m.x;
       this.lastY = m.y;
+      this.enter(cellOf(m.x), cellOf(m.y), m);
+      return;
     }
     const dx = m.x - this.lastX;
     const dy = m.y - this.lastY;
     const d = Math.hypot(dx, dy);
-    // Shapes fall evenly along the path, even when a long frame moved you far.
-    let from = 0;
-    for (;;) {
-      const spacing = this.spacing(m);
-      if (this.sinceDrop + (d - from) < spacing) break;
-      from += spacing - this.sinceDrop;
-      this.sinceDrop = 0;
-      const t = d > 0 ? from / d : 1;
-      this.drop(m, this.lastX + dx * t, this.lastY + dy * t, this.travelled + from);
+    const n = Math.ceil(d / (ALONE.cell * 0.25));
+    for (let s = 1; s <= n; s++) {
+      const t = s / n;
+      const i = cellOf(this.lastX + dx * t);
+      const j = cellOf(this.lastY + dy * t);
+      if (i !== this.ci || j !== this.cj) this.enter(i, j, m);
     }
-    this.sinceDrop += d - from;
     this.travelled += d;
     this.lastX = m.x;
     this.lastY = m.y;
-
-    // Lingering grows a ring; moving on keeps it if it grew enough.
-    if (m.speed < ALONE.stillSpeed) {
-      this.still += dt;
-      if (this.still > ALONE.bloomDelay) {
-        this.bloom ??= { x: m.x, y: m.y, r: 0 };
-        this.bloom.r = Math.min(ALONE.bloomMax, this.bloom.r + ALONE.bloomRate * dt);
-      }
-    } else {
-      if (this.bloom && this.bloom.r >= ALONE.bloomMin) {
-        const ring = this.add({ kind: 'ring', x: this.bloom.x, y: this.bloom.y, fromX: this.bloom.x, fromY: this.bloom.y, r: this.bloom.r, angle: this.rng() * Math.PI * 2, colour: colourAt(this.travelled), alpha: 0.85 });
-        this.bloomsKept.push(ring);
-      }
-      this.bloom = null;
-      this.still = 0;
+    if (this.travelled >= this.nextEchoAt) {
+      this.echo();
+      this.nextEchoAt = this.travelled + ALONE.echoGapMin + this.rng() * (ALONE.echoGapMax - ALONE.echoGapMin);
     }
-
-    if (burst) this.scatter(m);
   }
 
-  /** The pen is lifted off the paper (while a hold gathers): it moves to (x, y) and lays nothing, not even a ring. */
+  /** The pen is lifted off the paper (while a hold gathers): it moves to (x, y) and fills nothing. */
   lift(x: number, y: number): void {
     this.lastX = x;
     this.lastY = y;
-    this.still = 0;
-    this.bloom = null;
+    this.ci = cellOf(x);
+    this.cj = cellOf(y);
   }
 
-  /** Every shape in the chunks touching the rectangle (x0, y0)-(x1, y1), oldest first. */
-  shapesNear(x0: number, y0: number, x1: number, y1: number): Shape[] {
-    const out: Shape[] = [];
-    for (let cy = chunkOf(y0); cy <= chunkOf(y1); cy++) {
-      for (let cx = chunkOf(x0); cx <= chunkOf(x1); cx++) {
-        const list = this.chunks.get(chunkKey(cx, cy));
-        if (list) out.push(...list);
+  /** A folded drawing as one square of yours at cell (i, j): the new pen's first cell. */
+  plant(i: number, j: number, picture: number): Cell {
+    const c = this.put({ i, j, colour: [...PAPER] as Rgb, depth: 0, echo: false, picture });
+    this.count++;
+    this.ci = i;
+    this.cj = j;
+    return c;
+  }
+
+  cell(i: number, j: number): Cell | undefined {
+    return this.cells.get(cellKey(i, j));
+  }
+
+  /** Every cell in chunk (ci, cj). */
+  chunkCells(ci: number, cj: number): readonly Cell[] {
+    return this.chunks.get(chunkKey(ci, cj)) ?? [];
+  }
+
+  /** Every cell, oldest first. */
+  all(): Cell[] {
+    return [...this.cells.values()].sort((a, b) => a.id - b.id);
+  }
+
+  private enter(i: number, j: number, m: Mover): void {
+    this.ci = i;
+    this.cj = j;
+    const old = this.cell(i, j);
+    if (!old) {
+      const c = this.put({ i, j, colour: colourFor(m.speedNorm, m.heading), depth: 0, echo: false });
+      this.count++;
+      this.fresh.push(c);
+      this.remember(c);
+    } else if (old.echo) {
+      // An echo you cross becomes yours.
+      old.echo = false;
+      old.colour = colourFor(m.speedNorm, m.heading);
+      old.born = this.time;
+      this.count++;
+      this.fresh.push(old);
+      this.remember(old);
+    } else if (old.depth < ALONE.maxDepth && old.picture === undefined) {
+      old.depth++;
+      this.changed.push(old);
+    }
+  }
+
+  private remember(c: Cell): void {
+    this.recent.push(c);
+    if (this.recent.length > 600) this.recent.splice(0, this.recent.length - 600);
+  }
+
+  /** A block of your old squares comes back elsewhere, pale, some cells missing, a cell or two shifted. */
+  private echo(): void {
+    if (this.recent.length < 8) return;
+    const r = this.rng;
+    const from = this.recent[Math.floor(r() * this.recent.length)]!;
+    const side = ALONE.echoMin + Math.floor(r() * (ALONE.echoMax - ALONE.echoMin + 1));
+    const i0 = from.i - Math.floor(side / 2);
+    const j0 = from.j - Math.floor(side / 2);
+    const block: Cell[] = [];
+    for (let j = j0; j < j0 + side; j++) {
+      for (let i = i0; i < i0 + side; i++) {
+        const c = this.cell(i, j);
+        if (c && !c.echo && c.picture === undefined) block.push(c);
       }
     }
-    return out.sort((a, b) => a.id - b.id);
-  }
-
-  /** Every shape that can reach into chunk (cx, cy): its own and its neighbours' (no shape is wider than a chunk). */
-  shapesForChunk(cx: number, cy: number): Shape[] {
-    const c = ALONE.chunk;
-    return this.shapesNear((cx - 1) * c, (cy - 1) * c, (cx + 2) * c - 1, (cy + 2) * c - 1);
-  }
-
-  /** Every shape, oldest first. */
-  all(): Shape[] {
-    const out: Shape[] = [];
-    for (const list of this.chunks.values()) out.push(...list);
-    return out.sort((a, b) => a.id - b.id);
-  }
-
-  /** The distance to the next shape: letters keep their own, wider spacing. */
-  private spacing(m: Mover): number {
-    const base = lerp(ALONE.spacingSlow, ALONE.spacingFast, m.speedNorm);
-    if (!this.phrase) return base;
-    const size = lerp(ALONE.sizeSlow, ALONE.sizeFast, m.speedNorm) * ALONE.letterScale;
-    return Math.max(base, size * ALONE.letterSpacing);
-  }
-
-  private drop(m: Mover, x: number, y: number, at: number): void {
-    const size = lerp(ALONE.sizeSlow, ALONE.sizeFast, m.speedNorm);
-    // A phrase starts once you have come far enough, if you are moving at all.
-    if (!this.phrase && at >= this.nextPhraseAt && m.speedNorm >= ALONE.slow) {
-      this.phrase = { text: PHRASES[Math.floor(this.rng() * PHRASES.length)]!, at: 0 };
-    }
-    if (this.phrase) {
-      const ch = this.phrase.text[this.phrase.at++]!;
-      if (this.phrase.at >= this.phrase.text.length) {
-        this.phrase = null;
-        this.nextPhraseAt = at + ALONE.phraseGapMin + this.rng() * (ALONE.phraseGapMax - ALONE.phraseGapMin);
+    if (block.length < 3) return;
+    const a = r() * Math.PI * 2;
+    const reach = ALONE.echoReachMin + r() * (ALONE.echoReachMax - ALONE.echoReachMin);
+    const di = Math.round(Math.cos(a) * reach);
+    const dj = Math.round(Math.sin(a) * reach);
+    const n = this.echoes;
+    const missing = Math.min(ALONE.echoMissingMax, ALONE.echoMissing + ALONE.echoMissingGrowth * n);
+    const shifted = Math.min(ALONE.echoShiftedMax, ALONE.echoShifted + ALONE.echoShiftedGrowth * n);
+    let made = 0;
+    for (const c of block) {
+      if (r() < missing) continue;
+      let i = c.i + di;
+      let j = c.j + dj;
+      if (r() < shifted) {
+        if (r() < 0.5) i += r() < 0.5 ? -1 : 1;
+        else j += r() < 0.5 ? -1 : 1;
       }
-      if (ch === ' ') return; // a gap between words
-      const r = Math.max(10, size * ALONE.letterScale) * (0.92 + 0.16 * this.rng());
-      this.add({ kind: 'glyph', char: ch, x, y, fromX: x, fromY: y, r, angle: m.heading + (this.rng() - 0.5) * 0.35, colour: colourAt(at), alpha: 0.95 });
-      return;
+      if (this.cell(i, j)) continue; // squares never overlap
+      const e = this.put({ i, j, colour: shade(c), depth: 0, echo: true });
+      this.echoed.push(e);
+      made++;
     }
-    if (this.rng() < ALONE.strayGlyph) {
-      const r = Math.max(10, size * 1.2) * (0.85 + 0.3 * this.rng());
-      this.add({ kind: 'glyph', char: SYMBOLS[Math.floor(this.rng() * SYMBOLS.length)]!, x, y, fromX: x, fromY: y, r, angle: (this.rng() - 0.5) * 0.8, colour: colourAt(at), alpha: 0.95 });
-      return;
-    }
-    const kind = kindFor(m.speedNorm, m.turn);
-    const r = size * (0.85 + 0.3 * this.rng());
-    const twist = kind === 'square' ? (this.rng() - 0.5) * 0.6 : kind === 'circle' ? this.rng() * Math.PI * 2 : (this.rng() - 0.5) * 0.12;
-    this.add({ kind, x, y, fromX: x, fromY: y, r, angle: m.heading + twist, colour: colourAt(at), alpha: 0.78 + 0.17 * this.rng() });
+    if (made > 0) this.echoes++;
   }
 
-  /** A click: a handful of shapes and symbols fly out around you and settle in a loose ring. */
-  private scatter(m: Mover): void {
-    const kind = kindFor(m.speedNorm, m.turn);
-    const n = ALONE.burstCount;
-    const turn = this.rng() * Math.PI * 2;
-    for (let i = 0; i < n; i++) {
-      const a = turn + (i / n) * Math.PI * 2 + (this.rng() - 0.5) * 0.3;
-      const reach = ALONE.burstReach * (0.7 + 0.4 * this.rng());
-      const r = lerp(ALONE.sizeSlow, ALONE.sizeFast, 0.5) * (0.85 + 0.3 * this.rng());
-      const x = m.x + Math.cos(a) * reach;
-      const y = m.y + Math.sin(a) * reach;
-      const colour = colourAt(this.travelled + i * 90);
-      if (this.rng() < ALONE.burstGlyph) {
-        this.add({ kind: 'glyph', char: SYMBOLS[Math.floor(this.rng() * SYMBOLS.length)]!, x, y, fromX: m.x, fromY: m.y, r: r * 1.3, angle: (this.rng() - 0.5) * 0.7, colour, alpha: 0.95 });
-      } else {
-        this.add({ kind, x, y, fromX: m.x, fromY: m.y, r, angle: a, colour, alpha: 0.85 });
-      }
-    }
-  }
-
-  private add(s: Omit<Shape, 'id' | 'born'>): Shape {
-    const shape: Shape = { ...s, id: this.nextId++, born: this.time };
-    const key = chunkKey(chunkOf(shape.x), chunkOf(shape.y));
+  private put(c: Omit<Cell, 'id' | 'born'>): Cell {
+    const cell: Cell = { ...c, id: this.nextId++, born: this.time };
+    this.cells.set(cellKey(cell.i, cell.j), cell);
+    const key = chunkKey(chunkOf(cell.i), chunkOf(cell.j));
     let list = this.chunks.get(key);
     if (!list) this.chunks.set(key, (list = []));
-    list.push(shape);
-    this.fresh.push(shape);
-    this.count++;
-    const reach = shape.r * 1.5;
+    list.push(cell);
     const b = this.bounds;
-    if (!b) this.bounds = { x0: shape.x - reach, y0: shape.y - reach, x1: shape.x + reach, y1: shape.y + reach };
+    if (!b) this.bounds = { i0: cell.i, j0: cell.j, i1: cell.i, j1: cell.j };
     else {
-      b.x0 = Math.min(b.x0, shape.x - reach);
-      b.y0 = Math.min(b.y0, shape.y - reach);
-      b.x1 = Math.max(b.x1, shape.x + reach);
-      b.y1 = Math.max(b.y1, shape.y + reach);
+      b.i0 = Math.min(b.i0, cell.i);
+      b.j0 = Math.min(b.j0, cell.j);
+      b.i1 = Math.max(b.i1, cell.i);
+      b.j1 = Math.max(b.j1, cell.j);
     }
-    return shape;
+    return cell;
   }
 }

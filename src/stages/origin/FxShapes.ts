@@ -7,7 +7,7 @@ import { SICK, carrierHealth, carrierRadius, stutter, type CarrierLike } from '.
 const NAVY = PAINT.navy as Rgb;
 const PLATE = mix(PAINT.slate as Rgb, PAINT.ink as Rgb, 0.35);
 const RIVET = mix(PAINT.slate as Rgb, PAINT.white as Rgb, 0.35);
-const ANTIDOTE = mix(PAINT.lemon as Rgb, PAINT.white as Rgb, 0.45);
+const ANTIDOTE: Rgb = [190, 238, 214];
 
 /** A still, murky puddle of toxin with a stuttering ripple and slow bubbles. */
 export function fxTrap(fx: FxBatch, trap: { id: number; x: number; y: number; radius: number }, time: number): void {

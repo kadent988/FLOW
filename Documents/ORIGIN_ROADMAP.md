@@ -21,7 +21,7 @@ The next round of ORIGIN work, from the owner's list of 2026-12-07. One branch a
 | 5 | Bosses: fixed spawn, completion, health meter, look | Needs 4 to know where in the progression the boss appears |
 | 6 | Mutation cues and explanations | Needs the final mutation set from 1–2 |
 | 7 | Menu revamp | Last, so art and the DNA tree show the final systems |
-| 8 | ALONE: the grid | Independent of ORIGIN; can run in parallel on its own branch |
+| 8 | ALONE: the grid | Built 0.41.0 (not owner-tested); independent of ORIGIN |
 
 ---
 
@@ -175,6 +175,8 @@ The next round of ORIGIN work, from the owner's list of 2026-12-07. One branch a
 
 Source: the owner's "FLOW / ALONE design direction" PDF (2026-12-07), edited with the owner. All of it is **Proposal** unless marked.
 
+**Built (0.41.0, not owner-tested):** all of "How it should look", echoes, the thinning music and the fold, as described below. Choices made while building (proposals): cell 18 units (about 18 px on a 1000 px-high screen), lilac → sky → mint → butter → coral from slow to fast, up to 6 deepening steps, an echo every 2600–6200 units travelled, the music losing a layer every 150 s after 5 minutes. A short click now does nothing (the scatter went with the old shapes). The folded square is tinted with the drawing's average colour so it reads as a square, and the pen keeps a plain ring beside the cell outline.
+
 **Decided**
 - ALONE is part of this update and this roadmap.
 - **The grid** (2026-12-07): the trail fills grid cells as small squares; squares never overlap. Replaces the free circles/squares/triangles/bars shapes.
@@ -209,6 +211,9 @@ Source: the owner's "FLOW / ALONE design direction" PDF (2026-12-07), edited wit
 ---
 
 ## Changelog
+- 3.1 (2026-12-08): milestone 8 built: ALONE as the grid (0.41.0).
+- 3.0 (2026-12-07): time limit on giants and big prey; antidote back to a cell with a cross; quieter opening help (0.36.0).
+- 2.9 (2026-12-07): opening gets guide lines and words, holds you still for the attacks, adds a toxic and antidote lesson; new antidote model (0.35.0).
 - 2.8 (2026-12-07): dull leaves removed; a reorganize needs a mutation (replaces 1.2); new mutants pulse and their DNA slot lights (0.34.0).
 - 2.7 (2026-12-07): traps spawn by mass; carriers left small by a reorganize wither (0.33.1).
 - 2.6 (2026-12-07): Lineage tab renamed Mutations, hybrids last, click a mutation for its card (0.33.0).

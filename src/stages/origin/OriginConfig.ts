@@ -319,6 +319,15 @@ export interface OriginConfig {
    */
   giantHpPerSize: number;
   giantShrink: number;
+  /**
+   * Time limit on big enemies (owner 2026-12-07: giants and prey too big to eat). It starts when your
+   * duplicates first touch one; if it still lives after siegeTime seconds it throws them off (for
+   * siegeRepel s they cannot return), withers siegeWithers of them, grows siegeGrow times and heals fully.
+   */
+  siegeTime: number;
+  siegeWithers: number;
+  siegeGrow: number;
+  siegeRepel: number;
   /** Chance that a spawn is a clump of several enemies together, the most in a clump, and how far apart they start (units). */
   clumpChance: number;
   clumpMax: number;
@@ -923,6 +932,10 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   giantSize: [2.4, 5], // was [3.5, 6]; proposal
   giantHpPerSize: 1.6, // proposal: a little less than a carrier (2.1)
   giantShrink: 0.45, // proposal
+  siegeTime: 5, // proposal
+  siegeWithers: 2, // owner: "a couple"
+  siegeGrow: 1.12, // proposal: "slightly"
+  siegeRepel: 2.5, // proposal
   clumpChance: 0.45,
   clumpMax: 5,
   clumpSpread: 70,
@@ -1174,6 +1187,15 @@ export const OPENING = {
   popDelay: 1.1,
   /** Seconds one duplicate takes to strip the carrier's armour. */
   carrierSeconds: 2, // (was 4; owner 2026-12-03: a little quicker)
+  /** The toxic lesson (proposals): the toxic cell's size and speed (units/s), the longest it takes to arrive, and how long you watch the poisoned duplicate. */
+  toxinSize: 1.2,
+  toxinSpeed: 110,
+  toxinLimit: 6,
+  poisonedFor: 1.8,
+  /** The antidote (times your size), its pieces (times your smallest size) and their pace. */
+  cureSize: 1.8,
+  shardSize: 0.7,
+  shardPace: 0.3,
   /** Seconds between the synced pulses that invite the hold. */
   cuePeriod: 1.1,
   /** A step waits this long after the last before its thing appears. */

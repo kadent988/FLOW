@@ -216,8 +216,13 @@ export class Enemy {
   maxHp = 0;
   /** Carriers: duplicates touching it right now. */
   attackers = 0;
+  /** Big enemies: seconds since your duplicates first set on it (0 = no fight), and seconds it keeps them off. */
+  fight = 0;
+  repel = 0;
   /** An antidote carrier (bursts into hostile shards when killed). */
   antidote = false;
+  /** An antidote shard's speed, times the usual (the opening's are slow). */
+  pace = 1;
   /** Shards of an antidote carrier share a group number (0 = not a shard). */
   shardGroup = 0;
   /** A minion budded by the boss: chases and hurts the main cell. */
@@ -308,6 +313,7 @@ export type SimEvent =
   | { type: 'wither'; x: number; y: number }
   | { type: 'carrierKilled'; x: number; y: number; seed: number; kind: string }
   | { type: 'giantKilled'; x: number; y: number }
+  | { type: 'repel'; x: number; y: number; radius: number }
   /** A duplicate died, and what killed it (for the run log; changes nothing in play). */
   | { type: 'lost'; cause: LossCause }
   | { type: 'toxicPopped'; x: number; y: number }
@@ -1645,7 +1651,12 @@ export class OriginSim {
       e.radius += (e.units * this.scale - e.radius) * (1 - Math.exp(-8 * dt));
       this.moveEnemy(e, players, dt);
       if (interact) {
-        this.enemyContacts(e, players, dt);
+        if (e.repel > 0) this.keepOff(e, players, dt);
+        else this.enemyContacts(e, players, dt);
+        if (!e.dying && e.fight > 0) {
+          e.fight += dt;
+          if (e.fight >= c.siegeTime) this.holdOut(e, players);
+        }
         // Enemies also divide on their own, fairly often, while they are near the player (carriers and toxic cells never do).
         e.divideTimer -= dt;
         if (this.calm || this.bossFight || isSiege(e) || e.kind === 'toxic' || e.kind === 'boss' || e.minion || e.shardGroup > 0) e.divideTimer = this.nextDivideTimeFixed();
@@ -1842,7 +1853,7 @@ export class OriginSim {
         }
       }
       const a = Math.atan2(target.y - e.y, target.x - e.x);
-      const s = (e.minion ? c.bossMinionSpeed * this.typeOf(c.bossTypeMinionSpeed) : c.antidoteShardSpeed) * this.scale;
+      const s = (e.minion ? c.bossMinionSpeed * this.typeOf(c.bossTypeMinionSpeed) : c.antidoteShardSpeed * e.pace) * this.scale;
       wantX = Math.cos(a) * s;
       wantY = Math.sin(a) * s;
     } else {
@@ -3021,6 +3032,12 @@ export class OriginSim {
   }
 
   /** Infect a duplicate with a new random toxic mutation (traps, toxic cells), or with `toxin` (spread from a toxic duplicate). */
+  /** The opening's toxic lesson: poison this duplicate, whatever it would normally resist. */
+  poison(cell: Cell, toxin: Mutation): void {
+    cell.resistTime = 0;
+    this.infect(cell, toxin);
+  }
+
   private infect(cell: Cell, toxin?: Mutation | null): void {
     this.fxVersion++;
     if (cell.isMain || cell.state === 'dying' || isToxic(cell.mutation) || cell.resistTime > 0 || cell.symbiote) return;
@@ -3062,7 +3079,7 @@ export class OriginSim {
     const c = this.config;
     const m = this.main;
     let e = this.engaged;
-    if (e && (e.dying || !this.enemies.includes(e))) e = null;
+    if (e && (e.dying || e.repel > 0 || !this.enemies.includes(e))) e = null;
     if (e) {
       const d = Math.hypot(m.x - e.x, m.y - e.y) || 1e-6;
       const away = ((m.x - e.x) * main.vx + (m.y - e.y) * main.vy) / d;
@@ -3074,7 +3091,7 @@ export class OriginSim {
     } else if (this.followerCount > 0) {
       let best = c.carrierEngage * this.scale;
       for (const o of this.enemies) {
-        if ((!isSiege(o) && !this.isBigPrey(o)) || o.dying) continue;
+        if ((!isSiege(o) && !this.isBigPrey(o)) || o.dying || o.repel > 0) continue;
         const gap = Math.hypot(m.x - o.x, m.y - o.y) - o.radius;
         if (gap < best) {
           best = gap;
@@ -4195,6 +4212,7 @@ export class OriginSim {
     }
     e.attackers = n;
     if (n === 0) return;
+    if (e.fight <= 0) e.fight = dt;
     e.hp -= n * c.carrierDamage * dt;
     e.pulse = Math.max(e.pulse, 0.35);
     if (e.hp > 0) return;
@@ -4251,6 +4269,7 @@ export class OriginSim {
     e.hp -= n * c.carrierDamage * dt;
     e.pulse = Math.max(e.pulse, 0.35);
     if (e.kind === 'giant') {
+      if (e.fight <= 0) e.fight = dt;
       // It shrinks as it is worn down (owner), to giantShrink of its size when it withers.
       const after = e.maxHp > 0 ? Math.max(0, e.hp / e.maxHp) : 0;
       const k = c.giantShrink;
@@ -4359,6 +4378,45 @@ export class OriginSim {
     const size = units / (this.config.baseRadius * this.stageSize(stage));
     e.hp = e.maxHp = this.tiersOn ? this.config.carrierHpPerMass * units * units : this.config.carrierHpPerSize * size * size;
     return e;
+  }
+
+  /** A big enemy outlasted its time limit: it throws your duplicates off, withers a couple, swells and heals. */
+  private holdOut(e: Enemy, players: Cell[]): void {
+    const c = this.config;
+    const near = players
+      .filter((p) => !p.isMain && p.state !== 'dying' && Math.hypot(p.x - e.x, p.y - e.y) <= e.radius + p.radius * 2)
+      .sort((a, b) => b.harm - a.harm);
+    for (const p of near.slice(0, c.siegeWithers)) this.kill(p, 'wither', e.kind === 'giant' ? 'giant' : 'prey');
+    // Undo what the damage shrank off a giant, then grow it.
+    const k = c.giantShrink;
+    const worn = e.kind === 'giant' && e.maxHp > 0 ? k + (1 - k) * Math.max(0, e.hp / e.maxHp) : 1;
+    const grow = c.siegeGrow / worn;
+    e.units *= grow;
+    e.home *= grow;
+    e.maxHp *= c.siegeGrow * c.siegeGrow;
+    e.hp = e.maxHp;
+    e.fight = 0;
+    e.attackers = 0;
+    e.repel = c.siegeRepel;
+    e.pulse = 1.5;
+    if (this.engaged === e) this.engaged = null;
+    this.events.push({ type: 'repel', x: e.x, y: e.y, radius: e.radius });
+  }
+
+  /** While it keeps them off, your duplicates are shoved out to a distance round it. */
+  private keepOff(e: Enemy, players: Cell[], dt: number): void {
+    e.repel = Math.max(0, e.repel - dt);
+    for (const p of players) {
+      if (p.isMain || p.state === 'dying') continue;
+      const dx = p.x - e.x;
+      const dy = p.y - e.y;
+      const d = Math.hypot(dx, dy) || 1e-6;
+      const edge = e.radius * 1.8 + p.radius;
+      if (d >= edge) continue;
+      const step = (edge - d) * (1 - Math.exp(-9 * dt));
+      p.x += (dx / d) * step;
+      p.y += (dy / d) * step;
+    }
   }
 
   /**

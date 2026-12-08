@@ -12,6 +12,64 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.41.0',
+    date: '2026-12-08',
+    title: 'ALONE: the grid',
+    notes: [
+      'ALONE is redrawn as a grid: moving fills the cells you cross with small flat squares on an almost white page.',
+      'How fast you move picks the colour and your direction shifts it; crossing an old square makes it a little deeper.',
+      'Now and then a pale, incomplete copy of something you drew turns up somewhere else.',
+      'Hold to fold: the whole drawing shrinks to one square, the first cell of the next one.',
+      'The words, symbols and old shapes are gone, and the music slowly thins the longer you stay.',
+    ],
+  },
+  {
+    version: '0.40.0',
+    date: '2026-12-07',
+    title: 'One set of covers',
+    notes: ['The title screen keeps only the cyanotype covers; the switch is gone.', 'Pointing at a cover now brings it into a tilted depth of field: sharp around its red mark, softer and slightly split further away.', 'The FLOW title sits on a black bar across the top.'],
+  },
+  {
+    version: '0.39.0',
+    date: '2026-12-07',
+    title: 'New cyanotype covers',
+    notes: ['New cyanotype covers for HUNT, BREATHE, CIVILIZATION and EXPANSION, and a small red triangle on ALONE.', 'Covers no longer zoom in when you point at them; they soften slightly instead.'],
+  },
+  {
+    version: '0.38.0',
+    date: '2026-12-07',
+    title: 'Cyanotype covers',
+    notes: ['A second set of stage covers, in blue ink on paper like an old cyanotype print.', 'A button in the bottom-left corner of the title screen switches between the two sets.', 'The FLOW title at the top is smaller.'],
+  },
+  {
+    version: '0.37.0',
+    date: '2026-12-07',
+    title: 'Stage covers',
+    notes: ['Each stage on the title screen now has its own vintage-print cover, grey until you point at it.'],
+  },
+  {
+    version: '0.36.0',
+    date: '2026-12-07',
+    title: 'Origin: big enemies fight back',
+    notes: [
+      'Giants and prey too big to eat now have a time limit, shown as a ring. Run out and they throw your duplicates off, wither two, grow and heal.',
+      'The antidote is a cell again, with a small cross on it.',
+      'Shorter words and fainter lines in the opening.',
+      'The title screen no longer has a line under each stage.',
+    ],
+  },
+  {
+    version: '0.35.0',
+    date: '2026-12-07',
+    title: 'Origin: a clearer opening',
+    notes: [
+      'The opening now shows lines and a few words for what to do, and holds you still while a hunter or toxic cell comes for your duplicate.',
+      'New lesson: a toxic cell poisons your duplicate, and an antidote cures it.',
+      'The antidote has a new look: a medicine capsule with a cross.',
+      'The new title screen is here too.',
+    ],
+  },
+  {
     version: '0.34.0',
     date: '2026-12-07',
     title: 'Origin: a mutation first',

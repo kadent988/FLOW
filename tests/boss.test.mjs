@@ -529,3 +529,48 @@ test('a giant drifts instead of hunting; duplicates around it wear it down and i
   assert.ok(s.drainEvents().some((e) => e.type === 'giantKilled'));
   assert.equal(s.duplicateCount, born + 6, 'no mutant duplicate, unlike a carrier');
 });
+
+// 0.36 (owner 2026-12-07): big enemies have a time limit.
+function surround(s, g, cells) {
+  cells.forEach((c, k) => {
+    if (c.state === 'dying') return;
+    const a = (k / cells.length) * Math.PI * 2;
+    c.x = g.x + Math.cos(a) * g.radius;
+    c.y = g.y + Math.sin(a) * g.radius;
+    c.harm = 0;
+  });
+}
+
+test('a giant that outlasts its time limit throws your duplicates off, withers two, grows and heals', () => {
+  const s = makeSim({ carrierMinGroup: 99 });
+  const g = s.spawnGiant(s.main.x + 300, s.main.y, s.config.baseRadius * 6);
+  const units = g.home;
+  const hp = g.maxHp;
+  const ring = [];
+  for (let i = 0; i < 4; i++) ring.push(s.spawnExtra(g.x + g.radius, g.y));
+  const born = s.duplicateCount;
+  let repelled = false;
+  for (let i = 0; i < 60 * (s.config.siegeTime + 1) && !repelled; i++) {
+    surround(s, g, ring);
+    s.step(1 / 60, { ...MAIN, x: s.main.x, y: s.main.y });
+    repelled = s.drainEvents().some((e) => e.type === 'repel');
+  }
+  assert.ok(repelled, 'it held out');
+  assert.ok(!g.dying);
+  assert.equal(s.duplicateCount, born - 2, 'a couple withered');
+  assert.ok(g.home > units * 1.05, 'it grew');
+  assert.ok(g.maxHp > hp && g.hp === g.maxHp, 'your damage is gone');
+  assert.equal(g.fight, 0);
+  for (let i = 0; i < 90; i++) s.step(1 / 60, { ...MAIN, x: s.main.x, y: s.main.y });
+  for (const c of s.cells.filter((c) => !c.isMain && c.state !== 'dying')) assert.ok(Math.hypot(c.x - g.x, c.y - g.y) > g.radius * 1.5, 'kept off');
+  assert.equal(g.hp, g.maxHp);
+});
+
+test('the time limit only runs once your duplicates set on it', () => {
+  const s = makeSim({ carrierMinGroup: 99 });
+  const g = s.spawnGiant(s.main.x + 600, s.main.y, s.config.baseRadius * 4);
+  const units = g.home;
+  run(s, s.config.siegeTime + 2);
+  assert.equal(g.fight, 0);
+  assert.equal(g.home, units);
+});

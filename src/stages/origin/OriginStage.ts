@@ -41,6 +41,8 @@ import { loadCameraSettings, type CameraSettings } from '../../core/camera/Camer
 import { Pilot, type View } from '../../core/handling/Pilot.js';
 import { MOVEMENTS, type MovementStyle } from '../../core/handling/Movement.js';
 import { HoldPrompt } from './HoldPrompt.js';
+import { OpeningGuide } from './OpeningGuide.js';
+import { ANTIDOTE_TINT, antidoteCross } from './AntidoteArt.js';
 import { IntroSkip } from './IntroSkip.js';
 import { DnaTreeView } from './DnaTree.js';
 import { carried, hyperId, kindId, loadDiscovered, saveDiscovered, type FindId } from './Discovery.js';
@@ -188,6 +190,9 @@ export class OriginStage implements PlayableStage {
   private readonly pilot: Pilot;
   /** The opening's "hold the left button" sign (entry 110). */
   private readonly holdPrompt = new HoldPrompt();
+  /** The opening's lines and words, and where you are held while something comes for your duplicate. */
+  private readonly guide = new OpeningGuide();
+  private heldAt: { x: number; y: number } | null = null;
   /** Hold the left button to skip the intro (owner, entry 118). */
   private readonly introSkip = new IntroSkip();
   /** The DNA tree in the bottom-left corner (entry 115). */
@@ -418,6 +423,14 @@ export class OriginStage implements PlayableStage {
       steer.x = Math.max(this.camX - kx, Math.min(this.camX + kx, steer.x));
       steer.y = Math.max(this.camY - ky, Math.min(this.camY + ky, steer.y));
     }
+    // The opening holds you still while a hunter or a toxic cell comes for your duplicate.
+    if (!this.opening?.held) this.heldAt = null;
+    else {
+      this.heldAt ??= { x: this.handling.state.x, y: this.handling.state.y };
+      steer.x = this.heldAt.x;
+      steer.y = this.heldAt.y;
+      steer.ride = false;
+    }
     if (this.ending) {
       // The final cell stays where it is while it turns into the fish.
       steer.x = this.handling.state.x;
@@ -468,6 +481,7 @@ export class OriginStage implements PlayableStage {
     // After the boss, the hold prompt comes back (a few seconds on) to say the last reorganize is yours.
     const lastHold = this.sim.bossBeaten && this.sim.groupReady && this.sim.readyFor > 3;
     this.holdPrompt.update(dt, (this.opening?.step === 'hold' || lastHold) && this.sim.phase === 'playing');
+    this.guide.update(dt, this.opening?.guide() ?? null);
     this.dnaTree.update(dt, this.sim.dna, this.sim.holding, this.sim.abilityReady);
     this.stepFinds(dt);
     this.stepSpotlight(dt);
@@ -548,7 +562,7 @@ export class OriginStage implements PlayableStage {
   }
 
   private specialDesign(enemy: Enemy): CellDesign {
-    if (enemy.shardGroup > 0) return this.cells.mutantIndividual(ANTIDOTE_SEED, enemy.id);
+    if (enemy.shardGroup > 0) return this.camo(this.cells.mutantIndividual(ANTIDOTE_SEED, enemy.id), 0.4, ANTIDOTE_TINT);
     // The toxic boss and its minions are toxic versions of the boss species (0.9).
     if (this.sim.bossType === 'toxic' && (enemy.kind === 'boss' || enemy.venom)) return this.cells.toxic(null, BOSS_SEED);
     return this.cells.mutant(BOSS_SEED);
@@ -672,6 +686,7 @@ export class OriginStage implements PlayableStage {
     ctx.save();
     this.toWorld(ctx, width, height);
     this.drawBodies(ctx);
+    for (const e of this.sim.enemies) if ((e.antidote || e.shardGroup > 0) && this.visible(e.x, e.y, e.radius * 3)) this.markAntidote(ctx, e);
     this.drawWorldEffects(ctx);
     // The boss is in front of everything.
     for (const e of this.sim.enemies) if (e.kind === 'boss' && this.visible(e.x, e.y, e.radius * 3)) this.drawSpecial(ctx, e, this.uiScale);
@@ -711,6 +726,10 @@ export class OriginStage implements PlayableStage {
       this.drawShield(over);
       over.restore();
     }
+    over.save();
+    this.toWorld(over, width, height);
+    for (const e of this.sim.enemies) if ((e.antidote || e.shardGroup > 0) && this.visible(e.x, e.y, e.radius * 3)) this.markAntidote(over, e);
+    over.restore();
     this.drawScreen(over, width, height);
 
     const bodies = this.liquidBodies();
@@ -1007,10 +1026,16 @@ export class OriginStage implements PlayableStage {
     }
   }
 
+  /** The cross on the antidote carrier and on each of its pieces. */
+  private markAntidote(ctx: CanvasRenderingContext2D, e: Enemy): void {
+    antidoteCross(ctx, e.x, e.y, e.shardGroup > 0 ? e.radius : carrierRadius(e), e.alpha);
+  }
+
   private carrierDesign(e: Enemy): CellDesign {
     // The opening's carrier is a carrier of your own kind of cell, in its usual colours: what you become.
     if (e === this.opening?.carrier) return this.cells.design('player');
-    return this.cells.mutant(e.antidote ? ANTIDOTE_SEED : e.mutation?.seed ?? e.id);
+    if (e.antidote) return this.camo(this.cells.mutant(ANTIDOTE_SEED), 0.4, ANTIDOTE_TINT);
+    return this.cells.mutant(e.mutation?.seed ?? e.id);
   }
 
   /** Shake: a slow, small sway strongest right after a hit (a fast jitter read as the game stuttering). */
@@ -1475,6 +1500,31 @@ export class OriginStage implements PlayableStage {
     ctx.restore();
   }
 
+  /** A big enemy under attack: a thin ring round it that runs out with its time limit. */
+  private drawSiegeClocks(ctx: CanvasRenderingContext2D, width: number, height: number, scale: number): void {
+    const limit = this.sim.config.siegeTime;
+    for (const e of this.sim.enemies) {
+      if (e.dying || e.fight <= 0 || !this.visible(e.x, e.y, e.radius * 2)) continue;
+      const left = Math.max(0, 1 - e.fight / limit);
+      const x = width / 2 + (e.x - this.camX) * this.view;
+      const y = height / 2 + (e.y - this.camY) * this.view;
+      const r = e.radius * this.view * 1.18 + 6 * scale;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 3 * scale + 0.5;
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.stroke();
+      // It blinks in the last moments.
+      ctx.strokeStyle = `rgba(255, 245, 225, ${left < 0.3 ? 0.5 + 0.4 * Math.sin(this.time * 18) : 0.8})`;
+      ctx.beginPath();
+      ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + left * Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   private drawScreen(ctx: CanvasRenderingContext2D, width: number, height: number): void {
     const scale = this.uiScale;
     if (this.opening && this.opening.fog > 0.005) this.drawFog(ctx, width, height, this.opening);
@@ -1485,6 +1535,8 @@ export class OriginStage implements PlayableStage {
     }
     this.introSkip.draw(ctx, width, height, scale);
     const me = this.sim.main;
+    if (!this.ending) this.drawSiegeClocks(ctx, width, height, scale);
+    if (this.opening) this.guide.draw(ctx, this.opening.guide(), { width, height, camX: this.camX, camY: this.camY, zoom: this.view }, me, scale);
     this.holdPrompt.draw(ctx, width / 2 + (me.x - this.camX) * this.view, height / 2 + (me.y - this.camY) * this.view, me.radius * this.view, scale, height, this.sim.holding, this.sim.charge);
     if (!this.ending) this.dnaTree.draw(ctx, height, scale, this.sim.dna);
     if (!this.ending) this.drawSpotlight(ctx, width, height, scale);
@@ -1605,7 +1657,8 @@ export class OriginStage implements PlayableStage {
    */
   private cellDesign(cell: Cell): CellDesign {
     const d = this.plainDesign(cell);
-    const white = this.opening?.white ?? 0;
+    // A poisoned duplicate keeps its sick colours even while you are still white.
+    const white = isToxic(cell.mutation) ? 0 : this.opening?.white ?? 0;
     return white > 0 ? mixDesign(this.blank(d), d, 1 - white) : d;
   }
 
@@ -1868,6 +1921,14 @@ export class OriginStage implements PlayableStage {
         this.burstInto(event.x, event.y, 30, this.cells.mutant(event.seed).body);
         this.addRing(event.x, event.y, 0.9, 20 * scale, 220 * scale, 0.9, 3.5 * scale, [255, 240, 200]);
         for (const [i, f] of [440, 554, 659].entries()) a.playTone({ freq: f, duration: 0.5, gain: 0.1, delay: i * 0.07 });
+        break;
+      }
+      case 'repel': {
+        // It holds out: it throws your duplicates off and swells.
+        this.kick += 0.03;
+        this.shake = Math.max(this.shake, 0.55);
+        this.addRing(event.x, event.y, 0.8, event.radius, event.radius * 3.2, 0.9, 4 * scale, [255, 235, 220]);
+        a.playTone({ freq: 180, endFreq: 80, duration: 0.6, gain: 0.15, type: 'sawtooth' });
         break;
       }
       case 'giantKilled': {

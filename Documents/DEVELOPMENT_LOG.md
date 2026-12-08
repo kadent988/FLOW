@@ -186,3 +186,64 @@ Design decisions live in `design/`. Process rules live in `CLAUDE.md`.
 - After a first-find card closes, rings spread from the new mutant and the tree lights its slot for 5 s (look and time are proposals).
 - Tests: 502 pass. Browser: plain group not ready, ready with a mutation, ring and lit slot seen. Not playtested: whether the first mutation comes soon enough to keep the start moving.
 
+### 2026-12-07: entry 145, clearer opening, toxic lesson, new antidote model (0.35.0, branch `origin-tiers`)
+- Merged `main-menu` (Strata title, entry 132) after committing 0.25.0-0.34.0.
+- Owner: more on-screen help, a line to the prey, maybe freeze you for the hunter, a toxic lesson and antidote after it, a more obvious antidote.
+- Opening order is now food, prey, first, hunter, kill, second, toxic, antidote, carrier, hold. You are held still during the hunter and toxic attacks.
+- Proposals: all the wording, marching guide lines and "!" marks (`OpeningGuide.ts`), the lesson numbers (`OPENING`), the lesson cannot be failed, the capsule-and-cross antidote (`AntidoteArt.ts`).
+- The opening is no longer text-free (replaces the earlier no-text rule for it).
+- Tests: 505 pass. Browser: hunter, toxic, antidote and hold steps seen. Not playtested: pacing and whether the words are enough.
+
+### 2026-12-07: entry 146, big-enemy time limit, quieter opening, antidote back to a cell (0.36.0, branch `origin-tiers`)
+- Owner: no title-screen sub-text; shorter intro words, subtler arrows, no circles; antidote still a cell, a bit more antidote-like.
+- Owner: big enemies get a time limit; on failure they push duplicates away, wither a couple, grow slightly, progress resets.
+- Read as: giants and prey too big to eat (not carriers); "progress" = your damage on that enemy.
+- Proposals: 5 s from first touch (keeps running if you leave), grows 1.12x, kept off 2.5 s, ring that drains; mint tint and cross.
+- Tests: 507 pass (2 new). Browser: menu, intro, antidote, ring seen. Not playtested: whether 5 s is fair, mainly at later tiers.
+
+### 2026-12-07: entry 147, menu covers phases 1-3 (no game change)
+- Owner: menu art below their bar; wants hand-drawn covers per stage; chose flat vintage print; asked Claude to begin the workflow.
+- `Documents/design/MENU_COVERS.md`: workflow, style sheet (inks, line, frame, lettering), six briefs. All proposals except the style family.
+- Concepts corrected against the stage designs (BREATHE, CIVILIZATION, EXPANSION had not matched).
+- `Documents/design/covers/`: `make-thumbs.mjs` draws six SVG thumbnails and `board.html`; `serve.mjs` (port 5180, also in `.claude/launch.json` as `covers`).
+- Checked in the browser; HUNT, BREATHE and ALONE redrawn after review. These guide the artist; they are not final art.
+- Open: who makes the finals; covers replace the menu columns or sit inside them.
+
+### 2026-12-07: entry 148, stage covers on the title screen (0.37.0)
+- Owner generated six covers elsewhere from the MENU_COVERS.md prompts (one sheet) and asked for them in the game.
+- `assets/art/covers.webp` (the sheet as given); `src/ui/titles/CoverArt.ts` cuts each art panel (inside the ink rule, rects measured from the pixels), caches colour and grey copies, crops to fill a column keeping a focal point in view.
+- Strata draws the cover in place of the drawn stage art; the drawn art stays as the fallback while loading or if the file is missing.
+- The sheet is 1024x1536, so each panel is about 293x640: soft when a column opens on a large screen. Per-stage high-res files can replace the sheet later (one rect each).
+- Image-generated art: Steam needs an AI content disclosure on the store page if it ships.
+- Tests: 507 pass. Browser: grey columns, ORIGIN and ALONE in colour on hover, no console errors. Not checked on the exe in fullscreen.
+
+### 2026-12-07: entry 149, cyanotype covers and a switch (0.38.0)
+- Owner: a button to switch between the print covers and new, simplified covers (1-2 colours, very patchy and grainy, after a cyanotype of birds they sent); smaller title.
+- `src/ui/titles/CyanCovers.ts` paints each cover once in code (640x1400): silhouettes as ink density, paper cut back out, printed through a patchy density field with grain, pinholes, splatters, brush edges. One Prussian-blue ink; rust only on ORIGIN's cell, HUNT's mouth, BREATHE's sun and the rocket flame. All proposals.
+- Painted one cover a frame so the title never stalls. `CoverArt.ts` now holds two sets; choice kept in localStorage (`flow.coverSet`), cyanotype first (proposal).
+- Switch: stacked-cards mark plus the set name (PRINT / CYANOTYPE), bottom-left beside the gear. A comparison tool in the player menu: decide later whether it stays, moves to settings or goes.
+- Title wordmark 58 to 44 units, moved up a little.
+- Tests: 507 pass. Browser: both sets, the switch both ways, no console errors. Asleep columns are quite dark for the paper covers (not tuned).
+
+### 2026-12-07: entry 150, new cyanotype designs, no hover zoom (0.39.0)
+- Owner likes the ORIGIN and ALONE cyanotypes; asked for new designs for the other four, a red triangle on ALONE, no zoom on hover, a little blur on hover.
+- What the two liked covers share, applied to the rest: mostly bare paper, faint overlapping exposures, one solid shape, one rust focal point.
+- HUNT: a shoal fleeing up-left with a huge faint shark shadow below, one rust fish. BREATHE: a pressed-fern print, grass, rust sun, birds. CIVILIZATION: a city exposed three times over, a small rocket with a long faint trail and rust flame. EXPANSION: a star chart (orbits, rays), ghost spiral, the relit constellation, a rust eight-point star. All proposals.
+- Cover scale is now fixed by screen height and the widest a column gets, so opening a column reveals more instead of zooming. Woken covers are drawn with a 1.1 px blur (proposal).
+- Tests: 507 pass. Browser: all six, hover on ORIGIN, BREATHE, ALONE, no console errors.
+
+### 2026-12-07: entry 151, cyanotype only, depth of field, title bar (0.40.0)
+- Owner: remove the switch, keep only the cyanotypes; keep the hover blur but not over the red; a "funky" depth of field; a black bar at the top behind the title.
+- `CoverArt.ts` is cyanotype only (sets, localStorage key and the switch in `TitleKit`/`Menu` removed). The old print sheet moved to `Documents/design/covers/print-sheet.webp`.
+- `paintCyanCover` now also returns the rust plate and its weighted middle. A woken cover is a tilt-shift: focal plane through the rust, tilted ±0.22 rad alternating per cover, sharp band, 1.6 px then 5 px blur, a 3 px red/blue split in the far blur, the rust laid back sharp on top. All values in `DOF` (proposals).
+- Strata: a 132-unit black bar (proposal) with a faint rule at its foot holds FLOW; columns start below it.
+- Tests: 507 pass. Browser: bar, ALONE and HUNT hover checked, no console errors. Locked stages stay grey, so their depth of field is barely seen.
+
+### 2026-12-08: entry 152, ALONE: the grid (0.41.0)
+- Owner: continue to the ALONE update in ORIGIN_ROADMAP.md section 8. Built it here on `origin-tiers` (the roadmap allowed its own branch; nothing could be committed to start one).
+- `AloneSim` rewritten: moving fills each cell crossed (every cell, even on a long frame), never two squares in a cell; speed picks the colour band, direction shifts it ±0.35 step; re-entering a square deepens it (6 steps max).
+- Echoes: a 4–9-cell block round a recent square copied 9–24 cells away, pale, with 20% missing and 4% shifted, both growing with each echo; only into empty cells; crossing one makes it yours. Silent.
+- `AloneStage` rewritten: warm-white page, hairline grid only within ~5 cells of the pen, squares with a 1.5-unit white gap, pop-in 0 → over → 1, faint grain (0.14), pen ring plus the current cell outline.
+- Fold: the drawing is painted into one square picture during the hold, shrinks to a cell-sized square tinted with its average colour, then stays as the new page's first cell (`plant`). Music: `layersFor(count, seconds)` thins after 5 min.
+- Removed: shapes, phrases, symbols, rings, click scatter; `AloneInk` trimmed to grain and `rnd`. All numbers proposals.
+- Tests: 505 pass (12 new grid tests replace the 14 shape tests). Browser: drawing, colour shift, an echo, the full fold and the planted square; no console errors. Feel, colours and audio need the owner's playtest.
