@@ -13,6 +13,7 @@ import { GRAIN, blob, grainTile, grit, makeTexture, smoothPath, type Texture } f
 import { ribbon } from '../../core/painting/PaintTrail.js';
 import { PAINT, desaturate, mix, rgba, type PaintName, type Rgb } from '../../core/painting/Palette.js';
 import { Rng, mixSeed, noise1 } from '../../core/painting/Random.js';
+import { BACKGROUND_DESAT, paintTierExtras } from './TierBackdrop.js';
 
 const P = (n: PaintName): Rgb => [...PAINT[n]] as Rgb;
 
@@ -82,7 +83,7 @@ const pending = new Set<string>();
  * Proposals. O switches the optics off and on.
  */
 // Owner 2026-12-04: far very out of focus, the front of the background only a little (was 1.8, 0.8, 0).
-const LAYER_BLUR = [6, 3, 1.2];
+const LAYER_BLUR = [8, 4, 1.5]; // was [6, 3, 1.2]; owner 2026-12-07: more out of focus, so the game reads
 let optics = true;
 export function setOptics(on: boolean): void {
   optics = on;
@@ -201,10 +202,11 @@ function pourTile(layer: number, res: number, d: PourDesign): Texture {
   if (layer === 0) {
     ctx.fillStyle = rgba(d.base, 1);
     ctx.fillRect(0, 0, TILE, TILE);
-    for (let i = 0; i < d.count; i++) pour(ctx, r, mixSeed(d.seed, 6200, i), desaturate(r.pick(d.colours), 0.2), r.range(d.width[0], d.width[1]), r.chance(d.laceChance), d.lace);
+    for (let i = 0; i < d.count; i++) pour(ctx, r, mixSeed(d.seed, 6200, i), desaturate(r.pick(d.colours), BACKGROUND_DESAT), r.range(d.width[0], d.width[1]), r.chance(d.laceChance), d.lace);
     // Far away: pushed back into the deep base colour.
     ctx.fillStyle = rgba(d.base, 0.62);
     ctx.fillRect(0, 0, TILE, TILE);
+    paintTierExtras(ctx, 0, TILE, d);
     grit(ctx, TILE, TILE, mixSeed(d.seed, 1), 0.9);
   } else if (layer === 1) {
     // Middle distance: fat liquid blobs (drawn wrapped so the tile repeats without a seam), half pushed back.
@@ -213,7 +215,7 @@ function pourTile(layer: number, res: number, d: PourDesign): Texture {
     const pick = light.length > 0 ? light : d.colours;
     ctx.globalAlpha = 0.6;
     for (let i = 0; i < 13; i++) {
-      const c = desaturate(mix(r.pick(pick), d.base, 0.3), 0.2);
+      const c = desaturate(mix(r.pick(pick), d.base, 0.3), BACKGROUND_DESAT);
       const cx = r.float() * TILE;
       const cy = r.float() * TILE;
       const rx = r.range(70, 190);
@@ -275,9 +277,11 @@ function pourTile(layer: number, res: number, d: PourDesign): Texture {
       }
     }
     ctx.globalAlpha = 1;
+    paintTierExtras(ctx, 1, TILE, d);
     grit(ctx, TILE, TILE, mixSeed(d.seed, 3), 0.9);
   } else {
-    for (let i = 0; i < 6; i++) pour(ctx, r, mixSeed(d.seed, 6900, i), desaturate(mix(r.pick(d.nearColours), d.base, 0.62), 0.2), r.range(10, 26), false, d.lace);
+    for (let i = 0; i < 6; i++) pour(ctx, r, mixSeed(d.seed, 6900, i), desaturate(mix(r.pick(d.nearColours), d.base, 0.62), BACKGROUND_DESAT), r.range(10, 26), false, d.lace);
+    paintTierExtras(ctx, 2, TILE, d);
     grit(ctx, TILE, TILE, mixSeed(d.seed, 2), 0.9);
   }
   return tex;

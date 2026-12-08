@@ -11,7 +11,7 @@ import { FISH_DONE, FishTransition } from './FishTransition.js';
 import { OriginSim, isToxic, massOf, type Cell, type Enemy, type Nutrient, type SimEvent } from './OriginSim.js';
 import { cellInfo, drawInfoCard, drawMassTag, enemyInfo, nearestTarget, nutrientInfo, trapInfo, type DevTarget } from './DevView.js';
 import { fuseFx, stepMote, type Mote } from './Payoff.js';
-import { hybridInfo, type Mutation } from './Mutations.js';
+import { hybridInfo, mutationOfKind, type Mutation, type MutationKind } from './Mutations.js';
 
 /** Camouflage blends toward the water; the leech is drawn toward a dark blood red (entries 107–108). */
 const WATER: Rgb = [38, 62, 120];
@@ -24,8 +24,8 @@ const BOSS_SEED = 0x0b055eed;
 import { CellLibrary, loadCellSeeds } from './CellSeeds.js';
 import { LiquidPanel, loadLiquidSettings } from './liquid/LiquidPanel.js';
 import { carrierHealth, carrierRadius, carrierShell, paintedCarrier, paintedTrap, stutter, opticsOn, setOptics } from './PaintedOrigin.js';
-import { blankCell, mixDesign, tierPour, type CellDesign, type PourDesign } from '../../core/painting/CellDesign.js';
-import { GHOSTS, TierGhosts } from './TierGhosts.js';
+import { blankCell, mixDesign, type CellDesign, type PourDesign } from '../../core/painting/CellDesign.js';
+import { tierBackdrop, type CreaturePainter } from './TierBackdrop.js';
 import { Opening } from './Opening.js';
 import { OPENING } from './OriginConfig.js';
 import type { BackdropFrame, ZoneGrid } from './Backdrop.js';
@@ -43,6 +43,8 @@ import { MOVEMENTS, type MovementStyle } from '../../core/handling/Movement.js';
 import { HoldPrompt } from './HoldPrompt.js';
 import { IntroSkip } from './IntroSkip.js';
 import { DnaTreeView } from './DnaTree.js';
+import { carried, hyperId, kindId, loadDiscovered, saveDiscovered, type FindId } from './Discovery.js';
+import { DiscoveryCard } from './DiscoveryCard.js';
 import { Microscope } from './Microscope.js';
 import { paintedCell, paintedDrop, paintedElectron, paintedEndingCell, paintedEnemy, paintedNutrient, paintedOriginBackground, backdropLayers, backdropVeil, paintedRing, paintedStreak, paintedTether, paintedWake } from './PaintedOrigin.js';
 import { drawBent, simpleSpine } from '../../core/painting/Painter.js';
@@ -121,6 +123,11 @@ const MIN_ZOOM = 0.25;
 const ZOOM_RATE = 0.8; // per second, how quickly the zoom eases toward its target
 /** Mass growth: how quickly the camera pulls back out after you grow (per second; about 12 s to settle). Proposal. */
 const GROW_ZOOM_RATE = 0.6; // was 0.15; owner 2026-12-07: the camera settles to your new size, then a slight zoom-in
+/** Seconds between a first find and its card, so you see it happen first (proposal). */
+const FIND_DELAY = 1.2;
+/** Seconds a new find is pointed out after its card, and seconds per pulse (proposals). */
+const SPOTLIGHT_TIME = 5;
+const SPOTLIGHT_BEAT = 0.9;
 /** The boss clock's heartbeat starts this many seconds before time runs out (ORIGIN 0.9, proposal). */
 const BOSS_BEAT_FROM = 20;
 /** Mass growth: the background drifts past more slowly the bigger you have grown, per reorganize, down to a floor (owner plan, numbers proposals). */
@@ -185,6 +192,13 @@ export class OriginStage implements PlayableStage {
   private readonly introSkip = new IntroSkip();
   /** The DNA tree in the bottom-left corner (entry 115). */
   private readonly dnaTree = new DnaTreeView();
+  /** First-time finds (owner 2026-12-07): what was ever found, what waits for its card, and the card. */
+  private found: Set<FindId> | null = null;
+  private findQueue: FindId[] = [];
+  private findWait = 0;
+  private readonly findCard = new DiscoveryCard();
+  /** The find being pointed out once its card closes: the duplicate pulses and its DNA slot lights. */
+  private spotlight: { id: FindId; time: number } | null = null;
   private openingStep = '';
   /** Fog of war (the opening), at a quarter size. */
   private fogCanvas: HTMLCanvasElement | null = null;
@@ -204,9 +218,6 @@ export class OriginStage implements PlayableStage {
   /** Scale tiers (roadmap milestone 4): each tier's background, made when first needed. */
   private readonly tierPours = new Map<number, PourDesign>();
   /** The next tier's creatures, blurred, far behind. */
-  private readonly ghosts = new TierGhosts();
-  private ghostCamX = NaN;
-  private ghostCamY = NaN;
   private zoneShade: HTMLCanvasElement | null = null;
   private zoneGlow: HTMLCanvasElement | null = null;
   private zoneTimer = 0;
@@ -343,6 +354,13 @@ export class OriginStage implements PlayableStage {
   }
 
   update(dt: number): void {
+    if (this.findCard.open) {
+      // The game waits under the card; the mouse steers nothing meanwhile.
+      this.input.takeDelta();
+      this.findCard.update(dt, this.input.isDown(0));
+      this.hold();
+      return;
+    }
     this.frameDt = dt;
     // Hold the left button through the intro to skip it (owner, entry 118); not in the lab.
     const intro = (this.microscope !== null || this.inOpening) && this.attached.length === 0 && !this.isShowcase;
@@ -440,14 +458,19 @@ export class OriginStage implements PlayableStage {
     this.chargeStep = step;
 
     const s = this.handling.state;
+    if (this.opening?.step !== 'hold') this.sim.introFuse = false; // skipped: the next reorganize writes DNA as usual
     this.sim.step(dt, { x: s.x, y: s.y, vx: s.vx, vy: s.vy, speedNorm: s.speedNorm, heading: s.heading });
     const events = this.sim.drainEvents();
     this.stepListener?.(dt, events);
     for (const event of events) this.onEvent(event, scale);
     this.updateStreaks(dt);
     if (this.opening) this.updateOpening(dt, events, scale);
-    this.holdPrompt.update(dt, this.opening?.step === 'hold' && this.sim.phase === 'playing');
+    // After the boss, the hold prompt comes back (a few seconds on) to say the last reorganize is yours.
+    const lastHold = this.sim.bossBeaten && this.sim.groupReady && this.sim.readyFor > 3;
+    this.holdPrompt.update(dt, (this.opening?.step === 'hold' || lastHold) && this.sim.phase === 'playing');
     this.dnaTree.update(dt, this.sim.dna, this.sim.holding, this.sim.abilityReady);
+    this.stepFinds(dt);
+    this.stepSpotlight(dt);
 
     if (this.sim.phase === 'complete' && !this.ending) {
       this.ending = new FishTransition();
@@ -696,7 +719,6 @@ export class OriginStage implements PlayableStage {
     const [sx, sy] = this.sway();
     return {
       backdrop: this.backdropFrame(width, height, pixelRatio),
-      ghosts: this.tierGhosts(width, height),
       finish: opticsOn(),
       fx,
       bodies,
@@ -824,6 +846,12 @@ export class OriginStage implements PlayableStage {
         }
         // The shadow boss and its minions are drained of colour (0.9).
         if (this.sim.bossType === 'shadow' && !e.shardGroup) grey = 0.85;
+      } else if (e.kind === 'giant') {
+        // A giant (owner 2026-12-07): a big, slow hunter-like cell; it greys and shrinks as it is worn down.
+        design = this.cells.individual('hunter', e.id);
+        t = t * 0.5 + e.id * 5.1;
+        level = 3;
+        grey = 0.7 * (1 - (e.maxHp > 0 ? Math.max(0, e.hp / e.maxHp) : 1));
       } else if (e.kind === 'toxic') {
         design = this.cells.toxic(null, e.id);
         r = e.radius * (1 + 0.12 * stutter(e.id, this.time) + 0.1 * e.pulse);
@@ -834,7 +862,7 @@ export class OriginStage implements PlayableStage {
         level = 0;
       }
       if (e.kind === 'carrier' || e.kind === 'toxic' || special) t += e.id * 7.3;
-      const group = hunter && !special ? GROUP.hunter : special ? GROUP.boss : GROUP.prey;
+      const group = (hunter || e.kind === 'giant') && !special ? GROUP.hunter : special ? GROUP.boss : GROUP.prey;
       const shape = e.kind === 'carrier' && !e.antidote && e !== this.opening?.carrier ? this.formOf(e.mutation?.kind) : 0;
       const reach = e.kind === 'carrier' && !e.antidote && e.mutation?.kind === 'tendrils' ? this.reachFor(e.x, e.y, carrierRadius(e), e.id, 4) : undefined;
       out.push({ reach, form: shape, spin: e.mutation?.kind === 'leech' ? heading : this.spinOf(e.id + 50000), key: `e${e.id}`, id: e.id, group, x: e.x, y: e.y, r: r * drain(e.alpha), heading, stretch, t, design, grey, shiver: 0, level, hunter: hunter && !special, main: e.kind === 'boss', pulse: e.pulse, murk: e.kind === 'toxic' || (special && this.sim.bossType === 'toxic' && (e.kind === 'boss' || e.venom)) ? 1 : 0 });
@@ -1003,8 +1031,6 @@ export class OriginStage implements PlayableStage {
     const scale = this.uiScale;
     if (background) {
       this.drawBackground(ctx, width, height);
-      const ghosts = this.tierGhosts(width, height);
-      if (ghosts) ctx.drawImage(ghosts, 0, 0, width, height);
       if (!this.ending) this.drawZones(ctx, width, height);
     }
     ctx.save();
@@ -1219,6 +1245,10 @@ export class OriginStage implements PlayableStage {
         const r = enemy.radius * (1 + 0.12 * stutter(enemy.id, this.time) + 0.1 * enemy.pulse);
         const look = { level: 1, time: this.time, scale, heading: Math.atan2(enemy.vy, enemy.vx), stretch: 0, readyPulse: 0 };
         paintedCell(ctx, { id: enemy.id, x: enemy.x, y: enemy.y, vx: enemy.vx, vy: enemy.vy, radius: r, alpha: enemy.alpha, hunger: 0, isMain: true }, look, this.cells.toxic(null, enemy.id));
+      } else if (enemy.kind === 'giant') {
+        const e = { ...enemy, kind: 'hunter' } as Enemy & { kind: 'hunter' };
+        if (this.painted) paintedEnemy(ctx, e, this.time * 0.5, scale, this.cells.individual('hunter', enemy.id));
+        else drawEnemy(ctx, e, this.time * 0.5, scale);
       } else {
         const e = enemy as Enemy & { kind: 'prey' | 'hunter' };
         if (this.painted) paintedEnemy(ctx, e, this.time, scale, this.cells.individual(e.kind, e.id));
@@ -1301,7 +1331,150 @@ export class OriginStage implements PlayableStage {
     ctx.fillRect(0, 0, width, height);
   }
 
+  /**
+   * ORIGIN 0.25: the boss's health, as a thin ring of notches around it. Each lost share of its
+   * mass takes a notch away, so the meter reads by shape (how much of the ring is left), not colour.
+   */
+  private drawBossHealth(ctx: CanvasRenderingContext2D, width: number, height: number, scale: number): void {
+    const s = this.sim;
+    const b = s.boss;
+    if (!s.bossFight || !b || b.dying || !s.bossFound) return;
+    const x = width / 2 + (b.x - this.camX) * this.view;
+    const y = height / 2 + (b.y - this.camY) * this.view;
+    const r = b.radius * this.view * 1.55 + 10 * scale; // clear of the shielded boss's bubble
+    if (x < -r || y < -r || x > width + r || y > height + r) return;
+    const notches = 16;
+    const left = s.bossHealth * notches;
+    const step = (Math.PI * 2) / notches;
+    const full = step * 0.68;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(1.5, 2.2 * scale);
+    for (let i = 0; i < notches; i++) {
+      // Clockwise from the top; a notch going away shrinks before it is gone.
+      const fill = Math.max(0, Math.min(1, left - i));
+      const a0 = -Math.PI / 2 + i * step + (step - full) / 2;
+      ctx.strokeStyle = 'rgba(235, 240, 245, 0.10)';
+      ctx.beginPath();
+      ctx.arc(x, y, r, a0, a0 + full);
+      ctx.stroke();
+      if (fill <= 0) continue;
+      ctx.strokeStyle = `rgba(240, 236, 228, ${0.55 + 0.1 * this.beat})`;
+      ctx.beginPath();
+      ctx.arc(x, y, r, a0, a0 + full * fill);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   /** Everything in screen space, on top: the ending, markers, flashes, text and panels. */
+  /** Something new of yours: after a moment to see it happen, its card comes up (not in the lab, opening or ending). */
+  private stepFinds(dt: number): void {
+    if (this.isShowcase || this.attached.length > 0 || this.inOpening || this.ending || this.sim.phase !== 'playing') return;
+    this.found ??= loadDiscovered();
+    const news = carried(this.sim.cells, this.sim.dna).filter((id) => !this.found!.has(id));
+    if (news.length > 0) {
+      for (const id of news) this.found.add(id);
+      saveDiscovered(this.found);
+      if (this.findQueue.length === 0) this.findWait = FIND_DELAY;
+      this.findQueue.push(...news);
+    }
+    if (this.findQueue.length === 0) return;
+    this.findWait -= dt;
+    if (this.findWait > 0 || this.sim.holding) return;
+    const id = this.findQueue.shift()!;
+    this.findCard.show(id);
+    this.spotlight = { id, time: SPOTLIGHT_TIME };
+    this.dnaTree.light(id, SPOTLIGHT_TIME);
+    this.findWait = 0;
+  }
+
+  /**
+   * The found thing's model for its card (owner 2026-12-07): a duplicate wearing it, painted as in the game
+   * and blown up to radius `r`. A final hybrid shows your main cell with a gold rim.
+   */
+  drawPortrait(ctx: CanvasRenderingContext2D, id: FindId, x: number, y: number, r: number, age: number): boolean {
+    const scale = this.uiScale;
+    const r0 = 16 * scale;
+    const [type, rest] = id.split(':') as [string, string];
+    let mutation: Mutation | null = null;
+    if (type === 'kind') mutation = mutationOfKind(rest as MutationKind);
+    else if (type === 'hyper') {
+      const pair = rest.split('+') as [MutationKind, MutationKind];
+      mutation = { ...mutationOfKind(pair[0]), pair };
+    }
+    // Yours, if one of your duplicates wears it, so it is the very model you have.
+    const mine = this.sim.cells.find((c) => !c.isMain && c.mutation && (c.mutation.pair ? hyperId(...(c.mutation.pair as [MutationKind, MutationKind])) : kindId(c.mutation.kind)) === id);
+    const cell = {
+      id: mine?.id ?? 7,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: -1,
+      radius: r0,
+      alpha: 1,
+      hunger: 0,
+      isMain: type === 'final',
+      mutation: mine?.mutation ?? mutation,
+      lookSeed: mine ? mine.lookSeed : mutation && !mutation.toxic ? mutation.seed : null,
+      lifeCharge: 1,
+      host: null,
+      symbiote: false,
+      hybrid: null,
+    } as unknown as Cell;
+    const was = this.time;
+    this.time = was + age;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(r / r0, r / r0);
+    const pen = new CanvasPen(ctx);
+    if (this.hasGlow(cell)) this.drawGlow(pen, cell);
+    const look = { level: this.sim.visualLevel, time: this.time, scale, heading: -Math.PI / 2, stretch: 0, readyPulse: 0 };
+    paintedCell(ctx, cell, look, this.plainDesign(cell)); // true colours, even during the white opening
+    this.drawCellExtras(pen, cell, -Math.PI / 2);
+    if (type === 'final') pen.circle(0, 0, r0 * 1.25, 1.6 * scale, [255, 215, 120], 0.9);
+    ctx.restore();
+    this.time = was;
+    return true;
+  }
+
+  /** The duplicates that carry the new find. */
+  private spotlit(): Cell[] {
+    const id = this.spotlight?.id;
+    if (!id) return [];
+    return this.sim.cells.filter((c) => !c.isMain && c.state !== 'dying' && c.mutation && (c.mutation.pair ? hyperId(...(c.mutation.pair as [MutationKind, MutationKind])) : kindId(c.mutation.kind)) === id);
+  }
+
+  private stepSpotlight(dt: number): void {
+    if (!this.spotlight) return;
+    const before = this.spotlight.time;
+    this.spotlight.time -= dt;
+    // A beat of the body each time a ring starts.
+    if (Math.floor(before / SPOTLIGHT_BEAT) !== Math.floor(this.spotlight.time / SPOTLIGHT_BEAT)) for (const c of this.spotlit()) c.pulse = 1.8;
+    if (this.spotlight.time <= 0) this.spotlight = null;
+  }
+
+  /** Rings spreading from the new mutant (both looks; look is a proposal). */
+  private drawSpotlight(ctx: CanvasRenderingContext2D, width: number, height: number, scale: number): void {
+    if (!this.spotlight || this.findCard.open) return;
+    const fade = Math.min(1, this.spotlight.time);
+    ctx.save();
+    for (const c of this.spotlit()) {
+      const x = width / 2 + (c.x - this.camX) * this.view;
+      const y = height / 2 + (c.y - this.camY) * this.view;
+      const r = Math.max(6 * scale, c.radius * this.view);
+      for (let i = 0; i < 2; i++) {
+        const u = (this.time / SPOTLIGHT_BEAT + i / 2) % 1;
+        ctx.beginPath();
+        ctx.arc(x, y, r * (1.3 + 2 * u), 0, Math.PI * 2);
+        ctx.lineWidth = 2.5 * scale * (1 - u);
+        ctx.strokeStyle = `rgba(255, 244, 205, ${0.85 * (1 - u) * fade})`;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
   private drawScreen(ctx: CanvasRenderingContext2D, width: number, height: number): void {
     const scale = this.uiScale;
     if (this.opening && this.opening.fog > 0.005) this.drawFog(ctx, width, height, this.opening);
@@ -1314,6 +1487,7 @@ export class OriginStage implements PlayableStage {
     const me = this.sim.main;
     this.holdPrompt.draw(ctx, width / 2 + (me.x - this.camX) * this.view, height / 2 + (me.y - this.camY) * this.view, me.radius * this.view, scale, height, this.sim.holding, this.sim.charge);
     if (!this.ending) this.dnaTree.draw(ctx, height, scale, this.sim.dna);
+    if (!this.ending) this.drawSpotlight(ctx, width, height, scale);
     // ORIGIN 0.9: the shadow boss's dark level, and the darkening that marks any boss's arrival.
     if (this.sim.darkness > 0.01 && !this.ending) this.drawFog(ctx, width, height, { fog: this.sim.darkness, sight: this.sim.config.shadowSight }, 0.45);
     if (this.gloom > 0.005 && !this.ending) {
@@ -1321,6 +1495,7 @@ export class OriginStage implements PlayableStage {
       ctx.fillRect(0, 0, width, height);
     }
     if (!this.ending) this.drawBossClock(ctx, width, height);
+    if (!this.ending) this.drawBossHealth(ctx, width, height, scale);
     if (this.ending) {
       const m = this.sim.main;
       const sx = width / 2 + (m.x - this.camX) * this.view;
@@ -1356,6 +1531,7 @@ export class OriginStage implements PlayableStage {
 
     if (this.sim.phase === 'complete') this.drawComplete(ctx, width, height, scale);
     if (this.devView) this.drawDevView(ctx, width, height, scale);
+    this.findCard.draw(ctx, width, height, scale, (c, id, x, y, r, age) => this.drawPortrait(c, id, x, y, r, age));
   }
 
   /**
@@ -1376,27 +1552,27 @@ export class OriginStage implements PlayableStage {
       if (c.state === 'dying') continue;
       const p = place(c.x, c.y, c.radius);
       if (!p) continue;
-      const m = this.sim.trueMass(c); // true mass, without swelling (owner 2026-12-07)
+      const m = this.sim.shownMass(c); // without swelling; with tiers in the frame where you are ~150 (owner 2026-12-07)
       targets.push({ ...p, mass: m, info: () => cellInfo(c, m) });
     }
     for (const e of this.sim.enemies) {
       if (e.dying) continue;
       const p = place(e.x, e.y, e.radius);
       if (!p) continue;
-      const m = this.sim.trueMassOfRadius(e.radius);
+      const m = this.sim.shownMassOfRadius(e.radius);
       targets.push({ ...p, mass: m, info: () => enemyInfo(e, m) });
     }
     for (const n of this.sim.nutrients) {
       const r = this.sim.nutrientRadius(n);
       const p = place(n.x, n.y, r);
       if (!p) continue;
-      const m = this.sim.trueMassOfRadius(r);
+      const m = this.sim.shownMassOfRadius(r);
       targets.push({ ...p, mass: m, info: () => nutrientInfo(n, r, m) });
     }
     for (const t of this.sim.traps) {
       const p = place(t.x, t.y, t.radius);
       if (!p) continue;
-      const m = this.sim.trueMassOfRadius(t.radius);
+      const m = this.sim.shownMassOfRadius(t.radius);
       targets.push({ ...p, mass: m, info: () => trapInfo(t, m) });
     }
     for (const t of targets) drawMassTag(ctx, t.x, t.y, t.r, t.mass, scale);
@@ -1481,7 +1657,6 @@ export class OriginStage implements PlayableStage {
 
   /** Colour of a mutation: the body paint of its species (toxic ones: a seed-made murky tint). */
   mutationColour(m: Mutation): [number, number, number] {
-    if (m.kind === 'dull') return [150, 148, 140]; // dull (roadmap 0.22): grey; look is a proposal
     return m.toxic ? this.cells.toxic(null, m.seed).body : this.cells.mutant(m.seed).body;
   }
 
@@ -1693,6 +1868,13 @@ export class OriginStage implements PlayableStage {
         this.burstInto(event.x, event.y, 30, this.cells.mutant(event.seed).body);
         this.addRing(event.x, event.y, 0.9, 20 * scale, 220 * scale, 0.9, 3.5 * scale, [255, 240, 200]);
         for (const [i, f] of [440, 554, 659].entries()) a.playTone({ freq: f, duration: 0.5, gain: 0.1, delay: i * 0.07 });
+        break;
+      }
+      case 'giantKilled': {
+        this.kick += 0.015;
+        this.shake = Math.max(this.shake, 0.3);
+        this.addRing(event.x, event.y, 0.9, 20 * scale, 200 * scale, 0.8, 3 * scale, [230, 235, 240]);
+        for (const [i, f] of [330, 392, 494].entries()) a.playTone({ freq: f, duration: 0.45, gain: 0.09, delay: i * 0.07 });
         break;
       }
       case 'saved': {
@@ -2016,6 +2198,9 @@ export class OriginStage implements PlayableStage {
   /** Start ORIGIN again where you are (the opening only plays the first time). */
   restart(): void {
     this.microscope = null;
+    this.findCard.close();
+    this.findQueue = [];
+    this.spotlight = null;
     const s = this.handling.state;
     this.handling.reset(s.x, s.y);
     this.pilot.reset();
@@ -2450,9 +2635,10 @@ export class OriginStage implements PlayableStage {
   }
 
   /**
-   * The background at your scale tier (roadmap milestone 4, proposal): a new pour pattern per tier, a
-   * little deeper and darker each time. When the group is ready to reorganize, the next tier's tiles are
-   * painted between frames, so the change at the reorganize does not hitch.
+   * The background at your scale tier: tier 0 is the run's own pours; every tier after it is its own
+   * painted place (TierBackdrop, owner 2026-12-07), with a few of the next size class's creatures painted
+   * into it. When the group is ready to reorganize, the next tier's tiles are painted between frames, so
+   * the change at the reorganize does not hitch.
    */
   private backgroundPour(w: number, h: number, px: number, x: number, y: number, shrink: number): PourDesign {
     const sim = this.sim;
@@ -2460,7 +2646,7 @@ export class OriginStage implements PlayableStage {
     const at = (tier: number): PourDesign => {
       let d = this.tierPours.get(tier);
       if (!d) {
-        d = tier === 0 ? this.cells.pour : tierPour(this.cells.pour.seed, tier);
+        d = tier === 0 ? this.cells.pour : tierBackdrop(this.cells.pour, tier, this.creaturePainter(tier));
         this.tierPours.set(tier, d);
         // Warm the tiles once (painted between frames, since tiles for this size already exist).
         if (tier > sim.tier) backdropLayers(w, h, px, x, y, this.uiScale, d, shrink, this.time);
@@ -2471,25 +2657,15 @@ export class OriginStage implements PlayableStage {
     return at(sim.tier);
   }
 
-  /**
-   * The next tier's creatures for this frame: moved, then painted on their small blurred canvas (null when
-   * none show: no tiers, the top tier, the opening, the ending).
-   */
-  private tierGhosts(w: number, h: number): HTMLCanvasElement | null {
-    const sim = this.sim;
-    const next = sim.tiersOn && !this.ending && !this.opening && sim.maxStage < sim.config.sizeLevelCap ? sim.maxStage + 1 : null;
-    const moveX = Number.isFinite(this.ghostCamX) ? (this.camX - this.ghostCamX) * this.view : 0;
-    const moveY = Number.isFinite(this.ghostCamY) ? (this.camY - this.ghostCamY) * this.view : 0;
-    this.ghostCamX = this.camX;
-    this.ghostCamY = this.camY;
-    // As big on screen as they will be, a size class up (before the zoom of reaching it).
-    const r = next === null ? 0 : sim.enemyBaseUnits(next) * sim.scale * this.view;
-    this.ghosts.update(this.frameDt, w, h, moveX, moveY, next, r * 2);
-    const sink = rgba(mix(this.backgroundPour(w, h, 1, this.bgX, this.bgY, 1).base, [0, 0, 0], 0.2), 0.4);
-    return this.ghosts.draw(w, h, r, (ctx, g, x, y, rr, alpha) => {
-      const e = { id: g.id, kind: g.kind, x, y, vx: g.vx, vy: g.vy, radius: rr, alpha, pulse: 0 };
-      paintedEnemy(ctx, e, this.time, this.uiScale / GHOSTS.blur, this.cells.individual(g.kind, g.id));
-    }, sink);
+  /** Paints the next size class's creatures into a tier's background (null at the top tier). */
+  private creaturePainter(tier: number): CreaturePainter | null {
+    if (tier >= this.sim.config.sizeLevelCap) return null;
+    return (ctx, x, y, r, i, heading) => {
+      const kind = i % 2 === 0 ? 'hunter' : 'prey';
+      const id = 900000 + tier * 10 + i;
+      const e = { id, kind, x, y, vx: Math.cos(heading), vy: Math.sin(heading), radius: r, alpha: 1, pulse: 0 } as const;
+      paintedEnemy(ctx, e, i * 3.7, 1, this.cells.individual(kind, id));
+    };
   }
 
   /** The background for the GPU: the painted tiles, the veil and the zones. */

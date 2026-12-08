@@ -109,6 +109,8 @@ export interface OriginConfig {
   reorganizeNeedPerLevel: number;
   /** The first reorganization happens automatically when it becomes possible (teaches what it is). */
   autoFirstFuse: boolean;
+  /** Owner 2026-12-07: a reorganize needs a mutation to write. */
+  fuseNeedsMutation: boolean;
   /** Fallback: reorganize automatically this long after it became possible, so no one is stuck with a huge starving group. */
   autoFuseDelay: number;
   /**
@@ -251,6 +253,25 @@ export interface OriginConfig {
    */
   tiers: boolean;
   /**
+   * Spawn mass ranges (owner 2026-12-07), with tiers on: everything that spawns draws its mass from a range,
+   * the same relative to you all game (screen units squared; the main cell keeps its size on screen as the
+   * world rescales, so a range in screen units stays the same relative to you). Draws lean to the small end.
+   */
+  spawnMass: { food: [number, number]; prey: [number, number]; hunter: [number, number]; carrier: [number, number]; giant: [number, number]; toxic: [number, number]; trap: [number, number] };
+  /** With tiers on: the player's cells' size (radius factor); 0.855 makes the main cell about 150 mass at the start, duplicates in proportion (owner). */
+  cellSize: number;
+  /**
+   * Owner 2026-12-07 (later): the ranges grow against you every reorganize, each kind at its own rate: a
+   * range at tier t is the base range x tierGrowth[kind]^t (food 1.1, prey 1.2, enemies 1.3). Each spawn
+   * takes the previous tier's range with olderRangeShare, so two sizes spawn at every tier after the first.
+   * Food below the older range withers.
+   */
+  tierGrowth: Record<'food' | 'prey' | 'hunter' | 'carrier' | 'giant' | 'toxic' | 'trap', number>;
+  olderRangeShare: number;
+  /** With tiers on: carrier and giant health in attacker-seconds per unit of mass. */
+  carrierHpPerMass: number;
+  giantHpPerMass: number;
+  /**
    * Outgrown things (proposals): enemies smaller than `outgrownBelow` (x baseRadius) drift together within
    * `clumpRange` (screen units) at `clumpPull` units/s and merge into one clump of their summed mass
    * (a harmless prey); below `fadeBelow` they fade away. Food smaller than `foodFadeBelow` (size) goes.
@@ -291,6 +312,13 @@ export interface OriginConfig {
   /** Chance that a spawned hunter is a giant, and a giant's radius as a fraction of the base size. */
   giantChance: number;
   giantSize: [number, number];
+  /**
+   * Giants (owner 2026-12-07: big enemies are their own type, worn down like carriers): health
+   * giantHpPerSize x (size / its stage's base)^2 attacker-seconds; it shrinks to giantShrink of its size
+   * as it is worn down.
+   */
+  giantHpPerSize: number;
+  giantShrink: number;
   /** Chance that a spawn is a clump of several enemies together, the most in a clump, and how far apart they start (units). */
   clumpChance: number;
   clumpMax: number;
@@ -403,6 +431,15 @@ export interface OriginConfig {
    * duplicates (born from your DNA, as the main cell births them).
    */
   bossAfter: number;
+  /**
+   * Bosses (ORIGIN roadmap milestone 5, owner 2026-12-07: the same every time, not by your size): the boss
+   * comes when you reach tier bossTier (every reorganize is a tier, so it is always the same reorganize;
+   * the final hybrid forms there too). After a loss you drop a tier, so it comes back when you reorganize
+   * up to bossTier again. Owner 2026-12-07 (later): the same size relative to you every time: with tiers
+   * on its radius is bossRelSize x the main cell's (x its type's size), not bossSize x a size class.
+   */
+  bossTier: number;
+  bossRelSize: number;
   bossGift: number;
   /**
    * The toxic boss's arena (owner 2026-12-04): you are shut in a circle (radius arenaSize x the screen's
@@ -759,6 +796,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   reorganizeNeed: 25,
   reorganizeNeedPerLevel: 15,
   autoFirstFuse: false,
+  fuseNeedsMutation: true,
   autoFuseDelay: Infinity,
   holdTime: 0.6,
   holdDelay: 0.15,
@@ -783,7 +821,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   zoneHunters: { light: 0.06, dark: 0.85, toxic: 0.95 },
   zoneHunger: { light: 0.15, dark: 1, toxic: 1 },
   zoneHunterSize: { light: 1, dark: 1, toxic: 0.55 },
-  toxicWaterInfect: 0.07,
+  toxicWaterInfect: 0, // was 0.07; owner 2026-12-07: being in a toxic zone does not spread toxicity by itself
   bigPreyHpPerSize: 1.2,
   bigPreyHeld: 0.2,
   zoneCarriers: { light: 0.35, dark: 0.8, toxic: 1.5 },
@@ -848,6 +886,13 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   sizeLevelCap: 6,
   massGrowth: true,
   tiers: true,
+  // Owner 2026-12-07: food 15-25, prey 20-50, hunters 50-200, carriers 400-600. Giants and toxic cells: proposals.
+  spawnMass: { food: [15, 25], prey: [20, 50], hunter: [50, 200], carrier: [400, 600], giant: [450, 900], toxic: [30, 70], trap: [250, 500] }, // trap: proposal, about 1.3 to 1.9 times your starting size
+  cellSize: 0.855,
+  tierGrowth: { food: 1.1, prey: 1.2, hunter: 1.3, carrier: 1.3, giant: 1.3, toxic: 1.3, trap: 1.1 }, // owner: food 1.1x, prey 1.2x, enemies 1.3x per tier (carriers, giants, toxic counted as enemies: proposal)
+  olderRangeShare: 0.5, // proposal
+  carrierHpPerMass: 0.024, // proposal: a 500 carrier takes 12 attacker-seconds, about as before
+  giantHpPerMass: 0.02, // proposal
   // Owner 2026-12-04: only things far smaller than you clump (was 0.3 and 0.08), so you meet and eat
   // the things you outgrew for longer and feel bigger.
   outgrownBelow: 0.12,
@@ -873,9 +918,11 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   hunterBase: 32,
   hunterPerLevel: 4, // was 1 (+0.5 hunters a level); now +2
   hunterMax: 110,
-  hunterSize: [0.9, 2.5], // was [0.9, 3.0]; owner 2026-12-04 (entry 99): very large enemies rarer
-  giantChance: 0.04, // was 0.12; same
-  giantSize: [3.5, 6],
+  hunterSize: [0.9, 1.8], // was [0.9, 2.5]; owner 2026-12-07: big enemies are giants now (proposal: hunters up to 1.8)
+  giantChance: 0.12, // was 0.04; proposal: giants replace the big hunters, so a few more of them
+  giantSize: [2.4, 5], // was [3.5, 6]; proposal
+  giantHpPerSize: 1.6, // proposal: a little less than a carrier (2.1)
+  giantShrink: 0.45, // proposal
   clumpChance: 0.45,
   clumpMax: 5,
   clumpSpread: 70,
@@ -925,7 +972,9 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   bossTypeSize: { toxic: 1.3, shielded: 1, shadow: 0.8 },
   bossTimeLimit: { toxic: 150, shielded: 120, shadow: 120 },
   bossFailLoseGroup: false,
-  bossAfter: 1800,
+  bossAfter: 1800, // used only with tiers off
+  bossTier: 99, // owner 2026-12-07: no boss on the last reorganize for now (bosses parked); was 6
+  bossRelSize: 8, // proposal: 8x your radius
   bossGift: 5,
   arenaSize: 2.2,
   arenaBand: 0.18,
@@ -957,7 +1006,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   shadowLureTime: 8,
   shadowLungeWait: 4,
   breederChance: 0.35,
-  breederSizeMul: 1.6,
+  breederSizeMul: 1.25, // was 1.6; owner 2026-12-07: big enemies are giants, so a breeder stays hunter-sized (proposal)
   breederSpeedMul: 0.4,
   breederDivideMul: 0.4,
   chaserSizeMul: 0.75,

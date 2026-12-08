@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { OriginSim, isToxic } from '../dist/stages/origin/OriginSim.js';
 
 const MAIN = { x: 500, y: 500, vx: 0, vy: 0, speedNorm: 0, heading: 0 };
-const QUIET = { nutrientDensity: 0, nutrientsPerLevel: 0, autoFirstFuse: false, autoFuseDelay: 1e9, wanderTurn: 0, antidoteChance: 0, enemyStartLevel: 99, hunterStartLevel: 99, duplicateSizeVariety: 0, zonesOn: false, currentsOn: false, hungerRates: [0] };
+const QUIET = { fuseNeedsMutation: false, tiers: false, nutrientDensity: 0, nutrientsPerLevel: 0, autoFirstFuse: false, autoFuseDelay: 1e9, wanderTurn: 0, antidoteChance: 0, enemyStartLevel: 99, hunterStartLevel: 99, duplicateSizeVariety: 0, zonesOn: false, currentsOn: false, hungerRates: [0] };
 function makeSim(config = {}, seed = 1) {
   const s = new OriginSim(1000, 1000, seed, { ...QUIET, ...config });
   s.resize(1000, 1000, 1);
@@ -417,4 +417,115 @@ test('boss stage: beating it in time ends the fight and the clock', () => {
   assert.equal(b.dying, true);
   assert.equal(s.bossFight, false);
   assert.equal(s.bossClock, 0);
+});
+
+// ORIGIN 0.25 (roadmap milestone 5): with scale tiers the boss comes at the last tier, the same every run.
+const TIERED = { ...QUIET, tiers: true, bossTier: 6 }; // the default is off for now (owner 2026-12-07)
+function tieredSim(seed = 1) {
+  const s = new OriginSim(1000, 1000, seed, TIERED);
+  s.resize(1000, 1000, 1);
+  s.step(1 / 60, MAIN);
+  return s;
+}
+
+test('by default no boss comes, even at the last reorganize (owner 2026-12-07: bosses parked)', () => {
+  const s = new OriginSim(1000, 1000, 1, { ...QUIET, tiers: true });
+  s.resize(1000, 1000, 1);
+  s.level = s.config.sizeLevelCap;
+  s.playTime = 1e6;
+  run(s, 0.5);
+  assert.equal(s.boss, null);
+});
+
+test('tiers: the boss comes at the last tier, not before and not on a timer', () => {
+  const s = tieredSim();
+  s.level = s.config.bossTier - 1;
+  s.playTime = 1e6;
+  run(s, 0.2);
+  assert.equal(s.boss, null, 'one tier short, even after a long time');
+  s.level = s.config.bossTier;
+  run(s, 0.2);
+  assert.ok(s.boss, 'at the last tier');
+  assert.equal(s.boss.stage, Math.min(s.config.bossTier, s.config.sizeLevelCap));
+});
+
+test('tiers: the boss is the same size relative to you every time (owner)', () => {
+  const ratio = (grow) => {
+    const s = tieredSim(3);
+    s.level = s.config.bossTier;
+    s.main.radius *= grow;
+    s.skipToBoss('shielded');
+    return s.boss.radius / s.main.radius;
+  };
+  const small = ratio(1);
+  const big = ratio(2.5);
+  assert.ok(Math.abs(small - big) < 0.02 * small, `${small} vs ${big}`);
+  assert.ok(Math.abs(small - tieredSim().config.bossRelSize) < 0.02 * small, 'bossRelSize x your radius');
+});
+
+test('the health ring falls as the boss buds itself smaller', () => {
+  const s = tieredSim();
+  s.level = s.config.bossTier;
+  s.skipToBoss('shielded');
+  run(s, 0.1);
+  const full = s.bossHealth;
+  assert.ok(full > 0.9, `starts full (${full})`);
+  s.boss.home *= 0.6;
+  s.boss.units *= 0.6;
+  s.boss.radius *= 0.6;
+  assert.ok(s.bossHealth < full, `${s.bossHealth} < ${full}`);
+  s.boss.radius = s.main.radius / s.eatRatioFor(s.main) * 0.9;
+  assert.equal(s.bossHealth, 0, 'absorbable: empty');
+});
+
+test('beating the boss ends ORIGIN on the next reorganize, which only the player starts', () => {
+  const s = tieredSim();
+  s.level = s.config.bossTier;
+  s.skipToBoss('shielded');
+  const b = s.boss;
+  s.shieldUp = false;
+  b.home = b.units = 0.01;
+  b.radius = 0.01;
+  b.x = s.main.x;
+  b.y = s.main.y;
+  run(s, 0.2);
+  assert.ok(s.bossBeaten, 'beaten');
+  assert.ok(s.groupReady, 'ready at once, even alone');
+  run(s, 30);
+  assert.equal(s.phase, 'playing', 'no automatic ending');
+  assert.ok(s.requestFuse());
+  run(s, s.config.fuseDuration + 0.5);
+  assert.equal(s.phase, 'complete');
+});
+
+// 0.26 (owner 2026-12-07): big enemies are giants, worn down like carriers.
+test('a giant drifts instead of hunting; duplicates around it wear it down and it shrinks until it withers', () => {
+  const s = makeSim({ carrierMinGroup: 99 });
+  const g = s.spawnGiant(s.main.x + 300, s.main.y, s.config.baseRadius * 3.5);
+  const start = { x: g.x, y: g.y, units: g.units };
+  run(s, 2);
+  assert.ok(Math.hypot(g.x - start.x, g.y - start.y) < s.config.carrierSpeed * 2.5 + 1, 'it only drifts');
+  const before = s.extraEaten;
+  const born = s.duplicateCount;
+  const ring = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    ring.push(s.spawnExtra(g.x + Math.cos(a) * g.radius, g.y + Math.sin(a) * g.radius));
+  }
+  let shrank = false;
+  for (let i = 0; i < 60 * 30 && !g.dying; i++) {
+    ring.forEach((c, k) => {
+      const a = (k / 6) * Math.PI * 2;
+      c.x = g.x + Math.cos(a) * g.radius;
+      c.y = g.y + Math.sin(a) * g.radius;
+      c.harm = 0;
+    });
+    s.step(1 / 60, { ...MAIN, x: s.main.x, y: s.main.y });
+    shrank ||= g.units < start.units * 0.8;
+  }
+  assert.ok(g.dying, 'withered');
+  assert.ok(shrank, 'it shrank while worn down');
+  assert.ok(s.extraEaten > before, 'it counts toward the reorganize');
+  assert.ok(s.drainEvents().some((e) => e.type === 'giantKilled'));
+  assert.equal(s.duplicateCount, born + 6, 'no mutant duplicate, unlike a carrier');
 });

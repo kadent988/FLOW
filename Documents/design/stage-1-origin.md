@@ -30,7 +30,7 @@ Rules `src/stages/origin/OriginSim.ts`, **numbers `OriginConfig.ts` (all numbers
 ### Carriers and infection
 - Carriers: large, armoured, never divide or hunt; a density, no timer; appear from the start. Duplicates surround and wear them down (fleeing calls them back); they wither visibly, no health bar.
 - A kill gives **one mutant duplicate**; only its line passes it on until a reorganize fuses it.
-- Infection comes from traps, toxic cells and toxic water, never hunters. Infected duplicates look sick, spread it, die in time. Traps lure duplicates. Toxicity never ends the stage; healthy mutations are stronger than toxic.
+- Infection comes from traps and toxic cells, never hunters. Toxic water alone does not infect (owner 2026-12-07, 0.26.0). Infected duplicates look sick, spread it, die in time. Traps lure duplicates. Toxicity never ends the stage; healthy mutations are stronger than toxic.
 - Antidote carriers burst into hostile shards; eat all to cure toxins and remove one toxic gene.
 - Mutations are passive on duplicates (no new controls before a final hybrid) and should change how the group plays, not just stats.
 
@@ -73,7 +73,7 @@ Rules `src/stages/origin/OriginSim.ts`, **numbers `OriginConfig.ts` (all numbers
 - From the 0.10 review (none decided, [archive](../_archive/REVIEW_0.10.md)): 12-minute act structure ending on the boss; group size at fusion decides the gift; movement as the group's combat verb; toxic water as the place for strongest mutations; end-of-run lineage picture; recurring witness creature; DNA colours carrying onward (would change a confirmed rule); music layers at 1/3/6/12/25; clearer main cell; shorter stray lines.
 
 ## Open
-- **What ends ORIGIN?** No ending is wired. Proposal: beating the boss starts the pull-out into HUNT (final cell bursts into small cells that form the fish; built, only reachable from the lab).
+- **What ends ORIGIN?** Decided (owner 2026-12-07): beating the boss. The next reorganize, started by the player, ends ORIGIN with the pull-out into HUNT (built 0.25.0).
 - Balance and pacing of a full run; teaching the many systems; whether to stage systems in after the opening; skip the opening for returning players.
 - Do carriers hold only healthy mutations (older rule) now that plague carriers exist?
 - Mutation tree: does support leaves change a final's formation; should the final call the boss (it does now).

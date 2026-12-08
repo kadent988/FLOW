@@ -24,7 +24,7 @@ function find(kind, seed = 1) {
 }
 
 function simAt(p, config = {}, seed = 1) {
-  const s = new OriginSim(1000, 1000, seed, { autoFirstFuse: false, autoFuseDelay: 1e9, ...config });
+  const s = new OriginSim(1000, 1000, seed, { fuseNeedsMutation: false, autoFirstFuse: false, autoFuseDelay: 1e9, ...config });
   s.resize(1000, 1000, 1);
   s.reset(p.x, p.y);
   s.step(1 / 60, { x: p.x, y: p.y, ...STILL });
@@ -258,17 +258,17 @@ test('big prey: the duplicates surround it, wear it down together and eat it; no
   assert.ok(s.cells.filter((c) => !c.isMain && c.state !== 'dying').length >= 8, 'no duplicate died');
 });
 
-test('light zones stay clean; toxic zones: healthy duplicates soon catch a toxin', () => {
-  const rate = (kind) => {
+test('toxic water alone does not infect (owner 2026-12-07); with toxicWaterInfect set it does', () => {
+  const rate = (kind, extra = {}) => {
     const p = find(kind);
-    const s = simAt(p, { currentsOn: false, enemyStartLevel: 99, hunterStartLevel: 99, carrierBase: 0, carrierMax: 0 });
+    const s = simAt(p, { ...extra, currentsOn: false, enemyStartLevel: 99, hunterStartLevel: 99, carrierBase: 0, carrierMax: 0 });
     for (let i = 0; i < 10; i++) s.spawnExtra(p.x + 20 * i, p.y);
     for (let i = 0; i < 60 * 30; i++) s.step(1 / 60, { x: p.x, y: p.y, ...STILL });
     const dup = s.cells.filter((c) => !c.isMain && c.state !== 'dying');
     return { toxic: dup.filter((c) => c.mutation?.toxic).length / Math.max(1, dup.length) };
   };
-  const light = rate('light');
-  const toxic = rate('toxic');
-  assert.equal(light.toxic, 0);
-  assert.ok(toxic.toxic > 0.7, `infected share after 30 s in toxic water: ${toxic.toxic}`);
+  assert.equal(rate('light').toxic, 0);
+  assert.equal(rate('toxic').toxic, 0, 'the water alone spreads nothing');
+  const on = rate('toxic', { toxicWaterInfect: 0.07 });
+  assert.ok(on.toxic > 0.7, `infected share after 30 s with the old rate: ${on.toxic}`);
 });

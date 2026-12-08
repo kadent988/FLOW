@@ -27,6 +27,14 @@ export class DnaTreeView {
   private ready = false;
   private teach = 0;
   private finalSeen = false;
+  /** A new find to light in the tree ('kind:…', 'hyper:a+b' or 'final:…') and the seconds left. */
+  private lit: string | null = null;
+  private litFor = 0;
+
+  light(id: string, seconds: number): void {
+    this.lit = id;
+    this.litFor = seconds;
+  }
 
   update(dt: number, dna: DNATree, holding: boolean, ready = false): void {
     this.time += dt;
@@ -40,12 +48,14 @@ export class DnaTreeView {
       this.sig = sig;
     }
     this.hold = Math.max(0, this.hold - dt);
-    const want = this.hold > 0 || holding || this.teach > 0 ? 1 : 0;
+    this.litFor = Math.max(0, this.litFor - dt);
+    if (this.litFor === 0) this.lit = null;
+    const want = this.hold > 0 || holding || this.teach > 0 || this.lit !== null ? 1 : 0;
     this.bright += (want - this.bright) * Math.min(1, dt * (want > this.bright ? 6 : 1.5));
   }
 
   draw(ctx: CanvasRenderingContext2D, height: number, scale: number, dna: DNATree): void {
-    if (dna.leaves.length === 0) return;
+    if (dna.leaves.length === 0 && !this.lit) return;
     const a = 0.3 + 0.65 * this.bright;
     const s = scale * (1 + 0.15 * this.bright);
     const gap = 30 * s;
@@ -97,6 +107,35 @@ export class DnaTreeView {
       const m = this.teach > 0 ? 0.55 + 0.45 * pulse : this.ready ? 0.6 : 0.15;
       mouseSign(ctx, top[0] + 30 * s, top[1], 8 * s, a * m);
     } else emptySlot(ctx, top[0], top[1], 10 * s, a);
+    if (this.lit) {
+      const [type, rest] = this.lit.split(':') as [string, string];
+      let at: [number, number] | null = null;
+      let ghost: MutationKind | null = null;
+      if (type === 'final') at = top;
+      else if (type === 'hyper') {
+        const found = dna.complexes.findIndex((c) => c?.pair && [...c.pair].sort().join('+') === rest.split('+').sort().join('+'));
+        if (found >= 0) at = pair(found);
+      } else {
+        // Its leaf if written, else the slot it would take, with its sign shining in it.
+        const kind = rest as MutationKind;
+        const have = dna.leaves.indexOf(kind);
+        const slot = have >= 0 ? have : Math.min(3, dna.leaves.length);
+        at = leaf(slot);
+        if (have < 0 && !dna.leaves[slot]) ghost = kind;
+      }
+      if (at) {
+        const fade = Math.min(1, this.litFor);
+        const glow = ctx.createRadialGradient(at[0], at[1], 0, at[0], at[1], 24 * s);
+        glow.addColorStop(0, rgba(GOLD, (0.35 + 0.35 * pulse) * fade));
+        glow.addColorStop(1, rgba(GOLD, 0));
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(at[0], at[1], 24 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ring(ctx, at[0], at[1], (12 + 2 * pulse) * s, GOLD, fade, 1.8 * s);
+        if (ghost) glyph(ctx, ghost, at[0], at[1], 7.5 * s, (0.4 + 0.5 * pulse) * fade);
+      }
+    }
     ctx.restore();
   }
 }

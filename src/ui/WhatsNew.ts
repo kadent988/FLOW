@@ -12,6 +12,129 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.34.0',
+    date: '2026-12-07',
+    title: 'Origin: a mutation first',
+    notes: [
+      'You can only reorganize once your duplicates carry a mutation. Dull genes are gone.',
+      'After a new mutation card, the mutant duplicate pulses and its slot lights in the DNA tree.',
+    ],
+  },
+  {
+    version: '0.33.1',
+    date: '2026-12-07',
+    title: 'Origin: carrier and trap sizes',
+    notes: [
+      'Carriers left small by a reorganize now wither, and full-sized ones take their place.',
+      'Toxic traps are much smaller.',
+    ],
+  },
+  {
+    version: '0.33.0',
+    date: '2026-12-07',
+    title: 'Lineage: the mutations page',
+    notes: [
+      'The Discovered tab is now called Mutations, with final hybrids at the bottom.',
+      'Click any mutation to open its card, with its model and a short description.',
+      'Names and headings now shrink to fit, so no text overlaps.',
+      'A shorter description for Plague.',
+    ],
+  },
+  {
+    version: '0.32.0',
+    date: '2026-12-07',
+    title: 'Origin: the world you outgrow',
+    notes: [
+      'After a reorganize, food and enemies stay the size they were, so they are now small beside you.',
+      'The ones too small gather into clumps, and nothing new appears on screen while the view pulls back.',
+      'A new mutation card shows what the mutation looks like.',
+    ],
+  },
+  {
+    version: '0.31.0',
+    date: '2026-12-07',
+    title: 'Origin: what you find',
+    notes: [
+      'The first time you get a new mutation, the game pauses and tells you what it does. Click to go on.',
+      'The Lineage page has a Discovered tab that starts empty and fills as you find things.',
+    ],
+  },
+  {
+    version: '0.30.1',
+    date: '2026-12-07',
+    title: 'Origin: visible growth',
+    notes: [
+      'While the camera pulls back after a reorganize, food and enemies now swell, so you can see them grow.',
+      'Nothing small shrinks away at a reorganize any more.',
+    ],
+  },
+  {
+    version: '0.30.0',
+    date: '2026-12-07',
+    title: 'Origin: the world grows with you',
+    notes: [
+      'After a reorganize, the camera pulls back out as it used to.',
+      'Food, prey and enemies around you now grow while it does, so nothing shrinks on screen.',
+      'Food that was too small no longer withers away; it grows into the new sizes instead.',
+    ],
+  },
+  {
+    version: '0.29.0',
+    date: '2026-12-07',
+    title: 'Origin: growing into a bigger world',
+    notes: [
+      'Each reorganize, enemies grow the most, prey a bit less and food only a little.',
+      'When you reorganize, the view pulls back and then comes in again, so you see the world grow around you.',
+      'No boss comes at the last reorganize for now.',
+      'The "What’s new" card now fits all of its text.',
+    ],
+  },
+  {
+    version: '0.28.0',
+    date: '2026-12-07',
+    title: 'Origin: the world grows with every reorganize',
+    notes: [
+      'The reorganize in the opening no longer writes DNA. Your first leaf comes from your first reorganize after it.',
+      'Every reorganize, food, prey, hunters and carriers get bigger compared to you, so each tier is a little more dangerous.',
+      'After the first reorganize, things spawn at two sizes: the new tier and the one before it.',
+      'Food too small for either size withers away after a reorganize.',
+    ],
+  },
+  {
+    version: '0.27.0',
+    date: '2026-12-07',
+    title: 'Origin: sizes that make sense, and calmer backgrounds',
+    notes: [
+      'Everything that spawns now has its own size range, the same compared to you all game: food is small, prey a little bigger, hunters up to a bit bigger than you, carriers and giants much bigger.',
+      'You start a little smaller, and so do your duplicates.',
+      'No more swarms of huge things after you reorganize: as you grow, the world grows with you.',
+      'The backgrounds are back to the soft, out-of-focus pours, with larger and larger living things appearing in them as you grow.',
+      'Calmer, greyer background colours and more dust drifting in the water, so the game stands out.',
+    ],
+  },
+  {
+    version: '0.26.0',
+    date: '2026-12-07',
+    title: 'Origin: giants, and a new world every tier',
+    notes: [
+      'Big enemies are giants now. They drift instead of hunting: surround one with your duplicates and it shrinks until it withers.',
+      'Hunters are the ones that chase you, and they no longer grow giant-sized.',
+      'Every reorganize takes you somewhere new: a biofilm, an algae garden, silt, plant cells, open water, then the deep. Creatures from the next size up are painted into each place.',
+      'Toxic water no longer infects your duplicates just for being in it.',
+      'The boss is now the same size compared to you every time.',
+    ],
+  },
+  {
+    version: '0.25.0',
+    date: '2026-12-07',
+    title: 'Origin: the boss, and the end of Origin',
+    notes: [
+      'The boss now comes at the last tier, the same size every run, no matter how big you are.',
+      'A thin ring of notches around the boss shows how much fight it has left. Each notch goes as it buds itself smaller.',
+      'Beat the boss and Origin can end: your group is ready, and the last reorganize is yours to start whenever you choose.',
+    ],
+  },
+  {
     version: '0.23.0',
     date: '2026-12-07',
     title: 'Origin: a new background every tier',

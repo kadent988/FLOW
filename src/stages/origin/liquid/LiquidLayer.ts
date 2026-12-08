@@ -12,8 +12,6 @@ export interface LiquidFrame {
   /** The small things drawn under and over the cells. */
   fx: Fx;
   backdrop: BackdropFrame;
-  /** The next tier's creatures, small and blurred, stretched over the screen behind everything else (null: none). */
-  ghosts: HTMLCanvasElement | null;
   /** Glow, contrast and darker edges on the finished picture (O switches it off). */
   finish: boolean;
   bodies: readonly LiquidBody[];

@@ -93,3 +93,87 @@ Design decisions live in `design/`. Process rules live in `CLAUDE.md`.
 - `TierGhosts.ts`: 3 creatures of the next size class (prey and hunter) drift behind with parallax 0.3, painted on a 1/5-size canvas, blurred and sunk into the water colour, fading over 1.5 s when the class changes. GPU: their own sprite above the backdrop (small upload); 2D canvas: drawn after the background.
 - `enemyBaseUnits` made public for the ghosts' size.
 - Checked in the browser lab at tier 0 and tier 3 (screenshots): the background changes, the ghosts read as blurred and far behind; no console errors. Tests: 490 pass. Not playtested: how strong the ghosts should be, the darkening per tier, the moment of the switch.
+
+### 2026-12-07: entry 133, bosses (0.25.0, branch `origin-tiers`; entry 132 is the title screen on `main-menu`)
+- Title work (Strata, repainted stage art, 0.24.0) committed on `main-menu` with the owner's OK; not merged. This branch goes to 0.25.0 so the numbers do not clash.
+- Owner: beating the boss ends ORIGIN. Roadmap milestone 5.
+- Spawn (proposal): with tiers on, the boss comes at `bossTier` 6 and is sized from that tier's enemy class (`bossStage`), not from you or a timer; with tiers off the 30-minute / final-hybrid trigger stays.
+- Health: `bossHealth` (0..1, from its size at arrival down to absorbable); drawn as a ring of 16 notches around the boss, screen space so both renderers show it. Moved out to 1.55 × radius so it clears the shielded boss's bubble.
+- Ending: absorbing the boss sets `bossBeaten`: the group is ready even alone, no auto-reorganize, hold prompt after 3 s; that reorganize is final, then the fish pull-out.
+- Tests: 494 pass (4 new; the old boss tests run with `tiers: false`). Browser: ring checked at 66% and 48%; beaten → ready → nothing for 30 s → player reorganize → complete with the ending. Not playtested: boss size at a real tier 6, ring look, the hold-prompt moment.
+
+### 2026-12-07: entry 134, giants, tier places, toxic water, boss size (0.26.0, branch `origin-tiers`)
+- Owner: the boss is the same size relative to you every time (`bossRelSize` 8 × your radius with tiers, proposal); boss fights parked until the owner decides them. 0.25.0 is not committed yet.
+- Giants (owner: big enemies are their own type, worn down like carriers): `EnemyKind` 'giant', spawned by the giant roll (`giantChance` 0.04 → 0.12, `giantSize` [2.4, 5], proposals). They drift, never hunt; the group surrounds them like a carrier (`isSiege`), they harm touching duplicates the same way, shrink to `giantShrink` 0.45 as worn down, and wither into the reorganize meter; no mutant duplicate. Hunters capped (`hunterSize` up to 1.8, `breederSizeMul` 1.6 → 1.25) so no hunter is giant-sized. Lab: Spawn → Giant.
+- Toxic water no longer infects (`toxicWaterInfect` 0.07 → 0); traps, toxic cells and the spread between duplicates stay.
+- Tier art (owner: completely different art, ghosts out, creatures drawn into the background): `TierBackdrop.ts`, six themed places (proposal themes); the next size's creatures painted into the middle tile, each on its own canvas then sunk into the water colour. `TierGhosts.ts`, the GPU ghost sprite and `tierPour` removed.
+- Tests: 495 pass (giant test new; boss size, giant spawn, breeder, run log and toxic-water tests updated). Browser: all six tiers rendered side by side and in play at tiers 1–5; a worn giant greys and shrinks; no console errors. Not playtested: giant numbers and toughness (6 duplicates wither a fresh one in about 3 s), tier 4 reads a little like a brick wall, tier 6 is very dark.
+
+### 2026-12-07: entry 135, spawn mass ranges and the tier art redone (0.27.0, branch `origin-tiers`)
+- Owner: too many large things. Every spawn now draws its mass from a range (`spawnMass`, screen units², leaning small): food 15–25, prey 20–50, hunters 50–200 (breeders the top half, chasers the bottom), carriers 400–600 (owner); giants 450–900, toxic cells 30–70 (proposals). Because the main cell keeps its size on screen as the world rescales, the ranges stay the same relative to you; in true mass everything grows with you. Spawns no longer use a bigger size class per tier (with tiers off, the old sizing stays).
+- The player's cells shrink by `cellSize` 0.855: the main cell is ~150 at the start (was ~205), duplicates 67–133 (was 91–182). Carrier and giant health by mass (`carrierHpPerMass` 0.024, `giantHpPerMass` 0.02, proposals).
+- Owner: the 0.26 tier art was basic and ugly. `TierBackdrop.ts` rewritten: every tier uses the run's own pours (tier 0 the simplest); from tier 1 larger and larger organisms painted in the pour style (proposal: cells, colonies, ciliates, worms, water fleas, larval fish), plus the next size's creatures greyed into the middle layer. Greyer colours (`BACKGROUND_DESAT` 0.45; backdrop saturation 0.92), more depth blur, dust motes in all layers.
+- Tests: 496 pass (1 new for the ranges; tier and giant tests updated). Browser: start masses checked live (main 150, prey 20–49, hunter 120, carrier 437); tiers 0, 1, 3, 5, 6 seen in play. Not playtested: pacing with smaller cells, how much the organisms should show through, motes' strength.
+
+### 2026-12-07: entry 136, two size ranges per tier, food withers, no DNA from the opening (0.28.0, branch `origin-tiers`)
+- Owner: ranges change every reorganize and grow against you (asked: chose "bigger against you"): `spawnRange` low end × (1 + `tierRangeLo` 0.5 × tier), high end × `tierRangeHi` 1.3^tier, capped at tier 6; prey 20–50, 30–65, 40–84.5, as the owner gave. Applies to food, prey, hunters, carriers, giants and toxic cells.
+- Two ranges: after the first tier every spawn takes the previous tier's range with `olderRangeShare` 0.5 (proposal); food uses its own chunk roll for the same split.
+- After a reorganize, food below the older range's low end withers (`witherTime` 1.2 s, proposal); it can still be eaten while it shrinks. Old prey and hunters were not asked about: the existing rule still clumps outgrown ones.
+- The opening's reorganize writes no DNA (`introFuse`, set by the opening's hold step, cleared if the opening is skipped).
+- Dev view masses are now in the frame where you are ~150 (`shownMass`), not true mass, so the numbers stay low (instead of bringing them down every two tiers).
+- Tests: 498 pass (3 new, 2 rewritten). Browser: tier 2 after two scripted reorganizes: food 26–49 (tier 1 and 2 ranges × your slight growth), dev view main 138, no console errors. Not playtested: difficulty by tier 6 (prey up to ~240 against your ~150, duplicates can no longer eat the bigger prey), carrier health at the larger sizes.
+
+### 2026-12-07: entry 137, growth per kind, the world grows into view, no boss for now, What's New fits (0.29.0, branch `origin-tiers`)
+- Owner: ranges grow per tier by kind: `tierGrowth` food 1.1, prey 1.2, hunters 1.3; carriers, giants and toxic cells 1.3 (proposal). Both ends of each range scale; `tierRangeLo`/`tierRangeHi` removed.
+- Owner: at a reorganize the food appeared to grow and then shrink as the camera pulled out; they want to see it grow. The camera now pulls back while you charge (and while fusing) toward `fuseScale` (how far the world will rescale) × `REORGANIZE_PULL` 0.8, and after the rescale never lands closer than 0.8 of its resting zoom, so it then zooms in and the world grows on screen. Checked in the browser: zoom 0.81 → 1 over about 3 s after a quick reorganize (a jump at the fuse if the pull had no time; hidden by the flash). Proposal numbers.
+- Owner: no boss at the last reorganize: `bossTier` 6 → 99 (off); the boss tests set it back to 6.
+- What's New card: the header and title now wrap to the card, and the whole card's text scales down until it fits the screen. Checked at 800×600 and 480×420.
+- Old prey and hunters clumping after a reorganize stays (owner: fine).
+- Tests: 500 pass (2 new). Not playtested: the pull-back feel while holding, the late-tier sizes.
+
+### 2026-12-07: entry 138, the zoom reversal undone, the world around you grows instead (0.30.0, branch `origin-tiers`)
+- Owner: undo the zoom reversal (entry 137) and keep the camera exactly as it was, but food, prey and enemies should grow, not shrink. The charge pull-back, `REORGANIZE_PULL` and `fuseScale` are removed; the camera is the committed original again (`zoom /= f`, then eases out at `GROW_ZOOM_RATE` 0.6).
+- At a reorganize every food, prey, hunter, carrier and giant draws a new size from its kind's ranges and ends at least as big as it looked when you reorganized (`regrowAfterFuse`). While the camera pulls out, `stepRegrow` sizes each one against the settled camera (`seen`, eased at `regrowRate` 1.2/s, proposal) and divides by how far the camera still has to go, so its size on screen only rises. Carrier and giant health scale with the growth.
+- This replaces small food withering (`witherTime` removed). Bosses, minions and shards are left alone.
+- Side effect to watch (proposal): old things stay their on-screen size while you shrink back, so leftovers from earlier tiers end bigger against you than fresh spawns.
+- Tests: 499 pass. Browser, two scripted reorganizes: food 3.72 → 4.18 and prey 4.8 → 5.9 on screen while the zoom eased 2.5 → 1.3; nothing shrank. Not playtested: the feel, and late-tier difficulty with grown leftovers.
+
+### 2026-12-07: entry 139, the world visibly swells after a reorganize (0.30.1, branch `origin-tiers`)
+- Owner: 0.30.0 still read as shrinking under the pull-back. Keep the camera; make food and enemies look like they grow.
+- What was around now ends up to `regrowSwell` 1.6 times bigger on screen (proposal), capped at 1.6 times the top of its kind's current range. Food and enemies that appear during the pull-back start small and grow in (before, they appeared large and shrank). With tiers on, small things no longer fade away at the rescale.
+- Carrier and giant health now scales by the growth against their old size (0.30.0 over-scaled it).
+- Tests: 499 pass. Browser: first reorganize, food 3.8 → 5.9 and enemies 5.1 → 8.1 on screen; no shrinking apart from under 1% on one frame at the fuse. Watch: grown leftovers are bigger than fresh spawns until eaten, so later tiers may be harder. Not playtested.
+
+### 2026-12-07: entry 140, first-find cards and a Discovered page that fills in (0.31.0, branch `origin-tiers`)
+- Owner (milestone 6): words are allowed; only the first time you ever find a mutation, the game pauses; the Lineage list starts empty and updates as you find more.
+- `Discovery.ts` keeps what was found (`flow.discovered`); `DiscoveryCard.ts` draws the card. Finding = a duplicate of yours carries it or your DNA writes it: mutations, hyper-mutations (support pairs too) and finals. The ALL GENES tab is now DISCOVERED.
+- Proposals: card 1.2 s after the find, waits while you hold the button, closes on a fresh click; not in the lab, opening or ending; the discovered record starts empty (past generations do not fill it); lab → Discoveries → Forget all.
+- Not done from the roadmap proposal: the pulsing duplicate and the lit DNA slot.
+- Tests: 502 pass (3 new). Browser: card shows, game frozen, click resumes, Shell appears in Discovered. Not playtested: how often cards interrupt in a first run.
+
+### 2026-12-07: entry 141, growth removed, specks clump, nothing appears on screen, the card shows the model (0.32.0, branch `origin-tiers`)
+- Owner: undo the growing; what is on screen at a reorganize keeps its size, so it is small beside you. Too small ones may clump. Nothing may spawn on screen. The card should show the mutation's model and look better.
+- Entries 138-139 growth removed. Food below the smallest size that now spawns merges into clumps (`stepFoodClumps`); prey, hunters and giants likewise (merged ones become prey). Carriers and toxic cells stay as they are (proposal: a carrier keeps its mutation).
+- The reloading food grid leaves the screen as it was alone (`keepClear`); nothing divides or clumps for 5 s after a reorganize (`SETTLE_AFTER_FUSE`, proposal).
+- Card redone (look is a proposal): the model under a round lens, drawn with the 2D painter (the in-game liquid look differs slightly), red for toxic, gold for finals. A final shows your main cell with a gold rim (proposal).
+- Tests: 502 pass. Browser: three reorganizes, no new food on screen; divisions are held for 5 s; re-measured, no new enemies on screen in that time either. Cards checked for mutation, toxic, hyper and final. Not playtested.
+
+### 2026-12-07: entry 142, the Mutations page and its cards (0.33.0, branch `origin-tiers`)
+- Owner: rename Discovered to Mutations; hybrids at the bottom; no overlapping text; remove "not really a main" from Plague; clicking a mutation opens the popup.
+- The page scales down as a whole until it fits, and long names shrink to their slot. A click on any node (also in a generation's tree) opens the find card; it replaces the hover card at the foot of the page (proposal), so how each final is reached is no longer shown anywhere in game.
+- The card's model uses the true colours even while the opening is still white. Pausing from ALONE or HUNT shows the sign in place of the model.
+- Tests: 502 pass. Browser at 800×600 with everything found: no overlaps, card opens. Not playtested.
+
+### 2026-12-07: entry 143, carrier and trap sizes (0.33.1, branch `origin-tiers`)
+- Owner: carriers are too small after a reorganize; toxic traps are too big.
+- Traps still used the pre-mass-system sizes. They now spawn by mass like everything else: `spawnMass.trap` 250-500, growing 1.1x a tier (proposal).
+- Carriers shrunk by a reorganize stayed and counted toward the limit, so no full-sized one came. They now wither 5 s after the reorganize (proposal; the other choice was leaving them small) and do not count.
+- Tests: 504 pass (2 new). Browser, four reorganizes: carriers 2.2-3.3 times your size, new traps 1.7-2.5. Not playtested.
+
+### 2026-12-07: entry 144, a mutation is needed to reorganize, dull removed, new finds pointed out (0.34.0, branch `origin-tiers`)
+- Owner: no reorganizing without a mutation, so remove dull; a new mutant pulses and its DNA slot lights.
+- `mutationReady`: a duplicate must carry a kind the tree can take. Not asked of the opening's reorganize or once four leaves are written. Dull is removed (old generations drop their dull leaves on load).
+- Proposal: when `pickLeaf`'s repeat rule would write nothing (only written kinds beside unusable ones), the most common usable kind is written again, so you are never stuck holding a mutation.
+- After a first-find card closes, rings spread from the new mutant and the tree lights its slot for 5 s (look and time are proposals).
+- Tests: 502 pass. Browser: plain group not ready, ready with a mutation, ring and lit slot seen. Not playtested: whether the first mutation comes soon enough to keep the start moving.
+

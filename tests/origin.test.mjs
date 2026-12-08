@@ -9,7 +9,7 @@ const MAIN = { x: 500, y: 500, vx: 0, vy: 0, speedNorm: 0, heading: 0 };
  * No nutrients spawn on their own, so tests place them by hand. Reorganizing never happens by itself,
  * and wanderers walk dead straight (wanderTurn 0) unless a test says otherwise.
  */
-const QUIET = { nutrientDensity: 0, nutrientsPerLevel: 0, autoFirstFuse: false, autoFuseDelay: 1e9, wanderTurn: 0, duplicateScale: 1, antidoteChance: 0, enemyStartLevel: 99, hunterStartLevel: 99, duplicateSizeVariety: 0, zonesOn: false, currentsOn: false }; // zones and currents are tested in zones.test.mjs
+const QUIET = { fuseNeedsMutation: false, nutrientDensity: 0, nutrientsPerLevel: 0, autoFirstFuse: false, autoFuseDelay: 1e9, wanderTurn: 0, duplicateScale: 1, antidoteChance: 0, enemyStartLevel: 99, hunterStartLevel: 99, duplicateSizeVariety: 0, zonesOn: false, currentsOn: false }; // zones and currents are tested in zones.test.mjs
 
 /** Tests of the old size steps per level (before "Mass and endless growth"), still behind the massGrowth switch. */
 const OLD_SIZES = { massGrowth: false };
@@ -723,7 +723,7 @@ test('2, 3 and 4 duplicates are worth 4, 9 and 16 points', () => {
 });
 
 test('by default the game never reorganizes by itself, however long the group is ready', () => {
-  const t = new OriginSim(1000, 1000, 1, { nutrientDensity: 0, nutrientsPerLevel: 0, wanderTurn: 0, enemyStartLevel: 99, hunterStartLevel: 99, hungerRates: [0] });
+  const t = new OriginSim(1000, 1000, 1, { fuseNeedsMutation: false, nutrientDensity: 0, nutrientsPerLevel: 0, wanderTurn: 0, enemyStartLevel: 99, hunterStartLevel: 99, hungerRates: [0] });
   t.resize(1000, 1000, 1);
   t.spawnExtra(520, 500);
   fillMeter(t);
@@ -819,13 +819,16 @@ test('enemies divide by themselves, fairly often', () => {
   assert.ok(s.enemies.filter((e) => !e.dying).length >= before + 2, 'the prey should have multiplied');
 });
 
-test('enemies can start as clumps, and some hunters are giants', () => {
+test('enemies can start as clumps, and some hunter spawns are giants (their own kind since 0.26)', () => {
   const s = makeSim({ ...WITH_ENEMIES, clumpChance: 1, giantChance: 0.5, enemySpawnInterval: 0.05, enemyDivideInterval: [1e9, 1e9], preyBase: 30, hunterBase: 12, hunterMax: 20, preyMax: 40 }, 9);
   run(s, 6);
   const clumped = s.enemies.filter((e) => s.enemies.some((o) => o !== e && Math.hypot(o.x - e.x, o.y - e.y) < 140));
   assert.ok(clumped.length >= 6, `only ${clumped.length} enemies in clumps`);
   const base = s.config.baseRadius;
-  assert.ok(s.enemies.some((e) => e.kind === 'hunter' && e.home > base * 3.4), 'a giant should exist');
+  const [glo] = s.config.spawnMass.giant;
+  const [, hhi] = s.config.spawnMass.hunter;
+  assert.ok(s.enemies.some((e) => e.kind === 'giant' && e.home ** 2 >= glo - 1), 'a giant should exist');
+  assert.ok(s.enemies.every((e) => e.kind !== 'hunter' || e.home ** 2 <= hhi + 1), 'no hunter is giant-sized');
 });
 
 test('a hungry cell dies sooner once it is wandering', () => {
@@ -1071,13 +1074,14 @@ test('giants still spawn at later levels, and they are giant relative to the cam
   s.level = 6;
   s.enemies = []; // drop any spawned at level 0 before the level was set
   run(s, 10);
-  const giants = s.enemies.filter((e) => e.kind === 'hunter');
+  const giants = s.enemies.filter((e) => e.kind === 'giant');
   assert.ok(giants.length > 5, 'giants spawn at level 6');
-  // On screen (size x zoom) they are as big as level-0 giants: 3.5 to 6 base radii.
+  // On screen (size x zoom) they are as big as level-0 giants: giantSize base radii.
   const zoom = Math.pow(1 / (1 + s.config.levelGrowth * s.tier), s.config.zoomExponent);
   for (const g of giants) {
     const onScreen = (g.home * zoom) / s.config.baseRadius;
-    assert.ok(onScreen > 3.3 && onScreen < 6.3, `giant ${onScreen.toFixed(1)} base radii on screen`);
+    const [lo, hi] = s.config.giantSize;
+    assert.ok(onScreen > lo - 0.2 && onScreen < hi + 0.3, `giant ${onScreen.toFixed(1)} base radii on screen`);
     assert.equal(g.stage, s.maxStage);
   }
 });
@@ -1589,7 +1593,7 @@ test('hunters split into small chasers and large slow breeders that divide more 
   const br = hs.filter((h) => h.breeder), ch = hs.filter((h) => !h.breeder);
   assert.ok(br.length > 10 && ch.length > 30, 'both kinds appear');
   const avg = (a, f) => a.reduce((t, h) => t + f(h), 0) / a.length;
-  assert.ok(avg(br, (h) => h.home) > avg(ch, (h) => h.home) * 1.8, 'breeders are larger');
+  assert.ok(avg(br, (h) => h.home) > avg(ch, (h) => h.home) * 1.5, 'breeders are larger (1.25 / 0.75 since 0.26)');
   assert.ok(avg(br, (h) => h.speedMul) < avg(ch, (h) => h.speedMul) * 0.5, 'breeders are slower');
   assert.ok(avg(br, (h) => h.divideTimer) * 5 < avg(ch, (h) => h.divideTimer), 'breeders divide far sooner');
 });

@@ -102,11 +102,22 @@ The next round of ORIGIN work, from the owner's list of 2026-12-07. One branch a
 - Next tier's creatures drift by blurred and in the background layer, so "I saw that before" is clear.
 
 **Open**
+- (2026-12-07, 0.34.0: the dull rules below are replaced; a reorganize needs a mutation to write.)
 - How many tiers? Owner direction (2026-12-07): **every reorganize advances DNA and a tier.** **Decided:** reorganizing with no mutated duplicates writes a **dull leaf** (non-mutated DNA; it fills a slot and births normal duplicates). **Decided:** a dull leaf pairing with a mutation forms no hyper; the pair just stays that mutation (spikes + dull = spikes). That pair births its mutation at **50%**, like a hyper. **Decided:** dull + dull forms a pair that births a new **dull duplicate** at 50%. It is regressed and useless in some way. Proposal: smaller, greyer, slower, does not help fight carriers or minions, readable by shape (shrivelled outline) as well as colour. **Decided:** it just does nothing; no extra burden.
 
 **Built (0.22.0, rules pass):** `tiers` in `OriginConfig.ts`: tier = reorganizes (0–6, `sizeLevelCap`). Each tier cells grow (`levelGrowth` 0.55), the camera pulls out (`zoomExponent` 0.8, so cells look ~1.34× bigger by tier 6), and one bigger size class of food and enemies opens (`maxStage` = tier). No world rescale. Dull leaf: written when nothing else can be; a lone dull leaf births plain; dull + mutation = that mutation at 50%; dull + dull = grey dull duplicates that skip carrier/minion fights. Proposal: all-dull final falls to Spear; dull never makes Mirror. Backgrounds per tier and blurred next-tier creatures: built in 0.23.0 (see below). Watch: the main cell reaches ~3× its start size on screen at tier 6 (reorganize growth on top of tiers).
 
 **Built (0.23.0, art pass; proposal look):** each tier has its own background (`tierPour` in `CellDesign.ts`): a new pour pattern, still blues, a little deeper and darker per tier; the next tier's tiles are painted while the group is ready, so the change does not hitch. The next size class's prey and hunters drift far behind, small, blurred and sunk into the water's colour (`TierGhosts.ts`, numbers in `GHOSTS`); none at the top tier, in the opening or the ending.
+
+**Built (0.26.0; owner 2026-12-07: completely different art per tier, the ghosts removed, creatures drawn into the background itself):** `TierBackdrop.ts` paints each tier as its own place in the same three tiles (far, middle, near). Proposal themes: 1 biofilm (teal), 2 algae (green), 3 silt (umber), 4 plant tissue (gold), 5 open water (indigo), 6 the deep (violet black, a far eye). A few of the next size class's prey and hunters are painted into the middle tile, sunk into the water colour; none at tier 6. Tier 0 keeps the run's own pours. `TierGhosts.ts` and `tierPour` removed.
+
+**Built (0.27.0; owner 2026-12-07: the 0.26 art was too basic; keep the out-of-focus layered pours and change only the shapes, less saturated, more dust):** every tier uses the run's own pours (a new pattern per tier); tier 0 is the simplest. From tier 1, larger and larger organisms are painted in the pour style, far and middle (proposal: cells, colonies, ciliates, worms, water fleas, a larval fish), with the next size's creatures greyed into the middle layer. Background colours greyer (`BACKGROUND_DESAT` 0.45, backdrop saturation 1.12 → 0.92), more depth blur (far 8, middle 4, near 1.5), dust motes in all three layers.
+
+**Decided (2026-12-07, spawn sizes):** everything that spawns has a mass range, the same relative to you all game: food 15–25, prey 20–50, hunters 50–200, carriers 400–600; the main cell about 150 at the start, duplicates in proportion. This replaces "one bigger size class of food and enemies per tier": tiers now change the background only. Built 0.27.0 (`spawnMass`, `cellSize`); giants 450–900 and toxic cells 30–70 are proposals.
+
+**Decided (2026-12-07, later; owner chose "bigger against you"):** the ranges grow against your cell every reorganize: low end + half the base per tier, high end ×1.3 per tier (prey 20–50, 30–65, 40–85). After the first tier, each spawn takes the previous tier's range half the time (proposal), so two sizes show; food below the older range withers after a reorganize (0.30.0: everything grew instead; 0.32.0: growth removed, too small things clump). Replaces "the same relative to you all game" above. The opening's reorganize writes no DNA. Built 0.28.0. Watch: with the opening giving no leaf, the final hybrid now forms one reorganize after the boss tier (bosses parked).
+
+**Decided (2026-12-07, later):** each kind grows at its own rate per tier: food ×1.1, prey ×1.2, enemies ×1.3 (both ends of the range; carriers, giants and toxic cells count as enemies, proposal). Replaces "low end + half, high end ×1.3". At a reorganize the world should be seen growing, not shrinking: the camera pulls back while you charge and zooms in after (built 0.29.0). No boss at the last reorganize for now (`bossTier` off).
 
 **Decided (2026-12-07):** tiers replace the old rules "everything relative to your size; no zoom-out cap" and "Rejected: world-look layers per scale".
 
@@ -122,8 +133,14 @@ The next round of ORIGIN work, from the owner's list of 2026-12-07. One branch a
 - Health meter: a thin arc around the boss itself, not a screen bar, shaped as well as coloured (cue not by colour alone).
 - Completion = the ORIGIN ending (pull-out into HUNT), which is built but only reachable from the lab.
 
-**Open**
-- Does beating the boss end ORIGIN? (This is the existing open "what ends ORIGIN?" question.)
+**Decided (2026-12-07):** beating the boss ends ORIGIN. **Decided (later the same day):** the boss is the **same size relative to you** every time (built 0.26.0: `bossRelSize` 8 × your radius, proposal value). The owner will decide the boss fights later; parked until then.
+
+**Built (0.25.0, branch `origin-tiers`)**
+- With tiers on, the boss comes at `bossTier` 6 (proposal: the last tier), sized from that tier's enemy class, not from you or a timer. With tiers off the old 30-minute / final-hybrid trigger stays.
+- Health: a ring of 16 notches around the boss, clockwise from the top; a notch shrinks then goes as the boss buds smaller. Full ring = its size when it came; empty = small enough to absorb. Reads by shape, not colour.
+- Beating it makes the group ready at once (even a lone cell); the slow auto-reorganize is off after the boss so the end is the player's moment; the hold prompt comes back after 3 s. That reorganize ends ORIGIN (the fish pull-out).
+- Not done: fixed minions, better boss visuals.
+
 
 **Conflict:** the health meter is a second HUD exception (No-HUD principle); arrival "after 30 min or when the final hybrid forms".
 
@@ -132,13 +149,12 @@ The next round of ORIGIN work, from the owner's list of 2026-12-07. One branch a
 **Decided**
 - Prompts plus a pop-up explanation or cue when you find a new mutation.
 - The Esc pause menu may show these explanations.
+- (2026-12-07) Words allowed; the pop-up pauses the game, first find only; the lineage list starts empty and fills. Built 0.31.0.
 
 **Proposal**
 - In-world first: the new mutant duplicate pulses and the DNA tree slot lights; a short pop-up only the first time ever per mutation, dismissed by moving.
 - Pause menu "Lineage" lists found mutations with the same text and the model.
 
-**Open**
-- Text allowed in-game, or icons only? (The opening is currently text-free.)
 
 ## 7. Menu revamp (ORIGIN 0.25)
 
@@ -193,6 +209,13 @@ Source: the owner's "FLOW / ALONE design direction" PDF (2026-12-07), edited wit
 ---
 
 ## Changelog
+- 2.8 (2026-12-07): dull leaves removed; a reorganize needs a mutation (replaces 1.2); new mutants pulse and their DNA slot lights (0.34.0).
+- 2.7 (2026-12-07): traps spawn by mass; carriers left small by a reorganize wither (0.33.1).
+- 2.6 (2026-12-07): Lineage tab renamed Mutations, hybrids last, click a mutation for its card (0.33.0).
+- 2.5 (2026-12-07): growth removed, outgrown things clump, nothing spawns on screen at a reorganize; the find card shows the model (0.32.0).
+- 2.4 (2026-12-07): milestone 6 built: first-find card that pauses the game; Discovered page starts empty (0.31.0).
+- 2.3 (2026-12-07): food and enemies visibly swell during the pull-back after a reorganize (0.30.1).
+- 2.2 (2026-12-07): the zoom reversal undone; food, prey and enemies grow on screen after a reorganize instead; small food no longer withers (0.30.0).
 - 1.0 (2026-12-07): new roadmap from the owner's list; seven milestones, conflicts with confirmed rules flagged.
 - 1.1 (2026-12-07): owner confirmed scale tiers replace the size-relative / no-zoom-cap rule.
 - 1.2 (2026-12-07): every reorganize advances DNA and a tier; no mutated duplicates writes a dull leaf; spikes + dull stays spikes, births at 50%; dull + dull births regressed dull duplicates.
@@ -200,4 +223,8 @@ Source: the owner's "FLOW / ALONE design direction" PDF (2026-12-07), edited wit
 - 1.4 (2026-12-07): ALONE: borrowed shapes removed; four style directions; words now open.
 - 1.5 (2026-12-07): ALONE goes with the grid; style description added; other directions and the note idea removed.
 - 1.6 (2026-12-07): ALONE words removed.
+- 2.1 (2026-12-07): growth per kind (food 1.1, prey 1.2, enemies 1.3); the world grows into view at a reorganize; no boss for now (0.29.0).
+- 2.0 (2026-12-07): ranges grow against you per tier, two ranges at once, small food withers; the opening reorganize writes no DNA (0.28.0).
+- 1.9 (2026-12-07): spawn mass ranges relative to you replace bigger size classes per tier; tier art back to the pour style (0.27.0).
+- 1.8 (2026-12-07): boss same size relative to you; tier art redone as places with creatures painted in (0.26.0); giants and toxic water (outside the milestones, see the log).
 - 1.7 (2026-12-07): milestone 3 extended: mass ranges and shedding duplicates from the main cell (owner). (Platform section later removed by owner.)

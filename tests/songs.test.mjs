@@ -117,7 +117,7 @@ test('swing pushes only every second step, and never past the next one', () => {
 });
 
 const MAIN = { x: 500, y: 500, vx: 0, vy: 0, speedNorm: 0, heading: 0 };
-const QUIET = { nutrientDensity: 0, nutrientsPerLevel: 0, autoFirstFuse: false, autoFuseDelay: 1e9, enemyStartLevel: 99, hunterStartLevel: 99, zonesOn: false, currentsOn: false, hungerRates: [0] };
+const QUIET = { fuseNeedsMutation: false, nutrientDensity: 0, nutrientsPerLevel: 0, autoFirstFuse: false, autoFuseDelay: 1e9, enemyStartLevel: 99, hunterStartLevel: 99, zonesOn: false, currentsOn: false, hungerRates: [0] };
 
 test('the boss is known when the run starts, and it is the one that arrives', () => {
   const seen = new Set();

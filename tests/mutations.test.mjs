@@ -5,7 +5,7 @@ import { OriginSim, isToxic } from '../dist/stages/origin/OriginSim.js';
 import { mutationOfKind, ALL_KINDS, HEALTHY_KINDS, TOXIC_KINDS } from '../dist/stages/origin/Mutations.js';
 
 const MAIN = { x: 500, y: 500, vx: 0, vy: 0, speedNorm: 0, heading: 0 };
-const QUIET = { nutrientDensity: 0, nutrientsPerLevel: 0, autoFirstFuse: false, autoFuseDelay: 1e9, wanderTurn: 0, duplicateScale: 1, antidoteChance: 0, enemyStartLevel: 99, hunterStartLevel: 99, duplicateSizeVariety: 0, despawnDistance: 1e9, zonesOn: false, currentsOn: false, hungerRates: [0], idleForageRange: 0, hunterIgnoreBelow: 0 };
+const QUIET = { fuseNeedsMutation: false, nutrientDensity: 0, nutrientsPerLevel: 0, autoFirstFuse: false, autoFuseDelay: 1e9, wanderTurn: 0, duplicateScale: 1, antidoteChance: 0, enemyStartLevel: 99, hunterStartLevel: 99, duplicateSizeVariety: 0, despawnDistance: 1e9, zonesOn: false, currentsOn: false, hungerRates: [0], idleForageRange: 0, hunterIgnoreBelow: 0 };
 
 function makeSim(config = {}, seed = 1) {
   const s = new OriginSim(1000, 1000, seed, { ...QUIET, ...config });
@@ -33,7 +33,7 @@ test('every named mutation exists with its own seed and look', () => {
   assert.equal(HEALTHY_KINDS.length, 7);
   assert.equal(TOXIC_KINDS.length, 3);
   const seeds = new Set(ALL_KINDS.map((k) => mutationOfKind(k).seed));
-  assert.equal(seeds.size, 16, 'dull included (roadmap 0.22)');
+  assert.equal(seeds.size, 15);
 });
 
 test('spikes: many hunter bites fail and the hunter recoils', () => {

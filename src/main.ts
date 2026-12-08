@@ -254,6 +254,7 @@ function start(): void {
     ],
     quit: isDesktop() ? () => fullscreen.quit() : undefined,
     lineage: loadLineage,
+    portrait: (ctx, id, x, y, r, age) => stage instanceof OriginStage && stage.drawPortrait(ctx, id, x, y, r, age),
     items: [
       { label: 'Resume', pick: () => hideMenu() },
       { label: 'Settings', screen: 'settings', pick: () => menu.openSettings() },

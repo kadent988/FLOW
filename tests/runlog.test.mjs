@@ -24,7 +24,7 @@ test('losses are counted by cause and sampled at each reorganization', () => {
   log.step(5, [lost('toxic'), { type: 'rescale', x: 0, y: 0, f: 0.5 }, { type: 'fuse', x: 0, y: 0, count: 6, value: 36, level: 1, banked: 36, final: false, genes: [], hybrids: [] }], { ...STATE, level: 1 });
   log.step(5, [lost('boss'), lost('carrier'), lost('nonsense')], STATE);
   const d = log.data;
-  assert.deepEqual(d.lost, { hunter: 2, prey: 0, toxic: 1, boss: 1, hunger: 1, carrier: 1, other: 1, total: 7 });
+  assert.deepEqual(d.lost, { hunter: 2, prey: 0, toxic: 1, boss: 1, hunger: 1, carrier: 1, giant: 0, other: 1, total: 7 });
   assert.equal(d.reorganizations.length, 1);
   const r = d.reorganizations[0];
   assert.equal(r.t, 15);
@@ -140,7 +140,7 @@ test('the summary is short plain text with the key numbers', () => {
 // --- With the real sim: every duplicate death is reported once, with its cause -----------------------
 
 const MAIN = { x: 500, y: 500, vx: 0, vy: 0, speedNorm: 0, heading: 0 };
-const QUIET = { nutrientDensity: 0, nutrientsPerLevel: 0, autoFirstFuse: false, autoFuseDelay: 1e9, wanderTurn: 0, antidoteChance: 0, enemyStartLevel: 99, hunterStartLevel: 99, duplicateSizeVariety: 0, zonesOn: false, currentsOn: false, hungerRates: [0] };
+const QUIET = { fuseNeedsMutation: false, nutrientDensity: 0, nutrientsPerLevel: 0, autoFirstFuse: false, autoFuseDelay: 1e9, wanderTurn: 0, antidoteChance: 0, enemyStartLevel: 99, hunterStartLevel: 99, duplicateSizeVariety: 0, zonesOn: false, currentsOn: false, hungerRates: [0] };
 function makeSim(config = {}, seed = 1) {
   const s = new OriginSim(1000, 1000, seed, { ...QUIET, ...config });
   s.resize(1000, 1000, 1);

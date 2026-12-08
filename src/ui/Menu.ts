@@ -18,6 +18,7 @@ import { MenuBackdrop } from './MenuBackdrop.js';
 import { alongTrack, boxAt, mainLayout, settingsLayout, sideLayout, titleLayout, unitsPer, type Box } from './MenuLayout.js';
 import { formatSetting, settingAt, settingPosition, type NumberSettingKey, type SettingKey, type SettingsStore } from './Settings.js';
 import { drawStageArt } from './StageArt.js';
+import type { Portrait } from '../stages/origin/DiscoveryCard.js';
 import { LineageView } from './LineageView.js';
 import { notesFor, type VersionNotes } from './WhatsNew.js';
 
@@ -55,6 +56,8 @@ export interface MenuOptions {
   quit?: () => void;
   /** The gene lineage, newest first (entry 118). */
   lineage?: () => LineageEntry[];
+  /** Draws a mutation's model for its card in the lineage. */
+  portrait?: Portrait;
 }
 
 interface SettingRow {
@@ -138,6 +141,7 @@ export class Menu {
   private notesA = 0;
 
   constructor(private readonly options: MenuOptions) {
+    if (options.portrait) this.lineageView.portrait = options.portrait;
     // While open, the menu takes the clicks: nothing reaches the game (or captures the mouse).
     window.addEventListener('pointerdown', (e) => this.onDown(e), { capture: true });
     window.addEventListener('pointerup', (e) => this.onUp(e), { capture: true });
@@ -843,7 +847,10 @@ export class Menu {
     this.lastNotes = this.notes;
   }
 
-  /** A quiet card in the middle: the version, its title and what changed. */
+  /**
+   * A quiet card in the middle: the version, its title and what changed. Every line is wrapped to the card
+   * (the title too), and if the card would not fit the screen its text is scaled down until it does.
+   */
   private drawNotes(ctx: CanvasRenderingContext2D, w: number, h: number, k: number): void {
     const n = this.notes ?? this.lastNotes;
     if (!n) return;
@@ -852,15 +859,36 @@ export class Menu {
     ctx.globalAlpha = a;
     ctx.fillStyle = 'rgba(3, 5, 9, 0.6)';
     ctx.fillRect(0, 0, w, h);
-    const cw = Math.min(w - 60 * k, 560 * k);
-    ctx.font = `300 ${Math.round(14 * k + 2)}px ${FONT}`;
-    spacing(ctx, 0.5 * k);
-    const lines = n.notes.map((l) => wrap(ctx, l, cw - 80 * k));
-    const ch = 130 * k + lines.reduce((s, l) => s + l.length * 22 * k + 10 * k, 0);
+    const cw = Math.min(w - 40 * k, 560 * k);
+    const pad = 40 * k;
+    const header = `WHAT'S NEW  ·  V${n.version}  ·  ${n.date}`;
+    // Lay the card out at text scale t; shrink t until it fits the screen.
+    const layout = (t: number) => {
+      ctx.font = `300 ${Math.round((11 * k + 2) * t)}px ${FONT}`;
+      spacing(ctx, 5 * k * t);
+      const head = wrap(ctx, header, cw - pad * 2);
+      ctx.font = `200 ${Math.round(28 * k * t)}px ${FONT}`;
+      spacing(ctx, 6 * k * t);
+      const title = wrap(ctx, n.title.toUpperCase(), cw - pad * 2);
+      ctx.font = `300 ${Math.round((14 * k + 2) * t)}px ${FONT}`;
+      spacing(ctx, 0.5 * k * t);
+      const lines = n.notes.map((l) => wrap(ctx, l, cw - pad - 22 * k - pad));
+      const headH = 18 * k * t;
+      const titleH = 34 * k * t;
+      const lineH = 22 * k * t;
+      const ch = pad + head.length * headH + 14 * k * t + title.length * titleH + 18 * k * t + lines.reduce((sum, l) => sum + l.length * lineH + 10 * k * t, 0) + pad - 10 * k * t;
+      return { head, title, lines, headH, titleH, lineH, ch };
+    };
+    let t = 1;
+    let L = layout(t);
+    while (L.ch > h - 30 * k && t > 0.5) {
+      t *= 0.92;
+      L = layout(t);
+    }
     const x = w / 2 - cw / 2;
-    const y = h / 2 - ch / 2 + (1 - a) * 12 * k;
+    const y = Math.max(15 * k, h / 2 - L.ch / 2) + (1 - a) * 12 * k;
     ctx.beginPath();
-    ctx.roundRect(x, y, cw, ch, 18 * k);
+    ctx.roundRect(x, y, cw, L.ch, 18 * k);
     ctx.fillStyle = 'rgba(7, 14, 20, 0.95)';
     ctx.fill();
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
@@ -868,28 +896,36 @@ export class Menu {
     ctx.stroke();
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.font = `300 ${Math.round(11 * k + 2)}px ${FONT}`;
-    spacing(ctx, 5 * k);
+    let ly = y + pad;
+    ctx.font = `300 ${Math.round((11 * k + 2) * t)}px ${FONT}`;
+    spacing(ctx, 5 * k * t);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
-    ctx.fillText(`WHAT'S NEW  ·  V${n.version}  ·  ${n.date}`, x + 40 * k, y + 40 * k);
-    ctx.font = `200 ${Math.round(28 * k)}px ${FONT}`;
-    spacing(ctx, 6 * k);
+    for (const part of L.head) {
+      ctx.fillText(part, x + pad, ly);
+      ly += L.headH;
+    }
+    ly += 14 * k * t + L.titleH / 2 - L.headH / 2;
+    ctx.font = `200 ${Math.round(28 * k * t)}px ${FONT}`;
+    spacing(ctx, 6 * k * t);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
-    ctx.fillText(n.title.toUpperCase(), x + 40 * k, y + 76 * k);
-    let ly = y + 118 * k;
-    ctx.font = `300 ${Math.round(14 * k + 2)}px ${FONT}`;
-    spacing(ctx, 0.5 * k);
-    for (const l of lines) {
+    for (const part of L.title) {
+      ctx.fillText(part, x + pad, ly);
+      ly += L.titleH;
+    }
+    ly += 18 * k * t - L.titleH / 2 + L.lineH / 2;
+    ctx.font = `300 ${Math.round((14 * k + 2) * t)}px ${FONT}`;
+    spacing(ctx, 0.5 * k * t);
+    for (const l of L.lines) {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
       ctx.beginPath();
-      ctx.arc(x + 46 * k, ly, 2.2 * k + 0.5, 0, Math.PI * 2);
+      ctx.arc(x + pad + 6 * k, ly, (2.2 * k + 0.5) * t, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
       for (const part of l) {
-        ctx.fillText(part, x + 62 * k, ly);
-        ly += 22 * k;
+        ctx.fillText(part, x + pad + 22 * k, ly);
+        ly += L.lineH;
       }
-      ly += 10 * k;
+      ly += 10 * k * t;
     }
     ctx.restore();
   }

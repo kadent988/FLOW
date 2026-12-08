@@ -84,7 +84,7 @@ export type Effects = Record<MutationStat, number>;
  * order must never change. Since the mutation tree (entry 115, owner 2026-12-04) only the active kinds
  * below are found in the world; the retired ones stay for the lab, old tests and old behaviours.
  */
-export const ALL_KINDS = ['spikes', 'flagella', 'glow', 'spores', 'magnet', 'camouflage', 'leech', 'shell', 'tendrils', 'cleanser', 'frenzy', 'bloat', 'contagion', 'plague', 'parasite', 'dull'] as const;
+export const ALL_KINDS = ['spikes', 'flagella', 'glow', 'spores', 'magnet', 'camouflage', 'leech', 'shell', 'tendrils', 'cleanser', 'frenzy', 'bloat', 'contagion', 'plague', 'parasite'] as const;
 export type MutationKind = (typeof ALL_KINDS)[number];
 /**
  * The active kinds (owner, 2026-12-04): spikes took in flagella, shell took in camouflage, glow took in
@@ -120,8 +120,6 @@ export const KIND_EFFECTS: Record<MutationKind, Partial<Effects>> = {
   contagion: { hunger: 0.4, frailty: 0.25, contagion: 2 },
   plague: { hunger: 1, plague: 2 },
   parasite: { parasite: 0.5 },
-  // Dull (owner, ORIGIN roadmap 0.22): non-mutated DNA. A dull duplicate (dull + dull) just does nothing.
-  dull: {},
 };
 
 /** The one seed of each kind (its look). */
@@ -447,7 +445,6 @@ export function mainOf(leaves: readonly MutationKind[]): MutationKind | null {
  */
 export function canWriteLeaf(leaves: readonly MutationKind[], k: MutationKind): boolean {
   if (!(ALL_KINDS as readonly string[]).includes(k)) return false;
-  if (k === 'dull') return leaves.length < DNA_LEAVES && mainOf(leaves) !== 'plague'; // a reorganize with nothing to write (roadmap 0.22)
   if (k === 'plague') return true;
   if (leaves.length >= DNA_LEAVES) return false;
   const main = mainOf(leaves);
@@ -615,8 +612,6 @@ const COMPLEX_OVERRIDES: Partial<Record<string, (e: Partial<Effects>) => void>> 
  */
 export function complexOf(a: MutationKind, b: MutationKind): Mutation {
   // Dull (owner, roadmap 0.22): with a mutation it forms no hyper, the pair just stays that mutation
-  // (born at the hyper share); dull + dull is a dull duplicate.
-  if (a === 'dull' || b === 'dull') return mutationOfKind(a === 'dull' ? b : a);
   const [x, y] = orderPair(a, b);
   const effects: Partial<Effects> = {};
   const add = (k: MutationKind, times: number): void => {
@@ -693,7 +688,7 @@ export function finalKindOf(leaves: readonly MutationKind[]): FinalKind {
   if (main && leaves.every((k) => k === main)) return 'leviathan';
   const p1 = [leaves[0], leaves[1]].sort().join('+');
   const p2 = [leaves[2], leaves[3]].sort().join('+');
-  if (p1 === p2 && leaves[0] !== leaves[1] && !leaves.includes('dull')) return 'mirror';
+  if (p1 === p2 && leaves[0] !== leaves[1]) return 'mirror';
   const score: Record<Category, number> = { attack: 0, defence: 0, support: 0 };
   for (const k of leaves) {
     const cat = CATEGORY[k];
@@ -792,7 +787,7 @@ export function birthShares(t: DNATree, leafShare = 0.25, hyperShare = 0.5): Bir
   for (let i = 0; i < 2; i++) {
     const c = t.complexes[i];
     if (c) out.push({ mutation: c, share: hyperShare });
-    else for (const k of t.leaves.slice(2 * i, 2 * i + 2)) if (k !== 'dull') out.push({ mutation: mutationOfKind(k), share: leafShare }); // a dull leaf births plain duplicates
+    else for (const k of t.leaves.slice(2 * i, 2 * i + 2)) out.push({ mutation: mutationOfKind(k), share: leafShare });
   }
   return out;
 }
@@ -824,7 +819,7 @@ export const KIND_INFO: Partial<Record<MutationKind, { role: string; text: strin
   spikes: { role: 'main · attack', text: 'eats enemies nearer its size; bites on it can fail; swims faster' },
   shell: { role: 'main · defence', text: 'survives a hit now and then; hard for hunters to see' },
   cleanser: { role: 'main · support', text: 'immune to toxins; cures toxic duplicates near it' },
-  plague: { role: 'special', text: 'not really a main: it can take hold at any point and turns every leaf you already have to plague; divides extra duplicates, but they are hungrier and the toxin kills in time' },
+  plague: { role: 'special', text: 'it can take hold at any point and turns every leaf you already have to plague; divides extra duplicates, but they are hungrier and the toxin kills in time' },
   glow: { role: 'support', text: 'lures prey and pulls food in' },
   tendrils: { role: 'support · defence', text: 'holds the group together; linked duplicates ignore traps' },
   spores: { role: 'support · defence', text: 'leaves a spore when it dies that hatches a new duplicate' },

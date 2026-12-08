@@ -100,10 +100,10 @@ export interface RunData {
   boss: { type: string | null; name: string | null; attempts: BossAttempt[]; wins: number };
 }
 
-const CAUSES: readonly LossCause[] = ['hunter', 'prey', 'toxic', 'boss', 'hunger', 'carrier', 'other'];
+const CAUSES: readonly LossCause[] = ['hunter', 'prey', 'toxic', 'boss', 'hunger', 'carrier', 'giant', 'other'];
 
 function noLosses(): LossTotals {
-  return { hunter: 0, prey: 0, toxic: 0, boss: 0, hunger: 0, carrier: 0, other: 0, total: 0 };
+  return { hunter: 0, prey: 0, toxic: 0, boss: 0, hunger: 0, carrier: 0, giant: 0, other: 0, total: 0 };
 }
 
 const round = (v: number, places = 1): number => Math.round(v * 10 ** places) / 10 ** places;

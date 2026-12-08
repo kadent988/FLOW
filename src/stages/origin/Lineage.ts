@@ -78,7 +78,9 @@ export function loadLineage(): LineageEntry[] {
   try {
     const raw = window.localStorage.getItem(LINEAGE_KEY);
     const list = raw ? (JSON.parse(raw) as unknown) : [];
-    return Array.isArray(list) ? (list as LineageEntry[]) : [];
+    // Dull leaves are gone (owner 2026-12-07): leave them out of old generations too.
+    const known = (k: MutationKind): boolean => (ALL_KINDS as readonly string[]).includes(k);
+    return Array.isArray(list) ? (list as LineageEntry[]).map((e) => ({ ...e, leaves: e.leaves.filter(known), complexes: e.complexes.filter((x) => x.pair.every(known)) })) : [];
   } catch {
     return [];
   }

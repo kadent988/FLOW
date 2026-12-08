@@ -44,6 +44,8 @@ export function enemyInfo(e: Enemy, mass: number): DevInfo {
     lines.push(e.breeder ? 'Breeder (slow, divides often)' : 'Chaser (fast, rarely divides)', `Eaten ${e.eaten}`, `Divides in ${round(e.divideTimer)} s`, `Generation ${e.generation}`);
   } else if (e.kind === 'prey') {
     lines.push(`Divides in ${round(e.divideTimer)} s`, `Generation ${e.generation}`);
+  } else if (e.kind === 'giant') {
+    lines.push('Giant (worn down like a carrier)', `Health ${round(e.hp)} / ${round(e.maxHp)}`, `Attackers ${e.attackers}`);
   } else if (e.kind === 'carrier' || e.kind === 'toxic') {
     if (e.mutation) lines.push(`Carries ${mutationName(e.mutation)}${e.mutation.toxic ? ' (toxic)' : ''}`);
     lines.push(`Health ${round(e.hp)} / ${round(e.maxHp)}`, `Attackers ${e.attackers}`);

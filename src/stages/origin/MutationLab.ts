@@ -7,6 +7,7 @@
  *   Tools  looks, liquid and handling sliders, jumps to other stages, with their keys, and the last
  *          logged run (the quiet run log, log entry 98; the lab's own play is never logged)
  */
+import { forgetDiscovered } from './Discovery.js';
 import { addEffects, ALL_HYPER_PAIRS, capEffects, complexOf, describeEffect, describeMutation, FINALS, kindSeed, MAIN_KINDS, noEffects, SUPPORT_KINDS, mutationName, mutationOfKind, TOXIC_KINDS, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
 import type { OriginStage } from './OriginStage.js';
 import { isToxic } from './OriginSim.js';
@@ -33,7 +34,6 @@ const TRY: Record<MutationKind, string> = {
   bloat: 'Infected cells swell, lag behind the group and get hungry more slowly.',
   contagion: 'Infected cells starve sooner and the toxin spreads to neighbours fast.',
   plague: 'Very hungry, and when one divides it makes three, all infected (hunger on, then spawn food).',
-  dull: 'Written when a reorganize has no mutation to write (roadmap 0.22). Alone it births plain duplicates; with a mutation the pair births that mutation at 50%; two make dull duplicates, which do nothing (no fighting carriers or minions).',
   parasite: 'Infect 2: they shrink and cling to healthy duplicates, making each host 50% hungrier per parasite, and breed every 18 s. Clear all but parasites: alone they wander off and die in about 10 s. They do not spread toxicity.',
 };
 
@@ -358,6 +358,10 @@ export class MutationLab {
         const h = sim.spawnEnemy('hunter', p.x, p.y, this.dupUnits() * 2.4, false);
         h.home = h.units;
       } },
+      { label: 'Giant', run: () => {
+        const p = this.around(420);
+        sim.spawnGiant(p.x, p.y, sim.enemyBaseUnits(sim.maxStage) * 3.5, sim.maxStage);
+      } },
       { label: 'Prey ×5', run: () => {
         const p = this.around(260);
         for (let i = 0; i < 5; i++) sim.spawnEnemy('prey', p.x + (Math.random() - 0.5) * 80 * sim.scale, p.y + (Math.random() - 0.5) * 80 * sim.scale, this.dupUnits() * 0.6);
@@ -459,6 +463,9 @@ export class MutationLab {
       runText.hidden = false;
       return text;
     };
+    this.group(page, 'Discoveries', [
+      { label: 'Forget all', run: () => forgetDiscovered() },
+    ]);
     this.group(page, 'Runs', [
       { label: 'Last run', run: () => void showRun() },
       { label: 'Copy last run', run: () => {

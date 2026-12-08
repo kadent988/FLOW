@@ -5,14 +5,17 @@
  *   wheel scrolls). The chosen generation's DNA grows on the right as a real tree: four leaves at the
  *   roots, branches curling up into its two hyper-mutations, and the final hybrid as the crown. Point at
  *   any node to read what it does.
- * - All genes (temporary, owner): every mutation, hyper-mutation and final hybrid as nodes in the same
- *   style, each explained on hover. It will be removed later.
+ * - Mutations (owner 2026-12-07): every mutation, hyper-mutation and final hybrid as nodes in the same
+ *   style, final hybrids at the bottom. It starts empty: a node shows once you have found it.
+ * A click on any mutation opens its card (the first-find card). Text shrinks to fit; nothing overlaps.
  *
  * Drawing only; the records come from Lineage.ts and the texts from Mutations.ts. Look is a proposal.
  */
+import { finalId, hyperId, kindId, loadDiscovered, type FindId } from '../stages/origin/Discovery.js';
+import { DiscoveryCard, type Portrait } from '../stages/origin/DiscoveryCard.js';
 import { finalGlyph, glyph } from '../stages/origin/DnaTree.js';
 import { codex, type LineageEntry } from '../stages/origin/Lineage.js';
-import { FINALS, HYPER_PAIRS, HYPERS, hyperInfo, KIND_INFO, type FinalKind, type MutationKind } from '../stages/origin/Mutations.js';
+import { FINALS, HYPER_PAIRS, HYPERS, KIND_INFO, type FinalKind, type MutationKind } from '../stages/origin/Mutations.js';
 import type { Box } from './MenuLayout.js';
 
 const FONT = '"Segoe UI Light", "Segoe UI", system-ui, sans-serif';
@@ -29,16 +32,6 @@ const isToxic = (k: MutationKind): boolean => k === 'plague' || k === 'parasite'
 const colourOf = (k: MutationKind): Rgb => (k === 'plague' ? SPECIAL : isToxic(k) ? TOXIC : TEAL);
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** How each final is reached (for the All genes page). */
-const FINAL_HOW: Record<FinalKind, string> = {
-  pandemic: 'plague is your main',
-  blight: 'any parasite or frenzy leaf',
-  leviathan: 'all four leaves are your main',
-  mirror: 'the same main + support pair twice',
-  spear: 'mostly attack leaves',
-  bastion: 'mostly defence leaves',
-  garden: 'mostly support leaves',
-};
 const FINAL_ORDER: FinalKind[] = ['spear', 'bastion', 'garden', 'leviathan', 'mirror', 'pandemic', 'blight'];
 const KINDS: MutationKind[] = ['spikes', 'shell', 'cleanser', 'glow', 'tendrils', 'spores', 'leech', 'parasite', 'frenzy', 'plague'];
 
@@ -47,9 +40,7 @@ interface Spot {
   x: number;
   y: number;
   r: number;
-  title: string;
-  text: string;
-  click?: () => void;
+  click: () => void;
 }
 
 export class LineageView {
@@ -62,9 +53,16 @@ export class LineageView {
   private time = 0;
   private list: LineageEntry[] = [];
   private grow = 0;
+  private found = new Set<FindId>();
+  private readonly card = new DiscoveryCard();
+  /** Draws a mutation's model for its card; set by the game (false: it cannot just now). */
+  portrait: Portrait = () => false;
 
   open(list: LineageEntry[]): void {
     this.list = list;
+    this.found = loadDiscovered();
+    this.card.close();
+    this.hot = null;
     this.chosen = 0;
     this.scroll = 0;
     this.grow = 0;
@@ -72,12 +70,17 @@ export class LineageView {
 
   /** Is the cursor on something clickable? */
   overClickable(x: number, y: number): boolean {
-    return this.spotAt(x, y)?.click !== undefined;
+    return this.card.open || this.spotAt(x, y) !== null;
   }
 
   click(x: number, y: number): boolean {
+    // An open card closes on any click.
+    if (this.card.open) {
+      this.card.close();
+      return true;
+    }
     const s = this.spotAt(x, y);
-    if (!s?.click) return false;
+    if (!s) return false;
     s.click();
     return true;
   }
@@ -112,7 +115,7 @@ export class LineageView {
     ctx.fillStyle = rgba(WHITE, 0.9);
     ctx.fillText('LINEAGE', x0, 90 * k);
     // The two pages, as small words under the heading.
-    const tabs: ['generations' | 'genes', string][] = [['generations', 'GENERATIONS'], ['genes', 'ALL GENES']];
+    const tabs: ['generations' | 'genes', string][] = [['generations', 'GENERATIONS'], ['genes', 'MUTATIONS']];
     let tx = x0 + 2 * k;
     ctx.font = `300 ${Math.round(12 * k + 2)}px ${FONT}`;
     spacing(ctx, 4 * k);
@@ -125,27 +128,27 @@ export class LineageView {
         ctx.fillStyle = rgba(TEAL, 0.8);
         ctx.fillRect(tx, 144 * k, w - 4 * k, Math.max(1, 1.2 * k));
       }
-      this.spots.push({ x: tx + w / 2, y: 132 * k, r: Math.max(w / 2, 14 * k), title: '', text: '', click: () => {
+      this.spots.push({ x: tx + w / 2, y: 132 * k, r: Math.max(w / 2, 14 * k), click: () => {
         this.tab = id;
         this.grow = 0;
       } });
       tx += w + 30 * k;
     }
-    if (this.tab === 'genes') {
-      ctx.fillStyle = rgba(WHITE, 0.28);
-      ctx.fillText('TEMPORARY', tx, 132 * k);
-    }
     const page: Box = { x: region.x, y: 170 * k, w: region.w, h: region.y + region.h - 170 * k };
     if (this.tab === 'generations') this.drawGenerations(ctx, page, k);
     else this.drawGenes(ctx, page, k);
 
-    // What the cursor points at: a quiet card at the foot of the page.
-    const hot = this.spotAt(mx, my);
-    if (hot && hot.title) this.hot = hot;
-    this.hotGlow = Math.max(0, Math.min(1, this.hotGlow + (hot && hot.title ? dt : -dt) * 5));
-    if (this.hot && this.hotGlow > 0.01) this.drawCard(ctx, page, k, this.hot, this.hotGlow);
+    // What the cursor points at glows.
+    const hot = this.card.open ? null : this.spotAt(mx, my);
+    if (hot) this.hot = hot;
+    this.hotGlow = Math.max(0, Math.min(1, this.hotGlow + (hot ? dt : -dt) * 5));
     spacing(ctx, 0);
     ctx.restore();
+    if (this.card.open) {
+      this.card.update(dt, false);
+      const px = ctx.getTransform().a;
+      this.card.draw(ctx, ctx.canvas.width / px, ctx.canvas.height / px, k, this.portrait);
+    }
   }
 
   // ----- Generations: the stem and the chosen generation's tree -----
@@ -166,7 +169,7 @@ export class LineageView {
     ctx.font = `300 ${Math.round(11 * k + 2)}px ${FONT}`;
     spacing(ctx, 3 * k);
     ctx.fillStyle = rgba(WHITE, 0.38);
-    ctx.fillText(`${list.length} generation${list.length === 1 ? '' : 's'}  ·  mutations ${cx.kinds}/${cx.kindsOf}  ·  hyper-mutations ${cx.hypers}/${cx.hypersOf}  ·  finals ${cx.finals}/${cx.finalsOf}`, x0, page.y);
+    fitText(ctx, `${list.length} generation${list.length === 1 ? '' : 's'}  ·  mutations ${cx.kinds}/${cx.kindsOf}  ·  hyper-mutations ${cx.hypers}/${cx.hypersOf}  ·  finals ${cx.finals}/${cx.finalsOf}`, x0, page.y, page.w - 60 * k);
 
     // The stem: one bud per generation, newest at the top.
     const stemX = x0 + 14 * k;
@@ -220,7 +223,7 @@ export class LineageView {
       spacing(ctx, 1 * k);
       ctx.fillStyle = rgba(WHITE, on ? 0.55 : 0.3);
       ctx.fillText(`${dateOf(e.at)}  ·  ${minutes(e.seconds)}  ·  ${e.final ? e.final.name : `${e.leaves.length} gene${e.leaves.length === 1 ? '' : 's'}`}`, bx + 20 * k, y + 10 * k);
-      this.spots.push({ x: bx + 70 * k, y, r: 90 * k, title: '', text: '', click: () => {
+      this.spots.push({ x: bx + 70 * k, y, r: 90 * k, click: () => {
         if (this.chosen !== i) this.grow = 0;
         this.chosen = i;
       } });
@@ -294,10 +297,9 @@ export class LineageView {
         this.emptyNode(ctx, x, leafY, 14 * k, show);
         continue;
       }
-      const info = KIND_INFO[kind];
       this.node(ctx, x, leafY, 16 * k * show, colourOf(kind), show, () => glyph(ctx, kind, x, leafY, 9 * k * show, 0.95, kind === 'plague' ? SPECIAL : undefined));
-      this.label(ctx, cap(kind), x, leafY + 30 * k, k, show * 0.7);
-      this.spots.push({ x, y: leafY, r: 22 * k, title: cap(kind), text: info ? `${info.role}. ${info.text}.` : '' });
+      this.label(ctx, cap(kind), x, leafY + 30 * k, k, show * 0.7, span / 4 - 8 * k);
+      if (KIND_INFO[kind]) this.opens(x, leafY, 22 * k, kindId(kind));
     }
     for (let j = 0; j < 2; j++) {
       const c = e.complexes[j];
@@ -307,21 +309,19 @@ export class LineageView {
         this.emptyNode(ctx, x, hyperY, 18 * k, show);
         continue;
       }
-      const info = hyperInfo(c.pair[0], c.pair[1]);
       this.node(ctx, x, hyperY, 21 * k * show, TEAL, show, () => {
         glyph(ctx, c.pair[0], x - 7 * k, hyperY, 6.5 * k * show, 0.95);
         glyph(ctx, c.pair[1], x + 7 * k, hyperY, 6.5 * k * show, 0.95);
       });
-      this.label(ctx, c.name, x, hyperY + 36 * k, k, show * 0.85);
-      this.spots.push({ x, y: hyperY, r: 26 * k, title: c.name, text: `${c.pair.join(' + ')}: ${info.text ?? 'their effects add up'}.` });
+      this.label(ctx, c.name, x, hyperY + 36 * k, k, show * 0.85, span / 2 - 12 * k);
+      this.opens(x, hyperY, 26 * k, hyperId(c.pair[0], c.pair[1]));
     }
     const show = Math.max(0, Math.min(1, (g - 0.75) / 0.25));
     if (e.final) {
-      const f = FINALS[e.final.kind];
       this.halo(ctx, cx, crownY, 70 * k * show, GOLD, 0.3 + 0.08 * Math.sin(this.time * 1.5));
       this.node(ctx, cx, crownY, 26 * k * show, GOLD, show, () => finalGlyph(ctx, e.final!.kind, cx, crownY, 13 * k * show, 0.95, e.final!.main));
-      this.label(ctx, e.final.name.toUpperCase(), cx, crownY - 42 * k, k, show, 15);
-      this.spots.push({ x: cx, y: crownY, r: 32 * k, title: e.final.name, text: `${f.group}. ${f.ability}.` });
+      this.label(ctx, e.final.name.toUpperCase(), cx, crownY - 42 * k, k, show, a.w, 15);
+      this.opens(cx, crownY, 32 * k, finalId(e.final.kind));
     } else this.emptyNode(ctx, cx, crownY, 22 * k, show);
     ctx.font = `300 ${Math.round(11 * k + 2)}px ${FONT}`;
     spacing(ctx, 2 * k);
@@ -331,61 +331,80 @@ export class LineageView {
     ctx.textAlign = 'left';
   }
 
-  // ----- All genes (temporary) -----
+  // ----- Mutations -----
 
   private drawGenes(ctx: CanvasRenderingContext2D, page: Box, k: number): void {
     const x0 = page.x + 40 * k;
     const w = page.w - 80 * k;
-    let y = page.y + 10 * k;
-    const row = (title: string, n: number, each: (i: number, x: number, y: number) => void, gap: number): void => {
-      ctx.font = `300 ${Math.round(11 * k + 2)}px ${FONT}`;
-      spacing(ctx, 5 * k);
+    const plain = [...HYPERS.entries()].filter(([, h]) => !h.ability).map(([key, h]) => ({ pair: key.split('+') as [MutationKind, MutationKind], name: h.name }));
+    interface Row {
+      title: string;
+      ids: FindId[];
+      gap: number;
+      r: number;
+      name: (i: number) => string;
+      draw: (i: number, x: number, y: number, q: number) => void;
+    }
+    const pairGlyphs = (a: MutationKind, b: MutationKind, x: number, y: number, q: number, off: number, r: number): void => {
+      glyph(ctx, a, x - off * q, y, r * q, 0.95);
+      glyph(ctx, b, x + off * q, y, r * q, 0.95);
+    };
+    // Final hybrids last (owner).
+    const rows: Row[] = [
+      { title: 'SINGLE MUTATIONS', ids: KINDS.map(kindId), gap: 86, r: 15, name: (i) => cap(KINDS[i]!), draw: (i, x, y, q) => {
+        const kind = KINDS[i]!;
+        this.node(ctx, x, y, 15 * q, colourOf(kind), 1, () => glyph(ctx, kind, x, y, 8.5 * q, 0.95, kind === 'plague' ? SPECIAL : undefined));
+      } },
+      { title: 'HYPER-MUTATIONS WITH AN ABILITY', ids: HYPER_PAIRS.map(([a, b]) => hyperId(a, b)), gap: 86, r: 17, name: (i) => HYPER_PAIRS[i]![2].name, draw: (i, x, y, q) => {
+        const [a, b] = HYPER_PAIRS[i]!;
+        this.node(ctx, x, y, 17 * q, TEAL, 1, () => pairGlyphs(a, b, x, y, q, 6, 5.5));
+      } },
+      { title: 'SUPPORT PAIRS (THEIR EFFECTS ADD UP)', ids: plain.map((p) => hyperId(...p.pair)), gap: 86, r: 13, name: (i) => plain[i]!.name, draw: (i, x, y, q) => {
+        const [a, b] = plain[i]!.pair;
+        this.node(ctx, x, y, 13 * q, WHITE, 0.6, () => pairGlyphs(a, b, x, y, q, 5, 4.5));
+      } },
+      { title: 'FINAL HYBRIDS', ids: FINAL_ORDER.map(finalId), gap: 96, r: 18, name: (i) => FINALS[FINAL_ORDER[i]!].name, draw: (i, x, y, q) => {
+        const kind = FINAL_ORDER[i]!;
+        this.node(ctx, x, y, 18 * q, GOLD, 1, () => finalGlyph(ctx, kind, x, y, 10 * q, 0.95, 'spikes'));
+      } },
+    ];
+    // Shrink everything together until the whole page fits.
+    const TITLE = 34;
+    const LINE = 62;
+    const AFTER = 6;
+    const per = (r: Row, q: number): number => Math.max(1, Math.floor(w / (r.gap * q)));
+    const height = (q: number): number => rows.reduce((sum, r) => sum + (TITLE + Math.ceil(r.ids.length / per(r, q)) * LINE + AFTER) * q, 0);
+    let q = k;
+    const room = page.h - 20 * k;
+    while (q > 0.25 && height(q) > room) q *= 0.95;
+    let y = page.y + 10 * q;
+    for (const row of rows) {
+      ctx.font = `300 ${Math.round(11 * q + 2)}px ${FONT}`;
+      spacing(ctx, 5 * q);
       ctx.fillStyle = rgba(WHITE, 0.35);
       ctx.textAlign = 'left';
-      ctx.fillText(title, x0, y);
-      y += 40 * k;
-      const per = Math.max(1, Math.floor(w / gap));
-      for (let i = 0; i < n; i++) {
-        const cx = x0 + gap / 2 + (i % per) * gap;
-        const cy = y + Math.floor(i / per) * 70 * k;
-        each(i, cx, cy);
-      }
-      y += Math.ceil(n / per) * 70 * k + 10 * k;
-    };
-    row('MUTATIONS', KINDS.length, (i, x, cy) => {
-      const kind = KINDS[i]!;
-      const info = KIND_INFO[kind];
-      this.node(ctx, x, cy, 15 * k, colourOf(kind), 1, () => glyph(ctx, kind, x, cy, 8.5 * k, 0.95, kind === 'plague' ? SPECIAL : undefined));
-      this.label(ctx, cap(kind), x, cy + 28 * k, k, 0.7);
-      this.spots.push({ x, y: cy, r: 22 * k, title: `${cap(kind)}  ·  ${info?.role ?? ''}`, text: info ? `${info.text}.` : '' });
-    }, 86 * k);
-    row('FINAL HYBRIDS', FINAL_ORDER.length, (i, x, cy) => {
-      const kind = FINAL_ORDER[i]!;
-      const f = FINALS[kind];
-      this.node(ctx, x, cy, 18 * k, GOLD, 1, () => finalGlyph(ctx, kind, x, cy, 10 * k, 0.95, 'spikes'));
-      this.label(ctx, f.name, x, cy + 31 * k, k, 0.75);
-      this.spots.push({ x, y: cy, r: 24 * k, title: `${f.name}  ·  ${FINAL_HOW[kind]}`, text: `${f.group}. ${f.ability}.` });
-    }, 96 * k);
-    row('HYPER-MUTATIONS WITH AN ABILITY', HYPER_PAIRS.length, (i, x, cy) => {
-      const [a, b, h] = HYPER_PAIRS[i]!;
-      this.node(ctx, x, cy, 17 * k, TEAL, 1, () => {
-        glyph(ctx, a, x - 6 * k, cy, 5.5 * k, 0.95);
-        glyph(ctx, b, x + 6 * k, cy, 5.5 * k, 0.95);
+      fitText(ctx, `${row.title}  ${row.ids.filter((id) => this.found.has(id)).length} / ${row.ids.length}`, x0, y, w);
+      y += TITLE * q;
+      const n = per(row, q);
+      const gap = row.gap * q;
+      row.ids.forEach((id, i) => {
+        const x = x0 + gap / 2 + (i % n) * gap;
+        const cy = y + Math.floor(i / n) * LINE * q;
+        if (!this.found.has(id)) {
+          this.emptyNode(ctx, x, cy, row.r * q, 1);
+          return;
+        }
+        row.draw(i, x, cy, q);
+        this.label(ctx, row.name(i), x, cy + (row.r + 13) * q, q, 0.7, gap - 8 * q);
+        this.opens(x, cy, (row.r + 6) * q, id);
       });
-      this.label(ctx, h.name, x, cy + 30 * k, k, 0.7);
-      this.spots.push({ x, y: cy, r: 22 * k, title: `${h.name}  ·  ${a} + ${b}`, text: `${h.text ?? ''}.` });
-    }, 86 * k);
-    const plain = [...HYPERS.entries()].filter(([, h]) => !h.ability);
-    row('SUPPORT PAIRS (THEIR EFFECTS ADD UP)', plain.length, (i, x, cy) => {
-      const [key, h] = plain[i]!;
-      const [a, b] = key.split('+') as [MutationKind, MutationKind];
-      this.node(ctx, x, cy, 13 * k, WHITE, 0.6, () => {
-        glyph(ctx, a, x - 5 * k, cy, 4.5 * k, 0.8);
-        glyph(ctx, b, x + 5 * k, cy, 4.5 * k, 0.8);
-      });
-      this.label(ctx, h.name, x, cy + 25 * k, k, 0.5);
-      this.spots.push({ x, y: cy, r: 18 * k, title: `${h.name}  ·  ${a} + ${b}`, text: 'Two supports: no ability of their own, their effects add together.' });
-    }, 76 * k);
+      y += (Math.ceil(row.ids.length / n) * LINE + AFTER) * q;
+    }
+  }
+
+  /** A node that opens its mutation's card on a click. */
+  private opens(x: number, y: number, r: number, id: FindId): void {
+    this.spots.push({ x, y, r, click: () => this.card.show(id, true) });
   }
 
   // ----- Pieces -----
@@ -439,45 +458,33 @@ export class LineageView {
     ctx.fillRect(x - r, y - r, r * 2, r * 2);
   }
 
-  private label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, k: number, a: number, size = 12): void {
+  /** A name centred under a node, in smaller type if it would be wider than `max`. */
+  private label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, k: number, a: number, max: number, size = 12): void {
     if (a <= 0.01) return;
     ctx.font = `300 ${Math.round(size * k + 2)}px ${FONT}`;
-    spacing(ctx, 2 * k);
+    spacing(ctx, k);
     ctx.textAlign = 'center';
     ctx.fillStyle = rgba(WHITE, a);
-    ctx.fillText(text, x, y);
+    fitText(ctx, text, x, y, max);
     ctx.textAlign = 'left';
   }
+}
 
-  /** The card for what the cursor points at, at the foot of the page. */
-  private drawCard(ctx: CanvasRenderingContext2D, page: Box, k: number, s: Spot, a: number): void {
-    const w = Math.min(page.w - 80 * k, 640 * k);
-    const x = page.x + page.w / 2 - w / 2;
-    ctx.font = `300 ${Math.round(13 * k + 2)}px ${FONT}`;
-    spacing(ctx, 0.5 * k);
-    const lines = wrap(ctx, s.text, w - 40 * k);
-    const h = 54 * k + lines.length * 20 * k;
-    const y = page.y + page.h - h - 16 * k;
-    ctx.save();
-    ctx.globalAlpha *= a;
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, h, 14 * k);
-    ctx.fillStyle = 'rgba(6, 16, 22, 0.9)';
-    ctx.fill();
-    ctx.strokeStyle = rgba(TEAL, 0.35);
-    ctx.lineWidth = Math.max(1, k);
-    ctx.stroke();
-    ctx.textAlign = 'left';
-    ctx.font = `300 ${Math.round(16 * k)}px ${FONT}`;
-    spacing(ctx, 2 * k);
-    ctx.fillStyle = rgba(WHITE, 0.95);
-    ctx.fillText(s.title, x + 20 * k, y + 26 * k);
-    ctx.font = `300 ${Math.round(13 * k + 2)}px ${FONT}`;
-    spacing(ctx, 0.5 * k);
-    ctx.fillStyle = rgba(WHITE, 0.6);
-    lines.forEach((l, i) => ctx.fillText(l, x + 20 * k, y + 50 * k + i * 20 * k));
-    ctx.restore();
+/** Draw text, shrinking the type until it is no wider than `max`. */
+function fitText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, max: number): void {
+  const width = ctx.measureText(text).width;
+  if (width <= max) {
+    ctx.fillText(text, x, y);
+    return;
   }
+  const font = ctx.font;
+  const gaps = ctx.letterSpacing;
+  ctx.letterSpacing = '0px';
+  const plain = ctx.measureText(text).width;
+  if (plain > max) ctx.font = font.replace(/(\d+(\.\d+)?)px/, (_, size: string) => `${Math.floor((Number(size) * max * 10) / plain) / 10}px`);
+  ctx.fillText(text, x, y);
+  ctx.font = font;
+  ctx.letterSpacing = gaps;
 }
 
 function minutes(s: number): string {
@@ -490,19 +497,6 @@ function dateOf(iso: string): string {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-function wrap(ctx: CanvasRenderingContext2D, text: string, max: number): string[] {
-  const out: string[] = [];
-  let line = '';
-  for (const word of text.split(' ')) {
-    const next = line ? `${line} ${word}` : word;
-    if (ctx.measureText(next).width > max && line) {
-      out.push(line);
-      line = word;
-    } else line = next;
-  }
-  if (line) out.push(line);
-  return out;
-}
 
 function spacing(ctx: CanvasRenderingContext2D, px: number): void {
   (ctx as unknown as { letterSpacing: string }).letterSpacing = `${px.toFixed(1)}px`;

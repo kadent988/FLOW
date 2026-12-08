@@ -4,7 +4,7 @@
  */
 export const LOOK = {
   /** The backdrop: how much colour the poured paint keeps, and how far each layer throws a soft shadow on the ones behind. */
-  saturation: 1.12,
+  saturation: 0.92, // was 1.12; owner 2026-12-07: a less saturated background, so the game reads
   layerShadow: 0.5,
   /** Light falling in from the top left, and how much the far corner sinks into the dark. */
   light: [0.02, 0.085, 0.12] as const,

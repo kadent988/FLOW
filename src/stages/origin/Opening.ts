@@ -158,6 +158,7 @@ export class Opening {
         }
         if (sim.duplicateCount === 0) sim.main.growth = 1;
         sim.extraEaten = Math.max(sim.extraEaten, sim.reorganizeNeed);
+        sim.introFuse = true; // the opening's reorganize writes no DNA (owner 2026-12-07)
         this.cueTime += dt;
         if (this.cueTime >= OPENING.cuePeriod) {
           this.cueTime = 0;

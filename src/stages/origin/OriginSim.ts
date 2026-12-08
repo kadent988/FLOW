@@ -1,6 +1,6 @@
 import { DEFAULT_ORIGIN, type BossType, type OriginConfig } from './OriginConfig.js';
 import { byZone, currentAt, zoneAt, type WorldSettings, type ZoneMix } from './World.js';
-import { addEffects, ALL_KINDS, applyLeaf, birthPool, birthShares, canWriteLeaf, capEffects, EFFECT_LIMITS, emptyTree, finalPowers, isMainKind, KIND_EFFECTS, kindOf, kindSeed, mainOf, MAIN_KINDS, makeMutation, mutationOfKind, noEffects, passiveEffects, pickLeaf, rollBirth, treeStep, type BirthShare, type DNATree, type Effects, type FinalKind, type HybridKind, type HyperAbility, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
+import { addEffects, ALL_KINDS, applyLeaf, birthPool, birthShares, canWriteLeaf, capEffects, EFFECT_LIMITS, emptyTree, finalPowers, isMainKind, KIND_EFFECTS, kindOf, kindSeed, mainOf, MAIN_KINDS, makeMutation, mutationOfKind, noEffects, passiveEffects, pickLeaf, DNA_LEAVES, rollBirth, treeStep, type BirthShare, type DNATree, type Effects, type FinalKind, type HybridKind, type HyperAbility, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
 
 /**
  * ORIGIN's rules, with no drawing code so they can be tested. The main cell is steered by the
@@ -170,7 +170,16 @@ export class Cell {
   }
 }
 
-export type EnemyKind = 'prey' | 'hunter' | 'carrier' | 'toxic' | 'boss';
+/**
+ * Enemy kinds. A giant (owner 2026-12-07) is a big enemy that works like a carrier: it drifts, never hunts,
+ * and your duplicates surround it and wear it down until it withers; it holds no mutation.
+ */
+export type EnemyKind = 'prey' | 'hunter' | 'carrier' | 'giant' | 'toxic' | 'boss';
+
+/** Carriers and giants: the big ones your duplicates surround and wear down. */
+export function isSiege<T extends { kind: EnemyKind }>(e: T): e is T & { kind: 'carrier' | 'giant' } {
+  return e.kind === 'carrier' || e.kind === 'giant';
+}
 
 /** A cell that is not part of the player's group. Prey are small and flee; hunters are large and eat smaller cells. */
 export class Enemy {
@@ -298,6 +307,7 @@ export type SimEvent =
   | { type: 'disengage'; x: number; y: number }
   | { type: 'wither'; x: number; y: number }
   | { type: 'carrierKilled'; x: number; y: number; seed: number; kind: string }
+  | { type: 'giantKilled'; x: number; y: number }
   /** A duplicate died, and what killed it (for the run log; changes nothing in play). */
   | { type: 'lost'; cause: LossCause }
   | { type: 'toxicPopped'; x: number; y: number }
@@ -318,7 +328,7 @@ export type SimEvent =
   | { type: 'fuse'; x: number; y: number; count: number; value: number; level: number; banked: number; final: boolean; genes: Mutation[]; hybrids: string[]; finalHybrid?: string | null };
 
 /** What a duplicate died of: a hunter, prey big enough to eat it, its toxin, the boss (its body, minions, arena or a lost fight), hunger, a carrier, or anything else. */
-export type LossCause = 'hunter' | 'prey' | 'toxic' | 'boss' | 'hunger' | 'carrier' | 'other';
+export type LossCause = 'hunter' | 'prey' | 'toxic' | 'boss' | 'hunger' | 'carrier' | 'giant' | 'other';
 
 /** State of the main cell, from the shared handling model. */
 export interface MainInput {
@@ -349,6 +359,8 @@ const SCREEN_AREA_M = 1.8;
 /** Chunks loaded around the main cell, and around every other cell. */
 const LOAD_RADIUS_MAIN = 2;
 const MAX_LOAD_RADIUS = 14;
+/** Seconds after a reorganize before anything divides or clumps (proposal). */
+const SETTLE_AFTER_FUSE = 5;
 const LOAD_RADIUS_EXTRA = 1;
 
 function chunkKey(cx: number, cy: number): number {
@@ -452,6 +464,8 @@ export class OriginSim {
   /** Seconds of play (not counting the calm opening), and when the (next) boss comes. */
   playTime = 0;
   bossDueTime = 0;
+  /** The boss has been beaten (owner 2026-12-07: that ends ORIGIN, at the next reorganize, the player's moment). */
+  bossBeaten = false;
   /** The toxic boss's arena while it lives: centre, radius, and where the toxic ring begins. */
   arena: { x: number; y: number; r: number; inner: number } | null = null;
   /** Where the toxic boss is searching, and seconds left before it picks somewhere else. */
@@ -468,6 +482,8 @@ export class OriginSim {
   /** Each reorganize's world shrink factor, so a lost level can grow the world back by the last one. */
   private growthSteps: number[] = [];
   private bossBase = 0;
+  /** The boss's radius when it came (world units, rescaled with the world), for its health ring. */
+  private bossStartRadius = 0;
   private budCooldown = 0;
   private hadMinions = false;
   private stompPhase = 0;
@@ -504,6 +520,8 @@ export class OriginSim {
    * what it needs by hand.
    */
   calm = false;
+  /** The opening's reorganize (owner 2026-12-07): set by the opening while it waits for it; that reorganize writes no DNA. */
+  introFuse = false;
   /** Left button held (set by the stage each frame). Holding charges a reorganize. */
   holding = false;
   /** Reorganize charge, 0..1: the group draws in as it rises; at 1 (and ready) the group fuses. */
@@ -518,6 +536,10 @@ export class OriginSim {
   idleTime = 0;
   /** Idle foraging this frame: which nutrient each duplicate is fetching. */
   private fetching = new Map<Cell, Nutrient>();
+  /** The screen as it was at the reorganize (world units): food is not placed inside it as the grid reloads. */
+  private keepClear: { x: number; y: number; r: number } | null = null;
+  /** Seconds left after a reorganize in which nothing divides or clumps, so you see the world as it is. */
+  private settling = 0;
   traps: Trap[] = [];
   /** Spores left by dead spore duplicates (ORIGIN 0.5): each hatches a new duplicate unless an enemy touches it. */
   spores: { x: number; y: number; t: number; m?: Mutation }[] = [];
@@ -540,6 +562,10 @@ export class OriginSim {
   private fuseTime = 0;
   private firstFuseDone = false;
   private readyTime = 0;
+  /** How long (s) the group has been ready to reorganize. */
+  get readyFor(): number {
+    return this.readyTime;
+  }
   private enemyTimer = 0;
   private startClusterDone = false;
 
@@ -642,6 +668,7 @@ export class OriginSim {
     this.bossLimit = 0;
     this.playTime = 0;
     this.bossDueTime = this.config.bossAfter;
+    this.bossBeaten = false;
     this.arena = null;
     this.growthSteps = [];
     this.bossType = null;
@@ -665,6 +692,8 @@ export class OriginSim {
     this.gatherCooldown = 0;
     this.idleTime = 0;
     this.fetching.clear();
+    this.keepClear = null;
+    this.settling = 0;
     this.mainGrace = 0;
     this.enemyTimer = 0;
     this.startClusterDone = false;
@@ -827,6 +856,13 @@ export class OriginSim {
     this.updateNutrients(dt);
     this.stepEnemies(dt, this.phase === 'playing');
     if (this.config.massGrowth) this.stepClumps(dt);
+    this.settling = Math.max(0, this.settling - dt);
+    if (this.tiersOn && this.level > 0 && this.settling <= 0) {
+      this.stepFoodClumps(dt);
+      // Owner 2026-12-07: carriers are too small after you reorganize. One left small withers once the view
+      // has pulled back (it no longer counts, so a full-sized one comes off screen in its place).
+      for (const e of this.enemies) if (this.smallCarrier(e)) e.dying = true;
+    }
     this.applyCurrents(dt);
 
     if (this.phase === 'complete') {
@@ -927,7 +963,7 @@ export class OriginSim {
   /** Radius for a cell at this growth: half size right after dividing, full size when ready to divide again. */
   targetRadius(growth: number): number {
     const c = this.config;
-    const full = c.baseRadius * (1 + c.levelGrowth * this.sizeTier);
+    const full = c.baseRadius * (1 + c.levelGrowth * this.sizeTier) * (this.tiersOn ? c.cellSize : 1);
     return full * (this.minFrac + (1 - this.minFrac) * growth) * this.scale;
   }
 
@@ -954,11 +990,20 @@ export class OriginSim {
    * (Proposal.)
    */
   nutrientSize(r: number = this.rng()): number {
+    if (this.tiersOn) {
+      // Owner 2026-12-07: food has a range that grows each tier; after the first tier, half comes from the previous tier's range.
+      const share = this.tier > 0 ? this.config.olderRangeShare : 0;
+      const older = r < share;
+      const u = older ? r / share : (r - share) / (1 - share);
+      const [lo, hi] = this.spawnRange('food', older ? this.tier - 1 : this.tier);
+      return Math.sqrt((lo + (hi - lo) * u) * this.mainScale ** 2) / this.config.nutrientRadius;
+    }
     return this.stageSize(Math.min(this.maxStage, Math.floor(r * (this.maxStage + 1))));
   }
 
   /** The largest nutrient size that can spawn right now. */
   nutrientMaxSize(): number {
+    if (this.tiersOn) return Math.sqrt(this.spawnRange('food')[1] * this.mainScale ** 2) / this.config.nutrientRadius;
     return this.stageSize(this.maxStage);
   }
 
@@ -1024,8 +1069,7 @@ export class OriginSim {
     if (!isStartChunk && this.chunkExpected() > 0 && rng() < c.sparseChunkChance * Math.min(1, foodMul)) {
       const count = 1 + Math.floor(rng() * 2);
       for (let i = 0; i < count; i++) {
-        this.nutrients.push({ x: (cx + rng()) * this.chunkPx, y: (cy + rng()) * this.chunkPx, vx: 0, vy: 0, phase: rng() * 6.28, chunk: key, size: this.nutrientSize(rng()) });
-        chunk.count++;
+        this.placeFood((cx + rng()) * this.chunkPx, (cy + rng()) * this.chunkPx, rng, key, chunk);
       }
       chunk.target = count;
       chunk.centers = [{ x: (cx + 0.5) * this.chunkPx, y: (cy + 0.5) * this.chunkPx, spread: this.chunkPx * 0.45 }];
@@ -1057,12 +1101,64 @@ export class OriginSim {
           x = center.x + Math.cos(a + Math.PI) * d;
           y = center.y + Math.sin(a + Math.PI) * d;
         }
-        this.nutrients.push({ x, y, vx: 0, vy: 0, phase: rng() * 6.28, chunk: key, size: this.nutrientSize(rng()) });
-        chunk.count++;
+        this.placeFood(x, y, rng, key, chunk);
       }
       chunk.target += size;
     }
     chunk.centers = centers;
+  }
+
+  private placeFood(x: number, y: number, rng: () => number, key: number, chunk: Chunk): void {
+    const phase = rng() * 6.28;
+    const size = this.nutrientSize(rng());
+    const k = this.keepClear;
+    if (k && Math.hypot(x - k.x, y - k.y) < k.r) return;
+    this.nutrients.push({ x, y, vx: 0, vy: 0, phase, chunk: key, size });
+    chunk.count++;
+  }
+
+  /** The smallest mass a kind spawns at right now (the older of the two tiers' ranges). */
+  private smallestSpawn(kind: keyof OriginConfig['spawnMass']): number {
+    return this.spawnRange(kind, Math.max(0, this.tier - 1))[0] * this.mainScale ** 2;
+  }
+
+  /**
+   * Owner 2026-12-07: food too small for the new sizes gathers into clumps. A small piece drifts to the
+   * nearest other small one and they become one of their summed mass, until it is as big as food spawns.
+   */
+  private stepFoodClumps(dt: number): void {
+    const c = this.config;
+    const least = (Math.sqrt(this.smallestSpawn('food')) / c.nutrientRadius) * 0.98;
+    const small = this.nutrients.filter((n) => (n.size ?? 1) < least);
+    if (small.length < 2) return;
+    const range = c.clumpRange * this.scale;
+    const pull = c.clumpPull * this.scale * dt;
+    const gone = new Set<Nutrient>();
+    for (const a of small) {
+      if (gone.has(a)) continue;
+      let best: Nutrient | null = null;
+      let bestD = range;
+      for (const b of small) {
+        if (b === a || gone.has(b)) continue;
+        const d = Math.hypot(b.x - a.x, b.y - a.y);
+        if (d < bestD) {
+          bestD = d;
+          best = b;
+        }
+      }
+      if (!best) continue;
+      if (bestD <= this.nutrientRadius(a) + this.nutrientRadius(best) + pull) {
+        a.size = Math.hypot(a.size ?? 1, best.size ?? 1);
+        delete a.chunk;
+        gone.add(best);
+        continue;
+      }
+      a.x += ((best.x - a.x) / bestD) * pull;
+      a.y += ((best.y - a.y) / bestD) * pull;
+    }
+    if (gone.size === 0) return;
+    this.nutrients = this.nutrients.filter((n) => !gone.has(n));
+    for (const [cell, n] of this.fetching) if (gone.has(n)) this.fetching.delete(cell);
   }
 
   /** Keep chunks near every living cell loaded (more around the main cell), and drop far ones. */
@@ -1090,6 +1186,7 @@ export class OriginSim {
       const cy = (key % 65536) - 32768;
       this.loadChunk(cx, cy);
     }
+    this.keepClear = null;
     let dropped = false;
     for (const key of this.chunks.keys()) {
       if (!keep.has(key)) {
@@ -1394,6 +1491,37 @@ export class OriginSim {
   // Enemies (proposals). Bigger cells eat smaller ones. Level 0 has none; prey appear first, then hunters.
 
   /** Reference enemy size (screen units) at a size stage. Higher stages start spawning every second reorganization, alongside the smaller ones. */
+  /**
+   * A spawn's size (screen units) from its mass range (owner 2026-12-07), leaning to the small end by `lean`
+   * (1 = even; higher = more small ones). Scaled with the main cell's slight growth, so it stays relative.
+   */
+  spawnUnits(kind: keyof OriginConfig['spawnMass'], lean = 1.6, from = 0, to = 1): number {
+    const t = this.tier > 0 && this.rng() < this.config.olderRangeShare ? this.tier - 1 : this.tier;
+    const [lo, hi] = this.spawnRange(kind, t);
+    const u = from + (to - from) * Math.pow(this.rng(), lean);
+    return Math.sqrt((lo + (hi - lo) * u) * this.mainScale ** 2);
+  }
+
+  /**
+   * A kind's mass range at a tier (owner 2026-12-07): it grows against you every reorganize, by its kind's
+   * tierGrowth each tier. Tier 0 is the base range.
+   */
+  spawnRange(kind: keyof OriginConfig['spawnMass'], tier = this.tier): [number, number] {
+    const c = this.config;
+    const [lo, hi] = c.spawnMass[kind];
+    const g = Math.pow(c.tierGrowth[kind], Math.max(0, Math.min(tier, c.sizeLevelCap)));
+    return [lo * g, hi * g];
+  }
+
+  /** Mass as the dev view shows it: with tiers, in the frame where you are about 150 (screen units squared). */
+  shownMass(cell: Cell): number {
+    return this.tiersOn ? this.cellMass(cell) : this.trueMass(cell);
+  }
+
+  shownMassOfRadius(px: number): number {
+    return this.tiersOn ? (px / this.scale) ** 2 : this.trueMassOfRadius(px);
+  }
+
   enemyBaseUnits(stage: number): number {
     return this.config.baseRadius * (1 + this.config.enemyLevelGrowth * this.sizeTier) * this.stageSize(stage);
   }
@@ -1520,8 +1648,8 @@ export class OriginSim {
         this.enemyContacts(e, players, dt);
         // Enemies also divide on their own, fairly often, while they are near the player (carriers and toxic cells never do).
         e.divideTimer -= dt;
-        if (this.calm || this.bossFight || e.kind === 'carrier' || e.kind === 'toxic' || e.kind === 'boss' || e.minion || e.shardGroup > 0) e.divideTimer = this.nextDivideTimeFixed();
-        else if (!e.dying && e.divideTimer <= 0 && Math.hypot(e.x - m.x, e.y - m.y) < activeRange) this.divideEnemy(e);
+        if (this.calm || this.bossFight || isSiege(e) || e.kind === 'toxic' || e.kind === 'boss' || e.minion || e.shardGroup > 0) e.divideTimer = this.nextDivideTimeFixed();
+        else if (!e.dying && this.settling <= 0 && e.divideTimer <= 0 && Math.hypot(e.x - m.x, e.y - m.y) < activeRange) this.divideEnemy(e);
         else if (e.divideTimer <= 0) e.divideTimer = this.divideTime(e);
       }
     }
@@ -1584,14 +1712,17 @@ export class OriginSim {
     if (kind === 'hunter' && this.rng() < c.giantChance) {
       const [lo, hi] = c.giantSize;
       // Giants always use the largest size stage, so they stay giant on screen however far the camera has zoomed out.
-      const giantStage = this.maxStage;
-      const giant = this.spawnEnemy('hunter', cx, cy, this.enemyBaseUnits(giantStage) * (lo + (hi - lo) * this.rng()), true); // giants are breeders
-      giant.stage = giantStage;
+      if (this.tiersOn) this.spawnGiant(cx, cy, this.spawnUnits('giant', 1));
+      else this.spawnGiant(cx, cy, this.enemyBaseUnits(this.maxStage) * (lo + (hi - lo) * this.rng()), this.maxStage);
       return 1;
     }
     const [lo, hi] = kind === 'prey' ? c.preySize : c.hunterSize;
     // Biased toward the small end, so there are many small cells and a few big ones.
-    const units = base * (lo + (hi - lo) * Math.pow(this.rng(), 1.6)) * (kind === 'hunter' ? this.zoneMul(cx, cy, c.zoneHunterSize) : 1);
+    // Owner 2026-12-07 (tiers): prey 20-50, hunters 50-200, relative to you; breeders from the top half, chasers the bottom.
+    const breeder = kind === 'hunter' && this.tiersOn ? this.rng() < c.breederChance : undefined;
+    const units = this.tiersOn
+      ? kind === 'prey' ? this.spawnUnits('prey') : this.spawnUnits('hunter', 1.6 / this.zoneMul(cx, cy, c.zoneHunterSize), breeder ? 0.5 : 0, breeder ? 1 : 0.5)
+      : base * (lo + (hi - lo) * Math.pow(this.rng(), 1.6)) * (kind === 'hunter' ? this.zoneMul(cx, cy, c.zoneHunterSize) : 1);
     let n = 1;
     if (this.rng() < c.clumpChance) n = 2 + Math.floor(this.rng() * Math.max(1, c.clumpMax - 1));
     if (kind === 'hunter') n = Math.min(n, 3);
@@ -1599,8 +1730,8 @@ export class OriginSim {
     for (let i = 0; i < n; i++) {
       const ang = this.rng() * Math.PI * 2;
       const d = c.clumpSpread * this.scale * Math.sqrt(this.rng());
-      const member = this.spawnEnemy(kind, cx + Math.cos(ang) * d, cy + Math.sin(ang) * d, units * (0.85 + 0.3 * this.rng()));
-      member.stage = stage;
+      const member = this.spawnEnemy(kind, cx + Math.cos(ang) * d, cy + Math.sin(ang) * d, this.tiersOn ? units : units * (0.85 + 0.3 * this.rng()), breeder);
+      member.stage = this.tiersOn ? 0 : stage;
     }
     return n;
   }
@@ -1664,8 +1795,8 @@ export class OriginSim {
         e.vx *= c.bigPreyHeld;
         e.vy *= c.bigPreyHeld;
       }
-    } else if (e.kind === 'carrier') {
-      // Carriers drift slowly and never hunt.
+    } else if (isSiege(e)) {
+      // Carriers and giants drift slowly and never hunt.
       const s = c.carrierSpeed * this.scale;
       wantX = Math.cos(e.wanderAngle) * s;
       wantY = Math.sin(e.wanderAngle) * s;
@@ -1758,7 +1889,7 @@ export class OriginSim {
   /** Bigger eats smaller when they touch. A hunter reaching the main cell costs unbanked progress instead of ending the run. */
   private enemyContacts(e: Enemy, players: Cell[], dt: number): void {
     const c = this.config;
-    if (e.kind === 'carrier') {
+    if (isSiege(e)) {
       this.carrierContacts(e, players, dt);
       return;
     }
@@ -1887,7 +2018,7 @@ export class OriginSim {
           e.pulse = 1;
           e.eaten++;
           this.events.push({ type: 'cellEaten', x: p.x, y: p.y });
-          this.onDeath(p, e.minion ? 'boss' : e.kind === 'hunter' ? 'hunter' : e.kind === 'prey' ? 'prey' : 'other');
+          this.onDeath(p, e.minion ? 'boss' : e.kind === 'hunter' ? 'hunter' : 'other');
           if (this.effects(p).spikes > 0) {
             // Spikes hurt whatever eats them: it shrinks and backs off instead of dividing.
             e.home *= c.spikedShrink;
@@ -2101,7 +2232,7 @@ export class OriginSim {
     const c = this.config;
     let n = 0;
     for (const p of players) {
-      if (p.isMain || p.state === 'dying' || p.mutation?.kind === 'dull') continue; // dull duplicates do nothing (roadmap 0.22)
+      if (p.isMain || p.state === 'dying') continue;
       if (Math.hypot(p.x - e.x, p.y - e.y) > e.radius + p.radius * 0.95) continue;
       n++;
       if (e.venom && !isToxic(p.mutation)) this.infect(p);
@@ -2190,6 +2321,30 @@ export class OriginSim {
     this.events.push({ type: 'bossFailed', x: b.x, y: b.y, level: this.level });
   }
 
+  /** Whether the boss should come now: at the boss tier (tiers on), else after bossAfter s or the final hybrid. */
+  get bossDue(): boolean {
+    const c = this.config;
+    if (this.tiersOn) return this.tier >= c.bossTier;
+    return this.playTime >= this.bossDueTime || (c.bossOnFinal && this.dna.final !== null);
+  }
+
+  /** The boss's size class: fixed at the boss tier with tiers on, so it is the same every run. */
+  private get bossStage(): number {
+    return this.tiersOn ? Math.min(this.config.bossTier, this.config.sizeLevelCap) : this.maxStage;
+  }
+
+  /**
+   * How much fight the boss has left, 0..1 (for its health ring): it is beaten by budding it down until the
+   * main cell can absorb it, so this is how far it still is from that size.
+   */
+  get bossHealth(): number {
+    const b = this.boss;
+    if (!b || b.dying) return 0;
+    const absorbable = this.main.radius / this.eatRatioFor(this.main);
+    const start = Math.max(absorbable * 1.001, this.bossStartRadius);
+    return Math.max(0, Math.min(1, (b.radius - absorbable) / (start - absorbable)));
+  }
+
   /** The boss this run faces: the one here, or the one that will come. */
   get upcomingBoss(): BossType {
     return this.bossType ?? this.nextBoss;
@@ -2231,9 +2386,12 @@ export class OriginSim {
       const hide = diag * c.shadowHide;
       p = { x: m.x + Math.cos(a) * hide, y: m.y + Math.sin(a) * hide };
     }
-    this.bossBase = this.enemyBaseUnits(this.maxStage) * this.config.bossSize * (c.bossTypeSize[this.bossType] ?? 1);
+    // With tiers the boss is the same size relative to you every run (owner); otherwise sized from the size class.
+    const typeSize = c.bossTypeSize[this.bossType] ?? 1;
+    this.bossBase = this.tiersOn ? (this.main.radius / this.scale) * c.bossRelSize * typeSize : this.enemyBaseUnits(this.bossStage) * this.config.bossSize * typeSize;
     const b = this.spawnEnemy('boss', p.x, p.y, this.bossBase);
-    b.stage = this.maxStage;
+    b.stage = this.bossStage;
+    this.bossStartRadius = b.radius;
     b.hp = b.maxHp = this.config.bossHp;
     if (this.bossType === 'shadow') b.orbiting = true;
     this.bossFound = this.bossType !== 'toxic';
@@ -2384,7 +2542,7 @@ export class OriginSim {
 
   private updateBoss(dt: number): void {
     const c = this.config;
-    if (!this.bossSpawned && (this.playTime >= this.bossDueTime || (c.bossOnFinal && this.dna.final !== null))) this.spawnBoss();
+    if (!this.bossSpawned && !this.bossBeaten && this.bossDue) this.spawnBoss();
     this.stepToxicClouds(dt);
     this.stepArena(dt);
     const b = this.boss;
@@ -2421,6 +2579,10 @@ export class OriginSim {
       b.deathTime = 0;
       for (const e of this.enemies) if (e.minion) e.minion = false; // its minions are ordinary hunters now
       m.pulse = 1.6;
+      // Owner 2026-12-07: beating the boss ends ORIGIN, on the player's moment: the group is ready at once,
+      // and the next reorganize (whenever they hold) is the last one.
+      this.bossBeaten = true;
+      this.extraEaten = Math.max(this.extraEaten, this.reorganizeNeed);
       this.events.push({ type: 'bossDefeated', x: b.x, y: b.y });
     }
   }
@@ -2912,7 +3074,7 @@ export class OriginSim {
     } else if (this.followerCount > 0) {
       let best = c.carrierEngage * this.scale;
       for (const o of this.enemies) {
-        if ((o.kind !== 'carrier' && !this.isBigPrey(o)) || o.dying) continue;
+        if ((!isSiege(o) && !this.isBigPrey(o)) || o.dying) continue;
         const gap = Math.hypot(m.x - o.x, m.y - o.y) - o.radius;
         if (gap < best) {
           best = gap;
@@ -3152,7 +3314,7 @@ export class OriginSim {
           // Nothing gets through: hunters, minions and shards are pushed out of the ring.
           const ring = this.bastionRadius() + m.radius * 0.6;
           for (const e of this.enemies) {
-            if (e.dying || e.kind === 'carrier' || e.kind === 'boss' || e.kind === 'prey') continue;
+            if (e.dying || isSiege(e) || e.kind === 'boss' || e.kind === 'prey') continue;
             const dx = e.x - m.x;
             const dy = e.y - m.y;
             const d = Math.hypot(dx, dy) || 1e-6;
@@ -3204,7 +3366,7 @@ export class OriginSim {
           // A wide mouth: everything near is drawn in.
           const reach = m.radius * 3;
           for (const e of this.enemies) {
-            if (e.dying || e.kind === 'boss' || e.kind === 'carrier') continue;
+            if (e.dying || e.kind === 'boss' || isSiege(e)) continue;
             const dx = m.x - e.x;
             const dy = m.y - e.y;
             const d = Math.hypot(dx, dy) || 1e-6;
@@ -3244,7 +3406,7 @@ export class OriginSim {
           for (const cell of followers) {
             if (cell.mutation?.kind !== 'plague') continue;
             for (const e of this.enemies) {
-              if (e.dying || e.kind === 'boss' || e.kind === 'carrier' || e.plagued > 0) continue;
+              if (e.dying || e.kind === 'boss' || isSiege(e) || e.plagued > 0) continue;
               if (Math.hypot(e.x - cell.x, e.y - cell.y) <= range + e.radius) e.plagued = c.outbreakTime;
             }
             this.kill(cell, 'wither', 'other');
@@ -3458,7 +3620,7 @@ export class OriginSim {
           break;
         case 'bleed':
           for (const e of this.enemies) {
-            if (e.dying || e.kind === 'boss' || e.kind === 'carrier') continue;
+            if (e.dying || e.kind === 'boss' || isSiege(e)) continue;
             if (Math.hypot(e.x - h.x, e.y - h.y) <= e.radius + h.radius * 1.1) e.bleed = c.bleedTime;
           }
           break;
@@ -3740,7 +3902,7 @@ export class OriginSim {
     const keep: typeof this.spores = [];
     for (const s of this.spores) {
       s.t += dt;
-      const hit = this.enemies.some((e) => !e.dying && e.kind !== 'carrier' && Math.hypot(e.x - s.x, e.y - s.y) < e.radius + 6 * this.scale);
+      const hit = this.enemies.some((e) => !e.dying && !isSiege(e) && Math.hypot(e.x - s.x, e.y - s.y) < e.radius + 6 * this.scale);
       if (hit) continue;
       if (s.t >= c.sporeHatch) {
         if (this.aliveCount < c.maxCells) {
@@ -3898,7 +4060,7 @@ export class OriginSim {
     for (const b of this.blooms) {
       b.t += dt;
       for (const e of this.enemies) {
-        if (e.dying || e.kind === 'boss' || e.kind === 'carrier' || e.shardGroup > 0) continue;
+        if (e.dying || e.kind === 'boss' || isSiege(e) || e.shardGroup > 0) continue;
         const d = Math.hypot(b.x - e.x, b.y - e.y);
         if (d <= e.radius + 6 * this.scale) {
           e.dying = true;
@@ -4023,7 +4185,7 @@ export class OriginSim {
     let n = 0;
     const touching: Cell[] = [];
     for (const p of players) {
-      if (p.isMain || p.state === 'dying' || p.mutation?.kind === 'dull') continue; // dull duplicates do nothing (roadmap 0.22)
+      if (p.isMain || p.state === 'dying') continue;
       if (Math.hypot(p.x - e.x, p.y - e.y) > e.radius + p.radius * 0.95) continue;
       n++;
       touching.push(p);
@@ -4070,7 +4232,7 @@ export class OriginSim {
         }
         continue;
       }
-      if (d > e.radius + p.radius * 0.95 || p.mutation?.kind === 'dull') continue; // dull duplicates do nothing (roadmap 0.22)
+      if (d > e.radius + p.radius * 0.95) continue;
       n++;
       touching.push(p);
       // Duplicates press against the armour instead of sinking into it.
@@ -4081,15 +4243,30 @@ export class OriginSim {
       p.harm += c.carrierHarm * Math.max(0.2, 1 - Math.max(0, this.effects(p).armour)) * dt;
       p.hunger = Math.max(0, p.hunger - c.carrierFeed * dt); // feeding on it
       if (p.harm >= 1 && this.useExtraLife(p)) p.harm = 0;
-      if (p.harm >= 1) this.kill(p, 'cellEaten', 'carrier');
+      if (p.harm >= 1) this.kill(p, 'cellEaten', e.kind === 'giant' ? 'giant' : 'carrier');
     }
     e.attackers = n;
     if (n === 0) return;
+    const before = e.maxHp > 0 ? Math.max(0, e.hp / e.maxHp) : 1;
     e.hp -= n * c.carrierDamage * dt;
     e.pulse = Math.max(e.pulse, 0.35);
+    if (e.kind === 'giant') {
+      // It shrinks as it is worn down (owner), to giantShrink of its size when it withers.
+      const after = e.maxHp > 0 ? Math.max(0, e.hp / e.maxHp) : 0;
+      const k = c.giantShrink;
+      const f = (k + (1 - k) * after) / (k + (1 - k) * before);
+      e.units *= f;
+      e.home *= f;
+    }
     if (e.hp > 0) return;
     e.dying = true;
     e.deathTime = 0;
+    if (e.kind === 'giant') {
+      for (const p of touching) p.pulse = 1;
+      this.extraEaten += Math.round(e.maxHp * c.carrierMeterPerHp);
+      this.events.push({ type: 'giantKilled', x: e.x, y: e.y });
+      return;
+    }
     if (e.antidote) {
       this.burstAntidote(e);
       return;
@@ -4180,7 +4357,19 @@ export class OriginSim {
     const pool = this.carrierPool();
     e.mutation = own ? mutationOfKind(own) : seed !== undefined ? this.mutationFor(seed, false) : mutationOfKind(pool[Math.floor(this.rng() * pool.length)] as MutationKind);
     const size = units / (this.config.baseRadius * this.stageSize(stage));
-    e.hp = e.maxHp = this.config.carrierHpPerSize * size * size;
+    e.hp = e.maxHp = this.tiersOn ? this.config.carrierHpPerMass * units * units : this.config.carrierHpPerSize * size * size;
+    return e;
+  }
+
+  /**
+   * Add a giant (owner 2026-12-07): a big enemy that is worn down like a carrier and shrinks as it is. Its
+   * health comes from its size, like a carrier's. Used when spawning, and by tests.
+   */
+  spawnGiant(x: number, y: number, units: number, stage = 0): Enemy {
+    const e = this.spawnEnemy('giant', x, y, units);
+    e.stage = stage;
+    const size = units / (this.config.baseRadius * this.stageSize(stage));
+    e.hp = e.maxHp = this.tiersOn ? this.config.giantHpPerMass * units * units : this.config.giantHpPerSize * size * size;
     return e;
   }
 
@@ -4299,12 +4488,12 @@ export class OriginSim {
     const duplicates = this.aliveCount - 1;
     const carrierTarget = duplicates >= c.carrierMinGroup ? Math.round(Math.min(c.carrierMax, Math.floor(c.carrierBase + c.carrierPerLevel * since)) * this.zoneMul(m.x, m.y, c.zoneCarriers)) : 0;
     const toxicMul = this.zoneMul(m.x, m.y, c.zoneToxic);
-    const carriers = near.filter((e) => e.kind === 'carrier').length;
+    const carriers = near.filter((e) => e.kind === 'carrier' && !this.smallCarrier(e)).length;
     // No timer (owner): the area around you is kept at the target, so travelling finds new ones.
     for (let i = carriers; i < carrierTarget; i++) {
       const p = this.zonedPoint(() => this.ringPoint(), c.zoneCarriers);
       const [lo, hi] = c.carrierSize;
-      const car = this.spawnCarrier(p.x, p.y, this.enemyBaseUnits(this.maxStage) * (lo + (hi - lo) * this.rng()), this.maxStage);
+      const car = this.tiersOn ? this.spawnCarrier(p.x, p.y, this.spawnUnits('carrier', 1)) : this.spawnCarrier(p.x, p.y, this.enemyBaseUnits(this.maxStage) * (lo + (hi - lo) * this.rng()), this.maxStage);
       car.antidote = this.rng() < c.antidoteChance * this.zoneMul(p.x, p.y, c.zoneAntidote) && (this.zoneAt(p.x, p.y)?.toxic ?? 0) < 0.5; // never in toxic water
     }
 
@@ -4314,8 +4503,8 @@ export class OriginSim {
       const p = this.zonedPoint(() => this.ringPoint(), c.zoneToxic);
       const stage = Math.min(this.maxStage, Math.floor(this.rng() * (this.maxStage + 1)));
       const [lo, hi] = c.toxicSize;
-      const e = this.spawnEnemy('toxic', p.x, p.y, this.enemyBaseUnits(stage) * (lo + (hi - lo) * this.rng()));
-      e.stage = stage;
+      const e = this.spawnEnemy('toxic', p.x, p.y, this.tiersOn ? this.spawnUnits('toxic', 1) : this.enemyBaseUnits(stage) * (lo + (hi - lo) * this.rng()));
+      e.stage = this.tiersOn ? 0 : stage;
     }
 
     const activeR = this.spawnRadius() * c.enemyActiveRange;
@@ -4324,8 +4513,13 @@ export class OriginSim {
     if (traps < trapTarget) {
       const p = this.zonedPoint(() => this.ringPoint(), c.zoneToxic);
       const [lo, hi] = c.trapRadius;
-      this.spawnTrap(p.x, p.y, (lo + (hi - lo) * this.rng()) * this.stageSize(this.maxStage));
+      this.spawnTrap(p.x, p.y, this.tiersOn ? this.spawnUnits('trap', 1) : (lo + (hi - lo) * this.rng()) * this.stageSize(this.maxStage));
     }
+  }
+
+  /** A carrier smaller than carriers now spawn (shrunk by a reorganize). */
+  private smallCarrier(e: Enemy): boolean {
+    return this.tiersOn && this.level > 0 && e.kind === 'carrier' && !e.dying && e.home ** 2 < this.smallestSpawn('carrier') * 0.95;
   }
 
   /** An enemy splits in two. Both are a bit smaller for a while, then grow back to their home size. */
@@ -4542,9 +4736,32 @@ export class OriginSim {
     }
   }
 
+  /**
+   * The leaf your duplicates would write: pickLeaf's choice, or, when its repeat rule picks none, the most
+   * common kind the tree can still take (so carrying a usable mutation always counts).
+   */
+  leafToWrite(): MutationKind | null {
+    const tally = new Map<MutationKind, number>();
+    for (const cell of this.cells) {
+      if (cell.isMain || cell.state === 'dying' || !cell.mutation) continue;
+      for (const k of cell.mutation.pair ?? [cell.mutation.kind]) tally.set(k, (tally.get(k) ?? 0) + 1);
+    }
+    const best = pickLeaf(this.dna.leaves, tally);
+    if (best) return best;
+    return [...tally].filter(([k]) => canWriteLeaf(this.dna.leaves, k)).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  }
+
+  /**
+   * Owner 2026-12-07: you cannot reorganize until you have a mutation (there are no dull leaves). Not asked
+   * of the opening's reorganize, or once all four leaves are written (only bonds are left).
+   */
+  get mutationReady(): boolean {
+    return !this.config.fuseNeedsMutation || this.introFuse || this.dna.leaves.length >= DNA_LEAVES || this.leafToWrite() !== null;
+  }
+
   private updateReadiness(dt: number): void {
     const c = this.config;
-    const ready = this.aliveCount >= 2 && this.extraEaten >= this.reorganizeNeed && !(c.noFuseAfterFinal && this.dna.final);
+    const ready = this.bossBeaten || (this.aliveCount >= 2 && this.extraEaten >= this.reorganizeNeed && this.mutationReady && !(c.noFuseAfterFinal && this.dna.final));
     if (ready && !this.groupReady) this.events.push({ type: 'ready' });
     this.groupReady = ready;
     this.readyTime = ready ? this.readyTime + dt : 0;
@@ -4555,8 +4772,9 @@ export class OriginSim {
       this.startFuse(true);
       return;
     }
-    // Slow fallback so no one gets stuck with a huge, starving group.
-    if (this.readyTime >= c.autoFuseDelay) this.startFuse(true);
+    // Slow fallback so no one gets stuck with a huge, starving group. Not after the boss: that reorganize
+    // ends ORIGIN, and the end is the player's moment.
+    if (!this.bossBeaten && this.readyTime >= c.autoFuseDelay) this.startFuse(true);
   }
 
   /** Holding the button charges a reorganize; letting go relaxes it. */
@@ -4611,11 +4829,18 @@ export class OriginSim {
     }
   }
 
-  /** Is this enemy one you have outgrown (mass growth): a speck that drifts, clumps and fades? */
+  /**
+   * Is this enemy one you have outgrown (mass growth): a speck that drifts and clumps? With tiers: prey,
+   * hunters and giants smaller than their kind now spawns (owner 2026-12-07); carriers keep their mutation.
+   */
   outgrown(e: Enemy): boolean {
     if (!this.config.massGrowth || e.dying) return false;
-    if (e.kind !== 'prey' && e.kind !== 'hunter') return false;
     if (e.minion || e.shardGroup > 0) return false;
+    if (this.tiersOn) {
+      if (e.kind !== 'prey' && e.kind !== 'hunter' && e.kind !== 'giant') return false;
+      return this.level > 0 && e.home ** 2 < this.smallestSpawn(e.kind) * 0.95;
+    }
+    if (e.kind !== 'prey' && e.kind !== 'hunter') return false;
     return e.home < this.config.outgrownBelow * this.config.baseRadius;
   }
 
@@ -4635,9 +4860,11 @@ export class OriginSim {
       e.units *= f;
       e.home *= f;
       e.radius *= f;
-      if (e.kind !== 'boss' && !e.dying && e.home < c.fadeBelow * c.baseRadius) e.dying = true;
+      // With tiers nothing shrinks away: it grows into the new sizes (regrowAfterFuse).
+      if (!this.tiersOn && e.kind !== 'boss' && !e.dying && e.home < c.fadeBelow * c.baseRadius) e.dying = true;
     }
     this.bossBase *= f;
+    this.bossStartRadius *= f;
     for (const t of this.traps) {
       at(t);
       t.units *= f;
@@ -4647,8 +4874,13 @@ export class OriginSim {
       n.size = (n.size ?? 1) * f;
       at(n);
       delete n.chunk;
-      return n.size >= c.foodFadeBelow;
+      return this.tiersOn || n.size >= c.foodFadeBelow;
     });
+    // Owner 2026-12-07: nothing appears on screen at a reorganize. This is the screen as it looks right now,
+    // in the shrunk world; the reloading food grid leaves it alone.
+    const view = { x: Number.isFinite(this.viewX) ? this.viewX : cx, y: Number.isFinite(this.viewY) ? this.viewY : cy };
+    at(view);
+    this.keepClear = { x: view.x, y: view.y, r: ((1.05 * this.viewHalfDiag * this.scale) / Math.max(0.2, this.viewZoom)) * f };
     this.chunks.clear();
     this.fetching.clear();
     for (const s of this.spores) at(s);
@@ -4658,6 +4890,7 @@ export class OriginSim {
   /** Outgrown enemies drift toward each other and merge into one clump of their summed mass. */
   private stepClumps(dt: number): void {
     const c = this.config;
+    if (this.settling > 0) return;
     const small = this.enemies.filter((e) => this.outgrown(e));
     if (small.length === 0) return;
     const range = c.clumpRange * this.scale;
@@ -4681,7 +4914,7 @@ export class OriginSim {
         const gone = keep === a ? best : a;
         keep.units = Math.hypot(keep.units, gone.units);
         keep.home = Math.hypot(keep.home, gone.home);
-        if (keep.kind === 'hunter') keep.kind = 'prey';
+        if (keep.kind === 'hunter' || keep.kind === 'giant') keep.kind = 'prey';
         gone.dying = true;
         gone.alpha = 0;
         keep.pulse = 1;
@@ -4734,14 +4967,10 @@ export class OriginSim {
     const mainCell = this.main;
     // The mutation tree (entry 115): what waited bonds, then the kind most of the fused group carried
     // (healthy or toxic; a complex duplicate counts for both its kinds) is written as a new leaf.
-    const tally = new Map<MutationKind, number>();
-    for (const cell of this.cells) {
-      if (cell.isMain || cell.state === 'dying' || !cell.mutation) continue;
-      for (const k of cell.mutation.pair ?? [cell.mutation.kind]) if (k !== 'dull') tally.set(k, (tally.get(k) ?? 0) + 1);
-    }
-    // Every reorganize advances the DNA (owner, roadmap 0.22): nothing to write writes a dull leaf.
-    const leaf = pickLeaf(this.dna.leaves, tally) ?? (canWriteLeaf(this.dna.leaves, 'dull') ? 'dull' : null);
-    const step = this.bondDNA(leaf);
+    const leaf = this.leafToWrite();
+    // The opening's reorganize writes no DNA (owner 2026-12-07).
+    const step = this.introFuse ? { leaf: null, complexes: [], final: null } : this.bondDNA(leaf);
+    this.introFuse = false;
     const written: Mutation[] = step.leaf ? [mutationOfKind(step.leaf)] : [];
     const newHybrids = [...step.complexes.map((m) => m.name ?? m.kind), ...(step.final ? [step.final.name] : [])];
     this.engaged = null;
@@ -4769,7 +4998,8 @@ export class OriginSim {
     mainCell.pulse = 1.6;
     this.groupReady = false;
     this.readyTime = 0;
-    const final = this.banked >= this.config.goal;
+    if (this.tiersOn) this.settling = SETTLE_AFTER_FUSE;
+    const final = this.banked >= this.config.goal || this.bossBeaten;
     this.phase = final ? 'complete' : 'playing';
     this.events.push({ type: 'fuse', x: mainCell.x, y: mainCell.y, count, value, level: this.level, banked: this.banked, final, genes: written, hybrids: newHybrids, finalHybrid: step.final?.name ?? null });
   }

@@ -10,7 +10,7 @@ import {
 } from '../dist/stages/origin/Mutations.js';
 
 const MAIN = { x: 500, y: 500, vx: 0, vy: 0, speedNorm: 0, heading: 0 };
-const QUIET = { nutrientDensity: 0, nutrientsPerLevel: 0, autoFirstFuse: false, autoFuseDelay: 1e9, wanderTurn: 0, duplicateScale: 1, antidoteChance: 0, enemyStartLevel: 99, hunterStartLevel: 99, duplicateSizeVariety: 0, despawnDistance: 1e9, zonesOn: false, currentsOn: false, hungerRates: [0], idleForageRange: 0, hunterIgnoreBelow: 0, bossOnFinal: false };
+const QUIET = { fuseNeedsMutation: false, nutrientDensity: 0, nutrientsPerLevel: 0, autoFirstFuse: false, autoFuseDelay: 1e9, wanderTurn: 0, duplicateScale: 1, antidoteChance: 0, enemyStartLevel: 99, hunterStartLevel: 99, duplicateSizeVariety: 0, despawnDistance: 1e9, zonesOn: false, currentsOn: false, hungerRates: [0], idleForageRange: 0, hunterIgnoreBelow: 0, bossOnFinal: false };
 
 function makeSim(config = {}, seed = 1) {
   const s = new OriginSim(1000, 1000, seed, { ...QUIET, ...config });
@@ -590,44 +590,23 @@ test('Hive drains its host; Rabid attacks a healthy mutant; Ravager clings to th
   assert.equal(withered, 2, 'every other birth withers');
 });
 
-// --- Dull leaves and scale tiers (owner, ORIGIN roadmap 0.22) ------------------------------------
+// --- Scale tiers (owner, ORIGIN roadmap 0.22) ------------------------------------
 
-test('dull: a reorganize with no mutation writes a dull leaf; it births plain duplicates', () => {
-  const s = makeSim();
-  for (let i = 0; i < 3; i++) s.spawnExtra(520 + i * 5, 500);
+test('no reorganize without a mutation to write; with one it is written, never dull (0.34)', () => {
+  const s = makeSim({ fuseNeedsMutation: true });
+  const dups = [];
+  for (let i = 0; i < 3; i++) dups.push(s.spawnExtra(520 + i * 5, 500));
   s.extraEaten = 1e6;
+  s.step(1 / 60, MAIN);
+  assert.equal(s.requestFuse(), false, 'plain duplicates only');
+  s.setMutation(dups[0], mutationOfKind('spikes'));
   s.step(1 / 60, MAIN);
   assert.equal(s.requestFuse(), true);
   run(s, 1.5);
-  assert.deepEqual(s.dna.leaves, ['dull'], 'every reorganize advances the DNA');
-  assert.deepEqual(birthShares(s.dna), [], 'a lone dull leaf births plain duplicates');
-  assert.equal(canWriteLeaf(['dull'], 'spikes'), true, 'a main can still come after');
-  assert.equal(mainOf(['dull', 'spikes']), 'spikes');
+  assert.deepEqual(s.dna.leaves, ['spikes']);
 });
 
-test('dull pairs: spikes + dull stays spikes born at 50%; dull + dull births dull duplicates at 50%', () => {
-  const t = emptyTree();
-  for (const k of ['spikes', 'dull', 'dull', 'dull', null]) treeStep(t, k);
-  const s = birthShares(t);
-  assert.equal(s.length, 2);
-  assert.deepEqual([s[0].mutation.kind, s[0].mutation.name ?? null, s[0].mutation.ability ?? null, s[0].share], ['spikes', null, null, 0.5], 'no hyper: just spikes, at the hyper share');
-  assert.deepEqual([s[1].mutation.kind, s[1].share], ['dull', 0.5]);
-  assert.notEqual(finalKindOf(['spikes', 'dull', 'spikes', 'dull']), 'mirror', 'dull is not a support: no Mirror');
-});
-
-test('dull duplicates do nothing: they do not wear down a carrier and are not counted at reorganize', () => {
-  const s = makeSim();
-  const car = s.spawnEnemy('carrier', 600, 500, 30);
-  const hp = car.hp;
-  for (let i = 0; i < 4; i++) {
-    const d = s.spawnExtra(600 + car.radius * Math.cos(i), 500 + car.radius * Math.sin(i));
-    s.setMutation(d, mutationOfKind('dull'));
-  }
-  run(s, 1);
-  assert.equal(car.hp, hp, 'no wear');
-});
-
-test('tiers: every reorganize is a tier; one new size class opens, the summed mass rescales the world (0.22)', () => {
+test('tiers: every reorganize is a tier; the summed mass rescales the world; food comes in two ranges (0.28)', () => {
   const s = makeSim();
   assert.equal(s.tiersOn, true);
   for (let k = 1; k <= 3; k++) {
@@ -640,6 +619,98 @@ test('tiers: every reorganize is a tier; one new size class opens, the summed ma
     assert.equal(s.maxStage, k, 'one bigger size class of food and enemies per reorganize');
   }
   assert.ok(s.drainEvents().some((e) => e.type === 'rescale'), 'the world rescales so you keep your size on screen');
-  assert.ok(s.stageSize(s.maxStage) > s.stageSize(0), 'bigger food and enemies now');
-  assert.equal(s.nutrientSize(0), s.stageSize(0), 'small food still spawns');
+  // Owner 2026-12-07: at tier 3, food comes from the tier 2 range (low r) or the tier 3 range (high r).
+  const food = (r) => (s.config.nutrientRadius * s.nutrientSize(r)) ** 2 / s.mainScale ** 2;
+  const [lo2] = s.spawnRange('food', 2);
+  const [, hi3] = s.spawnRange('food', 3);
+  assert.ok(Math.abs(food(0) - lo2) < 1e-6, `${food(0)} vs ${lo2}`);
+  assert.ok(Math.abs(food(0.999999) - hi3) < 1e-3, `${food(0.999999)} vs ${hi3}`);
 });
+
+test('spawn ranges grow against you every tier, each kind at its own rate; after the first tier, two ranges spawn (owner 0.29)', () => {
+  const s = makeSim();
+  assert.deepEqual(s.spawnRange('prey', 0), [20, 50]);
+  const near = (a, b) => Math.abs(a - b) < 1e-9;
+  const [lo1, hi1] = s.spawnRange('prey', 1);
+  assert.ok(near(lo1, 24) && near(hi1, 60), 'prey x1.2');
+  assert.ok(near(s.spawnRange('food', 1)[1], 27.5), 'food x1.1');
+  assert.ok(near(s.spawnRange('hunter', 1)[1], 260), 'hunters x1.3');
+  assert.ok(near(s.spawnRange('carrier', 2)[0], 400 * 1.69), 'carriers x1.3');
+  const draw = (kind) => {
+    const out = [];
+    for (let i = 0; i < 400; i++) out.push(s.spawnUnits(kind, 1) ** 2 / s.mainScale ** 2);
+    return out;
+  };
+  for (const m of draw('prey')) assert.ok(m >= 20 - 1e-6 && m <= 50 + 1e-6, 'tier 0: one range');
+  s.level = 2;
+  const ms = draw('prey');
+  const [plo] = s.spawnRange('prey', 1);
+  const [, chi] = s.spawnRange('prey', 2);
+  assert.ok(ms.every((m) => m >= plo - 1e-6 && m <= chi + 1e-6), 'from the previous or the current range');
+  assert.ok(ms.some((m) => m < s.spawnRange('prey', 2)[0]) && ms.some((m) => m > s.spawnRange('prey', 1)[1]), 'both ranges show up');
+});
+
+test('a reorganize leaves food and prey small, places nothing on screen, and the specks clump', () => {
+  const s = makeSim();
+  s.nutrients.push({ x: 1400, y: 1400, vx: 0, vy: 0, phase: 0, size: 0.8 });
+  const food = s.nutrients[s.nutrients.length - 1];
+  const prey = s.spawnEnemy('prey', 1500, 1400, Math.sqrt(30));
+  for (let i = 0; i < 6; i++) s.spawnExtra(520 + i * 5, 500);
+  s.extraEaten = 1e6;
+  s.step(1 / 60, MAIN);
+  const size = food.size;
+  const units = prey.units;
+  s.requestFuse();
+  run(s, 0.6);
+  assert.equal(s.tier, 1);
+  assert.ok(food.size < size * 0.8, `food is smaller: ${size} -> ${food.size}`);
+  assert.ok(prey.units < units * 0.8, `prey is smaller: ${units} -> ${prey.units}`);
+  assert.ok(s.outgrown(prey));
+  // Two specks side by side become one of their summed mass, once things have settled.
+  const speck = (x) => ({ x, y: 900, vx: 0, vy: 0, phase: 0, size: 0.1 });
+  const a = speck(900);
+  const b = speck(902);
+  s.nutrients.push(a, b);
+  run(s, 6);
+  assert.ok(!s.nutrients.includes(a) || !s.nutrients.includes(b), 'the specks merged');
+});
+
+test('the opening reorganize writes no DNA; later ones do (owner 0.28)', () => {
+  const s = makeSim();
+  const fuse = () => {
+    for (let i = 0; i < 3; i++) s.setMutation(s.spawnExtra(520 + i * 5, 500), mutationOfKind('spikes'));
+    s.extraEaten = 1e6;
+    s.step(1 / 60, MAIN);
+    s.requestFuse();
+    run(s, 1.5);
+  };
+  s.introFuse = true;
+  fuse();
+  assert.equal(s.level, 1);
+  assert.equal(s.dna.leaves.filter(Boolean).length, 0, 'no leaf from the intro');
+  assert.equal(s.introFuse, false);
+  fuse();
+  assert.equal(s.dna.leaves.filter(Boolean).length, 1, 'the next one writes a leaf');
+});
+
+test('with tiers, traps spawn near your size (0.33.1)', () => {
+  const s = makeSim();
+  const [, hi] = s.config.spawnMass.trap;
+  assert.ok(Math.sqrt(hi) < 2 * Math.sqrt(150), 'a trap is under twice the starting size');
+  const units = s.spawnUnits('trap', 1);
+  assert.ok(units ** 2 >= s.config.spawnMass.trap[0] * 0.99 && units ** 2 <= hi * 1.01);
+});
+
+test('a carrier a reorganize leaves small withers after the view settles (0.33.1)', () => {
+  const s = makeSim();
+  const car = s.spawnCarrier(1500, 1400, Math.sqrt(500));
+  for (let i = 0; i < 6; i++) s.spawnExtra(520 + i * 5, 500);
+  s.extraEaten = 1e6;
+  s.step(1 / 60, MAIN);
+  s.requestFuse();
+  run(s, 1);
+  assert.ok(!car.dying, 'still there as the view pulls back');
+  run(s, 6);
+  assert.ok(car.dying);
+});
+
