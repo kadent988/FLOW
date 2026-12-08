@@ -2,6 +2,7 @@
 import { drift, type CellDesign } from '../../core/painting/CellDesign.js';
 import { PAINT, mix, type Rgb } from '../../core/painting/Palette.js';
 import type { FxBatch } from './FxBatch.js';
+import { currentLook } from '../../core/rendering/Style.js';
 import { SICK, carrierHealth, carrierRadius, stutter, type CarrierLike } from './PaintedOrigin.js';
 
 const NAVY = PAINT.navy as Rgb;
@@ -35,11 +36,13 @@ export function fxCarrierShell(fx: FxBatch, e: CarrierLike, time: number, d: Cel
   const turn = (time * 0.3 + e.id * 1.7) * 0.15 + (e.attackers > 0 ? 0.035 * Math.sin(time * 28) : 0);
   const plates = 10;
   const left = Math.ceil(plates * carrierHealth(e));
-  const c = e.antidote ? ANTIDOTE : mix(PLATE, d.skin, 0.15);
+  // Full Cyanotype: the plates are printed in the carrier's own ink, not dark armour.
+  const ink = currentLook() === 'cyanotype';
+  const c = e.antidote ? ANTIDOTE : ink ? mix(d.skin, [244, 239, 228], 0.25) : mix(PLATE, d.skin, 0.15);
   for (let i = 0; i < left; i++) {
     const a = (i / plates) * Math.PI * 2 + turn;
     fx.arc(e.x, e.y, r * 1.025, r * 0.35, a, 0.84 / plates, c, e.alpha);
     const mid = a + ((Math.PI * 2) / plates) * 0.42;
-    fx.disc(e.x + Math.cos(mid) * r * 1.1, e.y + Math.sin(mid) * r * 1.1, r * 0.052, RIVET, 0.8 * e.alpha);
+    if (!ink) fx.disc(e.x + Math.cos(mid) * r * 1.1, e.y + Math.sin(mid) * r * 1.1, r * 0.052, RIVET, 0.8 * e.alpha);
   }
 }

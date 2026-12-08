@@ -152,7 +152,7 @@ precision highp int;
 uniform sampler2D uField;
 uniform vec4 uChannel;
 uniform vec2 uWorld;
-uniform float uEdge, uRag, uShade, uPx;
+uniform float uEdge, uRag, uShade, uPx, uInk;
 uniform vec3 uShadeColour;
 in vec2 vPos;
 out vec4 outColour;
@@ -163,6 +163,14 @@ void main() {
   if (f < 0.012) discard;
   float cover = coverAt(at, (vPos + uWorld) / uPx);
   float shade = uShade * smoothstep(0.012, 1.0, f) * (1.0 - cover);
+  // The full Cyanotype style: the shade becomes ink bleeding into the paper round the cell, in feathered fibres.
+  if (uInk > 0.5) {
+    vec2 w = (vPos + uWorld) / uPx;
+    float fib = vnoise(w * 0.22) * 0.55 + vnoise(w * vec2(0.9, 0.3) + 11.0) * 0.45;
+    shade = uShade * pow(smoothstep(0.012, 1.0, f), 1.6) * (1.0 - cover) * smoothstep(0.25, 0.75, fib) * 1.6;
+  }
+  // In ink the cell does not cover the print: the shade pass lays it into the paper (multiply); only the bleed goes here.
+  if (uInk > 0.5) { outColour = vec4(uShadeColour * shade, shade); return; }
   outColour = vec4(uShadeColour * shade, cover + shade);
 }`;
 
@@ -173,7 +181,7 @@ uniform sampler2D uData;
 uniform sampler2D uField;
 uniform vec4 uChannel;
 uniform vec2 uWorld;
-uniform float uEdge, uRag, uPx, uMelt, uBrush, uGrain, uVolume, uRimLight;
+uniform float uEdge, uRag, uPx, uMelt, uBrush, uGrain, uVolume, uRimLight, uInk, uInkStrength;
 in vec2 vPos;
 flat in int vRow;
 out vec4 outColour;
@@ -296,6 +304,91 @@ vec3 bodyColour(vec2 p, float d, float f) {
   return col;
 }
 
+/**
+ * The full Cyanotype style's cells (owner 2026-12-08, with watercolour ink blots as the reference: "totally redo
+ * the look of all models, they should look more like ink blobs"). Each cell is a blot of wet ink dried on paper:
+ * a pale, patchy wash of one pigment (body), a hard darker tide line where the ink dried at the rim, a deeper pool
+ * of a second pigment (skin) blooming out with a feathered, cauliflower edge, often a dried water line across the
+ * blot with a fringe bleeding from it, the nucleus as the densest bloom, granulation, and paper showing through.
+ * Pigments are layered like real ink (each multiplies the light the paper gives back). Numbers are proposals.
+ */
+const vec3 INK_PAPER = vec3(0.95, 0.935, 0.895);
+float fbm(vec2 p) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) {
+    s += a * vnoise(p);
+    p = p * 2.07 + 13.1;
+    a *= 0.5;
+  }
+  return s / 0.9375;
+}
+/** Ink laid with strength k: 1 = all of it, 0 = bare. */
+vec3 lay(vec3 under, vec3 pigment, float k) { return under * mix(vec3(1.0), pigment, clamp(k, 0.0, 1.0)); }
+
+vec3 inkBody(vec2 p, float d, vec2 world) {
+  vec4 a = row(0);
+  float r = a.z;
+  float seed = row(4).w;
+  // Measured against the rim, so the blot's parts are in proportion to the cell however its rim sits.
+  vec2 q0 = local(p);
+  vec2 q = q0 / max(rimAt(atan(q0.y, q0.x)).x, 0.3);
+  float inward = clamp(-d / r, 0.0, 1.0); // 0 at the rim .. 1 deep inside
+  vec3 wash = row(4).rgb;
+  vec3 pool = row(3).rgb;
+  float s1 = fract(seed * 0.618 + 0.13), s2 = fract(seed * 0.382 + 0.71), s3 = fract(seed * 0.271 + 0.37);
+  // The wash: patchy, lighter in places where the water pushed the pigment away.
+  float patchy = fbm(q * 1.7 + seed);
+  float conc = 0.42 + 0.5 * patchy;
+  vec3 col = lay(INK_PAPER, wash, conc);
+  // The pool: a bloom of the deeper pigment, off centre, with a ragged, feathered edge.
+  vec2 pc = vec2(s1 - 0.5, s2 - 0.5) * 0.55;
+  vec2 dq = q - pc;
+  float ang = atan(dq.y, dq.x);
+  float fringe = (fbm(q * 7.0 + seed * 3.0) - 0.5) * 0.32 + (vnoise(vec2(ang * 6.0 + seed, length(dq) * 14.0)) - 0.5) * 0.22;
+  float pr = 0.55 + 0.25 * s3;
+  float poolA = smoothstep(pr + fringe + 0.05, pr + fringe - 0.18, length(dq));
+  col = lay(col, pool, poolA * (0.7 + 0.35 * fbm(q * 3.0 - seed)));
+  // A dried water line across the blot (most cells), darker on the line, a fringe bleeding off one side.
+  if (s2 > 0.3) {
+    float ly = (s3 - 0.5) * 0.9;
+    float wave = q.y - ly - 0.07 * sin(q.x * 5.0 + seed) - 0.08 * (fbm(q * 5.0 + seed) - 0.5);
+    float line = smoothstep(0.045, 0.0, abs(wave));
+    float bleed = smoothstep(0.0, -0.06, wave) * smoothstep(-0.32, -0.04, wave) * smoothstep(0.35, 0.7, vnoise(vec2(q.x * 26.0 + seed, wave * 9.0)));
+    col = lay(col, pool, line * 0.55 + bleed * 0.35);
+  }
+  // The tide line: where the blot dried, a thin hard edge of its own pigment.
+  float tide = smoothstep(0.075, 0.0, inward) * (0.75 + 0.25 * vnoise(q * 18.0 + seed));
+  col = lay(col, mix(wash, pool, 0.5), tide * 0.5);
+  // Marks (mutations, spots) as small blooms of their own colour.
+  int marks = int(row(10).x + 0.5);
+  for (int i = 0; i < marks; i++) {
+    vec4 m = row(${MARK_AT} + i * 2);
+    vec4 mc = row(${MARK_AT} + 1 + i * 2);
+    vec2 o = q0 - m.xy;
+    float fr = (vnoise(o * 30.0 + float(i) * 7.0) - 0.5) * 0.04;
+    col = lay(col, mc.rgb, 0.85 * smoothstep(m.z * 0.9 + fr + 0.02, m.z * 0.5, length(o)));
+  }
+  // The nucleus: the densest bloom, feathered.
+  vec4 nucleus = row(5);
+  if (nucleus.w > 0.0) {
+    vec2 no = q0 - row(9).xy;
+    float fr = (fbm(no * 12.0 + seed) - 0.5) * nucleus.w * 0.9;
+    float nA = smoothstep(nucleus.w * 1.25 + fr, nucleus.w * 0.55, length(no));
+    col = lay(col, nucleus.rgb, nA * 0.95);
+  }
+  // A hunter's eye: a dark hard dot, looking where it goes.
+  if (row(8).z > 0.5) col = lay(col, vec3(0.08, 0.05, 0.05), smoothstep(0.15, 0.1, length(q0 - vec2(0.42, 0.0))));
+  // Toxic murk: blotches of the pool pigment.
+  float murk = row(10).y;
+  if (murk > 0.0) col = lay(col, pool, murk * smoothstep(0.45, 0.7, fbm(q * 3.5 + seed + row(1).w * 0.2)));
+  // Granulation: pigment settled in the paper's grain.
+  col *= 0.94 + 0.1 * vnoise(world * 0.8) + 0.04 * (hash(floor(world)) - 0.5);
+  // Worn down (giants, the shadow boss): the ink fades toward grey.
+  float g = dot(col, vec3(0.3, 0.59, 0.11));
+  col = mix(col, vec3(g) * 0.9 + 0.08, 0.75 * row(2).z);
+  return col;
+}
+
 void main() {
   ivec2 at = ivec2(gl_FragCoord.xy);
   float total = field(at);
@@ -312,10 +405,24 @@ void main() {
     vec2 ab = e.zw - e.xy;
     float h = clamp(dot(vPos - e.xy, ab) / max(dot(ab, ab), 1e-3), 0.0, 1.0);
     col = mix(row(3).rgb, row(4).rgb, smoothstep(0.2, 0.8, h));
+    if (uInk > 0.5) col = lay(INK_PAPER, col, 0.55 + 0.3 * fbm(world * 0.05));
     float g = dot(col, vec3(0.3, 0.59, 0.11));
     col = mix(col, vec3(g), 0.75 * row(2).z);
-  } else col = bodyColour(vPos, d, log(max(total, 1e-5)));
+  } else {
+    if (uInk > 0.5) col = inkBody(vPos, d, world);
+    else col = bodyColour(vPos, d, log(max(total, 1e-5)));
+  }
   col *= 1.0 + (hash(floor(vPos / uPx) + 0.5) - 0.5) * uGrain * 2.0;
+  // Ink: printed into the paper below (the shade mesh blends by multiply): what the blot lets through of the paper,
+  // softened by uInkStrength so the print's texture and zone tint carry on through the cells.
+  if (uInk > 0.5) {
+    // The outer edge soaks into the paper, so the blot fades out rather than ending on a cut line.
+    float soak = mix(0.45, 1.0, smoothstep(0.0, 0.22, clamp(-d / row(0).z, 0.0, 1.0)));
+    float a = cover * min(1.0, w / total) * (row(0).w > 0.5 ? 0.85 : soak);
+    vec3 through = mix(vec3(1.0), clamp(col / INK_PAPER, 0.0, 1.0), uInkStrength);
+    outColour = vec4(through * a, a);
+    return;
+  }
   // Alpha stays 0: the cut pass has already claimed this pixel.
   outColour = vec4(col * cover * min(1.0, w / total), 0.0);
 }`;

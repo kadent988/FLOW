@@ -160,7 +160,7 @@ export class LineageView {
       ctx.font = `300 ${Math.round(13 * k + 2)}px ${FONT}`;
       spacing(ctx, 2 * k);
       ctx.fillStyle = rgba(WHITE, 0.45);
-      ctx.fillText('No generations yet. Every run of ORIGIN you play grows here, with the genes it wrote.', x0, page.y + 30 * k);
+      ctx.fillText('No generations yet. A run of ORIGIN that reaches its final hybrid is kept here, with the genes it wrote.', x0, page.y + 30 * k);
       // A lone seed, waiting.
       this.seed(ctx, page.x + page.w / 2, page.y + page.h * 0.45, 10 * k);
       return;
@@ -355,7 +355,7 @@ export class LineageView {
         const kind = KINDS[i]!;
         this.node(ctx, x, y, 15 * q, colourOf(kind), 1, () => glyph(ctx, kind, x, y, 8.5 * q, 0.95, kind === 'plague' ? SPECIAL : undefined));
       } },
-      { title: 'HYPER-MUTATIONS WITH AN ABILITY', ids: HYPER_PAIRS.map(([a, b]) => hyperId(a, b)), gap: 86, r: 17, name: (i) => HYPER_PAIRS[i]![2].name, draw: (i, x, y, q) => {
+      { title: 'HYPER-MUTATIONS', ids: HYPER_PAIRS.map(([a, b]) => hyperId(a, b)), gap: 86, r: 17, name: (i) => HYPER_PAIRS[i]![2].name, draw: (i, x, y, q) => {
         const [a, b] = HYPER_PAIRS[i]!;
         this.node(ctx, x, y, 17 * q, TEAL, 1, () => pairGlyphs(a, b, x, y, q, 6, 5.5));
       } },

@@ -14,6 +14,8 @@ export const DISCOVERY_KEY = 'flow.discovered';
 export const kindId = (k: MutationKind): FindId => `kind:${k}`;
 export const hyperId = (a: MutationKind, b: MutationKind): FindId => `hyper:${orderPair(a, b).join('+')}`;
 export const finalId = (k: FinalKind): FindId => `final:${k}`;
+/** The card at your first reorganize that writes DNA (owner 2026-12-08). */
+export const DNA_FIND: FindId = 'info:dna';
 
 /** Everything of yours right now: what your duplicates carry and what is written in your DNA. */
 export function carried(cells: readonly { isMain: boolean; state: string; mutation: Mutation | null }[], dna: DNATree): FindId[] {
@@ -33,6 +35,15 @@ export function carried(cells: readonly { isMain: boolean; state: string; mutati
 export function describeFind(id: FindId): { label: string; name: string; text: string; kinds: MutationKind[]; final: FinalKind | null } {
   const [type, rest] = id.split(':') as [string, string];
   const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+  if (id === DNA_FIND) {
+    return {
+      label: 'YOUR DNA',
+      name: 'DNA',
+      text: 'Each time you reorganize, a mutation your duplicates carried is written into your DNA, the tree in the corner. From then on some of the duplicates you make are born carrying it, and every duplicate gains a little of its strength. The right pairs bond into hybrids; complete the tree for a final hybrid.',
+      kinds: [],
+      final: null,
+    };
+  }
   if (type === 'final') {
     const f = FINALS[rest as FinalKind];
     return { label: 'FINAL HYBRID', name: f.name, text: `${f.ability}.`, kinds: [], final: rest as FinalKind };

@@ -213,6 +213,7 @@ Source: the owner's "FLOW / ALONE design direction" PDF (2026-12-07), edited wit
 ---
 
 ## Changelog
+- 3.5 (2026-12-08): reorganize burst, DNA card, opening help restyled; Cyanotype by kind of thing, drawn directly (0.46.0).
 - 3.4 (2026-12-08): Style setting (Normal, Background, Cyanotype); the full print keeps mutation colours and shows dark and toxic zones (0.45.0).
 - 3.3 (2026-12-08): spread out (fewer things, spaced, food patches, guarded patches), caustics, particles, focus light, background crossfade, emptier start, eating gulp and pitch, giants darken and tremble (0.43.0).
 - 3.2 (2026-12-08): ALONE grid and echoes removed; random shapes round the cursor, click changes the colour (0.42.0).

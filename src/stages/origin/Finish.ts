@@ -4,6 +4,7 @@
  * trace of dither so the dark gradients do not band.
  */
 import { Geometry, GlProgram, Mesh, RenderTexture, Shader, type TextureSource, type WebGLRenderer } from 'pixi.js';
+import { currentLook } from '../../core/rendering/Style.js';
 import { LOOK } from './LookConfig.js';
 import { SCREEN_VERT } from './liquid/LiquidShaders.js';
 
@@ -116,10 +117,12 @@ export class Finish {
     this.on = on;
     uniformsOf(this.bright).uFrom = LOOK.bloomFrom;
     const u = uniformsOf(this.final);
-    u.uBloom = on ? LOOK.bloom : 0;
-    u.uContrast = on ? LOOK.contrast : 0;
+    // On the cyanotype's paper the glow would wash everything white, and the dark-picture contrast curve is wrong.
+    const print = currentLook() === 'cyanotype';
+    u.uBloom = on && !print ? LOOK.bloom : 0;
+    u.uContrast = on && !print ? LOOK.contrast : 0;
     u.uColour = on ? LOOK.colour : 1;
-    u.uVignette = on ? LOOK.vignette : 0;
+    u.uVignette = on ? LOOK.vignette * (print ? 0.4 : 1) : 0;
     u.uSeed = Math.random() * 100;
   }
 

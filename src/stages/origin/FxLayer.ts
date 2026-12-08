@@ -1,6 +1,7 @@
 /** Draws FxBatch's shapes and wakes with PixiJS: one instanced draw each, every shape worked out in the shader. */
 import { Buffer, BufferUsage, Geometry, GlProgram, Mesh, Shader } from 'pixi.js';
 import { FX, FX_STRIDE, WAKE_STRIDE, type FxBatch, type WakeBatch } from './FxBatch.js';
+import { currentLook } from '../../core/rendering/Style.js';
 import type { View } from './liquid/LiquidPack.js';
 
 const VERT = `#version 300 es
@@ -34,6 +35,14 @@ flat in vec3 vShape;
 flat in vec4 vColour;
 out vec4 outColour;
 const float TAU = 6.2831853;
+
+uniform float uInk;
+float ihash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float inoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(ihash(i), ihash(i + vec2(1, 0)), f.x), mix(ihash(i + vec2(0, 1)), ihash(i + vec2(1, 1)), f.x), f.y);
+}
 
 /** 1 inside, 0 outside, smooth over a pixel; d = pixels outside the edge. */
 float cover(float d) { return clamp(0.5 - d, 0.0, 1.0); }
@@ -82,6 +91,22 @@ void main() {
     float thin = pow(max(1e-4, 1.0 - t), 1.3);
     float w = 0.8 * (width * thin * (0.66 + 0.6 * n) - width * 0.3 * t);
     a = cover(abs(length(px) - rr) - w) * smoothstep(0.0, 0.6, w) * vColour.a;
+  } else if (kind == ${FX.food} && uInk > 0.5) {
+    // The full Cyanotype style (owner 2026-12-08): food as a small drop of ink, ragged, darker where it pooled at the edge.
+    vec2 q = vUv * 1.4;
+    float s = vHalf.x / 1.4;
+    float ang = atan(q.y, q.x);
+    float w = 1.0 + 0.12 * sin(3.0 * ang + p1) + 0.08 * sin(7.0 * ang - p1 * 1.3) + 0.12 * (inoise(gl_FragCoord.xy * 0.35) - 0.5);
+    float l = length(q);
+    a = cover((l - w) * s) * vColour.a;
+    // A small ink blot: a pale patchy wash, a deeper pool off centre with a ragged edge, a dark tide line.
+    vec3 wash = vec3(floor(p0 / 65536.0), floor(mod(p0, 65536.0) / 256.0), mod(p0, 256.0)) / 255.0;
+    vec3 ink = vec3(0.95, 0.935, 0.895) * mix(vec3(1.0), wash, 0.35 + 0.45 * inoise(q * 3.0 + p1));
+    float pool = smoothstep(0.7, 0.25, length(q - 0.2 * vec2(sin(p1), cos(p1))) + (inoise(q * 6.0 + p1) - 0.5) * 0.45);
+    ink *= mix(vec3(1.0), c, pool * 0.9);
+    ink *= mix(vec3(1.0), c, smoothstep(0.8 * w, w, l) * 0.4);
+    a *= mix(0.5, 1.0, smoothstep(w, 0.6 * w, l));
+    c = ink;
   } else if (kind == ${FX.food}) {
     vec2 q = vUv * 1.4;
     float s = vHalf.x / 1.4;
@@ -127,6 +152,14 @@ void main() {
     o = over(o, vec3(1.0), 0.7 * cover(length(px + vec2(r * 0.35)) - r * 0.28));
     outColour = o;
     return;
+  } else if (kind == ${FX.blob} && uInk > 0.5) {
+    // A drip of ink soaking into the paper: pale inside, a darker tide line at its ragged edge.
+    vec2 q = vUv * 1.25;
+    float ang = atan(q.y, q.x);
+    float w = 1.0 + 0.12 * sin(2.0 * ang + p0) + 0.1 * sin(5.0 * ang - p0 * 1.3) + 0.15 * (inoise(q * 5.0 + p0) - 0.5);
+    float l = length(q);
+    a = cover((l - w) * vHalf.x / 1.25) * vColour.a;
+    c = vec3(0.95, 0.935, 0.895) * mix(vec3(1.0), c, 0.4 + 0.5 * smoothstep(0.6 * w, w, l) + 0.15 * inoise(q * 4.0 - p0));
   } else if (kind == ${FX.blob}) {
     vec2 q = vUv * 1.25;
     float ang = atan(q.y, q.x);
@@ -135,6 +168,14 @@ void main() {
     // Grain, pinned to the shape.
     vec2 g = floor(px / max(1.0, vHalf.x / 90.0));
     c *= 0.8 + 0.4 * fract(sin(dot(g, vec2(12.9898, 78.233))) * 43758.5453);
+  }
+  if (uInk > 0.5) {
+    // Printed ink: a mottled density and a fine grain, pinned to the screen like the paper's.
+    float m = inoise(gl_FragCoord.xy / 9.0) * 0.6 + inoise(gl_FragCoord.xy / 3.0 + 7.0) * 0.4;
+    c *= 0.86 + 0.28 * m;
+    // Light colours (spikes, rims, glints) would vanish when printed: they go down as a mid-tone ink instead.
+    c *= 1.0 - 0.45 * smoothstep(0.55, 0.95, dot(c, vec3(0.3, 0.59, 0.11)));
+    a *= 0.85 + 0.3 * ihash(floor(gl_FragCoord.xy));
   }
   if (a <= 0.0) discard;
   outColour = vec4(c * a, a);
@@ -160,11 +201,27 @@ precision highp float;
 in float vSide;
 in vec4 vColour;
 out vec4 outColour;
+
+uniform float uInk;
+float ihash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float inoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(ihash(i), ihash(i + vec2(1, 0)), f.x), mix(ihash(i + vec2(0, 1)), ihash(i + vec2(1, 1)), f.x), f.y);
+}
 void main() {
   // A faint wide ribbon with a stronger one inside it.
   float s = abs(vSide);
   float a = vColour.a * (smoothstep(1.0, 0.75, s) + smoothstep(0.6, 0.3, s) * (1.0 - vColour.a));
-  outColour = vec4(vColour.rgb * a, a);
+  vec3 c = vColour.rgb;
+  if (uInk > 0.5) {
+    // The full Cyanotype style: ink leaking out behind the cell, blotchy and feathered, soaking into the paper.
+    float n = inoise(gl_FragCoord.xy / 7.0) * 0.65 + inoise(gl_FragCoord.xy / 2.5 + 3.0) * 0.35;
+    float edge = smoothstep(1.0, 0.45 + 0.35 * n, s);
+    a = min(1.0, vColour.a * 1.6) * edge * (0.45 + 0.9 * n);
+    c *= 0.9 + 0.2 * n;
+  }
+  outColour = vec4(c * a, a);
 }`;
 
 type Layout = readonly [name: string, format: 'float32' | 'float32x4', offset: number][];
@@ -182,7 +239,7 @@ class Instanced {
       },
       indexBuffer: new Uint32Array([0, 1, 2, 0, 2, 3]),
     });
-    this.mesh = new Mesh({ geometry, shader: new Shader({ glProgram: GlProgram.from({ name, vertex, fragment }), resources: { u: { uView: { value: new Float32Array(3), type: 'vec3<f32>' } } } }) });
+    this.mesh = new Mesh({ geometry, shader: new Shader({ glProgram: GlProgram.from({ name, vertex, fragment }), resources: { u: { uView: { value: new Float32Array(3), type: 'vec3<f32>' }, uInk: { value: 0, type: 'f32' } } } }) });
   }
 
   destroy(): void {
@@ -191,13 +248,18 @@ class Instanced {
     geometry.destroy(true);
   }
 
-  prepare(v: View): void {
+  /** `printed`: in full Cyanotype this layer is laid into the paper (multiply), like the cells. */
+  prepare(v: View, printed = false): void {
     const n = this.source.count;
     this.mesh.visible = n > 0;
     if (n === 0) return;
     this.buffer.update(n * this.stride * 4);
     this.mesh.geometry.instanceCount = n;
-    ((this.mesh.shader!.resources.u.uniforms as Record<string, Float32Array>).uView as Float32Array).set([v.cx, v.cy, v.zoom]);
+    const u = this.mesh.shader!.resources.u.uniforms as Record<string, Float32Array | number>;
+    (u.uView as Float32Array).set([v.cx, v.cy, v.zoom]);
+    const ink = currentLook() === 'cyanotype';
+    u.uInk = ink ? 1 : 0;
+    this.mesh.blendMode = ink && printed ? 'multiply' : 'normal';
   }
 }
 

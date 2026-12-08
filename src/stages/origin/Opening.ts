@@ -41,9 +41,13 @@ export interface GuideLine {
   danger: boolean;
 }
 
-/** What the screen shows to help: a few words, lines to follow, and whether you are being held still. */
+/**
+ * What the screen shows to help: a short heading, a line saying why (owner 2026-12-08: the old few words were
+ * too to the point), lines to follow, and whether you are being held still.
+ */
 export interface Guide {
   words: string;
+  hint: string;
   lines: GuideLine[];
   held: boolean;
 }
@@ -95,53 +99,53 @@ export class Opening {
     const dup = this.duplicate();
     const lines: GuideLine[] = [];
     const alive = (e: Enemy | null): e is Enemy => !!e && !this.gone(e);
-    const say = (words: string): Guide => ({ words, lines, held: this.held });
+    const say = (words: string, hint: string): Guide => ({ words, hint, lines, held: this.held });
     const you = (to: GuideLine['to']): void => void lines.push({ from: m, to, danger: false });
     switch (this.step) {
       case 'food': {
         const n = sim.nutrients[0];
         if (n) you({ x: n.x, y: n.y, radius: (n.size ?? OPENING.foodSize) * 4 });
-        return n ? say('Eat the food') : null;
+        return n ? say('Food', 'Drift over it to take it in') : null;
       }
       case 'prey':
         if (!alive(this.target)) return null;
         you(this.target);
-        return say('Eat the prey');
+        return say('A smaller cell', 'Swallow it, and a part of you splits off');
       case 'first':
         if (dup) you(dup);
-        return say('Your duplicate');
+        return say('Your first duplicate', 'It follows you, and eats for the group');
       case 'hunter':
         if (!alive(this.hunter)) return null;
         if (dup) lines.push({ from: this.hunter, to: dup, danger: true });
-        return say('A hunter');
+        return say('A hunter', 'It goes for your duplicates. Watch.');
       case 'kill':
         if (!alive(this.hunter)) return null;
         you(this.hunter);
-        return say('Eat it');
+        return say('Now it is alone', 'With nothing left to chase, it is yours to eat');
       case 'second':
         if (dup) you(dup);
-        return this.placed ? say('A new duplicate') : null;
+        return this.placed ? say('Another duplicate', 'You grow back what you lose') : null;
       case 'toxic':
-        if (sim.cells.some((c) => this.sick(c))) return say('Poisoned');
+        if (sim.cells.some((c) => this.sick(c))) return say('Poisoned', 'Your duplicate now carries something harmful');
         if (!alive(this.toxin)) return null;
         if (dup) lines.push({ from: this.toxin, to: dup, danger: true });
-        return say('A toxic cell');
+        return say('A toxic cell', 'Its touch poisons your duplicates');
       case 'antidote': {
         const shards = sim.enemies.filter((e) => e.shardGroup > 0 && !e.dying);
         if (shards.length > 0) {
           for (const s of shards) you(s);
-          return say('Eat the pieces');
+          return say('The cure', 'Take in every piece');
         }
-        if (!alive(this.cure)) return say('Poisoned');
+        if (!alive(this.cure)) return say('Poisoned', 'Your duplicate now carries something harmful');
         you(this.cure);
-        return say('The antidote');
+        return say('An antidote', 'Bring your duplicate to it, and it will break it open');
       }
       case 'carrier':
-        if (!alive(this.carrier)) return !this.placed && this.cured ? say('Cured') : null;
+        if (!alive(this.carrier)) return !this.placed && this.cured ? say('Cured', 'The poison is gone') : null;
         you(this.carrier);
-        return say('Break the carrier');
+        return say('A carrier', 'Your duplicate can latch on and strip its shell');
       case 'hold':
-        return say('Hold left click');
+        return say('Reorganize', 'Hold left click to fuse your group into one stronger cell');
     }
   }
 

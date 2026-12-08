@@ -46,7 +46,7 @@ test('a lineage entry keeps the genes a run wrote; the newest comes first and co
   assert.equal(e.seconds, 312);
   assert.deepEqual(e.complexes, [{ name: 'Angler', pair: ['spikes', 'glow'] }]);
   assert.ok(worthKeeping(e));
-  assert.ok(!worthKeeping({ ...e, seconds: 5, leaves: [] }), 'a moment with no genes is not a generation');
+  assert.ok(!worthKeeping({ ...e, final: null }), 'a run without its final hybrid is not a generation (owner 2026-12-08)');
   let list = withEntry([], e);
   list = withEntry(list, { ...e, id: 'b' });
   list = withEntry(list, { ...e, level: 6 });

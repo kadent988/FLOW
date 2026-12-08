@@ -1,4 +1,5 @@
 /** ORIGIN's liquid cells as PixiJS meshes: feeds the table (LiquidPack) to the shaders (LiquidShaders). */
+import { currentLook } from '../../../core/rendering/Style.js';
 import type { Fx } from '../FxBatch.js';
 import { BufferImageSource, Container, Geometry, GlProgram, Mesh, RenderTexture, Shader, type WebGLRenderer } from 'pixi.js';
 import type { Rgb } from '../../../core/painting/Palette.js';
@@ -38,6 +39,9 @@ function quad(): Geometry {
   return new Geometry({ attributes: { aPosition: { buffer: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), format: 'float32x2' } }, indexBuffer: new Uint32Array([0, 1, 2, 0, 2, 3]) });
 }
 
+/** Full Cyanotype: how much of its ink a cell lays into the paper (1 = all; lower lets the print show through). Proposal. */
+const INK_STRENGTH = 0.8;
+
 export class LiquidLayer {
   /** Goes into the picture, over the background. */
   readonly view = new Container();
@@ -63,11 +67,11 @@ export class LiquidLayer {
       const field = new Mesh({ geometry: quad(), shader: new Shader({ glProgram: fieldProgram, resources: { uData: this.table, u: { uFirst: f32(0), uChannel: channel } } }) });
       const cut = new Mesh({
         geometry: quad(),
-        shader: new Shader({ glProgram: cutProgram, resources: { uField: this.field.source, u: { ...surface, uRes: vec2(), uShade: f32(0), uShadeColour: { value: new Float32Array(3), type: 'vec3<f32>' } } } }),
+        shader: new Shader({ glProgram: cutProgram, resources: { uField: this.field.source, u: { ...surface, uInk: f32(0), uRes: vec2(), uShade: f32(0), uShadeColour: { value: new Float32Array(3), type: 'vec3<f32>' } } } }),
       });
       const shade = new Mesh({
         geometry: quad(),
-        shader: new Shader({ glProgram: shadeProgram, resources: { uData: this.table, uField: this.field.source, u: { ...surface, uFirst: f32(0), uMelt: f32(0), uBrush: f32(0), uGrain: f32(0), uVolume: f32(0), uRimLight: f32(0) } } }),
+        shader: new Shader({ glProgram: shadeProgram, resources: { uData: this.table, uField: this.field.source, u: { ...surface, uFirst: f32(0), uMelt: f32(0), uBrush: f32(0), uGrain: f32(0), uVolume: f32(0), uRimLight: f32(0), uInk: f32(0), uInkStrength: f32(INK_STRENGTH) } } }),
       });
       field.blendMode = 'add';
       shade.blendMode = 'add';
@@ -95,8 +99,11 @@ export class LiquidLayer {
     // Noise is pinned to the world, so the paint does not swim when the camera moves.
     const worldX = (f.view.camX * f.view.zoom - f.view.cx) % 65536;
     const worldY = (f.view.camY * f.view.zoom - f.view.cy) % 65536;
+    const ink = currentLook() === 'cyanotype';
     for (const g of Object.values(GROUP)) {
       const n = pack.count[g] as number;
+      // Ink is laid into the print by multiply, so cells and background read as one picture.
+      (this.shades[g] as LiquidMesh).blendMode = ink ? 'multiply' : 'add';
       for (const m of [this.fields[g], this.cuts[g], this.shades[g]] as LiquidMesh[]) {
         m.visible = n > 0;
         const u = m.shader?.resources.u.uniforms as Record<string, number | Float32Array>;
@@ -106,21 +113,23 @@ export class LiquidLayer {
         }
         if ('uWorld' in u) {
           (u.uWorld as Float32Array).set([worldX, worldY]);
+          // The full Cyanotype style: a softer, more ragged edge, like ink soaking in (proposal numbers).
           u.uEdge = s.edge * f.pixelRatio;
-          u.uRag = s.rag * f.pixelRatio;
+          u.uRag = (ink ? Math.max(s.rag * 2, 0.9) : s.rag) * f.pixelRatio;
+          u.uInk = ink ? 1 : 0;
           u.uPx = f.pixelRatio;
         }
         if ('uRes' in u) {
           (u.uRes as Float32Array).set([f.view.width, f.view.height]);
-          u.uShade = s.shade;
-          (u.uShadeColour as Float32Array).set(f.shade.map((c) => c / 255));
+          u.uShade = ink ? 0.09 : s.shade;
+          (u.uShadeColour as Float32Array).set(ink ? (g === GROUP.player ? [0.62, 0.16, 0.12] : [0.09, 0.2, 0.42]) : f.shade.map((c) => c / 255));
         }
         if ('uMelt' in u) {
           u.uMelt = g === GROUP.player ? f.melt : 0;
-          u.uBrush = s.brush;
-          u.uGrain = s.grain;
-          u.uVolume = s.volume;
-          u.uRimLight = s.rimLight;
+          u.uBrush = ink ? 0 : s.brush;
+          u.uGrain = ink ? Math.max(s.grain, 0.06) : s.grain;
+          u.uVolume = ink ? 0 : s.volume;
+          u.uRimLight = ink ? 0 : s.rimLight;
         }
       }
     }

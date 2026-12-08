@@ -52,6 +52,12 @@ app.whenReady().then(() => {
       setFullScreen(url.searchParams.get('on') === '1');
       return new Response(null, { status: 204 });
     }
+    // The page asks for the mouse to be captured again (owner 2026-12-08: it slipped onto a second monitor);
+    // run as a user gesture, which the browser's pointer lock needs.
+    if (req.method === 'POST' && url.pathname === '/__window/capture') {
+      win?.webContents.executeJavaScript('window.flowCapture && window.flowCapture()', true).catch(() => null);
+      return new Response(null, { status: 204 });
+    }
     if (req.method === 'POST' && url.pathname === '/__window/quit') {
       setTimeout(() => win?.close(), 0);
       return new Response(null, { status: 204 });
@@ -73,6 +79,8 @@ app.whenReady().then(() => {
     webPreferences: { backgroundThrottling: false },
   });
   win.once('ready-to-show', () => win.show());
+  // Back in the window: take the mouse again if the game is being played.
+  win.on('focus', () => win.webContents.executeJavaScript('window.flowCapture && window.flowCapture()', true).catch(() => null));
   // Closing: let the page save the run it is logging first (at most 1.5 s), then close.
   let closing = false;
   win.on('close', (e) => {

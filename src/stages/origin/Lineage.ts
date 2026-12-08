@@ -49,9 +49,9 @@ export function lineageEntryOf(run: {
   };
 }
 
-/** Is the run worth keeping as a generation (more than a moment, or any gene written)? */
+/** Is the run a generation? Only a completed one, that reached its final hybrid (owner 2026-12-08). */
 export function worthKeeping(e: LineageEntry): boolean {
-  return e.seconds >= 20 || e.leaves.length > 0;
+  return e.final !== null;
 }
 
 /** The list with this entry in it (newest first), replacing an older copy of the same run, at most `max`. */
@@ -80,7 +80,8 @@ export function loadLineage(): LineageEntry[] {
     const list = raw ? (JSON.parse(raw) as unknown) : [];
     // Dull leaves are gone (owner 2026-12-07): leave them out of old generations too.
     const known = (k: MutationKind): boolean => (ALL_KINDS as readonly string[]).includes(k);
-    return Array.isArray(list) ? (list as LineageEntry[]).map((e) => ({ ...e, leaves: e.leaves.filter(known), complexes: e.complexes.filter((x) => x.pair.every(known)) })) : [];
+    // Runs saved before 0.46.0 that never reached a final hybrid are left out too.
+    return Array.isArray(list) ? (list as LineageEntry[]).filter((e) => e && e.final).map((e) => ({ ...e, leaves: e.leaves.filter(known), complexes: e.complexes.filter((x) => x.pair.every(known)) })) : [];
   } catch {
     return [];
   }

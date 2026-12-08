@@ -45,12 +45,13 @@ import { OpeningGuide } from './OpeningGuide.js';
 import { ANTIDOTE_TINT, antidoteCross } from './AntidoteArt.js';
 import { IntroSkip } from './IntroSkip.js';
 import { DnaTreeView } from './DnaTree.js';
-import { carried, hyperId, kindId, loadDiscovered, saveDiscovered, type FindId } from './Discovery.js';
+import { carried, DNA_FIND, hyperId, kindId, loadDiscovered, saveDiscovered, type FindId } from './Discovery.js';
 import { DiscoveryCard } from './DiscoveryCard.js';
 import { Microscope } from './Microscope.js';
 import { paintedCell, paintedDrop, paintedElectron, paintedEndingCell, paintedEnemy, paintedNutrient, paintedOriginBackground, backdropLayers, backdropVeil, paintedRing, paintedStreak, paintedTether, paintedWake } from './PaintedOrigin.js';
 import { drawBent, simpleSpine } from '../../core/painting/Painter.js';
 import { mix, rgba, type Rgb } from '../../core/painting/Palette.js';
+import { currentLook } from '../../core/rendering/Style.js';
 import { noise1 } from '../../core/painting/Random.js';
 // HUNT's fish painter is loaded only when the ending starts, so ORIGIN on its own (the shareable
 // endless edition) does not need any of HUNT's files.
@@ -173,6 +174,14 @@ export class OriginStage implements PlayableStage {
   private motes: (Mote & { target: Cell; rgb: Rgb; seed: number })[] = [];
   /** Soft lights at the centre of a fusion (bigger the more were fused). */
   private glows: { x: number; y: number; age: number; duration: number; radius: number }[] = [];
+  /** Reorganize bursts (owner 2026-12-08: bigger, more impact): rays, a shockwave to the screen's edge, a hot core. */
+  /**
+   * Ink left on the paper behind moving things in the full Cyanotype style (owner 2026-12-08: "leaking ink"):
+   * small drops that soak in and fade. Numbers are proposals.
+   */
+  private stains: { x: number; y: number; r: number; c: Rgb; age: number; life: number; seed: number }[] = [];
+  private dripFrom = new Map<number, { x: number; y: number }>();
+  private bursts: { x: number; y: number; age: number; duration: number; power: number; spin: number }[] = [];
   private lastSoakSound = 0;
   /** Camera centre in world coordinates. */
   private camX = 0;
@@ -521,6 +530,9 @@ export class OriginStage implements PlayableStage {
     this.updateMotes(dt);
     for (const g of this.glows) g.age += dt;
     this.glows = this.glows.filter((g) => g.age < g.duration);
+    this.stepStains(dt);
+    for (const b of this.bursts) b.age += dt;
+    this.bursts = this.bursts.filter((b) => b.age < b.duration);
     this.ooze(dt);
     for (const p of this.specks) {
       p.age += dt;
@@ -770,6 +782,12 @@ export class OriginStage implements PlayableStage {
     const u = fx.under;
     const scale = this.uiScale;
     const base = this.cells.pour.base;
+    // Ink stains soaking into the paper (full Cyanotype style), fading as they dry.
+    for (const s of this.stains) {
+      if (!this.visible(s.x, s.y, s.r * 2)) continue;
+      const t = s.age / s.life;
+      u.blob(s.x, s.y, s.r * (1 + 0.25 * Math.min(1, t * 4)), s.seed, s.c, 0.6 * (1 - t) ** 1.4);
+    }
     // A wake takes a pale version of its cell's paint.
     for (const c of this.sim.cells) {
       if (c.state === 'dying' || !this.visible(c.x, c.y, c.radius * 12)) continue;
@@ -1601,6 +1619,7 @@ export class OriginStage implements PlayableStage {
       ctx.restore();
     }
 
+    this.drawBursts(ctx, width, height);
     if (this.flash > 0) {
       ctx.fillStyle = `rgba(220, 255, 245, ${0.35 * this.flash})`;
       ctx.fillRect(0, 0, width, height);
@@ -2137,6 +2156,10 @@ export class OriginStage implements PlayableStage {
         this.shake = Math.max(this.shake, fx.shake);
         this.splash(event.x, event.y, fx.drops, 200 + 300 * fx.power, 2.6 + 1.6 * fx.power, this.cells.design('player').skin);
         this.glows.push({ x: event.x, y: event.y, age: 0, duration: fx.glowTime, radius: fx.glow * scale });
+        this.bursts.push({ x: event.x, y: event.y, age: 0, duration: 1.4 + 0.8 * fx.power, power: 0.45 + 0.55 * fx.power, spin: Math.random() * Math.PI * 2 });
+        this.kick += 0.05 + 0.05 * fx.power;
+        this.shake = Math.max(this.shake, 0.55 + 0.45 * fx.power);
+        if (!event.final) this.queueDnaCard();
         for (let i = 0; i < fx.waves; i++) {
           const k = (i + 1) / fx.waves;
           this.addRing(event.x, event.y, 0.9 + 0.6 * k, 20 * scale, fx.reach * k * scale, 0.9 - 0.3 * k, (2 + 3 * fx.power) * scale, i % 2 ? [255, 235, 170] : [220, 255, 245], i * fx.waveGap);
@@ -2293,6 +2316,133 @@ export class OriginStage implements PlayableStage {
     }
   }
 
+  /**
+   * The reorganize burst, in screen space (owner 2026-12-08: "make it look bigger and more impactful"): a hot
+   * white core, light rays turning slowly outward, and a bright shockwave that runs past the screen's edge,
+   * all added as light. Numbers are proposals.
+   */
+  private drawBursts(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+    if (this.bursts.length === 0) return;
+    const v = this.view;
+    const diag = Math.hypot(width, height);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const b of this.bursts) {
+      const t = b.age / b.duration;
+      const x = width / 2 + (b.x - this.camX) * v;
+      const y = height / 2 + (b.y - this.camY) * v;
+      const p = b.power;
+      // The core: a white flare that swells and fades in the first third.
+      const ct = Math.min(1, t * 3);
+      const cr = (60 + 160 * p) * this.uiScale * (0.5 + ct);
+      const core = ctx.createRadialGradient(x, y, 0, x, y, cr);
+      core.addColorStop(0, `rgba(255, 255, 250, ${(0.9 * (1 - ct)).toFixed(3)})`);
+      core.addColorStop(0.35, `rgba(200, 255, 240, ${(0.45 * (1 - ct)).toFixed(3)})`);
+      core.addColorStop(1, 'rgba(120, 220, 210, 0)');
+      ctx.fillStyle = core;
+      ctx.fillRect(x - cr, y - cr, cr * 2, cr * 2);
+      // Rays: thin wedges reaching out, turning slowly.
+      const rays = Math.round(14 + 14 * p);
+      const reach = diag * (0.35 + 0.75 * Math.min(1, t * 1.6));
+      const ra = 0.32 * p * (1 - t) * (1 - t);
+      if (ra > 0.003) {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, reach);
+        g.addColorStop(0, `rgba(235, 255, 248, ${ra.toFixed(3)})`);
+        g.addColorStop(0.5, `rgba(200, 250, 235, ${(ra * 0.4).toFixed(3)})`);
+        g.addColorStop(1, 'rgba(200, 250, 235, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        for (let i = 0; i < rays; i++) {
+          const a = b.spin + (i / rays) * Math.PI * 2 + t * 0.5;
+          const w = (0.025 + 0.03 * Math.abs(Math.sin(i * 7.31))) * (1 - 0.5 * t);
+          const len = reach * (0.55 + 0.45 * Math.abs(Math.sin(i * 3.7 + 1)));
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + Math.cos(a - w) * len, y + Math.sin(a - w) * len);
+          ctx.lineTo(x + Math.cos(a + w) * len, y + Math.sin(a + w) * len);
+          ctx.closePath();
+        }
+        ctx.fill();
+      }
+      // The shockwave: a bright band racing out past the edge of the screen, eased.
+      for (const [lag, k] of [[0, 1], [0.12, 0.5]] as const) {
+        const st = Math.max(0, Math.min(1, (t - lag) / 0.75));
+        if (st <= 0 || st >= 1) continue;
+        const e = 1 - (1 - st) ** 3;
+        const r = 20 + e * diag * (0.7 + 0.4 * p);
+        const band = (30 + 70 * p) * this.uiScale * (1 - 0.4 * e);
+        const al = k * (0.5 + 0.3 * p) * (1 - st) ** 1.5;
+        const ring = ctx.createRadialGradient(x, y, Math.max(0, r - band), x, y, r + band * 0.35);
+        ring.addColorStop(0, 'rgba(180, 255, 235, 0)');
+        ring.addColorStop(0.7, `rgba(220, 255, 245, ${al.toFixed(3)})`);
+        ring.addColorStop(0.85, `rgba(255, 245, 210, ${(al * 0.8).toFixed(3)})`);
+        ring.addColorStop(1, 'rgba(255, 240, 200, 0)');
+        ctx.fillStyle = ring;
+        ctx.beginPath();
+        ctx.arc(x, y, r + band * 0.35, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  private stepStains(dt: number): void {
+    for (const s of this.stains) s.age += dt;
+    this.stains = this.stains.filter((s) => s.age < s.life);
+    if (currentLook() !== 'cyanotype') {
+      this.dripFrom.clear();
+      return;
+    }
+    const seen = new Set<number>();
+    const drip = (key: number, x: number, y: number, r: number, c: Rgb): void => {
+      seen.add(key);
+      const last = this.dripFrom.get(key);
+      if (!last) {
+        this.dripFrom.set(key, { x, y });
+        return;
+      }
+      const dx = x - last.x;
+      const dy = y - last.y;
+      const d = Math.hypot(dx, dy);
+      if (d < r * (0.7 + Math.random() * 1.8)) return;
+      last.x = x;
+      last.y = y;
+      if (this.stains.length > 900 || !this.visible(x, y, r * 4)) return;
+      // Behind the cell, a little to one side; now and then a bigger drop.
+      const side = (Math.random() - 0.5) * r * 1.6;
+      const back = r * (0.6 + Math.random() * 0.5);
+      const ux = dx / d;
+      const uy = dy / d;
+      const big = Math.random() < 0.15;
+      this.stains.push({
+        x: x - ux * back - uy * side,
+        y: y - uy * back + ux * side,
+        r: r * (big ? 0.3 + Math.random() * 0.15 : 0.1 + Math.random() * 0.14),
+        c,
+        age: 0,
+        life: 5 + Math.random() * 4,
+        seed: Math.random() * 100,
+      });
+    };
+    for (const c of this.sim.cells) if (c.state !== 'dying') drip(c.id, c.x, c.y, c.radius, this.cellDesign(c).skin);
+    for (const e of this.sim.enemies) {
+      if (e.dying || e.kind === 'boss') continue;
+      const d = e.kind === 'carrier' ? this.carrierDesign(e) : e.kind === 'toxic' ? this.cells.toxic(null, e.id) : this.cells.individual(e.kind === 'prey' ? 'prey' : 'hunter', e.id);
+      drip(-1 - e.id, e.x, e.y, e.radius, d.skin);
+    }
+    for (const k of [...this.dripFrom.keys()]) if (!seen.has(k)) this.dripFrom.delete(k);
+  }
+
+  /** The first reorganize that writes DNA (owner 2026-12-08): a card explaining it, once per save. */
+  private queueDnaCard(): void {
+    if (this.isShowcase || this.inOpening || this.sim.introFuse) return;
+    this.found ??= loadDiscovered();
+    if (this.found.has(DNA_FIND)) return;
+    this.found.add(DNA_FIND);
+    saveDiscovered(this.found);
+    if (this.findQueue.length === 0) this.findWait = FIND_DELAY + 1;
+    this.findQueue.unshift(DNA_FIND);
+  }
+
   private drawFuseGlows(pen: Pen): void {
     for (const g of this.glows) {
       const t = g.age / g.duration;
@@ -2333,6 +2483,9 @@ export class OriginStage implements PlayableStage {
     this.specks = [];
     this.motes = [];
     this.glows = [];
+    this.bursts = [];
+    this.stains = [];
+    this.dripFrom.clear();
     this.flash = 0;
     this.hurtFlash = 0;
     this.ending = null;

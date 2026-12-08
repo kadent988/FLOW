@@ -42,8 +42,13 @@ export const FOCUS = { reach: 7, minShare: 0.2, dim: 0.22, glow: 0.05 };
  */
 export const CYAN_BACKGROUND = { amount: 0.6 };
 
-/** Where the zones were drawn last frame, for the full cyanotype print (src/core/rendering/Cyanotype.ts). */
-export const zoneShot: { grid: ZoneGrid | null; rect: [number, number, number, number] } = { grid: null, rect: [0, 0, 1, 1] };
+/**
+ * The full Cyanotype style's background (owner 2026-12-08, second pass): the water printed straight onto
+ * cream paper, its brighter paint taking the blue ink so the background pictures stay readable, with only a
+ * light density and grain; dark water on a slightly darker blue sheet, toxic water on a slightly green one.
+ * `ink`: how dark the brightest paint prints; `gain`: how quickly paint brightness turns to ink. Proposals.
+ */
+export const CYAN_PRINT = { ink: 0.82, gain: 3.2, texture: 0.1 };
 
 export interface BackdropFrame {
   layers: readonly BackdropLayer[];
@@ -63,7 +68,8 @@ precision highp float;
 uniform sampler2D uFar, uMid, uNear, uFar2, uMid2, uNear2, uZones;
 uniform vec4 uAt0, uAt1, uAt2, uAt3, uAt4, uAt5; // x, y of the tile's corner, its size on screen (pixels), shadow offset
 uniform vec4 uCaus, uCausCol, uFocus;
-uniform float uFade, uSpecks, uTime, uCyan;
+uniform float uFade, uSpecks, uTime, uCyan, uPrint;
+uniform vec3 uPrintLook;
 uniform vec4 uVeil, uZoneRect, uLight, uLightZone, uDarkZone, uToxicZone;
 uniform vec2 uRes;
 uniform float uSat, uShadow;
@@ -166,7 +172,23 @@ void main() {
   col += uCausCol.rgb * uSpecks * 0.12 * sp * (0.7 + 0.3 * near);
   float c = caustic((vPos - uCaus.xy) / uCaus.z, uCaus.w);
   col += uCausCol.rgb * uCausCol.a * c * (0.6 + 0.4 * near) * (1.0 + 0.8 * z.r) * (1.0 - 0.6 * z.g);
-  if (uCyan > 0.0) {
+  if (uPrint > 0.5) {
+    // The full Cyanotype style: a photogram of the water on paper.
+    float s = uRes.y / 1400.0;
+    float dens = 0.6 * vnoise(vPos / (90.0 * s)) + 0.4 * vnoise(vPos / (26.0 * s) + 17.0);
+    float gr = hash(floor(vPos) + floor(uTime * 4.0) * 17.31);
+    // Dark water was darkened above; undo that here so its pictures print as clearly as elsewhere.
+    float L = dot(col, vec3(0.3, 0.59, 0.11)) / mix(1.0, 0.55, z.g);
+    float t = clamp((L - 0.06) * uPrintLook.y + (dens - 0.5) * uPrintLook.z + (gr - 0.5) * 0.04, 0.0, 1.0);
+    vec3 paper = vec3(0.925, 0.906, 0.847) * (0.975 + 0.04 * vnoise(vPos / (140.0 * s) + 93.0));
+    paper = mix(paper, vec3(0.72, 0.79, 0.9), 0.8 * z.g);
+    paper = mix(paper, vec3(0.83, 0.89, 0.74), 0.8 * z.b);
+    paper = min(vec3(1.0), paper * (1.0 + 0.04 * z.r));
+    vec3 ink = mix(vec3(0.4, 0.53, 0.72), vec3(0.094, 0.227, 0.463), t);
+    ink = mix(ink, vec3(0.07, 0.15, 0.33), 0.5 * z.g);
+    ink = mix(ink, vec3(0.22, 0.34, 0.2), 0.6 * z.b);
+    col = mix(paper, ink, t * uPrintLook.x);
+  } else if (uCyan > 0.0) {
     // The "Background" style: a dark cyanotype of the same water, its brightness kept.
     float s = uRes.y / 1400.0;
     float dens = 0.6 * vnoise(vPos / (90.0 * s)) + 0.4 * vnoise(vPos / (26.0 * s) + 17.0);
@@ -222,6 +244,8 @@ export class BackdropLayerView {
             uSpecks: { value: 0, type: 'f32' },
             uTime: { value: 0, type: 'f32' },
             uCyan: { value: 0, type: 'f32' },
+            uPrint: { value: 0, type: 'f32' },
+            uPrintLook: { value: new Float32Array(3), type: 'vec3<f32>' },
             uVeil: v4(),
             uZoneRect: v4(),
             uLight: v4(),
@@ -268,6 +292,8 @@ export class BackdropLayerView {
     u.uSpecks = SPECKS.amount;
     u.uTime = f.time % 1000;
     u.uCyan = currentLook() === 'background' ? CYAN_BACKGROUND.amount : 0;
+    u.uPrint = currentLook() === 'cyanotype' ? 1 : 0;
+    (u.uPrintLook as Float32Array).set([CYAN_PRINT.ink, CYAN_PRINT.gain, CYAN_PRINT.texture]);
     // Caustics drift with the middle layer (so they sit in the water) and slowly on their own.
     const mid = f.layers[1] ?? f.layers[0];
     const P = CAUSTICS.period * pixelRatio;
@@ -289,7 +315,6 @@ export class BackdropLayerView {
     (u.uDarkZone as Float32Array).set([...LOOK.darkZone, 1]);
     (u.uToxicZone as Float32Array).set([...LOOK.toxicZone, LOOK.toxicMix]);
     const z = f.zones;
-    zoneShot.grid = z;
     if (!z) {
       if (res.uZones !== this.noZones) res.uZones = this.noZones;
       return;
@@ -301,7 +326,6 @@ export class BackdropLayerView {
     if (res.uZones !== this.zones) res.uZones = this.zones;
     const left = view.camX - view.cx / view.zoom;
     const top = view.camY - view.cy / view.zoom;
-    zoneShot.rect = [(left - z.x) / z.w, (top - z.y) / z.h, view.width / view.zoom / z.w, view.height / view.zoom / z.h];
-    (u.uZoneRect as Float32Array).set(zoneShot.rect);
+    (u.uZoneRect as Float32Array).set([(left - z.x) / z.w, (top - z.y) / z.h, view.width / view.zoom / z.w, view.height / view.zoom / z.h]);
   }
 }

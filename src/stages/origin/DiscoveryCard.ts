@@ -3,7 +3,7 @@
  * lens and says what it does, and a click goes on. The click must be a fresh one, so a button already held
  * never dismisses it. Look is a proposal.
  */
-import { describeFind, isToxicFind, type FindId } from './Discovery.js';
+import { describeFind, DNA_FIND, isToxicFind, type FindId } from './Discovery.js';
 import { finalGlyph, glyph } from './DnaTree.js';
 
 const FONT = '"Segoe UI Light", "Segoe UI", system-ui, sans-serif';
@@ -117,7 +117,8 @@ export class DiscoveryCard {
       ctx.fillStyle = rgba(WHITE, 0.14);
       ctx.fill();
     }
-    if (!portrait(ctx, this.id, 0, ly + Math.sin(this.age * 1.6) * 3, 46, this.age)) {
+    if (this.id === DNA_FIND) helix(ctx, 0, ly, 74, this.age, accent);
+    else if (!portrait(ctx, this.id, 0, ly + Math.sin(this.age * 1.6) * 3, 46, this.age)) {
       // No model to hand: its sign, large.
       if (info.final) finalGlyph(ctx, info.final, 0, ly, 40, 1, 'spikes');
       else info.kinds.forEach((kind, i) => glyph(ctx, kind, (i - (info.kinds.length - 1) / 2) * 56, ly, info.kinds.length > 1 ? 26 : 40, 1));
@@ -140,6 +141,7 @@ export class DiscoveryCard {
     }
 
     // Its sign, as the DNA tree and the Lineage page show it.
+    if (this.id !== DNA_FIND) {
     const sx = lr * 0.76;
     const sy = ly + lr * 0.7;
     ctx.beginPath();
@@ -153,6 +155,7 @@ export class DiscoveryCard {
       glyph(ctx, info.kinds[0]!, sx - 7, sy, 6.5, 1);
       glyph(ctx, info.kinds[1]!, sx + 7, sy, 6.5, 1);
     } else glyph(ctx, info.kinds[0]!, sx, sy, 10, 1);
+    }
 
     ctx.fillStyle = rgba(WHITE, 0.98);
     ctx.font = `200 36px ${FONT}`;
@@ -173,6 +176,35 @@ export class DiscoveryCard {
       ctx.fillText(this.again ? 'CLICK TO CLOSE' : 'CLICK TO CONTINUE', 0, top + ch - 28);
     }
     ctx.restore();
+  }
+}
+
+/** A turning double helix, its rungs fading in and out with depth. */
+function helix(ctx: CanvasRenderingContext2D, x: number, y: number, half: number, age: number, accent: Rgb): void {
+  const turns = 1.6;
+  const steps = 22;
+  const amp = 26;
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    const py = y - half + u * half * 2;
+    const a = u * turns * Math.PI * 2 + age * 1.4;
+    const x1 = x + Math.sin(a) * amp;
+    const x2 = x - Math.sin(a) * amp;
+    const depth = 0.35 + 0.65 * (0.5 + 0.5 * Math.cos(a));
+    ctx.strokeStyle = rgba(WHITE, 0.25 * depth);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x1, py);
+    ctx.lineTo(x2, py);
+    ctx.stroke();
+    ctx.fillStyle = rgba(accent, 0.5 + 0.5 * depth);
+    ctx.beginPath();
+    ctx.arc(x1, py, 2.2 + 1.6 * depth, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = rgba(WHITE, 0.3 + 0.6 * (1 - depth));
+    ctx.beginPath();
+    ctx.arc(x2, py, 2.2 + 1.6 * (1 - depth), 0, Math.PI * 2);
+    ctx.fill();
   }
 }
 

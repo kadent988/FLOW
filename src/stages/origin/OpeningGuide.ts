@@ -22,6 +22,7 @@ export class OpeningGuide {
   private time = 0;
   private shown = 0;
   private words = '';
+  private hint = '';
 
   update(dt: number, guide: Guide | null): void {
     this.time += dt;
@@ -30,6 +31,7 @@ export class OpeningGuide {
       // A count ticking down is not new words.
       if (guide.words.replace(/d/g, '') !== this.words.replace(/d/g, '')) this.shown = 0;
       this.words = guide.words;
+      this.hint = guide.hint;
     }
     this.shown = Math.min(1, Math.max(0, this.shown + (guide ? dt : -dt) / 0.35));
   }
@@ -45,18 +47,60 @@ export class OpeningGuide {
       if (guide.held) this.brackets(ctx, sx(me.x), sy(me.y), me.radius * v.zoom, u);
     }
     if (this.shown > 0.01 && this.words) {
-      const size = Math.round(12 * u + 8);
-      ctx.globalAlpha = this.shown * 0.9;
-      ctx.font = `300 ${size}px ${FONT}`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
       // At the top, or at the bottom when your cell or a marked thing is up there (and the bottom is freer).
       const marked = [me.y, ...(guide?.lines.map((l) => l.to.y) ?? [])].map(sy);
       const low = marked.some((y) => y < v.height * 0.24) && !marked.some((y) => y > v.height * 0.76);
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
+      this.caption(ctx, v.width / 2, low ? v.height * 0.84 : v.height * 0.11, u);
+    }
+    ctx.restore();
+  }
+
+  /**
+   * The words (owner 2026-12-08: "too to the point and it just doesn't look good"): a spaced-out heading over
+   * a thin rule and a quieter line saying why, on a soft dark wash, rising a little as they fade in.
+   */
+  private caption(ctx: CanvasRenderingContext2D, x: number, y: number, u: number): void {
+    const a = this.shown * this.shown * (3 - 2 * this.shown);
+    const head = Math.round(9 * u + 7);
+    const body = Math.round(11 * u + 8);
+    y += (1 - a) * 8 * u;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `300 ${body}px ${FONT}`;
+    const wide = Math.max(ctx.measureText(this.hint).width, 160 * u);
+    const wash = ctx.createRadialGradient(x, y, 0, x, y, wide * 0.75);
+    wash.addColorStop(0, 'rgba(2, 8, 12, 0.55)');
+    wash.addColorStop(1, 'rgba(2, 8, 12, 0)');
+    ctx.globalAlpha = a;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, 0.32);
+    ctx.translate(-x, -y);
+    ctx.fillStyle = wash;
+    ctx.fillRect(x - wide, y - wide, wide * 2, wide * 2);
+    ctx.restore();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
+    ctx.shadowBlur = 10;
+    ctx.font = `400 ${head}px ${FONT}`;
+    ctx.letterSpacing = `${(0.32 * head).toFixed(1)}px`;
+    ctx.fillStyle = 'rgba(200, 250, 235, 0.92)';
+    const title = this.words.toUpperCase();
+    ctx.fillText(title, x + 0.16 * head, y - body * 0.85);
+    ctx.letterSpacing = '0px';
+    ctx.shadowBlur = 0;
+    const rw = Math.min(wide * 0.45, 120 * u) * a;
+    const rule = ctx.createLinearGradient(x - rw, 0, x + rw, 0);
+    rule.addColorStop(0, 'rgba(200, 250, 235, 0)');
+    rule.addColorStop(0.5, 'rgba(200, 250, 235, 0.55)');
+    rule.addColorStop(1, 'rgba(200, 250, 235, 0)');
+    ctx.fillStyle = rule;
+    ctx.fillRect(x - rw, y - body * 0.1, rw * 2, Math.max(1, 0.8 * u));
+    if (this.hint) {
       ctx.shadowBlur = 8;
-      ctx.fillStyle = '#e8f4fa';
-      ctx.fillText(this.words, v.width / 2, low ? v.height * 0.88 : v.height * 0.12);
+      ctx.font = `300 ${body}px ${FONT}`;
+      ctx.fillStyle = 'rgba(232, 244, 250, 0.85)';
+      ctx.fillText(this.hint, x, y + body * 0.75);
     }
     ctx.restore();
   }

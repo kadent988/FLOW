@@ -169,7 +169,7 @@ export class OriginView {
       this.overLayer.upload();
       this.liquid.prepare(this.renderer, frame, settings);
       const fx = this.fxLayers(frame.fx);
-      for (const m of [fx.wakes, fx.under, fx.over]) m.prepare(frame.view);
+      for (const m of [fx.wakes, fx.under, fx.over]) m.prepare(frame.view, true);
     }
     this.again = () => {
       this.renderer.render({ container: this.scene, target: this.picture, clear: true });

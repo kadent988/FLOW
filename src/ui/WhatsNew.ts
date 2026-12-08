@@ -12,6 +12,25 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.46.0',
+    date: '2026-12-08',
+    title: 'A bigger reorganize, and a new Cyanotype',
+    notes: [
+      'Reorganizing now bursts: a white-hot core, light rays turning outward, and a shockwave that runs past the edge of the screen.',
+      'Your first reorganize brings up a card explaining DNA.',
+      'The opening help has a heading and a line saying why, in a softer style.',
+      'The Ticky Studios logo stays a little longer, with STUDIOS smaller, on a grainy, softly lit page.',
+      'Cyanotype now colours things by what they are: your cells red, prey blue, food black, hunters and giants dark brown, carriers violet with the colour of their mutation, toxic things green.',
+      'In Cyanotype the background prints lightly enough to see its shapes; dark water is a slightly darker blue and toxic water slightly green.',
+      'Cyanotype no longer copies the whole screen every frame; each stage draws it directly, which is lighter on the computer.',
+      'In Cyanotype every cell is a drop of ink: darker where it pooled at the edge, paler and mottled inside, bleeding softly into the paper and leaving drips of ink behind it as it moves. Food is a small ragged drop too.',
+      'Cyanotype cells are now watercolour blots: a pale wash of colour, a deep pool of ink settled off-centre with a feathered edge, a dried tide line round the rim, and fine granulation, each kind in its own ink.',
+      'In Cyanotype the cells, food and drips are now printed into the paper instead of sitting on top of it: the background shows through them and their edges soak in, so the whole stage reads as one picture.',
+      'FLOW.exe keeps hold of the mouse while you play, so it can no longer slip onto a second monitor; it takes it back by itself after you switch away.',
+      'Lineage keeps only completed generations, the runs that reached a final hybrid, and the Mutations page says Hyper-mutations.',
+    ],
+  },
+  {
     version: '0.45.0',
     date: '2026-12-08',
     title: 'Three styles',

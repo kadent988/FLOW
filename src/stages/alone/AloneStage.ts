@@ -20,7 +20,8 @@ import type { MovementStyle } from '../../core/handling/Movement.js';
 import { Pilot, type View } from '../../core/handling/Pilot.js';
 import type { MouseInput } from '../../core/input/MouseInput.js';
 import type { PlayableStage } from '../Stage.js';
-import { currentLook } from '../../core/rendering/Style.js';
+import { inkShape } from '../../core/rendering/CyanTone.js';
+import { currentLook, type Look } from '../../core/rendering/Style.js';
 import { drawShape, makeCyanPaper, makeGrain, rnd } from './AloneInk.js';
 import { centreAt, chargeAt, cursorGrow, CURSOR_SIZE, DOT_HOLD, GROW, HOLD_START, onePixel, zoomAt, zoomSeconds } from './AloneReset.js';
 import { ALONE, AloneSim, hsl, layersFor, PAPER, type Bounds, type Shape } from './AloneSim.js';
@@ -106,6 +107,8 @@ export class AloneStage implements PlayableStage {
   private grainPatterns: CanvasPattern[] = [];
   /** The "Background" style's paper, baked for this screen size. */
   private cyanPaper: { w: number; h: number; sheet: HTMLCanvasElement } | null = null;
+  /** The style the baked tiles were painted in (they are painted again when it changes). */
+  private tileLook: Look = 'normal';
   private seed = Math.floor(Math.random() * 1e9);
   private pixelRatio = 1;
 
@@ -316,7 +319,12 @@ export class AloneStage implements PlayableStage {
     const H = Math.round(height * dpr);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (currentLook() === 'background') {
+    const look = currentLook();
+    if (look !== this.tileLook) {
+      this.tileLook = look;
+      this.tiles.clear();
+    }
+    if (look !== 'normal') {
       if (!this.cyanPaper || this.cyanPaper.w !== W || this.cyanPaper.h !== H) this.cyanPaper = { w: W, h: H, sheet: makeCyanPaper(W, H) };
       ctx.imageSmoothingEnabled = true;
       ctx.drawImage(this.cyanPaper.sheet, 0, 0, W, H);
@@ -327,6 +335,13 @@ export class AloneStage implements PlayableStage {
     if (this.phase === 'play') this.drawWorld(ctx, width, height, dpr);
     else this.drawFolding(ctx, width, height, dpr);
     this.drawGrain(ctx, W, H, dpr);
+    if (look === 'cyanotype') {
+      // A thin, slightly uneven ink edge round the sheet, like the covers'.
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.strokeStyle = 'rgba(24, 58, 118, 0.8)';
+      ctx.lineWidth = Math.max(1.5, 2.2 * dpr);
+      ctx.strokeRect(ctx.lineWidth / 2, ctx.lineWidth / 2, W - ctx.lineWidth, H - ctx.lineWidth);
+    }
     ctx.restore();
   }
 
@@ -484,7 +499,8 @@ export class AloneStage implements PlayableStage {
 /** One shape at `grow` of its size (at (x, y), its resting place by default). */
 function paint(ctx: CanvasRenderingContext2D, sh: Shape, grow: number, _alpha: number, x = sh.x, y = sh.y): void {
   if (grow <= 0.01) return;
-  drawShape(ctx, sh.kind, x, y, sh.r * grow, sh.angle, css(sh.colour));
+  // The full Cyanotype style (owner 2026-12-08): shapes in Prussian-blue ink with a hint of their own colour.
+  drawShape(ctx, sh.kind, x, y, sh.r * grow, sh.angle, css(currentLook() === 'cyanotype' ? inkShape(sh.colour) : sh.colour));
 }
 
 /** A small, clean copy of a big picture (halving step by step, so it stays smooth rather than speckled). */
