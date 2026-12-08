@@ -94,6 +94,15 @@ Design decisions live in `design/`. Process rules live in `CLAUDE.md`.
 - `enemyBaseUnits` made public for the ghosts' size.
 - Checked in the browser lab at tier 0 and tier 3 (screenshots): the background changes, the ghosts read as blurred and far behind; no console errors. Tests: 490 pass. Not playtested: how strong the ghosts should be, the darkening per tier, the moment of the switch.
 
+### 2026-12-07: entry 132, title screen redo and new stage art (0.24.0, branch `main-menu` off `main`)
+- `origin-tiers` (0.22.0–0.23.0) committed on its branch at the owner's request, not merged; `main-menu` starts from `main` (0.21.0). Version 0.24.0 so it does not clash with `origin-tiers`.
+- Owner asked for ~10 polished title screens, keep the best ~5 to choose from. `src/ui/titles/`: `TitleKit.ts` (shared light, grain, vignette, wordmark, gear/quit, stage colours and one-line taglines, proposals) and one file per look; `Menu.ts` keeps the clicks, settings and launch, and asks the chosen look for its layout and drawing.
+- Ten built and screenshotted: Strata, Abyss, Orbits, Monolith, River, Cards, Lens, Bloom, Cinematic, Ink. Kept five: Strata (columns that widen), Abyss (minimal), Monolith (full-bleed world, list at the left), River (a current with stage beads), Lens (microscope dial). Dropped: Orbits (busy), Cards (generic), Bloom and Cinematic (text over the art), Ink (light paper hid the controls).
+- Temporary LOOK picker at the foot (‹ ›), remembered in storage; `?title=N` too. Remove the rest once the owner picks.
+- Launch: the stage's colour floods in, then black. Fixed in passing: the cross-fade into a stage started from a stale GPU frame of the title (the title flashed back); it now copies the title's own canvas.
+- Tests: 486 pass. Checked each look in the browser (hover, settings, picker, launch into ORIGIN; no console errors). Not playtested: feel, the exe at other screen sizes, how each look reads with music.
+- Same day, owner: keep Strata, but the point was the art, not the layout. The other looks and the picker are removed (`Menu.ts` uses `titles/Strata.ts`). `StageArt.ts` repainted: ORIGIN (caustics, light shafts, a translucent cell with nucleus and organelles, daughters), HUNT (surface from below, god rays, a shoal, a predator, kelp on a lit floor), BREATHE (dawn sky, sun bloom, misty hills, glittering sea, ferns, a creature crawling out), CIVILIZATION (dusk, moon, searchlights, skylines with lit windows, a rocket on its tower, river reflections), EXPANSION (nebulae, star flares, a world with atmosphere, a probe's trail), ALONE (paper, a pen line drawing itself, soft ink shapes). Still grey until pointed at; locked stages stay grey. Long names shrink to fit a narrow column. Checked in the browser (a full-colour test canvas and the title). Tests: 486 pass.
+
 ### 2026-12-07: entry 133, bosses (0.25.0, branch `origin-tiers`; entry 132 is the title screen on `main-menu`)
 - Title work (Strata, repainted stage art, 0.24.0) committed on `main-menu` with the owner's OK; not merged. This branch goes to 0.25.0 so the numbers do not clash.
 - Owner: beating the boss ends ORIGIN. Roadmap milestone 5.

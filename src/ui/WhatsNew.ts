@@ -135,6 +135,16 @@ export const WHATS_NEW: readonly VersionNotes[] = [
     ],
   },
   {
+    version: '0.24.0',
+    date: '2026-12-07',
+    title: 'A new title screen',
+    notes: [
+      'Every stage on the title screen has new art: a living cell in sunlit water, a shoal under the waves, the first shore at dawn, a city at dusk, deep space, and a pen drawing on white paper.',
+      'The column you point at opens wider and wakes into colour.',
+      'Picking a stage now washes the screen in its colour before it begins.',
+    ],
+  },
+  {
     version: '0.23.0',
     date: '2026-12-07',
     title: 'Origin: a new background every tier',
