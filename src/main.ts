@@ -164,8 +164,9 @@ function start(): void {
   const fullscreen = new Fullscreen(settings);
 
   // The picture on screen now, as a 2D canvas (for cross-fades).
-  const snapshot = (): HTMLCanvasElement => {
-    if (view?.isActive) return view.snapshot();
+  // `plain`: the 2D canvas only (the title draws there; the GPU picture may be an old one under it).
+  const snapshot = (plain = false): HTMLCanvasElement => {
+    if (view?.isActive && !plain) return view.snapshot();
     const snap = document.createElement('canvas');
     snap.width = canvas.width;
     snap.height = canvas.height;
@@ -176,8 +177,8 @@ function start(): void {
   // Switching stages: the old stage's last frame fades out over the new one.
   const FADE_SECONDS = 1.5;
   let fade: { image: HTMLCanvasElement; t: number; seconds: number } | null = null;
-  const switchTo = (id: string, afterCreate?: (s: PlayableStage) => void): void => {
-    fade = { image: snapshot(), t: 0, seconds: FADE_SECONDS };
+  const switchTo = (id: string, afterCreate?: (s: PlayableStage) => void, fromTitle = false): void => {
+    fade = { image: snapshot(fromTitle), t: 0, seconds: FADE_SECONDS };
     if (runs.isWatching(stage)) void stopRun(stage.nextStage === 'hunt' ? 'ending' : 'quit');
     stage.dispose?.();
     stage = makeStage(id);
@@ -229,12 +230,13 @@ function start(): void {
   // the pause menu on Escape. Items are proposals.
   let title = !new URLSearchParams(window.location.search).has('stage');
   const pick = (id: string): void => {
+    const fromTitle = title;
     title = false;
     menu.hide();
     clock.reset();
     devHunt = false;
     logNext = id === 'origin';
-    switchTo(id);
+    switchTo(id, undefined, fromTitle);
     pauseLab(false);
   };
   const menu = new Menu({

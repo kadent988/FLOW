@@ -13,7 +13,7 @@
 | `stages/hunt/` | `HuntSim`, `HuntStage`, `HuntConfig`, `HuntSeabed`, painted ocean and fish |
 | `stages/alone/` | `AloneSim`, `AloneStage`, `AloneInk`, `AloneReset` |
 | `stages/{sandbox,painter}/` | handling test bed, fish and cell designers |
-| `ui/` | `Menu`/`MenuLayout`, `Settings`, `WhatsNew`, `LineageView`, `StageArt`, `TuningPanel` |
+| `ui/` | `Menu`/`MenuLayout`, `Settings`, `WhatsNew`, `LineageView`, `StageArt`, `TuningPanel`; `titles/`: the title looks (`TitleKit`, one file each, `Titles` lists them) |
 | `tests/` | `node:test` files named by area, run against `dist/` |
 | `scripts/`, `desktop/` | dev server, exe builds, Electron shell |
 

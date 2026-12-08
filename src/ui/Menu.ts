@@ -1,10 +1,8 @@
 /**
  * The title and pause menus, drawn on the canvas (log entry 105; revamped in entry 118, owner 2026-12-05).
  *
- * - Title: six equal columns, one per stage, left to right, each a small picture that stays grey until
- *   the cursor reaches it. Only stages that exist can be picked (ORIGIN today); the others stay grey.
- *   FLOW across the top, a settings gear in the bottom-left corner (a quit mark beside it in FLOW.exe),
- *   the version in the bottom-right corner.
+ * - Title: `titles/Strata.ts` (owner chose it, 2026-12-07): six columns, one per stage, the one under the
+ *   cursor widening into colour. Only stages that exist can be picked.
  * - Pause: a column at the left edge over the frozen game; its edge is a living line that leans toward
  *   the cursor, and a small cell slides to the item under it. Settings and the lineage open beside it.
  * - The cursor is a small white circle (the system cursor, so it never lags).
@@ -15,11 +13,13 @@
 import type { MouseInput } from '../core/input/MouseInput.js';
 import type { LineageEntry } from '../stages/origin/Lineage.js';
 import { MenuBackdrop } from './MenuBackdrop.js';
-import { alongTrack, boxAt, mainLayout, settingsLayout, sideLayout, titleLayout, unitsPer, type Box } from './MenuLayout.js';
+import { alongTrack, boxAt, mainLayout, settingsLayout, sideLayout, unitsPer, type Box } from './MenuLayout.js';
 import { formatSetting, settingAt, settingPosition, type NumberSettingKey, type SettingKey, type SettingsStore } from './Settings.js';
-import { drawStageArt } from './StageArt.js';
 import { LineageView } from './LineageView.js';
 import { notesFor, type VersionNotes } from './WhatsNew.js';
+import { Strata } from './titles/Strata.js';
+import { STAGE_COLOURS, type TitleDesign, type TitleLayout, type TitleState } from './titles/TitleKit.js';
+
 
 export interface MenuItem {
   label: string;
@@ -136,6 +136,13 @@ export class Menu {
   /** What's new in this version (entry 119): open after a click on the version number. */
   private notes: VersionNotes | null = null;
   private notesA = 0;
+  /** The title screen (owner chose Strata, 2026-12-07), and the last stage the cursor woke. */
+  private readonly design: TitleDesign = new Strata();
+  private focus = 0;
+
+  private titleLayout(w: number, h: number): TitleLayout {
+    return this.design.layout(w, h, unitsPer(w, h), !!this.options.quit);
+  }
 
   constructor(private readonly options: MenuOptions) {
     // While open, the menu takes the clicks: nothing reaches the game (or captures the mouse).
@@ -154,6 +161,7 @@ export class Menu {
   get inSettings(): boolean {
     return this.shown && this.screen === 'settings';
   }
+
 
   /** Open on the main screen. `from`: the picture on screen now (the paused game, or what dissolves into the title). */
   show(from: HTMLCanvasElement | null = null): void {
@@ -237,13 +245,15 @@ export class Menu {
     }
     if (this.isColumns) {
       if (this.launch) return out;
-      const lay = titleLayout(w, h);
-      out.push({ id: 'version', box: { x: w - 140 * lay.k, y: h - 56 * lay.k, w: 130 * lay.k, h: 44 * lay.k }, click: () => this.openNotes() });
+      const lay = this.titleLayout(w, h);
+      out.push({ id: 'version', box: lay.version, click: () => this.openNotes() });
       out.push({ id: 'gear', box: lay.gear, click: () => (this.pending = () => this.setScreen('settings')) });
       if (this.options.quit) out.push({ id: 'quit', box: lay.quit, click: () => (this.pending = this.options.quit!) });
       (this.options.stages ?? []).forEach((st, i) => {
-        if (st.open) out.push({ id: `stage${i}`, box: lay.columns[i]!, click: () => (this.launch = { i, t: 0 }) });
-        else out.push({ id: `stage${i}`, box: lay.columns[i]!, click: () => {} });
+        const box = lay.stages[i];
+        if (!box) return;
+        if (st.open) out.push({ id: `stage${i}`, box, click: () => (this.launch = { i, t: 0 }) });
+        else out.push({ id: `stage${i}`, box, click: () => {} });
       });
       return out;
     }
@@ -378,168 +388,47 @@ export class Menu {
   // ----- Title: six stages -----
 
   private drawTitle(ctx: CanvasRenderingContext2D, w: number, h: number, k: number, dt: number): void {
-    const lay = titleLayout(w, h);
     const stages = this.options.stages ?? [];
     const settingsOpen = this.screen === 'settings';
-    ctx.fillStyle = '#05070b';
-    ctx.fillRect(0, 0, w, h);
-    let launched: number | null = null;
+    // Kept for this frame even once it ends, so the last frame is the dark one the stage fades from.
+    const launch = this.launch;
     if (this.launch) {
       this.launch.t = Math.min(1, this.launch.t + dt / LAUNCH_SECONDS);
-      launched = this.launch.i;
       if (this.launch.t >= 1) {
         const pick = stages[this.launch.i]?.pick;
         this.launch = null;
         if (pick) this.pending = pick;
       }
     }
-    const lt = this.launch ? smooth(this.launch.t) : launched !== null ? 1 : 0;
-    for (let i = 0; i < 6; i++) {
-      const st = stages[i];
-      if (!st || i === launched) continue;
-      this.drawColumn(ctx, i, lay.columns[i]!, st, k, settingsOpen, 1 - lt);
+    const hovered = this.hoveredId.startsWith('stage') ? Number(this.hoveredId.slice(5)) : -1;
+    if (hovered >= 0) this.focus = hovered;
+    const state: TitleState = {
+      ctx, w, h, k, time: this.time, dt,
+      mx: this.options.input.x, my: this.options.input.y, leanX: this.leanX, leanY: this.leanY,
+      stages, hover: (id) => (settingsOpen ? 0 : this.hv(id)), flash: (id) => this.fl(id),
+      hovered: settingsOpen ? -1 : hovered, focus: this.focus,
+      version: this.options.version?.() ?? '', hasQuit: !!this.options.quit,
+      launch, quiet: settingsOpen,
+    };
+    ctx.save();
+    this.design.draw(state);
+    ctx.restore();
+    // The launch: the picked stage's colour floods in, then black.
+    if (launch) {
+      const lt = smooth(launch.t);
+      const c = STAGE_COLOURS[launch.i]?.deep ?? [0, 0, 0];
+      ctx.fillStyle = `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${Math.min(1, lt * 1.4).toFixed(3)})`;
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = `rgba(0, 0, 0, ${smooth((lt - 0.5) * 2).toFixed(3)})`;
+      ctx.fillRect(0, 0, w, h);
     }
-    if (launched !== null) {
-      // The picked column opens across the whole screen.
-      const b = lay.columns[launched]!;
-      const box = { x: b.x * (1 - lt), y: 0, w: b.w + (w - b.w) * lt, h };
-      this.drawColumn(ctx, launched, box, stages[launched]!, k, false, 1, 1);
-    }
-    // Hairlines between the columns.
-    ctx.fillStyle = `rgba(255, 255, 255, ${(0.07 * (1 - lt)).toFixed(3)})`;
-    for (let i = 1; i < 6; i++) ctx.fillRect(Math.round(lay.columns[i]!.x), 0, 1, h);
-
-    const ui = 1 - lt;
-    ctx.globalAlpha = ui;
-    this.drawWordmark(ctx, w / 2, lay.titleY, k, settingsOpen ? 0.35 : 1);
-    if (!settingsOpen) {
-      this.drawGear(ctx, lay.gear, k);
-      if (this.options.quit) this.drawQuit(ctx, lay.quit, k);
-    }
-    const version = this.options.version?.() ?? '';
-    if (version) {
-      ctx.font = `300 ${Math.round(12 * k + 3)}px ${FONT}`;
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'alphabetic';
-      ctx.fillStyle = `rgba(255, 255, 255, ${(0.3 + 0.6 * this.hv('version')).toFixed(3)})`;
-      spacing(ctx, 2 * k);
-      ctx.fillText(version, w - 28 * k, h - 30 * k);
-      spacing(ctx, 0);
-    }
-    ctx.globalAlpha = 1;
     if (settingsOpen) {
-      ctx.fillStyle = `rgba(3, 5, 9, ${(0.72 * this.content).toFixed(3)})`;
+      ctx.fillStyle = `rgba(3, 5, 9, ${(0.9 * this.content).toFixed(3)})`;
       ctx.fillRect(0, 0, w, h);
       ctx.globalAlpha = smooth(this.content);
       this.drawSettings(ctx, w, h, k, settingsLayout(SETTING_ROWS.length, SLIDERS, w, h), 'white');
       ctx.globalAlpha = 1;
     }
-  }
-
-  /** One stage column: its picture (grey until the cursor wakes it), its number and name. */
-  private drawColumn(ctx: CanvasRenderingContext2D, i: number, b: Box, st: StageCard, k: number, quiet: boolean, alpha: number, force = 0): void {
-    const id = `stage${i}`;
-    const hv = quiet ? 0 : Math.max(force, this.hv(id));
-    const fl = this.fl(id);
-    // Greyed-out stages wake only a little: brighter, never coloured.
-    const colour = st.open ? hv : 0;
-    const t = this.time;
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    drawStageArt(ctx, i, b, t, colour);
-    const veil = st.open ? 0.45 * (1 - hv) : 0.55 - 0.15 * hv;
-    ctx.fillStyle = `rgba(5, 7, 11, ${veil.toFixed(3)})`;
-    ctx.fillRect(b.x, b.y, b.w, b.h);
-    // Its name at the foot, a number above it.
-    const cx = b.x + b.w / 2;
-    const name = st.name.toUpperCase();
-    let size = 17 * k;
-    ctx.font = `300 ${Math.round(size)}px ${FONT}`;
-    spacing(ctx, 6 * k);
-    const fit = ctx.measureText(name).width;
-    if (fit > b.w * 0.82) {
-      size *= (b.w * 0.82) / fit;
-      ctx.font = `300 ${Math.round(size)}px ${FONT}`;
-    }
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const y = b.y + b.h - 92 * k;
-    const shiver = !st.open && fl > 0 ? Math.sin(fl * 40) * 4 * k * fl : 0;
-    ctx.fillStyle = `rgba(255, 255, 255, ${(st.open ? 0.5 + 0.5 * hv : 0.28 + 0.12 * hv).toFixed(3)})`;
-    ctx.fillText(name, cx + 3 * k + shiver, y);
-    ctx.font = `300 ${Math.round(11 * k + 2)}px ${FONT}`;
-    spacing(ctx, 4 * k);
-    ctx.fillStyle = `rgba(255, 255, 255, ${(0.22 + 0.2 * hv).toFixed(3)})`;
-    ctx.fillText(`0${i + 1}`, cx + 2 * k, y - 30 * k);
-    // Under it: a short line that grows on hover (open), or "not yet" (greyed out).
-    if (st.open) {
-      const lw = (14 + 46 * hv) * k;
-      ctx.fillStyle = `rgba(255, 255, 255, ${(0.25 + 0.6 * hv).toFixed(3)})`;
-      ctx.fillRect(cx - lw / 2, y + 24 * k, lw, Math.max(1, 1.2 * k));
-    } else if (hv > 0.02) {
-      ctx.fillStyle = `rgba(255, 255, 255, ${(0.35 * hv).toFixed(3)})`;
-      ctx.fillText('NOT YET', cx + 2 * k + shiver, y + 26 * k);
-    }
-    spacing(ctx, 0);
-    ctx.restore();
-  }
-
-  /** FLOW, thin and wide, breathing a little. */
-  private drawWordmark(ctx: CanvasRenderingContext2D, x: number, y: number, k: number, a: number): void {
-    const size = 46 * k;
-    ctx.save();
-    ctx.font = `200 ${Math.round(size)}px ${FONT}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    spacing(ctx, 34 * k);
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
-    ctx.shadowBlur = 24 * k;
-    ctx.fillStyle = `rgba(255, 255, 255, ${(a * (0.86 + 0.08 * Math.sin(this.time * 0.8))).toFixed(3)})`;
-    ctx.fillText('FLOW', x + 17 * k, y);
-    ctx.restore();
-  }
-
-  private drawGear(ctx: CanvasRenderingContext2D, b: Box, k: number): void {
-    const hv = this.hv('gear');
-    const cx = b.x + b.w / 2;
-    const cy = b.y + b.h / 2;
-    const r = 11 * k + 2;
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(this.time * 0.15 + hv * 0.8);
-    ctx.strokeStyle = `rgba(255, 255, 255, ${(0.4 + 0.55 * hv).toFixed(3)})`;
-    ctx.lineWidth = Math.max(1, 1.5 * k);
-    ctx.beginPath();
-    for (let i = 0; i <= 64; i++) {
-      const a = (i / 64) * Math.PI * 2;
-      const tooth = Math.cos(a * 8) > 0.35 ? 1 : 0.78;
-      const rr = r * tooth;
-      if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
-      else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-    }
-    ctx.closePath();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.35, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  private drawQuit(ctx: CanvasRenderingContext2D, b: Box, k: number): void {
-    const hv = this.hv('quit');
-    const cx = b.x + b.w / 2;
-    const cy = b.y + b.h / 2;
-    const r = 9 * k + 2;
-    ctx.save();
-    ctx.strokeStyle = `rgba(255, 255, 255, ${(0.3 + 0.6 * hv).toFixed(3)})`;
-    ctx.lineWidth = Math.max(1, 1.5 * k);
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, -Math.PI / 2 + 0.6, -Math.PI / 2 - 0.6 + Math.PI * 2);
-    ctx.moveTo(cx, cy - r * 1.15);
-    ctx.lineTo(cx, cy - r * 0.2);
-    ctx.stroke();
-    ctx.restore();
   }
 
   // ----- The edition's list title (no stages) -----
