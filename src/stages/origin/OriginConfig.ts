@@ -111,6 +111,16 @@ export interface OriginConfig {
   autoFirstFuse: boolean;
   /** Owner 2026-12-07: a reorganize needs a mutation to write. */
   fuseNeedsMutation: boolean;
+  /** Mass thresholds (owner 2026-12-08, MASS_AND_GROWTH.md §0): reorganizing keeps all the mass; only passing the threshold resets the scale. Needs tiers. */
+  thresholds: boolean;
+  /** The first threshold (times your starting top), how much higher each next one is, and where a reset may land (fraction of the next). Proposals. */
+  thresholdRatio: number;
+  thresholdGrowth: number;
+  thresholdCap: number;
+  /** Most duplicates: this many at the start, more per threshold, never over the max (owner: start 50, at most 200-300). */
+  dupCapBase: number;
+  dupCapPer: number;
+  dupCapMax: number;
   /** Fallback: reorganize automatically this long after it became possible, so no one is stuck with a huge starving group. */
   autoFuseDelay: number;
   /**
@@ -824,7 +834,14 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   reorganizeNeed: 25,
   reorganizeNeedPerLevel: 15,
   autoFirstFuse: false,
-  fuseNeedsMutation: true,
+  fuseNeedsMutation: false, // owner 2026-12-08: you can reorganize without mutations again (was true)
+  thresholds: true,
+  thresholdRatio: 10, // first threshold: 10x the starting top (owner 2026-12-08: much higher than 3.33)
+  thresholdGrowth: 1.15,
+  thresholdCap: 0.5, // after a crossing, at most half the next threshold, so the next reorganize cannot cross straight away (proposal 2026-12-08)
+  dupCapBase: 50,
+  dupCapPer: 25,
+  dupCapMax: 250,
   autoFuseDelay: Infinity,
   holdTime: 0.6,
   holdDelay: 0.15,

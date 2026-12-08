@@ -5,6 +5,25 @@ A reference doc, not a design doc: everything below describes code as it exists 
 are easy to reason about together. Numbers cited are the current defaults; they are tuning
 values, not confirmed design (see CLAUDE.md §6 for what's confirmed vs. proposal).
 
+## 0. Mass thresholds (owner 2026-12-08, branch mass-thresholds; replaces §4–§6 where they differ)
+
+**Confirmed (owner):**
+- A reorganize keeps all the mass: your new mass is your main cell plus every duplicate, and it is the **top** of your new mass range. Nothing else changes on a normal reorganize: no background change, no enemy change, no camera change, no world rescale. You visibly grow. DNA still updates. A reorganize no longer needs a mutation.
+- A **total mass threshold**: a reorganize that takes you past it is the big one (background, enemy shift, camera, and the scale reset). Each reset raises the next threshold a little.
+- **At most one threshold per reorganize**, so a big group cannot carry you through several background changes at once.
+- Duplicates get bigger as you do.
+- The most duplicates you can have starts at 50 and rises with every threshold, to a hard ceiling of 200–300.
+
+**Proposed (the maths; numbers are tuning values):** masses in shown units (with today's sizes the start is: main 118–237, duplicate 67–133).
+- `top0` = the main cell's starting top; `g = √(top / top0)`.
+- Duplicate range: `[dMin, dMax0 · g]` (the bottom stays; the top grows with the square root, so duplicates grow but slower than you). Hyper-mutations: × hyperMassScale.
+- Main range: `[top − w0 · g, top]` (rule A: a fixed width that grows with the duplicates; never narrower than the smallest duplicate, so you can always shed one).
+- Reorganize: `total = main + duplicates`; `top = max(top, total)`; your mass is the top (just under full: it sheds duplicates only once a meal takes it over).
+- Threshold `n` (in the reset scale): `T(n) = top0 · 10 · 1.15^n (owner: much higher than the first 3.33)`.
+- Crossing: when `total ≥ T(era)`, era + 1, the world shrinks around you by `√(top0 / T)` (radius), and your mass becomes `total · top0 / T` (overshoot carries over), capped at half of `T(era + 1)` (`thresholdCap` 0.5: one threshold at most, and the next reorganize cannot cross straight away).
+- Most duplicates: `min(250, 50 + 25 · era)`.
+- The background, enemy spawn ranges, the boss, the parallax and the duplicate cap follow the **era** (thresholds crossed). Hunger and the reorganize meter still rise with each reorganize, so the pacing of cycles stays as before.
+
 ## 1. The basic loop
 
 You are the **main cell**. Around you follow **duplicates** — smaller copies of yourself. Both you

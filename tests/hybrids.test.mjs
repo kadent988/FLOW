@@ -606,8 +606,8 @@ test('no reorganize without a mutation to write; with one it is written, never d
   assert.deepEqual(s.dna.leaves, ['spikes']);
 });
 
-test('tiers: every reorganize is a tier; the summed mass rescales the world; food comes in two ranges (0.28)', () => {
-  const s = makeSim();
+test('tiers (without mass thresholds): every reorganize is a tier; the summed mass rescales the world; food comes in two ranges (0.28)', () => {
+  const s = makeSim({ thresholds: false });
   assert.equal(s.tiersOn, true);
   for (let k = 1; k <= 3; k++) {
     for (let i = 0; i < 4; i++) s.spawnExtra(520 + i * 5, 500);
@@ -627,6 +627,38 @@ test('tiers: every reorganize is a tier; the summed mass rescales the world; foo
   assert.ok(Math.abs(food(0.999999) - hi3) < 1e-3, `${food(0.999999)} vs ${hi3}`);
 });
 
+test('mass thresholds: a reorganize under the threshold keeps the scale and adds the mass of the duplicates; crossing it rescales once (owner 2026-12-08)', () => {
+  const s = makeSim();
+  assert.equal(s.thresholdsOn, true);
+  const before = s.main.mass ?? s.mainUnits;
+  for (let i = 0; i < 4; i++) s.spawnExtra(520 + i * 5, 500);
+  s.extraEaten = 1e6;
+  s.step(1 / 60, MAIN);
+  const total = s.groupMass;
+  assert.equal(s.reorganizeCrosses, total >= s.threshold);
+  assert.equal(s.requestFuse(), true);
+  run(s, 1.5);
+  assert.equal(s.era, 0, 'below the threshold');
+  assert.equal(s.tier, 0);
+  assert.ok(!s.drainEvents().some((e) => e.type === 'rescale'), 'no rescale');
+  assert.ok(s.top >= total - 1e-6, `top ${s.top} vs total ${total}`);
+  // Over the threshold: one era, one rescale, scale back near the start.
+  const T = s.threshold;
+  s.mainTop = T * 1.5;
+  for (let i = 0; i < 4; i++) s.spawnExtra(520 + i * 5, 500);
+  s.extraEaten = 1e6;
+  s.setMass?.(s.main, T * 1.5);
+  s.step(1 / 60, MAIN);
+  assert.equal(s.reorganizeCrosses, true);
+  assert.equal(s.requestFuse(), true);
+  run(s, 1.5);
+  assert.equal(s.era, 1, 'one threshold at most');
+  assert.ok(s.drainEvents().some((e) => e.type === 'rescale'));
+  assert.ok(s.top < T, `top ${s.top} after the reset, threshold ${T}`);
+  assert.ok(s.cellCap > 51, 'more duplicates allowed');
+  void before;
+});
+
 test('spawn ranges grow against you every tier, each kind at its own rate; after the first tier, two ranges spawn (owner 0.29)', () => {
   const s = makeSim();
   assert.deepEqual(s.spawnRange('prey', 0), [20, 50]);
@@ -642,7 +674,7 @@ test('spawn ranges grow against you every tier, each kind at its own rate; after
     return out;
   };
   for (const m of draw('prey')) assert.ok(m >= 20 - 1e-6 && m <= 50 + 1e-6, 'tier 0: one range');
-  s.level = 2;
+  s.level = s.era = 2;
   const ms = draw('prey');
   const [plo] = s.spawnRange('prey', 1);
   const [, chi] = s.spawnRange('prey', 2);
@@ -651,7 +683,7 @@ test('spawn ranges grow against you every tier, each kind at its own rate; after
 });
 
 test('a reorganize leaves food and prey small, places nothing on screen, and the specks clump', () => {
-  const s = makeSim();
+  const s = makeSim({ thresholdRatio: 3.33 }); // this reorganize must cross a threshold
   s.nutrients.push({ x: 1400, y: 1400, vx: 0, vy: 0, phase: 0, size: 0.8 });
   const food = s.nutrients[s.nutrients.length - 1];
   const prey = s.spawnEnemy('prey', 1500, 1400, Math.sqrt(30));
@@ -702,7 +734,7 @@ test('with tiers, traps spawn near your size (0.33.1)', () => {
 });
 
 test('a carrier a reorganize leaves small withers after the view settles (0.33.1)', () => {
-  const s = makeSim();
+  const s = makeSim({ thresholdRatio: 3.33 }); // this reorganize must cross a threshold
   const car = s.spawnCarrier(1500, 1400, Math.sqrt(500));
   for (let i = 0; i < 6; i++) s.spawnExtra(520 + i * 5, 500);
   s.extraEaten = 1e6;

@@ -302,7 +302,7 @@ export class MutationLab {
     this.group(page, 'Duplicates', [
       { label: '+3 with it', run: three(() => this.selected) },
       { label: '+3 plain', run: three(() => null) },
-      { label: 'Fill the group', run: () => { for (let i = sim.aliveCount; i < sim.config.maxCells; i++) this.addDuplicate(null); } },
+      { label: 'Fill the group', run: () => { for (let i = sim.aliveCount; i < sim.cellCap; i++) this.addDuplicate(null); } },
       { label: 'Whole group gets it', run: () => { for (const cell of this.dups()) sim.setMutation(cell, mutationOfKind(this.selected)); } },
       { label: 'Infect 2 plain ones', run: () => { for (const cell of this.dups().filter((c) => c.mutation === null).slice(0, 2)) sim.setMutation(cell, mutationOfKind(toxicPicked() ? this.selected : 'plague')); } },
       { label: 'Kill one', run: () => {
@@ -347,7 +347,7 @@ export class MutationLab {
     const hyperButtons = this.group(page, 'Hyper-mutations (+3 each; click to read)', ALL_HYPER_PAIRS.map(([a, b, h], i) => ({ label: h.name, tone: GOLD, run: () => {
       this.selectedHyperIdx = i;
       const m = complexOf(a, b);
-      for (let k = 0; k < 3 && sim.cells.length < sim.config.maxCells; k++) {
+      for (let k = 0; k < 3 && sim.cells.length < sim.cellCap; k++) {
         const c = sim.spawnExtra(sim.main.x + 30, sim.main.y);
         sim.setMutation(c, m);
         if (m.toxic) c.toxicLife = 1e6;
@@ -528,8 +528,9 @@ export class MutationLab {
     ]));
     const hungry = dups.length ? dups.reduce((a, c) => a + c.hunger, 0) / dups.length : 0;
     part('Group', table([
-      ['Duplicates', `${dups.length} / ${sim.config.maxCells - 1}`],
+      ['Duplicates', `${dups.length} / ${sim.cellCap - 1}`],
       ['Level', String(sim.level)],
+      ['Mass', sim.thresholdsOn ? `${Math.round(sim.groupMass)} / ${Math.round(sim.threshold)} (era ${sim.era})` : '-'],
       ['Meter', `${sim.extraEaten} / ${sim.reorganizeNeed}${sim.groupReady ? ' · <b>ready</b>' : ''}`],
       ['Score', String(sim.banked)],
       ['Hunger', `${Math.round(hungry * 100)}% on average, ${alive((c) => c.state === 'forage')} wandering`],
@@ -621,7 +622,7 @@ export class MutationLab {
 
   private addDuplicate(kind: MutationKind | null): void {
     const s = this.stage.sim;
-    if (s.aliveCount >= s.config.maxCells) return;
+    if (s.aliveCount >= s.cellCap) return;
     const m = s.main;
     const a = Math.random() * Math.PI * 2;
     const cell = s.spawnExtra(m.x + Math.cos(a) * 40 * s.scale, m.y + Math.sin(a) * 40 * s.scale);

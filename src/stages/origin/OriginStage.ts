@@ -3022,7 +3022,7 @@ export class OriginStage implements PlayableStage {
     const c = this.sim.config;
     // Mass growth: the background slides past more slowly as you grow (you are bigger than it now), and
     // while the zoom lags after a reorganize it is drawn bigger too, then recedes as the camera pulls out.
-    const k = c.massGrowth ? Math.max(PARALLAX_FLOOR, Math.pow(PARALLAX_PER_LEVEL, this.sim.level)) : 1;
+    const k = c.massGrowth ? Math.max(PARALLAX_FLOOR, Math.pow(PARALLAX_PER_LEVEL, this.sim.stepsUp)) : 1;
     if (Number.isFinite(this.lastCamX)) {
       this.bgX += (this.camX - this.lastCamX) * k;
       this.bgY += (this.camY - this.lastCamY) * k;
@@ -3052,7 +3052,7 @@ export class OriginStage implements PlayableStage {
       }
       return d;
     };
-    if (sim.groupReady && sim.tier < sim.config.sizeLevelCap) at(sim.tier + 1);
+    if (sim.groupReady && sim.reorganizeCrosses && sim.tier < sim.config.sizeLevelCap) at(sim.tier + 1);
     return at(sim.tier);
   }
 

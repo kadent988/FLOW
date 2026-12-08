@@ -439,11 +439,11 @@ test('by default no boss comes, even at the last reorganize (owner 2026-12-07: b
 
 test('tiers: the boss comes at the last tier, not before and not on a timer', () => {
   const s = tieredSim();
-  s.level = s.config.bossTier - 1;
+  s.level = s.era = s.config.bossTier - 1;
   s.playTime = 1e6;
   run(s, 0.2);
   assert.equal(s.boss, null, 'one tier short, even after a long time');
-  s.level = s.config.bossTier;
+  s.level = s.era = s.config.bossTier;
   run(s, 0.2);
   assert.ok(s.boss, 'at the last tier');
   assert.equal(s.boss.stage, Math.min(s.config.bossTier, s.config.sizeLevelCap));

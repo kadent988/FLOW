@@ -73,7 +73,7 @@ test('a cell grows back to full size as it eats', () => {
 });
 
 test('extra cells can divide too, and the group cannot exceed the cell cap', () => {
-  const s = makeSim({ maxCells: 4 });
+  const s = makeSim({ maxCells: 4, dupCapBase: 3, dupCapPer: 0 });
   s.spawnExtra(800, 500); // far from the main cell so it eats its own nutrients
   for (let i = 0; i < 30; i++) nutrientAt(s, 500, 500);
   for (let i = 0; i < 30; i++) nutrientAt(s, 800, 500);
@@ -739,9 +739,9 @@ test('there is no points ending by default (owner 2026-12-03: the boss replaced 
 
 test('size growth stops after the cap, but the level and score keep counting', () => {
   const t = makeSim();
-  t.level = t.config.sizeLevelCap;
+  t.level = t.era = t.config.sizeLevelCap;
   const capped = t.mainUnits;
-  t.level = t.config.sizeLevelCap + 10;
+  t.level = t.era = t.config.sizeLevelCap + 10;
   assert.equal(t.mainUnits, capped);
   assert.equal(t.tier, t.config.sizeLevelCap);
 });
@@ -1423,7 +1423,7 @@ test('mutations: a later start level and a minimum group can still hold them bac
   const s = makeSim({ enemyStartLevel: 0, hunterStartLevel: 0, carrierSpawnInterval: 0, mutationStartLevel: 1, carrierMinGroup: 4 }, 5);
   run(s, 5);
   assert.ok(!s.enemies.some((e) => e.kind === 'carrier' || e.kind === 'toxic') && s.traps.length === 0, 'none at level 0');
-  s.level = 1;
+  s.level = s.era = 1;
   run(s, 5);
   assert.ok(s.enemies.some((e) => e.kind === 'toxic') && s.traps.length > 0);
   assert.ok(!s.enemies.some((e) => e.kind === 'carrier'), 'no carrier for a lone cell');
@@ -1784,8 +1784,9 @@ test('roadmap 0.21: a meal adds its mass; over the maximum a cell sheds duplicat
   assert.ok(Math.abs(total - M4) < 1e-6, 'mass is conserved');
   // The main cell's range grows with reorganizing and is always wide enough to shed from.
   s.level = 6;
+  s.mainTop = 2 * s.top; // mass thresholds: the main range grows as reorganizing adds mass
   const [mMin, mMax] = s.massRange(s.main);
-  assert.ok(mMax > dMax && mMax - mMin >= dMin);
+  assert.ok(mMax > dMax && mMax - mMin >= dMin, `main ${mMin}-${mMax} dup ${dMin}-${dMax}`);
   // A big meal swells the cell that ate it.
   const e = s.spawnExtra(900, 500);
   s.setMass(e, dMin);

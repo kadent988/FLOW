@@ -1,5 +1,6 @@
 import { DEFAULT_ORIGIN, type BossType, type OriginConfig } from './OriginConfig.js';
 import { byZone, currentAt, zoneAt, type WorldSettings, type ZoneMix } from './World.js';
+import { dupCap, dupRange, mainRange, reorganize, thresholdOf, type MassPlan } from './MassRules.js';
 import { addEffects, ALL_KINDS, applyLeaf, complexOf, birthPool, birthShares, canWriteLeaf, capEffects, EFFECT_LIMITS, emptyTree, finalPowers, isMainKind, KIND_EFFECTS, kindOf, kindSeed, mainOf, MAIN_KINDS, makeMutation, mutationOfKind, noEffects, passiveEffects, pickLeaf, DNA_LEAVES, rollBirth, treeStep, type BirthShare, type DNATree, type Effects, type FinalKind, type HybridKind, type HyperAbility, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
 
 /**
@@ -335,7 +336,7 @@ export type SimEvent =
   | { type: 'ability'; final: FinalKind; x: number; y: number }
   | { type: 'teleport'; x: number; y: number; fromX: number; fromY: number }
   | { type: 'hyper'; ability: HyperAbility; x: number; y: number; tx?: number; ty?: number; r?: number }
-  | { type: 'fuse'; x: number; y: number; count: number; value: number; level: number; banked: number; final: boolean; genes: Mutation[]; hybrids: string[]; finalHybrid?: string | null };
+  | { type: 'fuse'; x: number; y: number; count: number; value: number; level: number; banked: number; final: boolean; genes: Mutation[]; hybrids: string[]; finalHybrid?: string | null; crossed?: boolean };
 
 /** What a duplicate died of: a hunter, prey big enough to eat it, its toxin, the boss (its body, minions, arena or a lost fight), hunger, a carrier, or anything else. */
 export type LossCause = 'hunter' | 'prey' | 'toxic' | 'boss' | 'hunger' | 'carrier' | 'giant' | 'other';
@@ -408,6 +409,11 @@ export class OriginSim {
   viewHalfH = 700;
   /** Reorganizations completed so far. Drives complexity and the difficulty ramp. */
   level = 0;
+  /** Mass thresholds crossed (owner 2026-12-08): what the background, enemies and caps follow. */
+  era = 0;
+  /** The top of the main cell's mass range (shown units; 0 = the starting top). */
+  mainTop = 0;
+  private plan: MassPlan | null = null;
   /** Total points banked across all reorganizations (duplicates squared each time). */
   banked = 0;
   phase: SimPhase = 'playing';
@@ -618,12 +624,65 @@ export class OriginSim {
   /** Entry 117 (owner): how much bigger the main cell looks after its reorganizations (mass growth only). */
   get mainScale(): number {
     const c = this.config;
+    if (this.thresholdsOn) return 1; // the main cell's size is its mass (owner 2026-12-08)
     return c.massGrowth ? Math.min(c.mainGrowMax, 1 + c.mainGrowPerLevel * this.level) : 1;
   }
 
   /** Reorganizations that still change size, nutrient supply and enemies (capped by config.sizeLevelCap). */
   get tier(): number {
-    return Math.min(this.level, this.config.sizeLevelCap);
+    return Math.min(this.thresholdsOn ? this.era : this.level, this.config.sizeLevelCap);
+  }
+
+  /** Mass thresholds on (owner 2026-12-08): needs tiers. */
+  get thresholdsOn(): boolean {
+    return this.tiersOn && this.config.thresholds;
+  }
+
+  /** Steps up in scale so far: thresholds crossed (mass thresholds) or reorganizations (before). */
+  get stepsUp(): number {
+    return this.thresholdsOn ? this.era : this.level;
+  }
+
+  /** The mass plan, from the starting sizes (shown units): the main cell's and a duplicate's ranges at the start. */
+  get massPlan(): MassPlan {
+    if (this.plan) return this.plan;
+    const c = this.config;
+    const unit = (isMain: boolean, growth: number): number => (this.targetRadius(growth) / this.scale) * (isMain ? 1 : c.duplicateScale);
+    const top0 = unit(true, 1) ** 2;
+    this.plan = {
+      top0,
+      w0: top0 - unit(true, 0) ** 2,
+      dMin: unit(false, 0) ** 2,
+      dMax0: unit(false, 1) ** 2,
+      thresholdRatio: c.thresholdRatio,
+      thresholdGrowth: c.thresholdGrowth,
+      thresholdCap: c.thresholdCap,
+      dupCapBase: c.dupCapBase,
+      dupCapPer: c.dupCapPer,
+      dupCapMax: c.dupCapMax,
+    };
+    return this.plan;
+  }
+
+  /** Most cells (the main cell counted): with mass thresholds it grows with every threshold. */
+  get cellCap(): number {
+    return this.thresholdsOn ? 1 + dupCap(this.era, this.massPlan) : this.config.maxCells;
+  }
+
+  /** The threshold now (shown units), or Infinity without mass thresholds. */
+  get threshold(): number {
+    return this.thresholdsOn ? thresholdOf(this.era, this.massPlan) : Infinity;
+  }
+
+  /** The mass a reorganize now would give (every living cell's), and whether it would pass the threshold. */
+  get groupMass(): number {
+    let m = 0;
+    for (const cell of this.cells) if (cell.state !== 'dying') m += this.cellMass(cell);
+    return m;
+  }
+
+  get reorganizeCrosses(): boolean {
+    return !this.thresholdsOn || this.groupMass >= this.threshold;
   }
 
   /** Scale tiers (roadmap 0.22): on with mass growth unless switched off (the older relative rescale). */
@@ -643,7 +702,7 @@ export class OriginSim {
 
   /** Visual complexity, capped at the number of designed levels. */
   get visualLevel(): number {
-    return Math.min(this.level, 4);
+    return Math.min(this.stepsUp, 4);
   }
 
   /** Overall progress toward finishing ORIGIN, 0 to 1. */
@@ -653,7 +712,8 @@ export class OriginSim {
 
   /** Nutrients the duplicates must absorb before reorganizing is possible. */
   get reorganizeNeed(): number {
-    return this.config.reorganizeNeed + this.config.reorganizeNeedPerLevel * this.tier;
+    // Per reorganize, not per threshold: the pacing of cycles stays as before (proposal 2026-12-08).
+    return this.config.reorganizeNeed + this.config.reorganizeNeedPerLevel * Math.min(this.level, this.config.sizeLevelCap);
   }
 
   /** How full the reorganize meter is, 0 to 1. */
@@ -714,6 +774,9 @@ export class OriginSim {
     this.chunkPx = this.config.chunkSize * this.scale;
     this.extraEaten = 0;
     this.level = 0;
+    this.era = 0;
+    this.plan = null;
+    this.mainTop = 0;
     this.banked = 0;
     this.phase = 'playing';
     this.groupReady = false;
@@ -871,7 +934,7 @@ export class OriginSim {
     this.stepEnemies(dt, this.phase === 'playing');
     if (this.config.massGrowth) this.stepClumps(dt);
     this.settling = Math.max(0, this.settling - dt);
-    if (this.tiersOn && this.level > 0 && this.settling <= 0) {
+    if (this.tiersOn && this.stepsUp > 0 && this.settling <= 0) {
       this.stepFoodClumps(dt);
       // Owner 2026-12-07: carriers are too small after you reorganize. One left small withers once the view
       // has pulled back (it no longer counts, so a full-sized one comes off screen in its place).
@@ -2453,7 +2516,7 @@ export class OriginSim {
     this.bossSpawned = true;
     this.bossLimit = this.bossClock = c.bossTimeLimit[this.bossType] ?? 120;
     // Owner: it brings you bossGift of your own duplicates (born as the main cell births them, from your DNA).
-    for (let i = 0; i < (this.leviathan ? 0 : c.bossGift) && this.cells.length < c.maxCells; i++) { // a Leviathan has no duplicates
+    for (let i = 0; i < (this.leviathan ? 0 : c.bossGift) && this.cells.length < this.cellCap; i++) { // a Leviathan has no duplicates
       const a = (i / Math.max(1, c.bossGift)) * Math.PI * 2;
       const d = this.spawnExtra(m.x + Math.cos(a) * m.radius * 3, m.y + Math.sin(a) * m.radius * 3);
       this.bornOfMain(d);
@@ -3520,7 +3583,7 @@ export class OriginSim {
             e.deathTime = 0;
             n++;
             this.extraEaten += this.meterGain(Math.max(1, Math.round((c.hunterValue * e.units) / c.baseRadius)));
-            if (this.aliveCount < c.maxCells) {
+            if (this.aliveCount < this.cellCap) {
               const born = this.spawnExtra(e.x, e.y);
               born.pulse = 1.4;
             }
@@ -3540,7 +3603,7 @@ export class OriginSim {
         if (e.plagued > 0) continue;
         e.dying = true;
         e.deathTime = 0;
-        if (this.aliveCount < c.maxCells) {
+        if (this.aliveCount < this.cellCap) {
           const born = this.spawnExtra(e.x, e.y);
           this.setMutation(born, mutationOfKind('plague'));
           born.pulse = 1.4;
@@ -3652,7 +3715,7 @@ export class OriginSim {
             if (d <= e.radius + h.radius) {
               e.dying = true;
               e.deathTime = 0;
-              if (this.aliveCount < c.maxCells) this.spawnExtra(e.x, e.y).pulse = 1.4;
+              if (this.aliveCount < this.cellCap) this.spawnExtra(e.x, e.y).pulse = 1.4;
               this.events.push({ type: 'hyper', ability: 'dawn', x: e.x, y: e.y });
             } else {
               const step = Math.min(d, c.haloPull * s * dt);
@@ -3879,7 +3942,7 @@ export class OriginSim {
         e.dying = true;
         e.deathTime = 0;
         b.t = 0;
-        if (b.convert && this.aliveCount < c.maxCells) {
+        if (b.convert && this.aliveCount < this.cellCap) {
           this.spawnExtra(e.x, e.y).pulse = 1.4;
           this.events.push({ type: 'hatch', x: e.x, y: e.y });
         } else this.events.push({ type: 'thorns', x: e.x, y: e.y });
@@ -3976,7 +4039,7 @@ export class OriginSim {
       const hit = this.enemies.some((e) => !e.dying && !isSiege(e) && Math.hypot(e.x - s.x, e.y - s.y) < e.radius + 6 * this.scale);
       if (hit) continue;
       if (s.t >= c.sporeHatch) {
-        if (this.aliveCount < c.maxCells) {
+        if (this.aliveCount < this.cellCap) {
           const cell = this.spawnExtra(s.x, s.y);
           if (s.m) this.mutate(cell, s.m);
           cell.pulse = 1.4;
@@ -4160,7 +4223,7 @@ export class OriginSim {
           e.deathTime = 0;
           b.kills++;
           this.events.push({ type: 'bloomKill', x: e.x, y: e.y });
-          if (this.aliveCount < c.maxCells) {
+          if (this.aliveCount < this.cellCap) {
             const cell = this.spawnExtra(e.x, e.y);
             cell.pulse = 1.4;
             this.events.push({ type: 'hatch', x: e.x, y: e.y });
@@ -4191,7 +4254,7 @@ export class OriginSim {
     let count = syms.length;
     const bud = (x: number, y: number): void => {
       const host = pick();
-      if (!host || count >= cap || this.aliveCount >= c.maxCells) return;
+      if (!host || count >= cap || this.aliveCount >= this.cellCap) return;
       const child = this.spawnExtra(x, y);
       child.symbiote = true;
       child.host = host;
@@ -4253,7 +4316,7 @@ export class OriginSim {
           p.hunger = Math.max(0, p.hunger - c.hiveDrain * dt);
         }
         p.breedTime += dt;
-        if (p.breedTime >= c.parasiteBreed && this.aliveCount < c.maxCells) {
+        if (p.breedTime >= c.parasiteBreed && this.aliveCount < this.cellCap) {
           p.breedTime = 0;
           const child = this.spawnExtra(p.x, p.y);
           this.setMutation(child, p.mutation);
@@ -4369,7 +4432,7 @@ export class OriginSim {
     const mutation = e.mutation ?? this.mutationFor(e.id * 7919 + 1, false);
     // Owner (round 4): killing it gives one mutant duplicate. Only that duplicate (and its daughters)
     // pass the mutation on; the main cell can birth it only after a reorganize fuses a carrier of it.
-    if (this.aliveCount < this.config.maxCells) {
+    if (this.aliveCount < this.cellCap) {
       const born = this.spawnExtra(e.x, e.y);
       born.sizeMul *= 1 + this.growthFor(null);
       if (mutation.toxic) this.setMutation(born, mutation);
@@ -4697,7 +4760,7 @@ export class OriginSim {
 
   /** A carrier smaller than carriers now spawn (shrunk by a reorganize). */
   private smallCarrier(e: Enemy): boolean {
-    return this.tiersOn && this.level > 0 && e.kind === 'carrier' && !e.dying && e.home ** 2 < this.smallestSpawn('carrier') * 0.95;
+    return this.tiersOn && this.stepsUp > 0 && e.kind === 'carrier' && !e.dying && e.home ** 2 < this.smallestSpawn('carrier') * 0.95;
   }
 
   /** An enemy splits in two. Both are a bit smaller for a while, then grow back to their home size. */
@@ -4761,7 +4824,7 @@ export class OriginSim {
     const [dMin, dMax] = this.massRange(null);
     let M = this.cellMass(cell);
     const parts: number[] = [];
-    while (M >= max - 1e-9 && this.aliveCount + parts.length < this.config.maxCells) {
+    while (M >= max - 1e-9 && this.aliveCount + parts.length < this.cellCap) {
       const hi = Math.min(dMax, M - min); // >= dMin always: max - min >= dMin for every range
       const part = hi <= dMin ? dMin : dMin + this.rng() * (hi - dMin);
       parts.push(part);
@@ -4784,6 +4847,11 @@ export class OriginSim {
     return (this.targetRadius(growth) / this.scale) * (isMain ? this.mainScale : this.config.duplicateScale * (hyper ? this.hyperSize : 1));
   }
 
+  /** The top of the main cell's range (shown units). */
+  get top(): number {
+    return this.mainTop || this.massPlan.top0;
+  }
+
   /** A hyper-mutation duplicate's size factor (radius): its mass range is hyperMassScale times a plain one's. */
   private get hyperSize(): number {
     return Math.sqrt(this.config.hyperMassScale);
@@ -4796,6 +4864,13 @@ export class OriginSim {
 
   /** A cell's mass range [min, max] (screen units squared): a duplicate's (null) or the main cell's. Max is always twice min, so a cell over its max can always shed. */
   massRange(cell: Cell | null): [number, number] {
+    if (this.thresholdsOn) {
+      // Mass thresholds (owner 2026-12-08): the main cell's range ends at its top; duplicates grow with it.
+      if (cell?.isMain) return mainRange(this.top, this.massPlan);
+      const [lo, hi] = dupRange(this.top, this.massPlan);
+      const k = this.isHyperCell(cell) ? this.config.hyperMassScale : 1;
+      return [lo * k, hi * k];
+    }
     const main = cell?.isMain ?? false;
     const hyper = this.isHyperCell(cell);
     return [this.unitRadius(main, 0, hyper) ** 2, this.unitRadius(main, 1, hyper) ** 2];
@@ -4803,12 +4878,22 @@ export class OriginSim {
 
   /** A cell's mass: its size (screen units squared, no swelling), plus anything over its maximum not yet shed. */
   cellMass(cell: Cell): number {
+    if (this.thresholdsOn) {
+      const [lo, hi] = this.massRange(cell);
+      return lo + (hi - lo) * Math.min(1, Math.max(0, cell.growth)) + cell.fed;
+    }
     return this.unitRadius(cell.isMain, Math.min(1, Math.max(0, cell.growth)), this.isHyperCell(cell)) ** 2 + cell.fed;
   }
 
   /** Set a cell's mass: its size shows it up to the maximum; more waits in `fed` to be shed. */
   setMass(cell: Cell, mass: number): void {
     const [min, max] = this.massRange(cell);
+    if (this.thresholdsOn) {
+      // Growth is how far through its range a cell's mass is.
+      cell.fed = Math.max(0, mass - max);
+      cell.growth = max > min ? Math.min(1, Math.max(0, (mass - min) / (max - min))) : 1;
+      return;
+    }
     if (mass >= max) {
       cell.growth = 1;
       cell.fed = mass - max;
@@ -4868,7 +4953,7 @@ export class OriginSim {
         else this.mutate(d, m);
       };
       give(daughter);
-      for (let i = 0; i < plague && this.aliveCount < this.config.maxCells; i++) {
+      for (let i = 0; i < plague && this.aliveCount < this.cellCap; i++) {
         const a = angle + ((i + 1) * Math.PI * 2) / (plague + 1);
         const extra = this.spawnExtra(cell.x, cell.y, Math.cos(a) * kick, Math.sin(a) * kick);
         extra.radius = daughter.radius;
@@ -4887,7 +4972,7 @@ export class OriginSim {
         }
       }
       // The final hybrid's plague: the main cell births extra duplicates.
-      for (let i = 0; i < plague && this.aliveCount < this.config.maxCells; i++) {
+      for (let i = 0; i < plague && this.aliveCount < this.cellCap; i++) {
         const a = angle + ((i + 1) * Math.PI * 2) / (plague + 1);
         const extra = this.spawnExtra(cell.x, cell.y, Math.cos(a) * kick, Math.sin(a) * kick);
         extra.radius = daughter.radius;
@@ -4938,7 +5023,9 @@ export class OriginSim {
       }
       const tiny = cell.mutation?.kind === 'parasite' || cell.mutation?.ability === 'ravage' || cell.symbiote ? this.config.parasiteSize : 1;
       const levi = cell.isMain ? this.mainScale * (this.leviathan ? this.config.leviathanScale * Math.sqrt(this.leviathan.mass) : 1) : 1;
-      const target = this.targetRadius(cell.growth) * (1 + 0.12 * cell.pulse) * (cell.isMain ? levi : this.config.duplicateScale * tiny * (this.isHyperCell(cell) ? this.hyperSize : 1)); // size is mass: no per-cell size variety
+      const target = this.thresholdsOn
+        ? Math.sqrt(Math.max(1e-9, this.cellMass(cell) - cell.fed)) * this.scale * (1 + 0.12 * cell.pulse) * (cell.isMain ? (this.leviathan ? this.config.leviathanScale * Math.sqrt(this.leviathan.mass) : 1) : tiny) // size is mass (owner 2026-12-08)
+        : this.targetRadius(cell.growth) * (1 + 0.12 * cell.pulse) * (cell.isMain ? levi : this.config.duplicateScale * tiny * (this.isHyperCell(cell) ? this.hyperSize : 1)); // size is mass: no per-cell size variety
       cell.radius += (target - cell.radius) * ease;
     }
   }
@@ -5045,7 +5132,7 @@ export class OriginSim {
     if (e.minion || e.shardGroup > 0) return false;
     if (this.tiersOn) {
       if (e.kind !== 'prey' && e.kind !== 'hunter' && e.kind !== 'giant') return false;
-      return this.level > 0 && e.home ** 2 < this.smallestSpawn(e.kind) * 0.95;
+      return this.stepsUp > 0 && e.home ** 2 < this.smallestSpawn(e.kind) * 0.95;
     }
     if (e.kind !== 'prey' && e.kind !== 'hunter') return false;
     return e.home < this.config.outgrownBelow * this.config.baseRadius;
@@ -5204,7 +5291,25 @@ export class OriginSim {
     this.cells = [mainCell];
     mainCell.growth = this.config.fuseGrowth;
     mainCell.fed = 0;
-    if (this.config.massGrowth) {
+    let crossed = true;
+    if (this.thresholdsOn) {
+      // Mass thresholds (owner 2026-12-08): you keep all the mass as your new top; only passing the
+      // threshold resets the scale (one threshold per reorganize at most).
+      const r = reorganize(mass, this.top, this.era, this.massPlan);
+      crossed = r.crossed;
+      this.era = r.era;
+      this.mainTop = r.top;
+      if (r.crossed) {
+        const f = Math.sqrt(r.factor);
+        this.rescaleWorld(f, mainCell.x, mainCell.y);
+        this.growthSteps.push(f);
+        this.events.push({ type: 'rescale', x: mainCell.x, y: mainCell.y, f });
+      }
+      this.setMass(mainCell, r.mass);
+      // At its top, but not over: it sheds only once a meal takes it over (else the gain would split off at once).
+      if (mainCell.growth >= 1) { mainCell.growth = 1 - 1e-6; mainCell.fed = 0; }
+      mainCell.radius = Math.sqrt(r.mass) * this.scale;
+    } else if (this.config.massGrowth) {
       // You keep your size on screen and in the rules; the world shrinks around you instead, by how much
       // bigger the fused mass is than the cell you become. Nothing grows without bound.
       // The camera keeps you the same size on screen (the world rescales by f), then the slight mainScale
@@ -5221,12 +5326,12 @@ export class OriginSim {
     mainCell.pulse = 1.6;
     this.groupReady = false;
     this.readyTime = 0;
-    if (this.tiersOn) {
+    if (this.tiersOn && crossed) {
       this.clumpNow();
       this.settling = SETTLE_AFTER_FUSE;
     }
     const final = this.banked >= this.config.goal || this.bossBeaten;
     this.phase = final ? 'complete' : 'playing';
-    this.events.push({ type: 'fuse', x: mainCell.x, y: mainCell.y, count, value, level: this.level, banked: this.banked, final, genes: written, hybrids: newHybrids, finalHybrid: step.final?.name ?? null });
+    this.events.push({ type: 'fuse', x: mainCell.x, y: mainCell.y, count, value, level: this.level, banked: this.banked, final, genes: written, hybrids: newHybrids, finalHybrid: step.final?.name ?? null, crossed });
   }
 }

@@ -12,6 +12,20 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.48.0',
+    date: '2026-12-08',
+    title: 'Mass thresholds',
+    notes: [
+      'A reorganize now keeps the mass of your duplicates: your main cell becomes as heavy as the whole group, and that is the new top of its range. The world, the background and the enemies stay as they are.',
+      'Grow the whole group past a mass threshold and the big change comes: the world rescales around you, the background and the enemies move on. Each threshold is a little higher than the last.',
+      'One threshold at most per reorganize, so a huge group cannot skip past several changes at once.',
+      'You start with room for 50 duplicates, 25 more with every threshold, up to 250.',
+      'Duplicates grow a little bigger as you do.',
+      'You can reorganize without a mutation again.',
+      'The lab shows the group mass, the threshold and the era under Group.',
+    ],
+  },
+  {
     version: '0.47.0',
     date: '2026-12-08',
     title: 'Gameplay update, part one: Antibody',
