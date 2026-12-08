@@ -13,7 +13,7 @@ import { GRAIN, blob, grainTile, grit, makeTexture, smoothPath, type Texture } f
 import { ribbon } from '../../core/painting/PaintTrail.js';
 import { PAINT, desaturate, mix, rgba, type PaintName, type Rgb } from '../../core/painting/Palette.js';
 import { Rng, mixSeed, noise1 } from '../../core/painting/Random.js';
-import { BACKGROUND_DESAT, paintTierExtras } from './TierBackdrop.js';
+import { BACKGROUND_DESAT, isTierPour, paintTierExtras } from './TierBackdrop.js';
 
 const P = (n: PaintName): Rgb => [...PAINT[n]] as Rgb;
 
@@ -199,10 +199,12 @@ function pourTile(layer: number, res: number, d: PourDesign): Texture {
   // A whole number of pixels across, so the pattern wraps without a seam.
   const { tex, ctx } = makeTexture(TILE, TILE, Math.max(64, Math.round(TILE * res)) / TILE);
   const r = new Rng(mixSeed(d.seed, 6100, layer));
+  // The starting water (the run's own pours, before any tier) is emptier (owner 2026-12-08); it fills in as you grow.
+  const thin = isTierPour(d) ? 1 : START_THIN;
   if (layer === 0) {
     ctx.fillStyle = rgba(d.base, 1);
     ctx.fillRect(0, 0, TILE, TILE);
-    for (let i = 0; i < d.count; i++) pour(ctx, r, mixSeed(d.seed, 6200, i), desaturate(r.pick(d.colours), BACKGROUND_DESAT), r.range(d.width[0], d.width[1]), r.chance(d.laceChance), d.lace);
+    for (let i = 0; i < Math.round(d.count * thin); i++) pour(ctx, r, mixSeed(d.seed, 6200, i), desaturate(r.pick(d.colours), BACKGROUND_DESAT), r.range(d.width[0], d.width[1]), r.chance(d.laceChance), d.lace);
     // Far away: pushed back into the deep base colour.
     ctx.fillStyle = rgba(d.base, 0.62);
     ctx.fillRect(0, 0, TILE, TILE);
@@ -214,7 +216,7 @@ function pourTile(layer: number, res: number, d: PourDesign): Texture {
     const light = d.colours.filter((q) => q[0] + q[1] + q[2] > 220);
     const pick = light.length > 0 ? light : d.colours;
     ctx.globalAlpha = 0.6;
-    for (let i = 0; i < 13; i++) {
+    for (let i = 0; i < Math.round(13 * thin); i++) {
       const c = desaturate(mix(r.pick(pick), d.base, 0.3), BACKGROUND_DESAT);
       const cx = r.float() * TILE;
       const cy = r.float() * TILE;
@@ -280,12 +282,15 @@ function pourTile(layer: number, res: number, d: PourDesign): Texture {
     paintTierExtras(ctx, 1, TILE, d);
     grit(ctx, TILE, TILE, mixSeed(d.seed, 3), 0.9);
   } else {
-    for (let i = 0; i < 6; i++) pour(ctx, r, mixSeed(d.seed, 6900, i), desaturate(mix(r.pick(d.nearColours), d.base, 0.62), BACKGROUND_DESAT), r.range(10, 26), false, d.lace);
+    for (let i = 0; i < Math.round(6 * thin); i++) pour(ctx, r, mixSeed(d.seed, 6900, i), desaturate(mix(r.pick(d.nearColours), d.base, 0.62), BACKGROUND_DESAT), r.range(10, 26), false, d.lace);
     paintTierExtras(ctx, 2, TILE, d);
     grit(ctx, TILE, TILE, mixSeed(d.seed, 2), 0.9);
   }
   return tex;
 }
+
+/** How much of the background the starting water keeps (proposal). */
+const START_THIN = 0.5;
 
 /** Background layers: tile index, parallax, size. Far, middle, near. */
 const LAYERS: readonly [number, number, number][] = [

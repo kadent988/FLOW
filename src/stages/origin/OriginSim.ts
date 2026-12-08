@@ -221,6 +221,8 @@ export class Enemy {
   repel = 0;
   /** An antidote carrier (bursts into hostile shards when killed). */
   antidote = false;
+  /** A hunter guarding a food patch keeps near this spot (owner 2026-12-08: spread out, every encounter a choice). */
+  post: { x: number; y: number } | null = null;
   /** An antidote shard's speed, times the usual (the opening's are slow). */
   pace = 1;
   /** Shards of an antidote carrier share a group number (0 = not a shard). */
@@ -1716,7 +1718,7 @@ export class OriginSim {
       const dist = Math.sqrt(inner * inner + (outer * outer - inner * inner) * this.rng());
       return { x: m.x + Math.cos(a) * dist, y: m.y + Math.sin(a) * dist };
     };
-    const at = this.zonedPoint(pick, kind === 'prey' ? c.zonePrey : c.zoneHunters);
+    const at = this.roomy(() => this.zonedPoint(pick, kind === 'prey' ? c.zonePrey : c.zoneHunters), kind === 'prey', kind === 'prey' ? c.zonePrey : c.zoneHunters);
     const cx = at.x;
     const cy = at.y;
 
@@ -1743,6 +1745,8 @@ export class OriginSim {
       const d = c.clumpSpread * this.scale * Math.sqrt(this.rng());
       const member = this.spawnEnemy(kind, cx + Math.cos(ang) * d, cy + Math.sin(ang) * d, this.tiersOn ? units : units * (0.85 + 0.3 * this.rng()), breeder);
       member.stage = this.tiersOn ? 0 : stage;
+      // A lone hunter sometimes sits in a patch of food: worth it, if you can deal with it.
+      if (kind === 'hunter' && n === 1 && this.rng() < c.guardChance * Math.min(1, this.zoneMul(cx, cy, c.zoneFood))) this.guardPatch(member);
     }
     return n;
   }
@@ -1763,6 +1767,7 @@ export class OriginSim {
     const sc = this.scale * this.enemySpeedFactor(e) * e.speedMul;
     const wanderSpeed = (e.kind === 'prey' ? c.preyWanderSpeed : c.hunterWanderSpeed) * sc;
     e.wanderAngle += (this.rng() - 0.5) * 2 * 1.5 * Math.sqrt(dt);
+    if (e.post && Math.hypot(e.post.x - e.x, e.post.y - e.y) > c.guardLeash * this.scale) e.wanderAngle = Math.atan2(e.post.y - e.y, e.post.x - e.x);
     let wantX = Math.cos(e.wanderAngle) * wanderSpeed;
     let wantY = Math.sin(e.wanderAngle) * wanderSpeed;
 
@@ -4523,6 +4528,50 @@ export class OriginSim {
   }
 
   /** A random point in the ring just beyond the screen where enemies spawn. */
+/**
+   * Of spreadTries spots from `pick`, the one farthest from what is already out there (owner 2026-12-08:
+   * spread things out so each is a choice). Prey keep off prey too; everything keeps off the bigger things.
+   */
+  private roomy(pick: () => { x: number; y: number }, prey: boolean, zone: ZoneMix): { x: number; y: number } {
+    const tries = this.config.spreadTries;
+    if (tries <= 1) return pick();
+    const others: { x: number; y: number; r: number }[] = [];
+    for (const e of this.enemies) if (!e.dying && (prey || e.kind !== 'prey')) others.push({ x: e.x, y: e.y, r: e.radius });
+    for (const t of this.traps) others.push({ x: t.x, y: t.y, r: t.radius });
+    if (others.length === 0) return pick();
+    let best = pick();
+    let bestGap = -Infinity;
+    for (let i = 0; i < tries; i++) {
+      const p = i === 0 ? best : pick();
+      let gap = Infinity;
+      for (const o of others) gap = Math.min(gap, Math.hypot(p.x - o.x, p.y - o.y) - o.r);
+      // Room counts for less where this kind does not belong (zones still decide where things gather).
+      if (this.config.zonesOn) gap = Math.max(0, gap) * (0.05 + this.zoneMul(p.x, p.y, zone));
+      if (gap > bestGap) {
+        bestGap = gap;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  /** Food scattered round a hunter, which then keeps to it. */
+  private guardPatch(e: Enemy): void {
+    const c = this.config;
+    e.post = { x: e.x, y: e.y };
+    const key = chunkKey(Math.floor(e.x / this.chunkPx), Math.floor(e.y / this.chunkPx));
+    const chunk = this.chunks.get(key);
+    if (!chunk) return;
+    // As much food as the water there holds (none in toxic water).
+    const n = Math.round(c.guardFood * Math.min(1, this.zoneMul(e.x, e.y, c.zoneFood)));
+    const spread = (c.clusterSpread * 1.3 + e.radius / this.scale) * this.scale;
+    for (let i = 0; i < n; i++) {
+      const a = this.rng() * Math.PI * 2;
+      const d = e.radius + spread * Math.sqrt(this.rng());
+      this.placeFood(e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, this.rng, key, chunk);
+    }
+  }
+
   private ringPoint(): { x: number; y: number } {
     const m = this.main;
     const inner = this.spawnRadius();
@@ -4549,7 +4598,7 @@ export class OriginSim {
     const carriers = near.filter((e) => e.kind === 'carrier' && !this.smallCarrier(e)).length;
     // No timer (owner): the area around you is kept at the target, so travelling finds new ones.
     for (let i = carriers; i < carrierTarget; i++) {
-      const p = this.zonedPoint(() => this.ringPoint(), c.zoneCarriers);
+      const p = this.roomy(() => this.zonedPoint(() => this.ringPoint(), c.zoneCarriers), false, c.zoneCarriers);
       const [lo, hi] = c.carrierSize;
       const car = this.tiersOn ? this.spawnCarrier(p.x, p.y, this.spawnUnits('carrier', 1)) : this.spawnCarrier(p.x, p.y, this.enemyBaseUnits(this.maxStage) * (lo + (hi - lo) * this.rng()), this.maxStage);
       car.antidote = this.rng() < c.antidoteChance * this.zoneMul(p.x, p.y, c.zoneAntidote) && (this.zoneAt(p.x, p.y)?.toxic ?? 0) < 0.5; // never in toxic water
@@ -4558,7 +4607,7 @@ export class OriginSim {
     const toxicTarget = Math.floor(Math.min(c.toxicMax, (c.toxicBase + c.toxicPerLevel * since) * area * toxicMul));
     let toxic = near.filter((e) => e.kind === 'toxic').length;
     for (let i = 0; i < 3 && toxic < toxicTarget; i++, toxic++) {
-      const p = this.zonedPoint(() => this.ringPoint(), c.zoneToxic);
+      const p = this.roomy(() => this.zonedPoint(() => this.ringPoint(), c.zoneToxic), false, c.zoneToxic);
       const stage = Math.min(this.maxStage, Math.floor(this.rng() * (this.maxStage + 1)));
       const [lo, hi] = c.toxicSize;
       const e = this.spawnEnemy('toxic', p.x, p.y, this.tiersOn ? this.spawnUnits('toxic', 1) : this.enemyBaseUnits(stage) * (lo + (hi - lo) * this.rng()));
@@ -4569,7 +4618,7 @@ export class OriginSim {
     const trapTarget = Math.floor(Math.min(c.trapMax, (c.trapBase + c.trapPerLevel * since) * area * toxicMul));
     const traps = this.traps.filter((t) => Math.hypot(t.x - m.x, t.y - m.y) < activeR).length;
     if (traps < trapTarget) {
-      const p = this.zonedPoint(() => this.ringPoint(), c.zoneToxic);
+      const p = this.roomy(() => this.zonedPoint(() => this.ringPoint(), c.zoneToxic), false, c.zoneToxic);
       const [lo, hi] = c.trapRadius;
       this.spawnTrap(p.x, p.y, this.tiersOn ? this.spawnUnits('trap', 1) : (lo + (hi - lo) * this.rng()) * this.stageSize(this.maxStage));
     }

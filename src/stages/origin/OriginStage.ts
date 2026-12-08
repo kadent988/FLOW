@@ -137,6 +137,14 @@ const PARALLAX_PER_LEVEL = 0.88;
 const PARALLAX_FLOOR = 0.35;
 const ELECTRONS = 8; // electrons shown around the main cell when the reorganize meter is full
 
+/** Eating (owner 2026-12-08; proposals): bites within this many seconds climb this scale (semitones); a gulp lasts GULP s. */
+const EAT_RUN_GAP = 0.7;
+const EAT_SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+const GULP = 0.18;
+
+/** Seconds the background crossfades when the tier changes (owner 2026-12-08; a proposal). */
+const BACKGROUND_FADE = 3.5;
+
 export class OriginStage implements PlayableStage {
   /** How the camera follows the main cell (edited from the tuning panel). */
   readonly camera: CameraSettings;
@@ -268,6 +276,12 @@ export class OriginStage implements PlayableStage {
   private width: number;
   private height: number;
   private lastEatSound = -1;
+  /** Eating (owner 2026-12-08): each cell's last gulp (it squashes), and the run of quick bites (the pitch climbs). */
+  private gulps = new Map<number, number>();
+  private eatRun = 0;
+  private lastEat = -9;
+  /** Darker versions of giants' designs as their time runs out. */
+  private dimmed = new Map<CellDesign, CellDesign[]>();
 
   constructor(
     private input: MouseInput,
@@ -842,6 +856,8 @@ export class OriginStage implements PlayableStage {
       const hunter = e.kind === 'hunter';
       const special = e.kind === 'boss' || e.minion || e.shardGroup > 0;
       let r = e.radius * (1 + 0.1 * e.pulse);
+      let ex = e.x;
+      let ey = e.y;
       let t = this.time;
       let heading = Math.atan2(e.vy, e.vx);
       let stretch = 0;
@@ -871,6 +887,15 @@ export class OriginStage implements PlayableStage {
         t = t * 0.5 + e.id * 5.1;
         level = 3;
         grey = 0.7 * (1 - (e.maxHp > 0 ? Math.max(0, e.hp / e.maxHp) : 1));
+        // As its time runs out it darkens and trembles (owner 2026-12-08), more and more toward the end.
+        const left = e.fight > 0 ? Math.min(1, e.fight / this.sim.config.siegeTime) : 0;
+        const w = left * left;
+        if (w > 0.01) {
+          design = this.dimmer(design, w);
+          const shake = e.radius * 0.045 * w;
+          ex += Math.sin(this.time * 47 + e.id) * shake;
+          ey += Math.cos(this.time * 53 + e.id * 1.7) * shake;
+        }
       } else if (e.kind === 'toxic') {
         design = this.cells.toxic(null, e.id);
         r = e.radius * (1 + 0.12 * stutter(e.id, this.time) + 0.1 * e.pulse);
@@ -884,7 +909,7 @@ export class OriginStage implements PlayableStage {
       const group = (hunter || e.kind === 'giant') && !special ? GROUP.hunter : special ? GROUP.boss : GROUP.prey;
       const shape = e.kind === 'carrier' && !e.antidote && e !== this.opening?.carrier ? this.formOf(e.mutation?.kind) : 0;
       const reach = e.kind === 'carrier' && !e.antidote && e.mutation?.kind === 'tendrils' ? this.reachFor(e.x, e.y, carrierRadius(e), e.id, 4) : undefined;
-      out.push({ reach, form: shape, spin: e.mutation?.kind === 'leech' ? heading : this.spinOf(e.id + 50000), key: `e${e.id}`, id: e.id, group, x: e.x, y: e.y, r: r * drain(e.alpha), heading, stretch, t, design, grey, shiver: 0, level, hunter: hunter && !special, main: e.kind === 'boss', pulse: e.pulse, murk: e.kind === 'toxic' || (special && this.sim.bossType === 'toxic' && (e.kind === 'boss' || e.venom)) ? 1 : 0 });
+      out.push({ reach, form: shape, spin: e.mutation?.kind === 'leech' ? heading : this.spinOf(e.id + 50000), key: `e${e.id}`, id: e.id, group, x: ex, y: ey, r: r * drain(e.alpha), heading, stretch, t, design, grey, shiver: 0, level, hunter: hunter && !special, main: e.kind === 'boss', pulse: e.pulse, murk: e.kind === 'toxic' || (special && this.sim.bossType === 'toxic' && (e.kind === 'boss' || e.venom)) ? 1 : 0 });
     }
     if (this.ending && this.ending.t > 0.45) return out;
     const readyPulse = this.sim.groupReady ? 0.5 + 0.5 * Math.sin(this.time * 4) : 0;
@@ -907,7 +932,7 @@ export class OriginStage implements PlayableStage {
         group: GROUP.player,
         x: c.x,
         y: c.y,
-        r: c.radius * sick * (1 - 0.12 * hunger) * (1 + 0.06 * readyPulse) * drain(c.alpha),
+        r: c.radius * sick * (1 - 0.12 * hunger) * (1 + 0.06 * readyPulse) * drain(c.alpha) * this.gulp(c.id),
         heading: c.isMain ? hs.heading : Math.atan2(c.vy, c.vx),
         stretch: c.isMain ? Math.min(1, hs.speedNorm) * 0.6 : Math.min(1, Math.hypot(c.vx, c.vy) / (maxSpeed * 0.8)),
         t: this.time * (1 + 1.5 * hunger * hunger) * slow + c.id * 7.3,
@@ -1673,6 +1698,33 @@ export class OriginStage implements PlayableStage {
   }
 
   /** Camouflage (entry 107): the design blended toward the colour of the water, `k` of the way (in 8 steps, cached). */
+/** A cell's size after a bite: a quick swell that settles back (1.08 -> 1 over GULP seconds). */
+  private gulp(id: number): number {
+    const at = this.gulps.get(id);
+    if (at === undefined) return 1;
+    const u = (this.time - at) / GULP;
+    if (u >= 1 || u < 0) {
+      this.gulps.delete(id);
+      return 1;
+    }
+    return 1 + 0.08 * (1 - u) * (1 - u);
+  }
+
+  /** A design pulled toward a deep dark red-black by k (0..1), in six steps, made once each. */
+  private dimmer(d: CellDesign, k: number): CellDesign {
+    const step = Math.max(0, Math.min(6, Math.round(k * 6)));
+    if (step === 0) return d;
+    let list = this.dimmed.get(d);
+    if (!list) this.dimmed.set(d, (list = []));
+    let b = list[step];
+    if (!b) {
+      const m = (c: Rgb): Rgb => mix(c, [26, 10, 16], (step / 6) * 0.6);
+      b = { ...d, skin: m(d.skin), body: m(d.body), nucleus: m(d.nucleus), heart: m(d.heart), granule: m(d.granule), partA: m(d.partA), partB: m(d.partB), fold: m(d.fold), spotColour: m(d.spotColour) };
+      list[step] = b;
+    }
+    return b;
+  }
+
   private camo(d: CellDesign, k: number, toward: Rgb = WATER): CellDesign {
     const step = Math.round(Math.max(0, Math.min(1, k)) * 8) + (toward === WATER ? 0 : 9);
     let byStep = this.camos.get(d);
@@ -1756,11 +1808,16 @@ export class OriginStage implements PlayableStage {
       case 'eat': {
         if (!this.visible(event.x, event.y)) break;
         this.splash(event.x, event.y, 4, 110, 2, this.cells.design('food').skin);
+        this.gulps.set(event.cellId, this.time);
         // Bigger nutrients make a bigger ring.
         this.addRing(event.x, event.y, 0.35, 4 * scale, 16 * scale * (0.7 + 0.3 * Math.sqrt(event.value)), 0.7, 1.5 * scale, [255, 235, 150]);
+        // Quick bites climb a pentatonic scale, so a feeding run plays a rising little tune (owner 2026-12-08).
+        this.eatRun = this.time - this.lastEat < EAT_RUN_GAP ? Math.min(EAT_SCALE.length - 1, this.eatRun + 1) : 0;
+        this.lastEat = this.time;
         if (this.time - this.lastEatSound > 0.06) {
           this.lastEatSound = this.time;
-          a.playTone({ freq: 640 + Math.random() * 120, endFreq: 900, duration: 0.08, gain: 0.07 });
+          const f = 560 * Math.pow(2, EAT_SCALE[this.eatRun]! / 12);
+          a.playTone({ freq: f, endFreq: f * 1.35, duration: 0.09, gain: 0.07 });
         }
         break;
       }
@@ -2729,12 +2786,25 @@ export class OriginStage implements PlayableStage {
     };
   }
 
-  /** The background for the GPU: the painted tiles, the veil and the zones. */
+/** The tier background fading out after a change (owner 2026-12-08: ease it), and when it started. */
+  private shownPour: PourDesign | null = null;
+  private fadeFrom: { pour: PourDesign; at: number } | null = null;
+
+  /** The background for the GPU: the painted tiles, the veil, the zones, caustics and the focus. */
   private backdropFrame(w: number, h: number, pixelRatio: number): BackdropFrame {
     const { x, y, shrink } = this.moveBackground();
     const pour = this.backgroundPour(w, h, pixelRatio, x, y, shrink);
+    if (this.shownPour && pour !== this.shownPour) this.fadeFrom = { pour: this.shownPour, at: this.time };
+    this.shownPour = pour;
+    const u = this.fadeFrom ? (this.time - this.fadeFrom.at) / BACKGROUND_FADE : 1;
+    if (u >= 1) this.fadeFrom = null;
+    const fade = this.fadeFrom ? { layers: backdropLayers(w, h, pixelRatio, x, y, this.uiScale, this.fadeFrom.pour, shrink, this.time), amount: 1 - u * u * (3 - 2 * u) } : null;
+    const m = this.sim.main;
     const veil = backdropVeil(pour);
     return {
+      fade,
+      focus: m && !this.ending ? { x: m.x, y: m.y, r: m.radius } : null,
+      time: this.time,
       layers: backdropLayers(w, h, pixelRatio, x, y, this.uiScale, pour, shrink, this.time),
       veil: veil.colour,
       veilAmount: veil.amount,

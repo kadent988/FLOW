@@ -330,6 +330,15 @@ export interface OriginConfig {
   siegeRepel: number;
   /** Chance that a spawn is a clump of several enemies together, the most in a clump, and how far apart they start (units). */
   clumpChance: number;
+  /**
+   * Owner 2026-12-08: spread things out so each is a choice. A spawn tries this many spots and takes the one
+   * farthest from other things (hunters, giants, carriers, toxic cells, traps; prey also keep off prey).
+   */
+  spreadTries: number;
+  /** A lone hunter sometimes guards a food patch: the chance, the food round it, and how far it strays (units). */
+  guardChance: number;
+  guardFood: number;
+  guardLeash: number;
   clumpMax: number;
   clumpSpread: number;
   /** An enemy that divides while a player cell is within about one screen shoots its new half toward it at this speed (units per second). */
@@ -764,9 +773,9 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   fuseGrowth: 0, // was 0.6; owner 2026-12-07: the fused mass is your new minimum
 
   nutrientRadius: 5,
-  nutrientDensity: 4.3, // was 5; owner: slightly less food
-  clusterSize: 6,
-  sparseChunkChance: 0.35,
+  nutrientDensity: 2.6, // was 4.3; owner 2026-12-08: less food, in fewer, bigger patches (proposal)
+  clusterSize: 9, // was 6
+  sparseChunkChance: 0.55, // was 0.35
   clusterSpread: 55,
   nutrientsPerLevel: 1.5, // was 2
   nutrientRespawn: 1.0,
@@ -916,17 +925,17 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   enemyLevelGrowth: 0,
   enemySpeedPerLevel: 0.15, // was 0.3
   enemyStartLevel: 0,
-  preyBase: 88, // was 100; owner: slightly less food
+  preyBase: 34, // was 88; owner 2026-12-08: far fewer, spread out (proposal)
   preyPerLevel: 1,
-  preyMax: 230,
+  preyMax: 120, // was 230
   preySize: [0.25, 0.85],
   preyWanderSpeed: 45,
   preyFleeSpeed: 230, // was 260
   preyFleeRange: 230,
   hunterStartLevel: 0,
-  hunterBase: 32,
-  hunterPerLevel: 4, // was 1 (+0.5 hunters a level); now +2
-  hunterMax: 110,
+  hunterBase: 12, // was 32; owner 2026-12-08: spread out (proposal)
+  hunterPerLevel: 2, // was 4
+  hunterMax: 50, // was 110
   hunterSize: [0.9, 1.8], // was [0.9, 2.5]; owner 2026-12-07: big enemies are giants now (proposal: hunters up to 1.8)
   giantChance: 0.12, // was 0.04; proposal: giants replace the big hunters, so a few more of them
   giantSize: [2.4, 5], // was [3.5, 6]; proposal
@@ -936,7 +945,11 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   siegeWithers: 2, // owner: "a couple"
   siegeGrow: 1.12, // proposal: "slightly"
   siegeRepel: 2.5, // proposal
-  clumpChance: 0.45,
+  clumpChance: 0.3, // was 0.45
+  spreadTries: 7,
+  guardChance: 0.35,
+  guardFood: 9,
+  guardLeash: 140,
   clumpMax: 5,
   clumpSpread: 70,
   enemyActiveRange: 2.2,
@@ -1046,9 +1059,9 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   // Mutations (proposals; see the interface above).
   mutationStartLevel: 0, // owner 2026-12-02: everything appears immediately (was 1)
   carrierMinGroup: 0, // owner: immediately (was 4)
-  carrierBase: 3, // was 1; owner: no spawn timer, just common around the map
+  carrierBase: 2, // was 3; owner 2026-12-08: spread out
   carrierPerLevel: 0.75, // was 0.5
-  carrierMax: 6, // was 3
+  carrierMax: 4, // was 6
   carrierSize: [1.8, 3.4],
   carrierSpeed: 22,
   carrierHpPerSize: 2.1,
@@ -1062,15 +1075,15 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   carrierHarmHeal: 0.05,
   leafBirthShare: 0.25,
   hyperBirthShare: 0.5,
-  toxicBase: 3,
+  toxicBase: 2, // was 3
   toxicPerLevel: 1,
-  toxicMax: 16,
+  toxicMax: 8, // was 16
   toxicSize: [0.5, 0.9],
   toxicSight: 320,
   toxicSpeed: 55,
-  trapBase: 2,
+  trapBase: 1, // was 2
   trapPerLevel: 1,
-  trapMax: 9,
+  trapMax: 5, // was 9
   trapRadius: [55, 110],
   toxicLifetime: 45,
   fixedStrength: 0.35,

@@ -394,7 +394,7 @@ test('wandering cells far from the main cell still find a world to wander in', (
 });
 
 test('eaten nutrients regrow in their chunk', () => {
-  const s = new OriginSim(1000, 1000, 3, { nutrientDensity: 25, nutrientsPerLevel: 0, autoFirstFuse: false, zonesOn: false, currentsOn: false });
+  const s = new OriginSim(1000, 1000, 3, { nutrientDensity: 25, nutrientsPerLevel: 0, autoFirstFuse: false, zonesOn: false, currentsOn: false, guardChance: 0 });
   s.resize(1000, 1000, 1);
   s.step(1 / 60, MAIN);
   const start = s.nutrients.length;
@@ -776,7 +776,8 @@ test('wherever the player travels, enemies keep appearing around them, well befo
   assert.ok(near.length >= target * 0.6, `only ${near.length} enemies near the player after travelling (target ${target})`);
   // Many are already waiting ahead, beyond the edge of the screen.
   const ahead = aheadSum / samples;
-  assert.ok(ahead >= 10, `only ${ahead.toFixed(1)} enemies waiting ahead on average`);
+  // Owner 2026-12-08: far fewer, spread out; still a share of them waiting ahead.
+  assert.ok(ahead >= target * 0.15, `only ${ahead.toFixed(1)} enemies waiting ahead on average (target ${target})`);
 });
 
 test('enemies fill the whole ring around the player, not only its inner edge', () => {

@@ -2,6 +2,9 @@
  * ORIGIN's background on the GPU: the same baked tiles of poured paint as the 2D look (PaintedOrigin),
  * but moved by fractions of a pixel (on the 2D canvas they moved in whole pixels, which showed as judder),
  * lit from the top left, with soft shadows between the layers and the zones' colours.
+ *
+ * Owner 2026-12-08 (proposals in the numbers): drifting caustic light pinned to the water, a soft pool of
+ * light round the main cell (the focus), and a few seconds' crossfade when the tier's background changes.
  */
 import { BufferImageSource, CanvasSource, Geometry, GlProgram, Mesh, Shader, Texture } from 'pixi.js';
 import type { Rgb } from '../../core/painting/Palette.js';
@@ -22,8 +25,21 @@ export interface ZoneGrid {
   h: number;
 }
 
+/** Caustic light: how strong, its colour, its cell size (CSS px) and how fast it drifts. */
+export const CAUSTICS = { amount: 0.09, colour: [0.85, 0.95, 1] as Rgb, period: 700, speed: 0.35 };
+/** Tiny drifting particles in three depths (with the layers' parallax): how many per tile side, and how bright. */
+export const SPECKS = { amount: 0.5 };
+
+/** The light round the main cell: its reach (times the cell's radius, at least a share of the screen) and how much the rest dims. */
+export const FOCUS = { reach: 7, minShare: 0.2, dim: 0.22, glow: 0.05 };
+
 export interface BackdropFrame {
   layers: readonly BackdropLayer[];
+  /** The previous tier's layers while it fades out (amount 1 = all old), or null. */
+  fade: { layers: readonly BackdropLayer[]; amount: number } | null;
+  /** The main cell in world units (null: no focus). */
+  focus: { x: number; y: number; r: number } | null;
+  time: number;
   veil: Rgb;
   veilAmount: number;
   /** null = no zones (opening, ending). */
@@ -32,8 +48,10 @@ export interface BackdropFrame {
 
 const FRAG = `#version 300 es
 precision highp float;
-uniform sampler2D uFar, uMid, uNear, uZones;
-uniform vec4 uAt0, uAt1, uAt2; // x, y of the tile's corner, its size on screen (pixels), shadow offset
+uniform sampler2D uFar, uMid, uNear, uFar2, uMid2, uNear2, uZones;
+uniform vec4 uAt0, uAt1, uAt2, uAt3, uAt4, uAt5; // x, y of the tile's corner, its size on screen (pixels), shadow offset
+uniform vec4 uCaus, uCausCol, uFocus;
+uniform float uFade, uSpecks, uTime;
 uniform vec4 uVeil, uZoneRect, uLight, uLightZone, uDarkZone, uToxicZone;
 uniform vec2 uRes;
 uniform float uSat, uShadow;
@@ -49,10 +67,54 @@ vec3 over(vec3 col, sampler2D layer, vec4 t) {
   return c.rgb + col * (1.0 - c.a);
 }
 
+/** Soft rippling light like sunlight through a moving surface (the well-known tileable water caustic,
+ * after Dave Hoskins): p repeats every 1 (uCaus.z pixels), so the offset can be wrapped without a seam. */
+float caustic(vec2 uv, float time) {
+  vec2 p = mod(uv * 6.2831853, 6.2831853) - 250.0;
+  vec2 i = p;
+  float c = 1.0;
+  float inten = 0.005;
+  for (int n = 0; n < 4; n++) {
+    float t = time * (1.0 - (3.5 / float(n + 1)));
+    i = p + vec2(cos(t - i.x) + sin(t + i.y), sin(t - i.y) + cos(t + i.x));
+    c += 1.0 / length(vec2(p.x / (sin(i.x + t) / inten), p.y / (cos(i.y + t) / inten)));
+  }
+  c /= 4.0;
+  c = 1.17 - pow(c, 1.4);
+  return pow(abs(c), 8.0);
+}
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+/** Tiny particles riding a layer: one chance per grid cell (n cells across a tile, so they repeat with it),
+ * each wobbling slowly round its spot. */
+float specks(vec4 t, float n, float size, float t0) {
+  vec2 local = (vPos - t.xy) / t.z * n;
+  vec2 cellIdx = floor(local);
+  float acc = 0.0;
+  for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+    vec2 id = cellIdx + vec2(float(dx), float(dy));
+    vec2 key = mod(id, n);
+    float h = hash(key);
+    if (h > 0.45) continue;
+    vec2 spot = id + vec2(hash(key + 3.1), hash(key + 7.7));
+    spot += 0.35 * vec2(sin(t0 * (0.3 + h) + h * 40.0), cos(t0 * (0.25 + h) + h * 23.0));
+    float d = length(local - spot) * t.z / n;
+    float s = size * (0.6 + h * 1.6);
+    acc += smoothstep(s, s * 0.2, d) * (0.4 + 1.3 * hash(key + 1.3));
+  }
+  return acc;
+}
+
 void main() {
   vec3 col = texture(uFar, at(uAt0, vPos)).rgb;
   col = over(col, uMid, uAt1);
   col = over(col, uNear, uAt2);
+  if (uFade > 0.001) {
+    vec3 old = texture(uFar2, at(uAt3, vPos)).rgb;
+    old = over(old, uMid2, uAt4);
+    old = over(old, uNear2, uAt5);
+    col = mix(col, old, uFade);
+  }
   col = mix(col, uVeil.rgb, uVeil.a);
   float g = dot(col, vec3(0.3, 0.59, 0.11));
   col = max(vec3(0.0), mix(vec3(g), col, uSat));
@@ -70,6 +132,22 @@ void main() {
 
   col += uLight.rgb * lit * (1.0 + 0.5 * z.r) * (1.0 - 0.65 * z.g) * mix(vec3(1.0), vec3(1.1, 1.0, 0.3), z.b);
   col *= 1.0 - uLight.a * smoothstep(0.35, 1.35, length(fromLight * vec2(0.62, 1.0)));
+
+  // The focus: the water round the main cell a touch brighter, the rest a little dimmer.
+  float near = 1.0;
+  if (uFocus.z > 0.0) {
+    float d = length(vPos - uFocus.xy) / uFocus.z;
+    near = 1.0 - smoothstep(0.35, 1.6, d);
+    col *= 1.0 - uFocus.w * (1.0 - near);
+    col += uCausCol.rgb * 0.05 * near * near;
+  }
+  // Caustics, a little stronger in light water and near you, weaker in dark water.
+  // Tiny particles at three depths, nearer ones bigger and brighter.
+  float px = uRes.y / 900.0;
+  float sp = specks(uAt0, 40.0, 0.9 * px, uTime) * 0.35 + specks(uAt1, 24.0, 1.4 * px, uTime * 1.2) * 0.6 + specks(uAt2, 14.0, 2.2 * px, uTime * 1.4);
+  col += uCausCol.rgb * uSpecks * 0.12 * sp * (0.7 + 0.3 * near);
+  float c = caustic((vPos - uCaus.xy) / uCaus.z, uCaus.w);
+  col += uCausCol.rgb * uCausCol.a * c * (0.6 + 0.4 * near) * (1.0 + 0.8 * z.r) * (1.0 - 0.6 * z.g);
   outColour = vec4(col, 1.0);
 }`;
 
@@ -92,11 +170,23 @@ export class BackdropLayerView {
           uFar: blank,
           uMid: blank,
           uNear: blank,
+          uFar2: blank,
+          uMid2: blank,
+          uNear2: blank,
           uZones: this.noZones,
           u: {
             uAt0: v4(),
             uAt1: v4(),
             uAt2: v4(),
+            uAt3: v4(),
+            uAt4: v4(),
+            uAt5: v4(),
+            uCaus: v4(),
+            uCausCol: v4(),
+            uFocus: v4(),
+            uFade: { value: 0, type: 'f32' },
+            uSpecks: { value: 0, type: 'f32' },
+            uTime: { value: 0, type: 'f32' },
             uVeil: v4(),
             uZoneRect: v4(),
             uLight: v4(),
@@ -126,14 +216,34 @@ export class BackdropLayerView {
   prepare(f: BackdropFrame, view: { camX: number; camY: number; zoom: number; cx: number; cy: number; width: number; height: number }, pixelRatio: number): void {
     const res = this.mesh.shader!.resources;
     const u = res.u.uniforms as Uniforms;
-    const names = ['uFar', 'uMid', 'uNear'] as const;
-    for (const [i, l] of f.layers.entries()) {
-      const src = this.tile(l.canvas);
-      if (res[names[i]!] !== src) res[names[i]!] = src;
-      // Wrapped here, where numbers are exact: far from the start the GPU's would not be.
-      const wrap = (v: number): number => v - Math.floor(v / l.size) * l.size;
-      (u[`uAt${i}`] as Float32Array).set([wrap(l.x), wrap(l.y), l.size, (10 + 8 * i) * pixelRatio]);
-    }
+    const names = ['uFar', 'uMid', 'uNear', 'uFar2', 'uMid2', 'uNear2'] as const;
+    const put = (layers: readonly BackdropLayer[], from: number): void => {
+      for (const [k, l] of layers.entries()) {
+        const i = from + k;
+        const src = this.tile(l.canvas);
+        if (res[names[i]!] !== src) res[names[i]!] = src;
+        // Wrapped here, where numbers are exact: far from the start the GPU's would not be.
+        const wrap = (v: number): number => v - Math.floor(v / l.size) * l.size;
+        (u[`uAt${i}`] as Float32Array).set([wrap(l.x), wrap(l.y), l.size, (10 + 8 * k) * pixelRatio]);
+      }
+    };
+    put(f.layers, 0);
+    if (f.fade && f.fade.amount > 0.001) put(f.fade.layers, 3);
+    u.uFade = f.fade ? f.fade.amount : 0;
+    u.uSpecks = SPECKS.amount;
+    u.uTime = f.time % 1000;
+    // Caustics drift with the middle layer (so they sit in the water) and slowly on their own.
+    const mid = f.layers[1] ?? f.layers[0];
+    const P = CAUSTICS.period * pixelRatio;
+    const w = (v: number): number => v - Math.floor(v / P) * P;
+    (u.uCaus as Float32Array).set([mid ? w(mid.x) : 0, mid ? w(mid.y) : 0, P, (f.time * CAUSTICS.speed) % 10000]);
+    (u.uCausCol as Float32Array).set([...CAUSTICS.colour, CAUSTICS.amount]);
+    if (f.focus) {
+      const sx = view.cx + (f.focus.x - view.camX) * view.zoom;
+      const sy = view.cy + (f.focus.y - view.camY) * view.zoom;
+      const r = Math.max(f.focus.r * view.zoom * FOCUS.reach, Math.min(view.width, view.height) * FOCUS.minShare);
+      (u.uFocus as Float32Array).set([sx, sy, r, FOCUS.dim]);
+    } else (u.uFocus as Float32Array).set([0, 0, 0, 0]);
     (u.uVeil as Float32Array).set([f.veil[0] / 255, f.veil[1] / 255, f.veil[2] / 255, f.veilAmount]);
     (u.uRes as Float32Array).set([view.width, view.height]);
     u.uSat = LOOK.saturation;

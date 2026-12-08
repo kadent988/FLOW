@@ -12,6 +12,18 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.43.0',
+    date: '2026-12-08',
+    title: 'Room to breathe',
+    notes: [
+      'ORIGIN is far less crowded: fewer prey, hunters, carriers, toxic cells and traps, spaced out from each other, and food in fewer, bigger patches.',
+      'Some hunters now sit in the middle of a patch of food. Worth it, if you can deal with them.',
+      'Soft rippling light drifts through the water, tiny particles float at different depths, and the water round your cell is a little brighter.',
+      'The starting water is emptier and fills in as you grow; the background now fades gently into the next one.',
+      'Eating makes your cell gulp, and quick bites climb a little scale. Giants darken and tremble as their time runs out.',
+    ],
+  },
+  {
     version: '0.42.0',
     date: '2026-12-08',
     title: 'ALONE, again',

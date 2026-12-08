@@ -213,6 +213,7 @@ Source: the owner's "FLOW / ALONE design direction" PDF (2026-12-07), edited wit
 ---
 
 ## Changelog
+- 3.3 (2026-12-08): spread out (fewer things, spaced, food patches, guarded patches), caustics, particles, focus light, background crossfade, emptier start, eating gulp and pitch, giants darken and tremble (0.43.0).
 - 3.2 (2026-12-08): ALONE grid and echoes removed; random shapes round the cursor, click changes the colour (0.42.0).
 - 3.1 (2026-12-08): milestone 8 built: ALONE as the grid (0.41.0).
 - 3.0 (2026-12-07): time limit on giants and big prey; antidote back to a cell with a cross; quieter opening help (0.36.0).

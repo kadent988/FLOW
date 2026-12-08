@@ -150,7 +150,8 @@ test('light zones hold far more food than dark ones', () => {
   const food = (p) => {
     const s = simAt(p, { currentsOn: false });
     const r = 1500;
-    return s.nutrients.filter((n) => Math.hypot(n.x - p.x, n.y - p.y) < r).length;
+    // Beyond the starting patch (always 260 away, the same in every zone).
+    return s.nutrients.filter((n) => Math.hypot(n.x - p.x, n.y - p.y) < r && Math.hypot(n.x - p.x, n.y - p.y) > 500).length;
   };
   let light = 0;
   let dark = 0;
@@ -175,7 +176,7 @@ test('toxic zones are where carriers, toxic cells and traps gather; light zones 
   const toxic = things(find('toxic'));
   assert.equal(light.toxic, 0);
   assert.equal(light.traps, 0);
-  assert.ok(toxic.toxic >= 3, JSON.stringify(toxic));
+  assert.ok(toxic.toxic >= 2, JSON.stringify(toxic)); // fewer since 2026-12-08 (spread out)
   assert.ok(toxic.carriers > light.carriers, `${JSON.stringify(light)} vs ${JSON.stringify(toxic)}`);
 });
 

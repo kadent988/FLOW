@@ -312,7 +312,9 @@ function dust(ctx: CanvasRenderingContext2D, T: number, r: Rng, d: PourDesign, l
     ctx.fillStyle = g;
     ctx.fillRect(x - s, y - s, s * 2, s * 2);
   };
-  const count = [300, 200, 170][layer] ?? 0;
+  // Fewer at the start (owner 2026-12-08: emptier starting water); more with every tier.
+  const tier = isTierPour(d) ? d.theme : 0;
+  const count = Math.round(([300, 200, 170][layer] ?? 0) * Math.min(1, 0.4 + 0.2 * tier));
   const size: [number, number] = layer === 0 ? [1.5, 4] : layer === 1 ? [2, 6] : [3, 9];
   for (let i = 0; i < count; i++) {
     const x = r.float() * T;
