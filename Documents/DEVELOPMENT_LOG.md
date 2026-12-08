@@ -263,3 +263,9 @@ Design decisions live in `design/`. Process rules live in `CLAUDE.md`.
 - Backdrop shader: tileable water caustic (amount 0.09, 700 px cells), specks at three depths riding the layers, a pool of light round the main cell (rest dimmed 22%), and a 3.5 s crossfade to the new tier's layers. Starting tier paints half the pours and fewer dust motes.
 - Eating: cells gulp (1.08 to 1 over 0.18 s); bites within 0.7 s climb a pentatonic scale. Giants under siege darken toward red-black and tremble, growing to the end of `siegeTime`.
 - Tests: 502 pass; five tests measured the old crowding and were updated (ahead-of-you count scaled to the new target, toxic cells >= 2, zone food measured beyond the starting patch, regrow test without guard food). Browser: background, caustics and focus checked; eating, giants and tier fade not seen live yet.
+
+### 2026-12-08: entry 155, cyanotype mode (0.44.0, branch `cyanotype-mode` off `origin-spread`)
+- Owner: a cyanotype mode for ORIGIN and ALONE that completely redoes the visuals, like the menu covers.
+- `src/core/rendering/Cyanotype.ts`: a WebGL 2 overlay that reprints the finished frame each frame (from the ORIGIN GPU canvas or the 2D canvas, whichever is shown): luminance to ink (ORIGIN as a photogram, dark = paper; ALONE light = paper), warm saturated colours to rust, the covers' density field at three scales, boiling grain, pinholes, paper stain, a ragged brushed border. Colours are the covers'.
+- Settings: `cyanotype` (off by default), a Cyanotype toggle on the settings page. Hidden while a menu is open. No stage code changed, so rules and input are untouched.
+- Tests: 503 pass (one new settings test). Browser: ORIGIN and ALONE printed, settings row shown; no console errors. Not checked: a busy ORIGIN scene with hunters and giants, the ending, performance on a slow PC (one full-screen texture upload per frame).

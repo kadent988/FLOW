@@ -105,3 +105,10 @@ test('settings rows fit and tracks map points to 0..1', () => {
   assert.equal(alongTrack(t, t.x + t.w + 50), 1);
   assert.ok(Math.abs(alongTrack(t, t.x + t.w / 2) - 0.5) < 1e-9);
 });
+
+test('cyanotype mode (owner 2026-12-08) is off by default, kept when saved, and reads On/Off', () => {
+  assert.equal(DEFAULT_SETTINGS.cyanotype, false);
+  assert.equal(parseSettings(JSON.stringify({ cyanotype: true })).cyanotype, true);
+  assert.equal(parseSettings(JSON.stringify({ cyanotype: 'yes' })).cyanotype, false);
+  assert.equal(formatSetting('cyanotype', true), 'On');
+});

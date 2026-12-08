@@ -5,6 +5,7 @@ import { DEFAULT_MOVEMENT, loadMovement, loadParams, saveMovement } from './core
 import { MouseInput } from './core/input/MouseInput.js';
 import { Renderer } from './core/rendering/Renderer.js';
 import { AloneStage } from './stages/alone/AloneStage.js';
+import { CyanotypePrint } from './core/rendering/Cyanotype.js';
 import { HuntStage } from './stages/hunt/HuntStage.js';
 import { FrameClock } from './core/rendering/FrameClock.js';
 import { MutationLab, type FrameStats, type LabHost } from './stages/origin/MutationLab.js';
@@ -162,6 +163,7 @@ function start(): void {
     input.sensitivity = v.mouseSpeed;
   });
   const fullscreen = new Fullscreen(settings);
+  let cyan: CyanotypePrint | null = null;
 
   // The picture on screen now, as a 2D canvas (for cross-fades).
   // `plain`: the 2D canvas only (the title draws there; the GPU picture may be an old one under it).
@@ -378,6 +380,7 @@ function start(): void {
         // The menu alone: no game behind it. The title has the soft music.
         if (title) audio.setSong('soft');
         view?.setActive(false);
+        cyan?.show(false);
         const px = renderer.pixelRatio;
         renderer.ctx.setTransform(px, 0, 0, px, 0, 0);
         menu.render(renderer.ctx, renderer.width, renderer.height, dt);
@@ -414,6 +417,12 @@ function start(): void {
         view.setActive(on);
         if (on && origin) view.show(liquid, origin.liquidSettings);
       }
+      // Cyanotype mode (owner 2026-12-08): ORIGIN and ALONE printed again as a cyanotype.
+      const printable = origin !== null || stage instanceof AloneStage;
+      if (settings.values.cyanotype && printable) {
+        cyan ??= CyanotypePrint.create(canvas);
+        cyan?.print(view?.isActive ? view.canvas : canvas, origin !== null, now / 1000);
+      } else cyan?.show(false);
       drawFps();
     } catch (err) {
       running = false; // Stop the loop so one bug does not flood the console.

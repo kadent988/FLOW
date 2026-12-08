@@ -73,6 +73,7 @@ const SETTING_ROWS: readonly SettingRow[] = [
   { key: 'mouseSpeed', label: 'Mouse sensitivity' },
   { key: 'fullscreen', label: 'Fullscreen' },
   { key: 'showFps', label: 'Show FPS' },
+  { key: 'cyanotype', label: 'Cyanotype' },
   { key: 'back', label: 'Back' },
 ];
 /** The first five rows are sliders. */
@@ -272,6 +273,7 @@ export class Menu {
         if (row.key === 'back') this.pending = () => this.setScreen('main');
         else if (row.key === 'fullscreen') this.options.settings.set('fullscreen', !this.options.settings.values.fullscreen);
         else if (row.key === 'showFps') this.options.settings.set('showFps', !this.options.settings.values.showFps);
+        else if (row.key === 'cyanotype') this.options.settings.set('cyanotype', !this.options.settings.values.cyanotype);
       } });
     });
   }
@@ -659,7 +661,7 @@ export class Menu {
       const track = lay.tracks[i];
       const valueX = lay.tracks[0]?.x ?? row.x;
       ctx.font = `300 ${Math.round(15 * k)}px ${FONT}`;
-      if (def.key === 'fullscreen' || def.key === 'showFps') {
+      if (def.key === 'fullscreen' || def.key === 'showFps' || def.key === 'cyanotype') {
         const key = def.key;
         this.drawToggle(ctx, valueX, cy, k, v[key], hv, this.fl(id), look);
         ctx.fillStyle = `rgba(255, 255, 255, ${(0.5 + 0.4 * hv).toFixed(3)})`;

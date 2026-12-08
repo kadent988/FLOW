@@ -12,6 +12,15 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.44.0',
+    date: '2026-12-08',
+    title: 'Cyanotype mode',
+    notes: [
+      'A new Cyanotype switch in Settings prints ORIGIN and ALONE like the title covers: blue ink on cream paper, patchy and grainy, with a brushed edge.',
+      'Warm colours, like food in ORIGIN, print in a second rust ink.',
+    ],
+  },
+  {
     version: '0.43.0',
     date: '2026-12-08',
     title: 'Room to breathe',
