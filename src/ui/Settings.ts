@@ -19,13 +19,25 @@ export interface Settings {
   mouseSpeed: number;
   /** Show a frames-per-second counter in a screen corner. */
   showFps: boolean;
-  /** Cyanotype mode (owner 2026-12-08): ORIGIN and ALONE printed in blue ink on paper, like the menu covers. */
-  cyanotype: boolean;
+  /**
+   * The look (owner 2026-12-08): normal; the cyanotype print only in the background, subtly; or the whole
+   * picture printed as a cyanotype, like the menu covers (ORIGIN and ALONE).
+   */
+  style: VisualStyle;
+}
+
+export type VisualStyle = 'normal' | 'background' | 'cyanotype';
+export const STYLE_OPTIONS: readonly VisualStyle[] = ['normal', 'background', 'cyanotype'];
+export const STYLE_NAMES: Record<VisualStyle, string> = { normal: 'Normal', background: 'Background', cyanotype: 'Cyanotype' };
+
+/** The next style along (a click on the row cycles through them). */
+export function nextStyle(s: VisualStyle): VisualStyle {
+  return STYLE_OPTIONS[(STYLE_OPTIONS.indexOf(s) + 1) % STYLE_OPTIONS.length]!;
 }
 
 export type SettingKey = keyof Settings;
-export type BooleanSettingKey = 'fullscreen' | 'showFps' | 'cyanotype';
-export type NumberSettingKey = Exclude<SettingKey, BooleanSettingKey>;
+export type BooleanSettingKey = 'fullscreen' | 'showFps';
+export type NumberSettingKey = Exclude<SettingKey, BooleanSettingKey | 'style'>;
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
   master: 1,
@@ -35,7 +47,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   fullscreen: true,
   mouseSpeed: 1,
   showFps: false,
-  cyanotype: false,
+  style: 'normal',
 };
 
 /** Range and step of each number setting. */
@@ -68,8 +80,9 @@ export function settingPosition(key: NumberSettingKey, value: number): number {
 }
 
 /** How a setting reads on screen. */
-export function formatSetting(key: SettingKey, value: number | boolean): string {
-  if (key === 'fullscreen' || key === 'showFps' || key === 'cyanotype') return value ? 'On' : 'Off';
+export function formatSetting(key: SettingKey, value: number | boolean | VisualStyle): string {
+  if (key === 'style') return STYLE_NAMES[value as VisualStyle] ?? STYLE_NAMES.normal;
+  if (key === 'fullscreen' || key === 'showFps') return value ? 'On' : 'Off';
   const v = value as number;
   if (key === 'mouseSpeed') return `${v.toFixed(2)}×`;
   return `${Math.round(v * 100)}%`;
@@ -92,7 +105,8 @@ export function parseSettings(text: string | null | undefined): Settings {
   }
   if (typeof r.fullscreen === 'boolean') out.fullscreen = r.fullscreen;
   if (typeof r.showFps === 'boolean') out.showFps = r.showFps;
-  if (typeof r.cyanotype === 'boolean') out.cyanotype = r.cyanotype;
+  if (typeof r.style === 'string' && (STYLE_OPTIONS as readonly string[]).includes(r.style)) out.style = r.style as VisualStyle;
+  else if (r.cyanotype === true) out.style = 'cyanotype'; // saved by 0.44.0's on/off switch
   return out;
 }
 
@@ -126,7 +140,7 @@ export class SettingsStore {
 
   /** Change one setting (numbers are clamped and snapped), save, and tell the listeners if it changed. */
   set<K extends SettingKey>(key: K, value: Settings[K]): void {
-    const next = key === 'fullscreen' || key === 'showFps' || key === 'cyanotype' ? Boolean(value) : clampSetting(key as NumberSettingKey, value as number);
+    const next = key === 'style' ? ((STYLE_OPTIONS as readonly unknown[]).includes(value) ? value : 'normal') : key === 'fullscreen' || key === 'showFps' ? Boolean(value) : clampSetting(key as NumberSettingKey, value as number);
     if (this.current[key] === next) return;
     this.current = { ...this.current, [key]: next };
     try {

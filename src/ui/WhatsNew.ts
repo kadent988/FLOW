@@ -12,6 +12,18 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.45.0',
+    date: '2026-12-08',
+    title: 'Three styles',
+    notes: [
+      'The Cyanotype switch in Settings is now a Style choice: Normal, Background or Cyanotype. Click the row to move to the next one.',
+      'Background keeps the game as it is and prints only the background, subtly: the water in ORIGIN prints in deep blue ink, ALONE on a faintly stained cyanotype sheet.',
+      'Cyanotype now keeps the colours of your mutations, in a muted printed tone, and the water is a lighter wash so creatures stand out.',
+      'In Cyanotype, dark water prints as a heavy ink wash and toxic water in brown ink on tea-toned paper.',
+      'The border round the print is much thinner.',
+    ],
+  },
+  {
     version: '0.44.0',
     date: '2026-12-08',
     title: 'Cyanotype mode',

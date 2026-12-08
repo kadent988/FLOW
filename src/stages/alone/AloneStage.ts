@@ -20,7 +20,8 @@ import type { MovementStyle } from '../../core/handling/Movement.js';
 import { Pilot, type View } from '../../core/handling/Pilot.js';
 import type { MouseInput } from '../../core/input/MouseInput.js';
 import type { PlayableStage } from '../Stage.js';
-import { drawShape, makeGrain, rnd } from './AloneInk.js';
+import { currentLook } from '../../core/rendering/Style.js';
+import { drawShape, makeCyanPaper, makeGrain, rnd } from './AloneInk.js';
 import { centreAt, chargeAt, cursorGrow, CURSOR_SIZE, DOT_HOLD, GROW, HOLD_START, onePixel, zoomAt, zoomSeconds } from './AloneReset.js';
 import { ALONE, AloneSim, hsl, layersFor, PAPER, type Bounds, type Shape } from './AloneSim.js';
 
@@ -103,6 +104,8 @@ export class AloneStage implements PlayableStage {
   private tileSize = 0;
   private lastTone = -1;
   private grainPatterns: CanvasPattern[] = [];
+  /** The "Background" style's paper, baked for this screen size. */
+  private cyanPaper: { w: number; h: number; sheet: HTMLCanvasElement } | null = null;
   private seed = Math.floor(Math.random() * 1e9);
   private pixelRatio = 1;
 
@@ -313,8 +316,14 @@ export class AloneStage implements PlayableStage {
     const H = Math.round(height * dpr);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = PAPER_CSS;
-    ctx.fillRect(0, 0, W, H);
+    if (currentLook() === 'background') {
+      if (!this.cyanPaper || this.cyanPaper.w !== W || this.cyanPaper.h !== H) this.cyanPaper = { w: W, h: H, sheet: makeCyanPaper(W, H) };
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(this.cyanPaper.sheet, 0, 0, W, H);
+    } else {
+      ctx.fillStyle = PAPER_CSS;
+      ctx.fillRect(0, 0, W, H);
+    }
     if (this.phase === 'play') this.drawWorld(ctx, width, height, dpr);
     else this.drawFolding(ctx, width, height, dpr);
     this.drawGrain(ctx, W, H, dpr);

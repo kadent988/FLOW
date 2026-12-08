@@ -22,6 +22,8 @@ import { addCameraControls } from './ui/CameraControls.js';
 import { Fullscreen, isDesktop } from './ui/Fullscreen.js';
 import { Menu } from './ui/Menu.js';
 import { SettingsStore } from './ui/Settings.js';
+import { setLook } from './core/rendering/Style.js';
+import { zoneShot } from './stages/origin/Backdrop.js';
 import { TuningPanel } from './ui/TuningPanel.js';
 
 const MAX_FRAME_SECONDS = 0.1;
@@ -417,11 +419,12 @@ function start(): void {
         view.setActive(on);
         if (on && origin) view.show(liquid, origin.liquidSettings);
       }
-      // Cyanotype mode (owner 2026-12-08): ORIGIN and ALONE printed again as a cyanotype.
+      // The style (owner 2026-12-08): 'background' is drawn by the stages; 'cyanotype' prints ORIGIN and ALONE again.
+      setLook(settings.values.style);
       const printable = origin !== null || stage instanceof AloneStage;
-      if (settings.values.cyanotype && printable) {
+      if (settings.values.style === 'cyanotype' && printable) {
         cyan ??= CyanotypePrint.create(canvas);
-        cyan?.print(view?.isActive ? view.canvas : canvas, origin !== null, now / 1000);
+        cyan?.print(view?.isActive ? view.canvas : canvas, origin !== null, now / 1000, origin !== null ? zoneShot : null);
       } else cyan?.show(false);
       drawFps();
     } catch (err) {

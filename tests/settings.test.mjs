@@ -1,7 +1,7 @@
 // Settings store and menu layout (log entry 105).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_SETTINGS, SETTINGS_KEY, SettingsStore, clampSetting, formatSetting, parseSettings, settingAt, settingPosition } from '../dist/ui/Settings.js';
+import { DEFAULT_SETTINGS, SETTINGS_KEY, SettingsStore, clampSetting, formatSetting, nextStyle, parseSettings, settingAt, settingPosition } from '../dist/ui/Settings.js';
 import { alongTrack, boxAt, mainLayout, settingsLayout } from '../dist/ui/MenuLayout.js';
 
 class MemoryStorage {
@@ -106,9 +106,12 @@ test('settings rows fit and tracks map points to 0..1', () => {
   assert.ok(Math.abs(alongTrack(t, t.x + t.w / 2) - 0.5) < 1e-9);
 });
 
-test('cyanotype mode (owner 2026-12-08) is off by default, kept when saved, and reads On/Off', () => {
-  assert.equal(DEFAULT_SETTINGS.cyanotype, false);
-  assert.equal(parseSettings(JSON.stringify({ cyanotype: true })).cyanotype, true);
-  assert.equal(parseSettings(JSON.stringify({ cyanotype: 'yes' })).cyanotype, false);
-  assert.equal(formatSetting('cyanotype', true), 'On');
+test('style (owner 2026-12-08) is normal by default, one of three, kept when saved, and the old switch carries over', () => {
+  assert.equal(DEFAULT_SETTINGS.style, 'normal');
+  assert.equal(parseSettings(JSON.stringify({ style: 'background' })).style, 'background');
+  assert.equal(parseSettings(JSON.stringify({ style: 'sepia' })).style, 'normal');
+  assert.equal(parseSettings(JSON.stringify({ cyanotype: true })).style, 'cyanotype');
+  assert.equal(formatSetting('style', 'cyanotype'), 'Cyanotype');
+  assert.equal(nextStyle('normal'), 'background');
+  assert.equal(nextStyle('cyanotype'), 'normal');
 });

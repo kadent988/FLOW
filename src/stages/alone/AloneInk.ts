@@ -34,6 +34,50 @@ export function makeGrain(seed: number, size = 256): HTMLCanvasElement {
   return c;
 }
 
+/**
+ * The "Background" style's sheet (owner 2026-12-08): cream cyanotype paper, faintly stained, with soft patches
+ * of pale blue ink and a fine grain, baked once at a quarter of the screen's size and drawn stretched.
+ * Proposal numbers.
+ */
+export function makeCyanPaper(width: number, height: number, seed = 11): HTMLCanvasElement {
+  const w = Math.max(8, Math.round(width / 4));
+  const h = Math.max(8, Math.round(height / 4));
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  const img = ctx.createImageData(w, h);
+  const cell = (x: number, y: number, n: number): number => rnd(seed + n, ((y & 1023) << 10) | (x & 1023));
+  const noise = (x: number, y: number, size: number, n: number): number => {
+    const fx = x / size;
+    const fy = y / size;
+    const ix = Math.floor(fx);
+    const iy = Math.floor(fy);
+    let tx = fx - ix;
+    let ty = fy - iy;
+    tx = tx * tx * (3 - 2 * tx);
+    ty = ty * ty * (3 - 2 * ty);
+    const a = cell(ix, iy, n) + (cell(ix + 1, iy, n) - cell(ix, iy, n)) * tx;
+    const b = cell(ix, iy + 1, n) + (cell(ix + 1, iy + 1, n) - cell(ix, iy + 1, n)) * tx;
+    return a + (b - a) * ty;
+  };
+  const s = h / 350;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const ink = Math.max(0, 0.85 * noise(x, y, 70 * s, 1) + 0.15 * noise(x, y, 18 * s, 2) - 0.5) * 0.3;
+      const stain = noise(x, y, 40 * s, 3);
+      const g = (rnd(seed + 9, y * w + x) - 0.5) * 6;
+      const i = (y * w + x) * 4;
+      img.data[i] = 236 - 6 * stain + (24 - 236) * ink + g;
+      img.data[i + 1] = 231 - 7 * stain + (58 - 231) * ink + g;
+      img.data[i + 2] = 216 - 10 * stain + (118 - 216) * ink + g;
+      img.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
 /** Draws one flat, crisp shape of kind `kind`, radius r, at (x, y) turned by `angle`, in `fill`. */
 export function drawShape(ctx: CanvasRenderingContext2D, kind: string, x: number, y: number, r: number, angle: number, fill: string): void {
   ctx.save();

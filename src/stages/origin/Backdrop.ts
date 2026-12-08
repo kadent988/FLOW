@@ -8,6 +8,7 @@
  */
 import { BufferImageSource, CanvasSource, Geometry, GlProgram, Mesh, Shader, Texture } from 'pixi.js';
 import type { Rgb } from '../../core/painting/Palette.js';
+import { currentLook } from '../../core/rendering/Style.js';
 import { LOOK } from './LookConfig.js';
 import { SCREEN_VERT } from './liquid/LiquidShaders.js';
 import type { BackdropLayer } from './PaintedOrigin.js';
@@ -33,6 +34,17 @@ export const SPECKS = { amount: 0.5 };
 /** The light round the main cell: its reach (times the cell's radius, at least a share of the screen) and how much the rest dims. */
 export const FOCUS = { reach: 7, minShare: 0.2, dim: 0.22, glow: 0.05 };
 
+/**
+ * The "Background" style (owner 2026-12-08: "the cyanotype only in the background, and much more subtle"):
+ * the water retinted as a dark cyanotype, deep Prussian blue with a patchy density and grain, its brightness
+ * kept; toxic water tea-toned brown, dark water deeper, light water paler. `amount` of it over the normal
+ * look. Proposal numbers.
+ */
+export const CYAN_BACKGROUND = { amount: 0.6 };
+
+/** Where the zones were drawn last frame, for the full cyanotype print (src/core/rendering/Cyanotype.ts). */
+export const zoneShot: { grid: ZoneGrid | null; rect: [number, number, number, number] } = { grid: null, rect: [0, 0, 1, 1] };
+
 export interface BackdropFrame {
   layers: readonly BackdropLayer[];
   /** The previous tier's layers while it fades out (amount 1 = all old), or null. */
@@ -51,7 +63,7 @@ precision highp float;
 uniform sampler2D uFar, uMid, uNear, uFar2, uMid2, uNear2, uZones;
 uniform vec4 uAt0, uAt1, uAt2, uAt3, uAt4, uAt5; // x, y of the tile's corner, its size on screen (pixels), shadow offset
 uniform vec4 uCaus, uCausCol, uFocus;
-uniform float uFade, uSpecks, uTime;
+uniform float uFade, uSpecks, uTime, uCyan;
 uniform vec4 uVeil, uZoneRect, uLight, uLightZone, uDarkZone, uToxicZone;
 uniform vec2 uRes;
 uniform float uSat, uShadow;
@@ -85,6 +97,12 @@ float caustic(vec2 uv, float time) {
 }
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
 /** Tiny particles riding a layer: one chance per grid cell (n cells across a tile, so they repeat with it),
  * each wobbling slowly round its spot. */
 float specks(vec4 t, float n, float size, float t0) {
@@ -148,6 +166,22 @@ void main() {
   col += uCausCol.rgb * uSpecks * 0.12 * sp * (0.7 + 0.3 * near);
   float c = caustic((vPos - uCaus.xy) / uCaus.z, uCaus.w);
   col += uCausCol.rgb * uCausCol.a * c * (0.6 + 0.4 * near) * (1.0 + 0.8 * z.r) * (1.0 - 0.6 * z.g);
+  if (uCyan > 0.0) {
+    // The "Background" style: a dark cyanotype of the same water, its brightness kept.
+    float s = uRes.y / 1400.0;
+    float dens = 0.6 * vnoise(vPos / (90.0 * s)) + 0.4 * vnoise(vPos / (26.0 * s) + 17.0);
+    float gr = hash(floor(vPos) + floor(uTime * 4.0) * 17.31);
+    float L = dot(col, vec3(0.3, 0.59, 0.11));
+    float t = clamp(L * 2.6 + (dens - 0.5) * 0.2 + (gr - 0.5) * 0.05, 0.0, 1.0);
+    vec3 deep = vec3(0.03, 0.065, 0.15);
+    vec3 ink = vec3(0.094, 0.227, 0.463);
+    vec3 thin = vec3(0.4, 0.53, 0.72);
+    vec3 cy = t < 0.5 ? mix(deep, ink, t * 2.0) : mix(ink, thin, t * 2.0 - 1.0);
+    cy = mix(cy, mix(vec3(0.08, 0.06, 0.03), vec3(0.46, 0.35, 0.17), t), 0.85 * z.b);
+    cy *= 1.0 - 0.4 * z.g;
+    cy = mix(cy, cy * 1.15 + 0.02, z.r);
+    col = mix(col, cy, uCyan);
+  }
   outColour = vec4(col, 1.0);
 }`;
 
@@ -187,6 +221,7 @@ export class BackdropLayerView {
             uFade: { value: 0, type: 'f32' },
             uSpecks: { value: 0, type: 'f32' },
             uTime: { value: 0, type: 'f32' },
+            uCyan: { value: 0, type: 'f32' },
             uVeil: v4(),
             uZoneRect: v4(),
             uLight: v4(),
@@ -232,6 +267,7 @@ export class BackdropLayerView {
     u.uFade = f.fade ? f.fade.amount : 0;
     u.uSpecks = SPECKS.amount;
     u.uTime = f.time % 1000;
+    u.uCyan = currentLook() === 'background' ? CYAN_BACKGROUND.amount : 0;
     // Caustics drift with the middle layer (so they sit in the water) and slowly on their own.
     const mid = f.layers[1] ?? f.layers[0];
     const P = CAUSTICS.period * pixelRatio;
@@ -253,6 +289,7 @@ export class BackdropLayerView {
     (u.uDarkZone as Float32Array).set([...LOOK.darkZone, 1]);
     (u.uToxicZone as Float32Array).set([...LOOK.toxicZone, LOOK.toxicMix]);
     const z = f.zones;
+    zoneShot.grid = z;
     if (!z) {
       if (res.uZones !== this.noZones) res.uZones = this.noZones;
       return;
@@ -264,6 +301,7 @@ export class BackdropLayerView {
     if (res.uZones !== this.zones) res.uZones = this.zones;
     const left = view.camX - view.cx / view.zoom;
     const top = view.camY - view.cy / view.zoom;
-    (u.uZoneRect as Float32Array).set([(left - z.x) / z.w, (top - z.y) / z.h, view.width / view.zoom / z.w, view.height / view.zoom / z.h]);
+    zoneShot.rect = [(left - z.x) / z.w, (top - z.y) / z.h, view.width / view.zoom / z.w, view.height / view.zoom / z.h];
+    (u.uZoneRect as Float32Array).set(zoneShot.rect);
   }
 }

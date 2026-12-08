@@ -14,7 +14,7 @@ import type { MouseInput } from '../core/input/MouseInput.js';
 import type { LineageEntry } from '../stages/origin/Lineage.js';
 import { MenuBackdrop } from './MenuBackdrop.js';
 import { alongTrack, boxAt, mainLayout, settingsLayout, sideLayout, unitsPer, type Box } from './MenuLayout.js';
-import { formatSetting, settingAt, settingPosition, type NumberSettingKey, type SettingKey, type SettingsStore } from './Settings.js';
+import { formatSetting, nextStyle, settingAt, settingPosition, STYLE_NAMES, STYLE_OPTIONS, type NumberSettingKey, type SettingKey, type SettingsStore } from './Settings.js';
 import type { Portrait } from '../stages/origin/DiscoveryCard.js';
 import { LineageView } from './LineageView.js';
 import { notesFor, type VersionNotes } from './WhatsNew.js';
@@ -73,7 +73,7 @@ const SETTING_ROWS: readonly SettingRow[] = [
   { key: 'mouseSpeed', label: 'Mouse sensitivity' },
   { key: 'fullscreen', label: 'Fullscreen' },
   { key: 'showFps', label: 'Show FPS' },
-  { key: 'cyanotype', label: 'Cyanotype' },
+  { key: 'style', label: 'Style' },
   { key: 'back', label: 'Back' },
 ];
 /** The first five rows are sliders. */
@@ -273,7 +273,7 @@ export class Menu {
         if (row.key === 'back') this.pending = () => this.setScreen('main');
         else if (row.key === 'fullscreen') this.options.settings.set('fullscreen', !this.options.settings.values.fullscreen);
         else if (row.key === 'showFps') this.options.settings.set('showFps', !this.options.settings.values.showFps);
-        else if (row.key === 'cyanotype') this.options.settings.set('cyanotype', !this.options.settings.values.cyanotype);
+        else if (row.key === 'style') this.options.settings.set('style', nextStyle(this.options.settings.values.style));
       } });
     });
   }
@@ -661,7 +661,21 @@ export class Menu {
       const track = lay.tracks[i];
       const valueX = lay.tracks[0]?.x ?? row.x;
       ctx.font = `300 ${Math.round(15 * k)}px ${FONT}`;
-      if (def.key === 'fullscreen' || def.key === 'showFps' || def.key === 'cyanotype') {
+      if (def.key === 'style') {
+        // Three choices in a row (owner 2026-12-08); the chosen one lit and underlined. A click moves on to the next.
+        let x = valueX;
+        for (const opt of STYLE_OPTIONS) {
+          const on = v.style === opt;
+          const name = STYLE_NAMES[opt].toUpperCase();
+          spacing(ctx, 2 * k);
+          ctx.fillStyle = `rgba(255, 255, 255, ${(on ? 0.95 : 0.3 + 0.2 * hv).toFixed(3)})`;
+          ctx.fillText(name, x, cy);
+          const tw = ctx.measureText(name).width;
+          if (on) ctx.fillRect(x, cy + 11 * k, tw, Math.max(1, 1.2 * k));
+          spacing(ctx, 0);
+          x += tw + 22 * k;
+        }
+      } else if (def.key === 'fullscreen' || def.key === 'showFps') {
         const key = def.key;
         this.drawToggle(ctx, valueX, cy, k, v[key], hv, this.fl(id), look);
         ctx.fillStyle = `rgba(255, 255, 255, ${(0.5 + 0.4 * hv).toFixed(3)})`;
