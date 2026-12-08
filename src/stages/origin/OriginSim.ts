@@ -4836,6 +4836,21 @@ export class OriginSim {
     return (px / this.scale / this.worldScale) ** 2;
   }
 
+  /**
+   * What a duplicate's daughter carries (owner 2026-12-08: births keep the DNA's shares, e.g. two hypers
+   * 50/50). A parent carrying something the main cell births rolls the daughter from the main cell's
+   * shares (normalized), so one fast divider (Outbreak) cannot take the whole group; anything else
+   * (a carrier's gift, a Happy mutation) passes on as before. Proposal: daughters used to copy the parent.
+   */
+  private daughterMutation(parent: Mutation): Mutation {
+    const key = (m: Mutation): string => (m.pair ? `${m.pair[0]}+${m.pair[1]}` : m.kind);
+    const k = key(parent);
+    if (!this.births.some((b) => key(b.mutation) === k)) return parent;
+    const total = this.births.reduce((sum, b) => sum + b.share, 0);
+    if (total <= 0) return parent;
+    return rollBirth(this.births, this.rng() * total) ?? parent;
+  }
+
   /** One duplicate shed out of `cell`, with `mass` (duplicate range), and what it inherits. `first`: the division's own extras (plague) come once. */
   private birth(cell: Cell, angle: number, mass: number, first: boolean): void {
     const kick = 350 * this.scale;
@@ -4847,8 +4862,11 @@ export class OriginSim {
     const plague = first ? Math.round(this.effects(cell).plague) : 0;
     if (!cell.isMain && cell.mutation && Math.round(this.effects(cell).plague) > 0) {
       // Plague (owner): divides into three instead of one, all carrying it (infected unless a complex tamed it).
-      const m = cell.mutation;
-      const give = (d: Cell): void => (m.toxic ? this.setMutation(d, m) : this.mutate(d, m));
+      const give = (d: Cell): void => {
+        const m = this.daughterMutation(cell.mutation!);
+        if (m.toxic) this.setMutation(d, m);
+        else this.mutate(d, m);
+      };
       give(daughter);
       for (let i = 0; i < plague && this.aliveCount < this.config.maxCells; i++) {
         const a = angle + ((i + 1) * Math.PI * 2) / (plague + 1);
@@ -4856,7 +4874,7 @@ export class OriginSim {
         extra.radius = daughter.radius;
         give(extra);
       }
-    } else if (cell.mutation && !isToxic(cell.mutation)) this.mutate(daughter, cell.mutation);
+    } else if (cell.mutation && !isToxic(cell.mutation)) this.mutate(daughter, this.daughterMutation(cell.mutation));
     else if (cell.isMain) {
       this.bornOfMain(daughter);
       if (this.cells.some((o) => o.mutation?.ability === 'ravage' && !isDying(o))) {

@@ -1197,7 +1197,7 @@ export const OPENING = {
   sightRate: 2.2,
   dupSight: 0.45,
   /** Seconds the fog takes to fade once the opening is over, and the white cells to take their colour. */
-  fogFade: 1.8,
+  fogFade: 2.4, // slower (was 1.8)
   colourIn: 1.6,
   /** How far from your cell each new thing appears (out in the fog), and how far inside the screen edge things are kept. */
   appearAt: 0.62,
@@ -1213,14 +1213,14 @@ export const OPENING = {
   /** Prey and hunter speed here (their normal speed times this). */
   slow: 0.6,
   /** After you eat the hunter, this long before the new duplicate pops out. */
-  popDelay: 1.1,
+  popDelay: 1.6, // owner 2026-12-08: the tutorial a little slower (was 1.1)
   /** Seconds one duplicate takes to strip the carrier's armour. */
   carrierSeconds: 2, // (was 4; owner 2026-12-03: a little quicker)
   /** The toxic lesson (proposals): the toxic cell's size and speed (units/s), the longest it takes to arrive, and how long you watch the poisoned duplicate. */
   toxinSize: 1.2,
   toxinSpeed: 110,
   toxinLimit: 6,
-  poisonedFor: 1.8,
+  poisonedFor: 2.8, // slower (was 1.8)
   /** The antidote (times your size), its pieces (times your smallest size) and their pace. */
   cureSize: 1.8,
   shardSize: 0.7,
@@ -1228,5 +1228,5 @@ export const OPENING = {
   /** Seconds between the synced pulses that invite the hold. */
   cuePeriod: 1.1,
   /** A step waits this long after the last before its thing appears. */
-  pause: 0.8,
+  pause: 1.5, // slower (was 0.8)
 };

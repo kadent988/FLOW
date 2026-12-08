@@ -212,7 +212,13 @@ out vec4 outColour;
 
 uniform float uInk;
 uniform vec4 uCam;
-float ihash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// A hash that stays sound for large inputs (owner 2026-12-08: the sin hash lost precision as time and
+// distance grew, and the ink darkened after a while).
+float ihash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
 float inoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
@@ -277,7 +283,8 @@ class Instanced {
     this.mesh.geometry.instanceCount = n;
     const u = this.mesh.shader!.resources.u.uniforms as Record<string, Float32Array | number>;
     (u.uView as Float32Array).set([v.cx, v.cy, v.zoom]);
-    (u.uCam as Float32Array).set([v.camX, v.camY, performance.now() / 1000, 0]);
+    // Kept small so the shader keeps its precision: the camera within a 4096-unit tile, time within 400 s.
+    (u.uCam as Float32Array).set([v.camX % 4096, v.camY % 4096, (performance.now() / 1000) % 400, 0]);
     const ink = currentLook() === 'cyanotype';
     u.uInk = ink ? 1 : 0;
     this.mesh.blendMode = ink && printed ? 'multiply' : 'normal';

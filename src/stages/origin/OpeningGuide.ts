@@ -18,22 +18,36 @@ export interface GuideView {
   zoom: number;
 }
 
+/** The least time a pop-up stays up, and its fade (seconds; owner 2026-12-08: slower, proposals). */
+const MIN_SHOW = 3.5;
+const FADE = 0.6;
+
 export class OpeningGuide {
   private time = 0;
   private shown = 0;
   private words = '';
   private hint = '';
+  /** Seconds the current words have been up. */
+  private age = 0;
 
   update(dt: number, guide: Guide | null): void {
     this.time += dt;
-    // New words fade in afresh, so the change is noticed.
-    if (guide && guide.words !== this.words) {
-      // A count ticking down is not new words.
-      if (guide.words.replace(/d/g, '') !== this.words.replace(/d/g, '')) this.shown = 0;
+    this.age += dt;
+    // Owner 2026-12-08: some pop-ups went by too quickly. Words stay at least MIN_SHOW seconds once
+    // shown, even if the step is already done, before they give way or fade.
+    const fresh = this.words !== '' && this.age < MIN_SHOW;
+    const isNew = !!guide && guide.words !== this.words && guide.words.replace(/d/g, '') !== this.words.replace(/d/g, '');
+    if (guide && guide.words !== this.words && !(isNew && fresh)) {
+      // New words fade in afresh, so the change is noticed (a count ticking down is not new words).
+      if (isNew) {
+        this.shown = 0;
+        this.age = 0;
+      }
       this.words = guide.words;
       this.hint = guide.hint;
     }
-    this.shown = Math.min(1, Math.max(0, this.shown + (guide ? dt : -dt) / 0.35));
+    const showing = !!guide || fresh;
+    this.shown = Math.min(1, Math.max(0, this.shown + (showing ? dt : -dt) / FADE));
   }
 
   draw(ctx: CanvasRenderingContext2D, guide: Guide | null, v: GuideView, me: { x: number; y: number; radius: number }, u: number): void {

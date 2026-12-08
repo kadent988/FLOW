@@ -98,7 +98,7 @@ test('a new duplicate pops out a moment after you eat the hunter', () => {
 test('the carrier is a real carrier: the duplicate strips it, and your cells turn from white', () => {
   const { sim, opening } = setup();
   play(sim, opening, 80, 'carrier');
-  for (let i = 0; i < 60 && !opening.carrier; i++) frame(sim, opening, sim.main.x, sim.main.y);
+  for (let i = 0; i < 60 * (OPENING.pause + 1) && !opening.carrier; i++) frame(sim, opening, sim.main.x, sim.main.y);
   assert.equal(opening.carrier.kind, 'carrier');
   assert.equal(opening.white, 1);
   play(sim, opening, 40, 'hold');

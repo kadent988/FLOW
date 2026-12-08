@@ -809,7 +809,7 @@ export class OriginStage implements PlayableStage {
       const out = pts.map((p) => {
         const k = p.age / p.life;
         // It soaks outward as it dries, and fades; pools stay darker for longer.
-        return { x: p.x, y: p.y, w: p.w * (1 + 3.2 * Math.pow(k, 0.55)), a: 0.2 * (1 + 0.4 * p.pool) * Math.pow(1 - k, 1.2), dry: k };
+        return { x: p.x, y: p.y, w: p.w * (1 + 1.2 * k), a: 0.2 * (1 + 0.4 * p.pool) * Math.pow(1 - k, 1.5), dry: 0 }; // no drying: it just disperses (owner 2026-12-08)
       });
       fx.wakes.addInk(out, mix(tr.c, PAPER, 0.55), this.camX, this.camY); // subtle, toward the paper (owner 2026-12-08)
     }
@@ -2507,7 +2507,7 @@ export class OriginStage implements PlayableStage {
       const side = r * 0.12 * Math.sin(u * 0.55) * Math.sin(u * 0.17 + 2);
       const lx = last ? -(y - last.y) / Math.max(1e-6, moved) : 0;
       const ly = last ? (x - last.x) / Math.max(1e-6, moved) : 0;
-      tr.pts.push({ x: x + lx * side, y: y + ly * side, r, w: r * ((0.34 + 0.24 * wander) * thin + 0.5 * pool), age: 0, life: 6 + 3 * pool, pool });
+      tr.pts.push({ x: x + lx * side, y: y + ly * side, r, w: r * ((0.34 + 0.24 * wander) * thin + 0.5 * pool), age: 0, life: 1.3 + 0.5 * pool, pool }); // disperses quickly (owner 2026-12-08; was 6-9 s of drying)
       // Only age takes ink away (owner 2026-12-08: it was cut off from behind at speed); this cap is a safety net.
       if (tr.pts.length > 600) tr.pts.shift();
     };
@@ -3214,9 +3214,10 @@ export class OriginStage implements PlayableStage {
   }
 
   /** A thin line from the main cell to each foraging cell; it thins and fades as hunger grows. */
-  /** A line back to the main cell only for a duplicate wandering off hungry, never for a frenzy one (owner 2026-12-08). */
+  /** A line back to the main cell only for a duplicate wandering off hungry and still on screen, never for a frenzy one (owner 2026-12-08). */
   private hungerLine(c: Cell): boolean {
-    return !c.isMain && c.state === 'forage' && c.hungry && !c.lured && !c.dash && c.mutation?.kind !== 'frenzy';
+    // Proximity (owner 2026-12-08): only while the hungry duplicate is on screen.
+    return !c.isMain && c.state === 'forage' && c.hungry && !c.lured && !c.dash && c.mutation?.kind !== 'frenzy' && this.visible(c.x, c.y, c.radius);
   }
 
   private drawTethers(ctx: CanvasRenderingContext2D): void {

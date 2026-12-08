@@ -378,3 +378,21 @@ test('plague takes over the group: hyper-mutations become Outbreak, other mutati
   assert.equal(leaf.mutation.kind, 'plague');
   assert.equal(plain.mutation, null);
 });
+
+test('a duplicate\'s daughters follow the DNA\'s birth shares (owner 2026-12-08: Outbreak cannot take the whole group)', () => {
+  const s = makeSim();
+  s.dna.leaves = ['plague', 'plague', 'plague', 'plague'];
+  s.dna.complexes = [complexOf('plague', 'plague'), null];
+  s.refreshDNA();
+  const tally = {};
+  for (let i = 0; i < 200; i++) {
+    s.cells = s.cells.filter((c) => c.isMain);
+    const parent = s.spawnExtra(s.main.x + 40, s.main.y);
+    s.setMutation(parent, complexOf('plague', 'plague'));
+    const before = new Set(s.cells);
+    s['birth'](parent, 0, s.massRange(null)[0], true);
+    for (const c of s.cells) if (!before.has(c)) tally[c.mutation?.name ?? c.mutation?.kind ?? 'plain'] = (tally[c.mutation?.name ?? c.mutation?.kind ?? 'plain'] ?? 0) + 1;
+  }
+  assert.ok((tally.plague ?? 0) > 0, `plague daughters too: ${JSON.stringify(tally)}`);
+  assert.ok((tally.Outbreak ?? 0) > 0, `Outbreak daughters too: ${JSON.stringify(tally)}`);
+});
