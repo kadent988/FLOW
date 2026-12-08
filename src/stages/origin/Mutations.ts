@@ -525,7 +525,9 @@ export type HyperAbility =
   | 'drain' | 'rabid' | 'ravage'
   // Gameplay update (owner 2026-12-08): Antibody's pairs.
   | 'lance' | 'mantle'
-  | 'vaccine' | 'serum' | 'beacon' | 'filter' | 'phage' | 'inoculum';
+  | 'vaccine' | 'serum' | 'beacon' | 'filter' | 'phage' | 'inoculum'
+  // Gameplay update (owner 2026-12-08: support pairs get small abilities; the abilities are proposals).
+  | 'lumen' | 'whirl' | 'lure' | 'wisp' | 'net' | 'strangle' | 'sprout' | 'ride' | 'tick' | 'puff';
 
 export interface HyperInfo {
   name: string;
@@ -563,17 +565,17 @@ const HYPER_LIST: [MutationKind, MutationKind, HyperInfo][] = [
   // Any healthy kind + a toxic support (owner 2026-12-07): one Happy mutation each (listed once).
   ['spikes', 'parasite', HAPPY_PARASITE_INFO],
   ['spikes', 'frenzy', HAPPY_FRENZY_INFO],
-  // Two supports: names only, their effects add up (owner, confirmed 2026-12-07).
-  ['glow', 'glow', { name: 'Lumen' }],
-  ['tendrils', 'tendrils', { name: 'Weaver' }],
-  ['leech', 'leech', { name: 'Lamprey' }],
-  ['spores', 'spores', { name: 'Puffball' }],
-  ['glow', 'tendrils', { name: 'Siren' }],
-  ['glow', 'leech', { name: 'Wisp' }],
-  ['glow', 'spores', { name: 'Firefly' }],
-  ['tendrils', 'leech', { name: 'Strangler' }],
-  ['tendrils', 'spores', { name: 'Mycelium' }],
-  ['leech', 'spores', { name: 'Tick' }],
+  // Two supports: their effects add up (owner 2026-12-07), plus a small ability each (owner 2026-12-08; abilities are proposals).
+  ['glow', 'glow', { name: 'Lumen', ability: 'lumen', text: 'a wide light round the group that pushes back darkness' }],
+  ['tendrils', 'tendrils', { name: 'Weaver', ability: 'net', text: 'a net between it and the duplicates linked to it; enemies that cross it are held' }],
+  ['leech', 'leech', { name: 'Lamprey', ability: 'ride', text: 'latches onto a bleeding enemy and rides it, draining it' }],
+  ['spores', 'spores', { name: 'Puffball', ability: 'puff', text: 'a spore cloud that bursts on a clump of enemies' }],
+  ['glow', 'tendrils', { name: 'Siren', ability: 'whirl', text: 'now and then a slow whirlpool drags nearby enemies into a clump' }],
+  ['glow', 'leech', { name: 'Wisp', ability: 'wisp', text: 'small lights seek out bleeding enemies near it and drain them' }],
+  ['glow', 'spores', { name: 'Firefly', ability: 'lure', text: 'glowing spores that lure enemies to where they land, away from the group' }],
+  ['tendrils', 'leech', { name: 'Strangler', ability: 'strangle', text: 'held enemies near it are drained and shrink; it briefly holds what it touches' }],
+  ['tendrils', 'spores', { name: 'Mycelium', ability: 'sprout', text: 'when a linked duplicate near it dies, spores sprout where it fell' }],
+  ['leech', 'spores', { name: 'Tick', ability: 'tick', text: 'every kill near it leaves a tick that jumps to the next enemy and makes it bleed' }],
   ['antibody', 'antibody', { name: 'Serum', ability: 'serum', text: 'every so often one infected duplicate in the group is cured' }],
   ['glow', 'antibody', { name: 'Beacon', ability: 'beacon', text: 'draws toxic enemies away from the group into one clump' }],
   ['tendrils', 'antibody', { name: 'Filter', ability: 'filter', text: 'duplicates near it cannot be infected' }],

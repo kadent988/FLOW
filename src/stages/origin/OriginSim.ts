@@ -239,6 +239,9 @@ export class Enemy {
   /** Seconds held fast (Clam), bleeding (Bloodletter), until it dies of your plague (Pandemic); duplicates riding it (Blight). */
   held = 0;
   bleed = 0;
+  /** Weaver: seconds before the net can hold it again. Tick: a tick has already jumped from its death. */
+  netCool = 0;
+  ticked = false;
   plagued = 0;
   riders = 0;
   constructor(
@@ -453,7 +456,12 @@ export class OriginSim {
   decoys: { x: number; y: number; t: number }[] = [];
   burrs: { x: number; y: number; t: number; r: number }[] = [];
   /** Cocoon and Seedbed spores launched to lure enemies: eaten, they kill the enemy (poison) or make it yours (convert). */
-  baits: { x: number; y: number; vx: number; vy: number; t: number; convert: boolean }[] = [];
+  baits: { x: number; y: number; vx: number; vy: number; t: number; convert: boolean; lure?: boolean }[] = [];
+  /** Siren whirlpools (gameplay update, proposal). */
+  whirls: { x: number; y: number; t: number }[] = [];
+  /** This step's Weaver nets and Wisp lights, for drawing. */
+  nets: { x1: number; y1: number; x2: number; y2: number }[] = [];
+  wisps: { x1: number; y1: number; x2: number; y2: number }[] = [];
   /** Pearls hunters are drawn to this step. */
   private pearls: Cell[] = [];
   /** Ravager: flips each birth of the main cell; every other one withers. */
@@ -730,6 +738,7 @@ export class OriginSim {
     this.decoys = [];
     this.burrs = [];
     this.baits = [];
+    this.whirls = [];
     this.dna = emptyTree();
     this.refreshDNA();
     this.hybrids = [];
@@ -2661,7 +2670,9 @@ export class OriginSim {
     this.stepArena(dt);
     const b = this.boss;
     // The shadow boss darkens the level while it lives (eased in and out).
-    const dark = b && !b.dying && this.bossType === 'shadow' ? 1 : 0;
+    // Lumen (gameplay update, proposal): its light keeps the level from going fully dark.
+    const lumen = this.cells.some((x) => x.mutation?.ability === 'lumen' && !isDying(x));
+    const dark = b && !b.dying && this.bossType === 'shadow' ? (lumen ? c.lumenDark : 1) : 0;
     this.darkness += (dark - this.darkness) * (1 - Math.exp(-dt / 1.2));
     if (!b || b.dying) return;
     // The fight is a stage with a time limit (owner): run out of time and you lose.
@@ -3646,6 +3657,9 @@ export class OriginSim {
     const auraR = c.hyperAura * s;
     const hypers = followers.filter((x) => x.mutation?.ability && x.state !== 'dying');
     this.pearls = [];
+    this.nets = [];
+    this.wisps = [];
+    this.stepWhirls(dt);
     if (hypers.length === 0 && this.decoys.length === 0 && this.burrs.length === 0 && this.baits.length === 0) return;
     for (const h of hypers) {
       h.abilityTime = Math.max(0, h.abilityTime - dt);
@@ -3816,6 +3830,117 @@ export class OriginSim {
           this.events.push({ type: 'hyper', ability: 'inoculum', x: h.x, y: h.y });
           break;
         }
+        // Support pairs (owner 2026-12-08: small abilities; each one a proposal).
+        case 'whirl': {
+          // Siren: a slow whirlpool among nearby enemies drags them into a clump.
+          if (h.abilityTime > 0) break;
+          const near = this.enemies.filter((e) => !e.dying && e.kind !== 'boss' && !isSiege(e) && Math.hypot(e.x - h.x, e.y - h.y) <= c.sirenSense * s);
+          if (near.length < 2) break;
+          let x = 0;
+          let y = 0;
+          for (const e of near) {
+            x += e.x / near.length;
+            y += e.y / near.length;
+          }
+          this.whirls.push({ x, y, t: c.whirlTime });
+          h.abilityTime = c.sirenCooldown;
+          this.events.push({ type: 'hyper', ability: 'whirl', x, y });
+          break;
+        }
+        case 'lure':
+          // Firefly: glowing spores that lure enemies to where they land (eaten, they are just gone).
+          if (h.abilityTime <= 0 && this.enemies.some((e) => !e.dying && e.kind === 'hunter' && !e.minion && Math.hypot(e.x - h.x, e.y - h.y) < c.baitSense * s)) {
+            const m = this.main;
+            const away = Math.atan2(h.y - m.y, h.x - m.x);
+            for (let i = 0; i < c.fireflyCount; i++) {
+              const a = away + (this.rng() - 0.5) * 1.6;
+              const v = c.baitSpeed * s * (0.7 + 0.3 * this.rng());
+              this.baits.push({ x: h.x, y: h.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: c.baitTime, convert: false, lure: true });
+            }
+            h.abilityTime = c.fireflyCooldown;
+            this.events.push({ type: 'hyper', ability: 'lure', x: h.x, y: h.y });
+          }
+          break;
+        case 'wisp':
+          // Wisp: its lights find bleeding enemies in reach and drain them.
+          for (const e of this.enemies) {
+            if (e.dying || e.bleed <= 0 || Math.hypot(e.x - h.x, e.y - h.y) > c.wispRange * s) continue;
+            this.drainEnemy(e, c.wispDrain, c.wispFeed, dt);
+            this.wisps.push({ x1: h.x, y1: h.y, x2: e.x, y2: e.y });
+          }
+          break;
+        case 'net':
+          // Weaver: a net from it to each duplicate linked to it; an enemy crossing a strand is held.
+          for (const o of followers) {
+            if (o === h || !this.tethered.has(o) || Math.hypot(o.x - h.x, o.y - h.y) > auraR) continue;
+            this.nets.push({ x1: h.x, y1: h.y, x2: o.x, y2: o.y });
+            for (const e of this.enemies) {
+              if (e.dying || e.kind === 'boss' || isSiege(e) || e.held > 0 || e.netCool > 0) continue;
+              if (segDist(e.x, e.y, h.x, h.y, o.x, o.y) > e.radius) continue;
+              e.held = c.netHold;
+              e.netCool = c.netHold + c.netCooldown;
+              this.events.push({ type: 'hyper', ability: 'net', x: e.x, y: e.y });
+            }
+          }
+          break;
+        case 'strangle':
+          // Strangler: held enemies near it are drained; what it touches is held for a moment.
+          for (const e of this.enemies) {
+            if (e.dying || e.kind === 'boss' || isSiege(e)) continue;
+            const d = Math.hypot(e.x - h.x, e.y - h.y);
+            if (e.held > 0 && d <= auraR) this.drainEnemy(e, c.strangleDrain, c.strangleFeed, dt);
+            else if (h.abilityTime <= 0 && d <= e.radius + h.radius * 1.2) {
+              e.held = c.strangleHold;
+              h.abilityTime = c.strangleCooldown;
+              this.events.push({ type: 'hyper', ability: 'strangle', x: e.x, y: e.y });
+            }
+          }
+          break;
+        case 'ride':
+          // Lamprey: rides a bleeding enemy, draining it.
+          this.cling(h, c.rideDrain, c.rideFeed, dt, false, (e) => e.bleed > 0);
+          break;
+        case 'tick':
+          // Tick: each enemy that dies near it sends a tick to the nearest other enemy, which bleeds.
+          for (const e of this.enemies) {
+            if (!e.dying || e.ticked || Math.hypot(e.x - h.x, e.y - h.y) > auraR) continue;
+            e.ticked = true;
+            let next: Enemy | null = null;
+            let bestD = c.tickJump * s;
+            for (const o of this.enemies) {
+              if (o === e || o.dying || o.kind === 'boss' || isSiege(o)) continue;
+              const d = Math.hypot(o.x - e.x, o.y - e.y);
+              if (d < bestD) {
+                bestD = d;
+                next = o;
+              }
+            }
+            if (!next) continue;
+            next.bleed = c.bleedTime;
+            this.events.push({ type: 'hyper', ability: 'quills', x: e.x, y: e.y, tx: next.x, ty: next.y, r: next.radius });
+          }
+          break;
+        case 'puff': {
+          // Puffball: a spore cloud bursts on a clump of enemies near it.
+          if (h.abilityTime > 0) break;
+          const near = this.enemies.filter((e) => !e.dying && e.kind !== 'boss' && !isSiege(e) && Math.hypot(e.x - h.x, e.y - h.y) <= c.puffSense * s);
+          const core = near.find((e) => near.filter((o) => Math.hypot(o.x - e.x, o.y - e.y) <= c.puffClumpRange * s).length >= c.puffClump);
+          if (!core) break;
+          const k = 1 - c.puffShrink;
+          for (const e of near) {
+            if (Math.hypot(e.x - core.x, e.y - core.y) > c.puffBurst * s) continue;
+            e.units *= k;
+            e.home *= k;
+            e.radius *= k;
+            if (e.radius < c.clingKillBelow * s) {
+              e.dying = true;
+              e.deathTime = 0;
+            }
+          }
+          h.abilityTime = c.puffCooldown;
+          this.events.push({ type: 'hyper', ability: 'puff', x: core.x, y: core.y });
+          break;
+        }
         case 'decoy':
           if (h.abilityTime <= 0 && this.enemies.some((e) => !e.dying && e.kind === 'hunter' && Math.hypot(e.x - h.x, e.y - h.y) < c.hunterSight * s)) {
             this.decoys.push({ x: h.x, y: h.y, t: c.decoyTime });
@@ -3949,6 +4074,29 @@ export class OriginSim {
     this.stepBaits(dt);
   }
 
+  /** Siren whirlpools pull the enemies in reach toward their centre; the Weaver net's cooldown runs down. */
+  private stepWhirls(dt: number): void {
+    const c = this.config;
+    const s = this.scale;
+    for (const e of this.enemies) if (e.netCool > 0) e.netCool -= dt;
+    if (this.whirls.length === 0) return;
+    for (const w of this.whirls) {
+      w.t -= dt;
+      for (const e of this.enemies) {
+        if (e.dying || e.kind === 'boss' || isSiege(e)) continue;
+        const dx = w.x - e.x;
+        const dy = w.y - e.y;
+        const d = Math.hypot(dx, dy);
+        if (d > c.whirlRange * s || d < e.radius * 0.5) continue;
+        // A swirl: mostly inward, a little round.
+        const step = Math.min(d, c.whirlPull * s * dt);
+        e.x += ((dx * 0.85 - dy * 0.5) / d) * step;
+        e.y += ((dy * 0.85 + dx * 0.5) / d) * step;
+      }
+    }
+    this.whirls = this.whirls.filter((w) => w.t > 0);
+  }
+
   /** Lower every duplicate's hunger by this much. */
   private feedGroup(amount: number): void {
     for (const o of this.cells) if (!o.isMain && !isDying(o)) o.hunger = Math.max(0, o.hunger - amount);
@@ -3968,14 +4116,14 @@ export class OriginSim {
   }
 
   /** Harpoon and Happy Parasite: chase the nearest prey or hunter in reach, then cling to its rim and drain it. */
-  private cling(h: Cell, rate: number, feed: number, dt: number, hold = false): void {
+  private cling(h: Cell, rate: number, feed: number, dt: number, hold = false, pick?: (e: Enemy) => boolean): void {
     const c = this.config;
     let t = h.towing;
-    if (!t || t.dying || Math.hypot(t.x - h.x, t.y - h.y) > c.towReach * this.scale) {
+    if (!t || t.dying || (pick && !pick(t)) || Math.hypot(t.x - h.x, t.y - h.y) > c.towReach * this.scale) {
       t = null;
       let bestD = c.towReach * this.scale;
       for (const e of this.enemies) {
-        if (e.dying || (e.kind !== 'prey' && e.kind !== 'hunter') || e.minion) continue;
+        if (e.dying || (e.kind !== 'prey' && e.kind !== 'hunter') || e.minion || (pick && !pick(e))) continue;
         const d = Math.hypot(e.x - h.x, e.y - h.y);
         if (d < bestD) {
           bestD = d;
@@ -4020,6 +4168,11 @@ export class OriginSim {
       for (const e of this.enemies) {
         if (e.dying || (e.kind !== 'prey' && e.kind !== 'hunter') || e.minion) continue;
         if (Math.hypot(e.x - b.x, e.y - b.y) > e.radius) continue;
+        if (b.lure) {
+          // Firefly: only a lure; eaten, it is gone.
+          b.t = 0;
+          break;
+        }
         e.dying = true;
         e.deathTime = 0;
         b.t = 0;
@@ -4104,6 +4257,16 @@ export class OriginSim {
       this.events.push({ type: 'bloom', x: cell.x, y: cell.y });
     }
     this.hyperDeath(cell);
+    // Mycelium (gameplay update, proposal): a linked duplicate that falls near one sprouts spores.
+    const auraR = this.config.hyperAura * this.scale;
+    if (this.tethered.has(cell) && this.cells.some((x) => x !== cell && x.mutation?.ability === 'sprout' && !isDying(x) && Math.hypot(x.x - cell.x, x.y - cell.y) <= auraR)) {
+      const n = this.config.sproutSpores;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + this.rng();
+        this.spores.push({ x: cell.x + Math.cos(a) * cell.radius, y: cell.y + Math.sin(a) * cell.radius, t: 0 });
+      }
+      this.events.push({ type: 'hyper', ability: 'sprout', x: cell.x, y: cell.y });
+    }
     const spore = this.effects(cell).spore;
     if (spore <= 0 || (spore < 1 && this.rng() >= spore)) return; // a weak passive is a chance (entry 116)
     this.spores.push({ x: cell.x, y: cell.y, t: 0 });
@@ -5455,4 +5618,13 @@ export class OriginSim {
     this.phase = final ? 'complete' : 'playing';
     this.events.push({ type: 'fuse', x: mainCell.x, y: mainCell.y, count, value, level: this.level, banked: this.banked, final, genes: written, hybrids: newHybrids, finalHybrid: step.final?.name ?? null, crossed });
   }
+}
+
+/** Distance from (px, py) to the segment (ax, ay)-(bx, by). */
+function segDist(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const len = vx * vx + vy * vy;
+  const k = len > 0 ? Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / len)) : 0;
+  return Math.hypot(px - (ax + vx * k), py - (ay + vy * k));
 }

@@ -346,3 +346,11 @@ Design decisions live in `design/`. Process rules live in `CLAUDE.md`.
 - Tests 526 pass (every find has an origin, a description and numbers; every demo runs 10 s). Checked in the browser: in-game card and MORE (Angler), Lineage card, MORE button and BACK (Lancet). Right click in a captured run not tried by hand. In the dev browser I unlocked every find to test the Lineage page.
 - Owner follow-up: a hyper-mutation card just says the combination (Glow + Spikes), no further explanation; live demos off for now (DEMOS false in DiscoveryCard; MutationDemo kept, still tested).
 - Owner: the origin line only on hyper-mutation cards (not leaves or finals).
+
+### 164. 0.52.0 Support-pair abilities (branch gameplay-update-2)
+- Owner: commit, continue the gameplay update. Committed 0.49.0-0.51.0 first.
+- The ten support pairs get small abilities, from the doc "FLOW mutation abilities and combinations" (all proposals, numbers in OriginConfig): Lumen lumen (shadow darkness capped at 0.45), Siren whirl (whirlpool among 2+ enemies, 3 s), Firefly lure (lure spores away from the group, eaten = gone), Wisp wisp (drains bleeding enemies in 300), Weaver net (strands to tethered duplicates hold crossing enemies 1.5 s), Strangler strangle (drains held enemies; holds what it touches 1 s, cooldown 5: an addition so it works alone), Mycelium sprout (2 spores where a linked duplicate dies near it), Lamprey ride (cling, bleeding enemies only), Tick tick (a kill near it makes the nearest other enemy bleed), Puffball puff (3+ enemies within 110 shrink 40%).
+- States used as they exist now: Wounded = bleed, Held = held, Gathered = a clump check (no state field yet).
+- Looks: whirl arcs, net strands, wisp lights, Lumen halo, Firefly lure without a ring (proposals).
+- Tests 530 pass (abilities table; Siren, Puffball, Weaver, Strangler, Tick, Wisp, Mycelium). Seen in the lab: Weaver strands draw. Not checked: Lumen against the Umbra, Firefly and Lamprey in play, feel.
+- Left: states as fields (Gathered, Exposed, Infected), hyper levels, new enemies, Mantle projectile weakness, bosses.

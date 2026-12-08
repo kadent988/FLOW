@@ -2715,6 +2715,28 @@ export class OriginStage implements PlayableStage {
     if (sim.lunge) pen.soft(sim.lunge.x, sim.lunge.y, 40 * s, [255, 200, 170], 0.4);
     if (sim.engulf > 0) pen.circle(m.x, m.y, m.radius * 1.7, 4 * s, [230, 240, 255], 0.6);
     for (const d of sim.decoys) pen.soft(d.x, d.y, 26 * s, [255, 240, 170], 0.5 * Math.min(1, d.t));
+    // Support-pair abilities (gameplay update; looks are proposals).
+    for (const w of sim.whirls) {
+      // Siren: three turning arcs, by shape not colour.
+      const fade = Math.min(1, w.t, sim.config.whirlTime - w.t + 0.2);
+      const R = sim.config.whirlRange * sim.scale;
+      for (let i = 0; i < 3; i++) {
+        const a0 = t * 1.6 + (i * Math.PI * 2) / 3;
+        for (let j = 0; j < 6; j++) {
+          const r1 = R * (1 - j / 7);
+          const r2 = R * (1 - (j + 1) / 7);
+          const a1 = a0 + j * 0.35;
+          const a2 = a0 + (j + 1) * 0.35;
+          pen.line(w.x + Math.cos(a1) * r1, w.y + Math.sin(a1) * r1, w.x + Math.cos(a2) * r2, w.y + Math.sin(a2) * r2, 2 * s, [210, 235, 255], 0.35 * fade);
+        }
+      }
+    }
+    for (const n of sim.nets) pen.line(n.x1, n.y1, n.x2, n.y2, 1.5 * s, [235, 240, 220], 0.35 + 0.1 * pulse);
+    for (const w of sim.wisps) {
+      const k = (t * 0.8) % 1;
+      pen.soft(w.x1 + (w.x2 - w.x1) * k, w.y1 + (w.y2 - w.y1) * k, 10 * s, [255, 245, 200], 0.6);
+    }
+    for (const x of sim.cells) if (x.mutation?.ability === 'lumen' && x.state !== 'dying') pen.soft(x.x, x.y, x.radius * 5, [255, 250, 215], 0.12 + 0.05 * pulse);
     for (const q of this.quills) {
       const dx = q.tx - q.x;
       const dy = q.ty - q.y;
@@ -2750,7 +2772,8 @@ export class OriginStage implements PlayableStage {
       const r = 5 * s * (1 + 0.15 * Math.sin(t * 6 + b.x));
       pen.soft(b.x, b.y, r * 4, b.convert ? [200, 255, 210] : [255, 210, 160], 0.35 * fade);
       pen.disc(b.x, b.y, r, b.convert ? [215, 255, 200] : [240, 200, 150], 0.9 * fade);
-      if (b.convert) pen.circle(b.x, b.y, r * 2, 1.2 * s, [230, 255, 230], 0.5 * fade);
+      if (b.lure) pen.soft(b.x, b.y, r * 7, [255, 245, 190], 0.3 * fade); // Firefly: just a bright lure, no ring
+      else if (b.convert) pen.circle(b.x, b.y, r * 2, 1.2 * s, [230, 255, 230], 0.5 * fade);
       else pen.circle(b.x, b.y, r * 1.3, 2 * s, [90, 40, 60], 0.8 * fade);
     }
     for (const e of sim.enemies) {

@@ -463,3 +463,81 @@ test('Phage drains a toxic enemy it touches; Beacon draws toxic enemies away fro
   s['stepHypers'](1, s.cells.filter((c) => !c.isMain), 0);
   assert.ok(Math.hypot(e.x - s.main.x, e.y - s.main.y) > d0, 'away from the main cell');
 });
+
+test('support pairs get small abilities (owner 2026-12-08, proposals)', () => {
+  const want = { 'glow+glow': 'lumen', 'glow+tendrils': 'whirl', 'glow+spores': 'lure', 'glow+leech': 'wisp', 'tendrils+tendrils': 'net', 'tendrils+leech': 'strangle', 'tendrils+spores': 'sprout', 'leech+leech': 'ride', 'leech+spores': 'tick', 'spores+spores': 'puff' };
+  for (const [k, ab] of Object.entries(want)) {
+    const [a, b] = k.split('+');
+    assert.equal(hyperInfo(a, b).ability, ab, k);
+    assert.ok(hyperInfo(a, b).text, k);
+  }
+});
+
+test('Siren pulls a whirlpool of enemies together; Puffball bursts on a clump', () => {
+  let s = makeSim();
+  const h = s.spawnExtra(s.main.x + 200, s.main.y);
+  h.mutation = complexOf('glow', 'tendrils');
+  const a = s.spawnEnemy('prey', h.x + 100, h.y - 80, s.spawnUnits('prey'));
+  const b = s.spawnEnemy('prey', h.x + 100, h.y + 80, s.spawnUnits('prey'));
+  const before = Math.hypot(a.x - b.x, a.y - b.y);
+  s.step(1 / 60, MAIN);
+  assert.equal(s.whirls.length, 1, 'a whirlpool opens');
+  for (let i = 0; i < 30; i++) {
+    a.vx = a.vy = b.vx = b.vy = 0;
+    s['stepWhirls'](1 / 30);
+  }
+  assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < before * 0.8, 'dragged together');
+  s = makeSim();
+  const p = s.spawnExtra(s.main.x + 200, s.main.y);
+  p.mutation = complexOf('spores', 'spores');
+  const clump = [0, 1, 2].map((i) => s.spawnEnemy('prey', p.x + 150 + i * 20, p.y, s.spawnUnits('prey')));
+  const r0 = clump[0].radius;
+  s.step(1 / 60, MAIN);
+  assert.ok(clump.every((e) => e.dying || e.radius < r0 * 0.8), 'the clump shrinks');
+});
+
+test('Weaver holds an enemy crossing its net; Strangler drains held enemies', () => {
+  let s = makeSim();
+  const w = s.spawnExtra(s.main.x + 200, s.main.y);
+  w.mutation = complexOf('tendrils', 'tendrils');
+  const o = s.spawnExtra(w.x + 120, w.y);
+  s.tethered.add(o);
+  const e = s.spawnEnemy('hunter', w.x + 60, w.y, s.spawnUnits('hunter'));
+  s['stepHypers'](1 / 60, [w, o], 0);
+  assert.ok(e.held > 1, `held ${e.held}`);
+  s = makeSim();
+  const st = s.spawnExtra(s.main.x + 200, s.main.y);
+  st.mutation = complexOf('tendrils', 'leech');
+  const f = s.spawnEnemy('hunter', st.x + 150, st.y, s.spawnUnits('hunter'));
+  f.held = 5;
+  const r0 = f.radius;
+  for (let i = 0; i < 30; i++) s['stepHypers'](1 / 30, [st], 0);
+  assert.ok(f.radius < r0 * 0.9, 'drained');
+});
+
+test('Tick: a kill near it makes the next enemy bleed; Wisp drains bleeding enemies; Mycelium sprouts', () => {
+  let s = makeSim();
+  const t = s.spawnExtra(s.main.x + 200, s.main.y);
+  t.mutation = complexOf('leech', 'spores');
+  const dead = s.spawnEnemy('prey', t.x + 50, t.y, s.spawnUnits('prey'));
+  const next = s.spawnEnemy('prey', t.x + 150, t.y, s.spawnUnits('prey'));
+  dead.dying = true;
+  s['stepHypers'](1 / 60, [t], 0);
+  assert.ok(next.bleed > 0, 'bleeds');
+  s = makeSim();
+  const w = s.spawnExtra(s.main.x + 200, s.main.y);
+  w.mutation = complexOf('glow', 'leech');
+  const b = s.spawnEnemy('hunter', w.x + 200, w.y, s.spawnUnits('hunter'));
+  b.bleed = 0.01; // bleeding, but only just: the drain is Wisp's
+  const r0 = b.radius;
+  s['stepHypers'](1, [w], 0);
+  assert.ok(b.radius < r0 * 0.95, 'drained');
+  s = makeSim();
+  const m = s.spawnExtra(s.main.x + 200, s.main.y);
+  m.mutation = complexOf('tendrils', 'spores');
+  const linked = s.spawnExtra(m.x + 40, m.y);
+  s.tethered.add(linked);
+  const n0 = s.spores.length;
+  s['onDeath'](linked, 'hunter');
+  assert.ok(s.spores.length >= n0 + 2, 'spores sprout');
+});

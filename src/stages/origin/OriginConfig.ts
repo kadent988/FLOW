@@ -790,6 +790,44 @@ export interface OriginConfig {
   /** Inoculum: seconds between puffs, and how much of a toxic enemy's size a puff strips. */
   inoculumCooldown: number;
   inoculumShrink: number;
+  /** Support-pair abilities (owner 2026-12-08: small abilities; every number a proposal). */
+  /** Lumen: how dark the shadow boss can make the level while one lives (1 = fully). */
+  lumenDark: number;
+  /** Siren: seconds between whirlpools, how far it looks for enemies, how long a whirlpool lasts, its reach and pull. */
+  sirenCooldown: number;
+  sirenSense: number;
+  whirlTime: number;
+  whirlRange: number;
+  whirlPull: number;
+  /** Firefly: seconds between lure spores and how many it launches. */
+  fireflyCooldown: number;
+  fireflyCount: number;
+  /** Wisp: how far its lights reach, how fast they drain a bleeding enemy, and the food they give. */
+  wispRange: number;
+  wispDrain: number;
+  wispFeed: number;
+  /** Weaver: seconds an enemy crossing the net is held, and before the net can hold it again. */
+  netHold: number;
+  netCooldown: number;
+  /** Strangler: drain on held enemies near it, food, and the short hold on what it touches (with its cooldown). */
+  strangleDrain: number;
+  strangleFeed: number;
+  strangleHold: number;
+  strangleCooldown: number;
+  /** Mycelium: spores that sprout where a linked duplicate falls. */
+  sproutSpores: number;
+  /** Lamprey: drain and food while riding a bleeding enemy. */
+  rideDrain: number;
+  rideFeed: number;
+  /** Tick: how far a tick jumps from a kill to the next enemy. */
+  tickJump: number;
+  /** Puffball: seconds between clouds, how far it looks, how close enemies must be to count as a clump (and how many), the burst reach and the size it strips. */
+  puffCooldown: number;
+  puffSense: number;
+  puffClumpRange: number;
+  puffClump: number;
+  puffBurst: number;
+  puffShrink: number;
   /** Quils (owner 2026-12-05): how far it shoots, in its own radii. */
   quillRange: number;
   /** Quils: seconds between shots. */
@@ -1220,6 +1258,33 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   phageFeed: 0.4,
   inoculumCooldown: 8,
   inoculumShrink: 0.5,
+  lumenDark: 0.45,
+  sirenCooldown: 9,
+  sirenSense: 320,
+  whirlTime: 3,
+  whirlRange: 200,
+  whirlPull: 70,
+  fireflyCooldown: 10,
+  fireflyCount: 2,
+  wispRange: 300,
+  wispDrain: 0.12,
+  wispFeed: 0.2,
+  netHold: 1.5,
+  netCooldown: 4,
+  strangleDrain: 0.25,
+  strangleFeed: 0.3,
+  strangleHold: 1,
+  strangleCooldown: 5,
+  sproutSpores: 2,
+  rideDrain: 0.2,
+  rideFeed: 0.3,
+  tickJump: 280,
+  puffCooldown: 8,
+  puffSense: 300,
+  puffClumpRange: 110,
+  puffClump: 3,
+  puffBurst: 130,
+  puffShrink: 0.4,
   quillRange: 10, // owner 2026-12-08: longer reach (was 6; 10 is a proposal)
   quillCooldown: 0.6,
   quillShrink: 0.4,

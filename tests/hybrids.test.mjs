@@ -149,7 +149,7 @@ test('finals: Pandemic, Blight, Leviathan, Mirror, then by category; ties go to 
   assert.equal(mainOf(['spikes', 'glow']), 'spikes');
 });
 
-test('hyper-mutations: main + main and main + support have their own ability; two supports only add up', () => {
+test('hyper-mutations: main + main and main + support have their own ability; two supports add up and get a small ability', () => {
   for (const main of ['spikes', 'shell', 'cleanser']) {
     assert.ok(complexOf(main, main).ability, `${main} twice`);
     for (const sup of ['glow', 'tendrils', 'leech', 'spores']) {
@@ -160,7 +160,7 @@ test('hyper-mutations: main + main and main + support have their own ability; tw
   }
   assert.equal(complexOf('plague', 'plague').ability, 'outbreak');
   const two = complexOf('glow', 'tendrils');
-  assert.equal(two.ability, undefined);
+  assert.equal(two.ability, 'whirl'); // owner 2026-12-08: support pairs get small abilities
   assert.ok(two.effects.lure > 0 && two.effects.tendril > 0);
   const abilities = new Set();
   for (const main of ['spikes', 'shell', 'cleanser']) for (const k of [main, 'glow', 'tendrils', 'leech', 'spores']) abilities.add(complexOf(main, k).ability);

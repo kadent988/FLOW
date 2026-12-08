@@ -12,6 +12,17 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.52.0',
+    date: '2026-12-08',
+    title: 'Support pairs get abilities',
+    notes: [
+      'Every hyper-mutation made of two supports now has a small ability of its own, on top of what both supports do.',
+      'Lumen keeps the Umbra from making the level fully dark. Siren opens a whirlpool that drags enemies into a clump. Firefly launches glowing lures away from the group.',
+      'Wisp drains bleeding enemies from a distance. Weaver strings a net to linked duplicates that holds what crosses it. Strangler drains held enemies.',
+      'Mycelium sprouts spores where a linked duplicate falls. Lamprey rides bleeding enemies. Tick makes the next enemy bleed after a kill. Puffball bursts on a clump of enemies.',
+    ],
+  },
+  {
     version: '0.51.0',
     date: '2026-12-08',
     title: 'Mutation cards say more',
