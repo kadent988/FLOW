@@ -7,19 +7,15 @@ import { drawStageArt } from '../StageArt.js';
 import { drawCover } from './CoverArt.js';
 import { STAGE_COLOURS, cornerLayout, corners, ease, grain, isOpen, label, rgba, stageName, vignette, wordmark, FONT_WIDE, type TitleDesign, type TitleLayout, type TitleState } from './TitleKit.js';
 
-/** The black bar across the top that holds the title (owner 2026-12-07), in layout units; height a proposal. */
-export const TITLE_BAR = 132;
-
 export class Strata implements TitleDesign {
   name = 'Strata';
   private weights = [1, 1, 1, 1, 1, 1];
 
   layout(w: number, h: number, k: number): TitleLayout {
     const total = this.weights.reduce((a, b) => a + b, 0);
-    const top = TITLE_BAR * k;
     let x = 0;
     const stages: Box[] = this.weights.map((wt) => {
-      const b = { x, y: top, w: (w * wt) / total, h: h - top };
+      const b = { x, y: 0, w: (w * wt) / total, h };
       x += b.w;
       return b;
     });
@@ -30,7 +26,6 @@ export class Strata implements TitleDesign {
     const { ctx, w, h, k, time, dt } = s;
     for (let i = 0; i < 6; i++) this.weights[i] = ease(this.weights[i]!, s.hovered === i ? 2.3 : 1, 7, dt);
     const lay = this.layout(w, h, k);
-    const top = TITLE_BAR * k;
     ctx.fillStyle = '#04060a';
     ctx.fillRect(0, 0, w, h);
     for (let i = 0; i < 6; i++) {
@@ -39,30 +34,35 @@ export class Strata implements TitleDesign {
       const open = isOpen(s, i);
       const c = STAGE_COLOURS[i]!;
       // The picture, drifting slightly with the cursor (parallax), grey until woken.
-      const art = { x: b.x - 20 * k + s.leanX * -10 * k, y: top - 20 * k + s.leanY * -8 * k, w: b.w + 40 * k, h: h - top + 40 * k };
+      const art = { x: b.x - 20 * k + s.leanX * -10 * k, y: -20 * k + s.leanY * -8 * k, w: b.w + 40 * k, h: h + 40 * k };
       ctx.save();
       ctx.beginPath();
       ctx.rect(b.x, b.y, b.w, b.h);
       ctx.clip();
       // The stage's cover (owner 2026-12-07), or the drawn art until it has loaded.
-      if (!drawCover(ctx, i, art, b, open ? hv : 0.08 * hv, (w * 2.3) / 7.3 + 40 * k)) drawStageArt(ctx, i, art, time, open ? hv : 0.08 * hv);
+      // Playable stages show in colour; the rest are greyed out for now (owner 2026-12-08).
+      if (!drawCover(ctx, i, art, b, open ? hv : 0, (w * 2.3) / 7.3 + 40 * k, open ? 0.75 : 0)) drawStageArt(ctx, i, art, time, open ? hv : 0);
+      if (!open) {
+        ctx.fillStyle = 'rgba(4,6,10,0.45)';
+        ctx.fillRect(b.x, 0, b.w, h);
+      }
       // Depth: dark at the foot, a little at the head; more veil when asleep.
-      const g = ctx.createLinearGradient(0, top, 0, h);
+      const g = ctx.createLinearGradient(0, 0, 0, h);
       g.addColorStop(0, 'rgba(2,3,6,0.55)');
       g.addColorStop(0.35, `rgba(2,3,6,${(0.5 * (1 - hv)).toFixed(3)})`);
       g.addColorStop(0.7, `rgba(2,3,6,${(0.35 + 0.25 * (1 - hv)).toFixed(3)})`);
       g.addColorStop(1, 'rgba(2,3,6,0.92)');
       ctx.fillStyle = g;
-      ctx.fillRect(b.x, top, b.w, h - top);
+      ctx.fillRect(b.x, 0, b.w, h);
       // A thin accent light along the top of a woken column.
       if (hv > 0.01) {
         ctx.fillStyle = rgba(c.accent, 0.9 * hv);
-        ctx.fillRect(b.x, top, b.w, Math.max(1, 2 * k));
-        const lg = ctx.createLinearGradient(0, top, 0, top + 220 * k);
+        ctx.fillRect(b.x, 0, b.w, Math.max(1, 2 * k));
+        const lg = ctx.createLinearGradient(0, 0, 0, 220 * k);
         lg.addColorStop(0, rgba(c.accent, 0.18 * hv));
         lg.addColorStop(1, rgba(c.accent, 0));
         ctx.fillStyle = lg;
-        ctx.fillRect(b.x, top, b.w, 220 * k);
+        ctx.fillRect(b.x, 0, b.w, 220 * k);
       }
       // Numeral, name, line.
       const cx = b.x + 34 * k;
@@ -82,14 +82,9 @@ export class Strata implements TitleDesign {
     }
     // Hairlines between columns.
     ctx.fillStyle = 'rgba(255,255,255,0.08)';
-    for (let i = 1; i < 6; i++) ctx.fillRect(Math.round(lay.stages[i]!.x), top, 1, h - top);
+    for (let i = 1; i < 6; i++) ctx.fillRect(Math.round(lay.stages[i]!.x), 0, 1, h);
     vignette(ctx, w, h, 0.45, 0.45);
-    // The title bar: plain black, a faint rule at its foot.
-    ctx.fillStyle = '#000';
-    ctx.fillRect(0, 0, w, top);
-    ctx.fillStyle = 'rgba(255,255,255,0.1)';
-    ctx.fillRect(0, top - 1, w, 1);
-    wordmark(ctx, 'FLOW', w / 2, top / 2 + 4 * k, time, { size: 44 * k, weight: 200, track: 30 * k, sweep: true, alpha: s.quiet ? 0.35 : 0.95, glowColour: [0, 0, 0], glowBlur: 30 * k });
+    wordmark(ctx, 'FLOW', w / 2, 64 * k, time, { size: 36 * k, weight: 200, track: 30 * k, sweep: true, alpha: s.quiet ? 0.35 : 0.95, glowColour: [0, 0, 0], glowBlur: 30 * k });
     corners(s, lay);
     grain(ctx, w, h, time, 0.06);
   }

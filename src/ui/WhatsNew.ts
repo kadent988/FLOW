@@ -12,6 +12,17 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.42.0',
+    date: '2026-12-08',
+    title: 'ALONE, again',
+    notes: [
+      'ALONE is new again: moving scatters shapes of every kind and size around you, flying out and settling where they land.',
+      'You start on a random colour; click to change it.',
+      'The grid and the pale copies are gone. Hold to fold the drawing away still works.',
+      'The studio logo shows at launch. The title bar is gone and FLOW is a little smaller; stages you cannot play yet are greyed out.',
+    ],
+  },
+  {
     version: '0.41.0',
     date: '2026-12-08',
     title: 'ALONE: the grid',

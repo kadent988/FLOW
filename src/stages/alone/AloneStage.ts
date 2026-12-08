@@ -1,16 +1,16 @@
 /**
- * ALONE (stage 6): the grid (ORIGIN_ROADMAP.md section 8, owner 2026-12-07). An almost white page; moving
- * fills the cells you cross with small flat squares, each with a hair of white round it, so the drawing
- * reads as a mosaic. Rules in AloneSim.ts, the faint grain in AloneInk.ts, the hold timing in AloneReset.ts;
- * this puts it together and plays "Nowhere" (PocketSongs.ts), thinning over a long session. The look and
- * the sounds are proposals unless the roadmap marks them decided.
+ * ALONE (stage 6): an almost white page; moving scatters flat shapes of random kinds and sizes round you,
+ * flying out from the pen and settling where they land (owner 2026-12-08). The colour is random at the
+ * start; a click changes it. Rules in AloneSim.ts, the shapes and faint grain in AloneInk.ts, the hold timing
+ * in AloneReset.ts; this puts it together and plays "Nowhere" (PocketSongs.ts), thinning over a long session.
+ * The look and the sounds are proposals unless marked.
  *
- * The world is in screen units (handling.scale 1) and the view zooms by the screen's size. Settled squares
- * are baked into one picture per chunk (the most recently seen are kept), so an endless drawing costs no
+ * The world is in screen units (handling.scale 1) and the view zooms by the screen's size. Settled shapes are
+ * baked into one picture per world chunk (the most recently seen are kept), so an endless drawing costs no
  * more to draw than what is on screen.
  *
- * Hold the left button (the confirmed hold-to-fold): the pen lifts and the grid opens out round you; then
- * the whole mosaic shrinks to one square, which stays as the new drawing's first cell. Pixels making pixels.
+ * Hold the left button (confirmed, entry 124): the pen lifts; then the view zooms out until the whole drawing
+ * is one pixel in the middle, and that pixel grows into the new cursor: a tiny copy of the drawing.
  */
 import type { AudioManager } from '../../core/audio/AudioManager.js';
 import { LYDIAN } from '../../core/audio/PocketSongs.js';
@@ -20,26 +20,22 @@ import type { MovementStyle } from '../../core/handling/Movement.js';
 import { Pilot, type View } from '../../core/handling/Pilot.js';
 import type { MouseInput } from '../../core/input/MouseInput.js';
 import type { PlayableStage } from '../Stage.js';
-import { makeGrain, rnd } from './AloneInk.js';
-import { centreAt, chargeAt, DOT_HOLD, HOLD_START, zoomAt, zoomSeconds } from './AloneReset.js';
-import { ALONE, AloneSim, cellOf, chunkOf, layersFor, PAPER, PALETTE, shade, type Cell } from './AloneSim.js';
+import { drawShape, makeGrain, rnd } from './AloneInk.js';
+import { centreAt, chargeAt, cursorGrow, CURSOR_SIZE, DOT_HOLD, GROW, HOLD_START, onePixel, zoomAt, zoomSeconds } from './AloneReset.js';
+import { ALONE, AloneSim, hsl, layersFor, PAPER, type Bounds, type Shape } from './AloneSim.js';
 
 /** Chunk pictures kept at once. */
 const TILE_CACHE = 48;
-/** F lydian over two octaves from F4: the squares' tones sit in the song's key. */
+/** F lydian over two octaves from F4: the shapes' tones sit in the song's key. */
 const NOTES = [...LYDIAN, ...LYDIAN.map((n) => n + 12)].map((s) => 349.23 * Math.pow(2, s / 12));
-/** At most one tone this often (seconds). */
-const TONE_GAP = 0.17;
+/** At most one shape tone this often (seconds). */
+const TONE_GAP = 0.19;
 /** The grain changes this many times a second. */
 const GRAIN_RATE = 8;
-/** The folded drawing's picture is at most this many pixels across. */
-const SNAP_MAX = 2048;
-/** Cells painted into it per frame while a hold gathers. */
-const SNAP_PER_FRAME = 3000;
-/** A folded drawing's picture, as kept in its cell. */
-const PICTURE_SIZE = 96;
-/** The grid shows this many cells round the pen, fading out (more while a hold gathers). */
-const GRID_REACH = 5;
+/** The drawing's whole picture for the zoom is at most this many pixels on its longer side. */
+const SNAP_MAX = 4096;
+/** Shapes painted into that picture per frame while a hold gathers. */
+const SNAP_PER_FRAME = 1500;
 
 const PAPER_CSS = `rgb(${PAPER.join(',')})`;
 const css = (c: readonly number[]): string => `rgb(${Math.round(c[0]!)},${Math.round(c[1]!)},${Math.round(c[2]!)})`;
@@ -49,15 +45,13 @@ interface Tile {
   ctx: CanvasRenderingContext2D;
 }
 
-/** The whole drawing in one square picture (for the fold), painted a little each frame while the hold gathers. */
 interface Snapshot {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
-  /** World square it covers. */
-  x0: number;
-  y0: number;
-  size: number;
-  list: Cell[];
+  /** Pixels per world unit. */
+  scale: number;
+  bounds: Bounds;
+  list: Shape[];
   next: number;
 }
 
@@ -78,7 +72,6 @@ export class AloneStage implements PlayableStage {
   private sim: AloneSim;
   private width: number;
   private height: number;
-  /** Pixels (CSS) per world unit for this screen; `zoom` is the one used now (smaller during a fold). */
   private baseZoom = 1;
   private zoom = 1;
   private camX = 0;
@@ -86,6 +79,9 @@ export class AloneStage implements PlayableStage {
   private time = 0;
   /** Seconds in ALONE this session (the music thins with it; a fold does not reset it). */
   private session = 0;
+  /** A left click since the last update (an event, so even a very quick click counts). */
+  private released = false;
+  private readonly unhookClick: () => void;
   private held = 0;
   /** A hold has been used up: nothing counts until the button is let go. */
   private spent = false;
@@ -95,11 +91,13 @@ export class AloneStage implements PlayableStage {
   private phaseTime = 0;
   private zoomPlan: { seconds: number; z0: number; z1: number; fromX: number; fromY: number; toX: number; toY: number } | null = null;
   private snap: Snapshot | null = null;
-  /** Folded drawings, each kept in a cell, on a tint of the drawing's average colour (so the square reads). */
-  private pictures: { canvas: HTMLCanvasElement; tint: string }[] = [];
-  private foldTint = PAPER_CSS;
-  /** Squares still settling in, not yet baked. */
-  private live = new Map<number, Cell>();
+  /** The cursor made of an old drawing (after a fold), and how long it has been growing. */
+  private cursor: HTMLCanvasElement | null = null;
+  private cursorAge = 0;
+  /** A ring of the new colour opening round the pen after a click. */
+  private recolourAge = 9;
+  /** Shapes still flying out, not yet baked. */
+  private live: Shape[] = [];
   private readonly tiles = new Map<string, Tile>();
   private tileScale = 0;
   private tileSize = 0;
@@ -108,7 +106,7 @@ export class AloneStage implements PlayableStage {
   private seed = Math.floor(Math.random() * 1e9);
   private pixelRatio = 1;
 
-  static readonly help: string[] = ['Move: you fill the grid', '<b>Hold</b> to fold the drawing away', '<b>Esc</b> menu'];
+  static readonly help: string[] = ['Move: shapes trail round you', '<b>Click</b> changes the colour', '<b>Hold</b> to fold the drawing away', '<b>Esc</b> menu'];
 
   constructor(
     private readonly input: MouseInput,
@@ -121,23 +119,27 @@ export class AloneStage implements PlayableStage {
   ) {
     this.width = width;
     this.height = height;
-    const mid = ALONE.cell / 2;
-    this.handling = new HandlingModel(mid, mid, params, movement);
+    this.handling = new HandlingModel(0, 0, params, movement);
     this.handling.scale = 1;
     this.pilot = new Pilot(input, this.handling, camera);
     this.sim = new AloneSim(this.seed);
-    this.camX = this.camY = mid;
     this.resize(width, height);
+    this.unhookClick = input.onClick((button) => {
+      if (button === 0) this.released = true;
+    });
     audio.playMusic('alone');
     audio.setSong('alone');
     audio.setMusicLayers(0);
   }
 
-  dispose(): void {}
+  dispose(): void {
+    this.unhookClick();
+  }
 
-  /** Start over on an empty page. */
+  /** Start over on an empty page, with the plain pen. */
   restart(): void {
-    this.newPage(null);
+    this.newPage();
+    this.cursor = null;
   }
 
   resize(width: number, height: number): void {
@@ -160,20 +162,27 @@ export class AloneStage implements PlayableStage {
     if (this.phase === 'zoom') return this.stepZoom(dt);
     if (this.phase === 'dot') return this.stepDot(dt);
 
-    if (this.input.isDown(0)) {
+    // A short press is a click (a new colour); a long one gathers toward the fold.
+    const down = this.input.isDown(0);
+    const released = this.released;
+    this.released = false;
+    let clicked = false;
+    if (down) {
       if (!this.spent) this.held += dt;
     } else {
+      if (released && this.held < HOLD_START && !this.spent) clicked = true;
       this.held = 0;
       this.spent = false;
     }
     const charge = chargeAt(this.held);
     this.chargeShown += (charge - this.chargeShown) * (1 - Math.exp(-(charge > this.chargeShown ? 30 : 8) * dt));
+    this.cursorAge += dt;
+    this.recolourAge += dt;
 
     const steer = this.pilot.target(this.view);
     this.handling.update(dt, steer.x, steer.y, steer.ride);
     const s = this.handling.state;
     if (charge > 0) {
-      // The pen lifts while the hold gathers; the drawing is painted into one picture meanwhile.
       this.sim.lift(s.x, s.y);
       this.bakeSnapshot(SNAP_PER_FRAME);
       const note = Math.floor(charge * 9);
@@ -183,53 +192,50 @@ export class AloneStage implements PlayableStage {
       }
       if (charge >= 1) this.startZoom();
     } else {
-      if (this.held < HOLD_START) this.snap = null;
+      this.snap = null;
       this.lastChargeNote = -1;
       this.sim.step(dt, s);
     }
+    if (clicked) {
+      this.sim.recolour();
+      this.recolourAge = 0;
+      const base = Math.floor((this.sim.hue / 360) * 7);
+      for (const [i, n] of [0, 2, 4].entries()) this.audio.playTone({ freq: NOTES[base + n]!, duration: 0.8, gain: 0.03, type: 'sine', delay: i * 0.05, echo: true });
+    }
     [this.camX, this.camY] = this.pilot.follow(dt, this.view, s.x, s.y);
 
-    // New squares pop in; a few of them sound, faintly, pitched by their colour band.
-    for (const c of this.sim.fresh) {
-      this.live.set(c.id, c);
-      this.clearCell(c);
+    // New shapes fly out; a few of them sound, faintly, pitched by their size.
+    for (const shape of this.sim.fresh) {
+      this.live.push(shape);
       if (this.time - this.lastTone >= TONE_GAP) {
         this.lastTone = this.time;
-        const band = Math.round(Math.min(1, s.speedNorm) * (PALETTE.length - 1));
-        const note = NOTES[(band * 2 + (c.i + c.j) % 3) % NOTES.length]!;
-        this.audio.playTone({ freq: note * (1 + (Math.random() - 0.5) * 0.006), duration: 0.4, gain: 0.02, type: 'sine', echo: true });
+        const size = (shape.r - ALONE.sizeMin) / (ALONE.sizeMax - ALONE.sizeMin);
+        const note = NOTES[Math.max(0, Math.min(NOTES.length - 1, Math.round((1 - size) * (NOTES.length - 1))))]!;
+        this.audio.playTone({ freq: note * (1 + (Math.random() - 0.5) * 0.006), duration: 0.4, gain: 0.018, type: 'sine', echo: true });
       }
     }
     this.sim.fresh = [];
-    // Deepened squares are repainted where they are; echoes pop in too, silently (never announced).
-    for (const c of this.sim.changed) if (!this.live.has(c.id)) this.bakeCell(c);
-    this.sim.changed = [];
-    for (const c of this.sim.echoed) this.live.set(c.id, c);
-    this.sim.echoed = [];
 
-    for (const c of this.live.values()) {
-      if (this.sim.time - c.born >= ALONE.live) {
-        this.live.delete(c.id);
-        this.bakeCell(c);
-      }
+    const settled = this.live.filter((sh) => this.sim.time - sh.born >= ALONE.live);
+    if (settled.length > 0) {
+      this.live = this.live.filter((sh) => this.sim.time - sh.born < ALONE.live);
+      for (const sh of settled) this.bakeShape(sh);
     }
   }
 
-  /** The hold has gathered: shrink the drawing to one square (or, with nothing drawn, just let go). */
   private startZoom(): void {
     this.held = 0;
     this.spent = true;
-    if (!this.sim.bounds || this.sim.count === 0) {
+    const b = this.sim.bounds;
+    if (!b || this.sim.count === 0) {
       this.audio.playTone({ freq: 220, endFreq: 196, duration: 0.6, gain: 0.04, type: 'sine', echo: true });
       return;
     }
     this.bakeSnapshot(Infinity);
-    const snap = this.snap!;
-    this.foldTint = tintOf(this.sim.all());
+    const size = Math.max(b.x1 - b.x0, b.y1 - b.y0);
     const z0 = this.zoom;
-    // At the end the whole picture is one square the size of a cell's square.
-    const z1 = Math.min(z0 * 0.5, ((ALONE.cell - 2 * ALONE.gap) * this.baseZoom) / snap.size);
-    this.zoomPlan = { seconds: zoomSeconds(z0 / z1), z0, z1, fromX: this.camX, fromY: this.camY, toX: snap.x0 + snap.size / 2, toY: snap.y0 + snap.size / 2 };
+    const z1 = Math.min(z0 * 0.5, onePixel(size, this.pixelRatio));
+    this.zoomPlan = { seconds: zoomSeconds(z0 / z1), z0, z1, fromX: this.camX, fromY: this.camY, toX: (b.x0 + b.x1) / 2, toY: (b.y0 + b.y1) / 2 };
     this.phase = 'zoom';
     this.phaseTime = 0;
     this.chargeShown = 0;
@@ -254,25 +260,21 @@ export class AloneStage implements PlayableStage {
   private stepDot(dt: number): void {
     this.phaseTime += dt;
     if (this.phaseTime < DOT_HOLD) return;
-    // The square stays: the new drawing's first cell, under the pen.
-    this.newPage(this.snap ? { canvas: shrink(this.snap.canvas, PICTURE_SIZE), tint: this.foldTint } : null);
+    // The pixel becomes the cursor: a tiny copy of the drawing, and the page is empty again.
+    if (this.snap) this.cursor = shrink(this.snap.canvas, 160);
+    this.cursorAge = 0;
+    this.newPage();
     this.audio.playTone({ freq: 523.25, endFreq: 698.46, duration: 0.35, gain: 0.04, type: 'sine', echo: true });
   }
 
-  private newPage(picture: { canvas: HTMLCanvasElement; tint: string } | null): void {
+  private newPage(): void {
     this.seed = (this.seed * 7 + 13) % 1e9;
     this.sim = new AloneSim(this.seed);
-    this.pictures = [];
-    const mid = ALONE.cell / 2;
-    if (picture) {
-      this.pictures.push(picture);
-      this.sim.plant(0, 0, 0);
-    }
-    this.handling.reset(mid, mid);
+    this.handling.reset(0, 0);
     this.pilot.reset();
-    this.camX = this.camY = mid;
+    this.camX = this.camY = 0;
     this.zoom = this.baseZoom;
-    this.live.clear();
+    this.live = [];
     this.tiles.clear();
     this.snap = null;
     this.zoomPlan = null;
@@ -282,30 +284,24 @@ export class AloneStage implements PlayableStage {
     this.chargeShown = 0;
   }
 
-  /** Paint the next `count` cells into the drawing's square picture (starting it if needed). */
+  /** Paint the next `count` shapes into the drawing's whole picture (starting it if needed). */
   private bakeSnapshot(count: number): void {
     const b = this.sim.bounds;
     if (!b) return;
     if (!this.snap) {
-      const c = ALONE.cell;
-      const w = (b.i1 - b.i0 + 1) * c;
-      const h = (b.j1 - b.j0 + 1) * c;
-      const size = Math.max(w, h) + 2 * c;
-      const x0 = b.i0 * c - (size - w) / 2;
-      const y0 = b.j0 * c - (size - h) / 2;
-      const px = Math.max(8, Math.min(SNAP_MAX, Math.ceil(size * this.baseZoom * this.pixelRatio)));
+      const w = b.x1 - b.x0;
+      const h = b.y1 - b.y0;
+      const scale = Math.min(this.baseZoom * this.pixelRatio, SNAP_MAX / Math.max(w, h, 1));
       const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = px;
+      canvas.width = Math.max(1, Math.ceil(w * scale));
+      canvas.height = Math.max(1, Math.ceil(h * scale));
       const ctx = canvas.getContext('2d')!;
-      ctx.fillStyle = PAPER_CSS;
-      ctx.fillRect(0, 0, px, px);
-      const k = px / size;
-      ctx.setTransform(k, 0, 0, k, -x0 * k, -y0 * k);
-      this.snap = { canvas, ctx, x0, y0, size, list: this.sim.all(), next: 0 };
+      ctx.setTransform(scale, 0, 0, scale, -b.x0 * scale, -b.y0 * scale);
+      this.snap = { canvas, ctx, scale, bounds: { ...b }, list: this.sim.all(), next: 0 };
     }
     const snap = this.snap;
     const end = Math.min(snap.list.length, snap.next + count);
-    for (; snap.next < end; snap.next++) this.paintCell(snap.ctx, snap.list[snap.next]!, 1, false);
+    for (; snap.next < end; snap.next++) paint(snap.ctx, snap.list[snap.next]!, 1, 1);
   }
 
   // --- Drawing ---------------------------------------------------------------------------------
@@ -325,24 +321,19 @@ export class AloneStage implements PlayableStage {
     ctx.restore();
   }
 
-  /** The grid near you, the mosaic, the squares still settling, and the pen's cell. */
   private drawWorld(ctx: CanvasRenderingContext2D, width: number, height: number, dpr: number): void {
-    const world = ALONE.chunk * ALONE.cell;
-    const size = Math.max(16, Math.round(world * this.zoom * dpr));
+    const size = Math.max(16, Math.round(ALONE.chunk * this.zoom * dpr));
     if (size !== this.tileSize) {
       this.tileSize = size;
-      this.tileScale = size / world;
+      this.tileScale = size / ALONE.chunk;
       this.tiles.clear();
     }
     const k = this.tileScale;
     // While a hold gathers, everything trembles a little, more as it builds.
     const beat = Math.floor(this.time * GRAIN_RATE);
-    const shake = this.chargeShown * 2.5 * dpr;
-    const jx = Math.round((rnd(beat, 1) - 0.5) * shake);
-    const jy = Math.round((rnd(beat, 2) - 0.5) * shake);
-    const ox = Math.round((width * dpr) / 2 - this.camX * k) + jx;
-    const oy = Math.round((height * dpr) / 2 - this.camY * k) + jy;
-    this.drawGrid(ctx, ox, oy, k, dpr);
+    const shake = this.chargeShown * 3 * dpr;
+    const ox = Math.round((width * dpr) / 2 - this.camX * k + (rnd(beat, 1) - 0.5) * shake);
+    const oy = Math.round((height * dpr) / 2 - this.camY * k + (rnd(beat, 2) - 0.5) * shake);
     for (let cy = Math.floor(-oy / size); cy <= Math.floor((height * dpr - oy) / size); cy++) {
       for (let cx = Math.floor(-ox / size); cx <= Math.floor((width * dpr - ox) / size); cx++) {
         const tile = this.tile(cx, cy);
@@ -350,55 +341,48 @@ export class AloneStage implements PlayableStage {
       }
     }
     ctx.setTransform(k, 0, 0, k, ox, oy);
-    for (const c of this.live.values()) this.paintCell(ctx, c, settle((this.sim.time - c.born) / ALONE.live), false);
-    this.drawPen(ctx, k);
-  }
-
-  /** Hairlines a shade off the white, only near the pen, fading out a few cells away. */
-  private drawGrid(ctx: CanvasRenderingContext2D, ox: number, oy: number, k: number, dpr: number): void {
-    const s = this.handling.state;
-    const c = ALONE.cell;
-    const reach = GRID_REACH + 6 * this.chargeShown;
-    const pi = s.x / c;
-    const pj = s.y / c;
-    const line = Math.max(1, Math.round(dpr));
-    const at = (v: number, o: number): number => Math.round(o + v * c * k);
-    for (let i = Math.floor(pi - reach); i <= Math.ceil(pi + reach); i++) {
-      for (let j = Math.floor(pj - reach); j <= Math.ceil(pj + reach); j++) {
-        // The left and top edges of cell (i, j), each faded by its distance from the pen.
-        const dv = Math.hypot(i - pi, j + 0.5 - pj) / reach;
-        const dh = Math.hypot(i + 0.5 - pi, j - pj) / reach;
-        const x = at(i, ox);
-        const y = at(j, oy);
-        if (dv < 1) {
-          ctx.fillStyle = `rgba(120,112,100,${(0.2 * (1 - dv) * (1 - dv) * (1 + this.chargeShown)).toFixed(3)})`;
-          ctx.fillRect(x, y, line, at(j + 1, oy) - y);
-        }
-        if (dh < 1) {
-          ctx.fillStyle = `rgba(120,112,100,${(0.2 * (1 - dh) * (1 - dh) * (1 + this.chargeShown)).toFixed(3)})`;
-          ctx.fillRect(x, y, at(i + 1, ox) - x, line);
-        }
-      }
+    for (const sh of this.live) {
+      const t = (this.sim.time - sh.born) / ALONE.live;
+      const fly = 1 - Math.pow(1 - Math.min(1, t * 1.4), 3);
+      paint(ctx, sh, settle(t * 1.3), 1, sh.fromX + (sh.x - sh.fromX) * fly, sh.fromY + (sh.y - sh.fromY) * fly);
     }
+    this.drawPen(ctx);
   }
 
-  /** The pen: the cursor's plain ring, and a thin outline round the cell under it. */
-  private drawPen(ctx: CanvasRenderingContext2D, k: number): void {
+  /** You: a plain ring (unchanged), or, after a fold, your old drawing; a ring of the new colour after a click. */
+  private drawPen(ctx: CanvasRenderingContext2D): void {
     const s = this.handling.state;
-    const c = ALONE.cell;
-    const i = cellOf(s.x);
-    const j = cellOf(s.y);
-    ctx.lineWidth = (1 + this.chargeShown) / k;
-    ctx.strokeStyle = 'rgba(50,50,58,0.75)';
-    ctx.strokeRect(i * c + 0.5 / k, j * c + 0.5 / k, c - 1 / k, c - 1 / k);
+    if (this.recolourAge < 0.7) {
+      const u = this.recolourAge / 0.7;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 14 + 60 * (1 - Math.pow(1 - u, 3)), 0, Math.PI * 2);
+      ctx.lineWidth = 3 * (1 - u) + 0.5;
+      ctx.strokeStyle = css(hsl(this.sim.hue, 70, 62));
+      ctx.globalAlpha = 1 - u;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    if (this.cursor) {
+      const px = this.cursorAge < GROW ? cursorGrow(this.cursorAge, this.pixelRatio) : CURSOR_SIZE;
+      const units = px / this.zoom;
+      const c = this.cursor;
+      const f = units / Math.max(c.width, c.height);
+      ctx.drawImage(c, s.x - (c.width * f) / 2, s.y - (c.height * f) / 2, c.width * f, c.height * f);
+      return;
+    }
+    // A small dot of the current colour inside the ring shows what you are laying.
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, 3, 0, Math.PI * 2);
+    ctx.fillStyle = css(hsl(this.sim.hue, 70, 62));
+    ctx.fill();
     ctx.beginPath();
     ctx.arc(s.x, s.y, 9 + 4 * s.speedNorm, 0, Math.PI * 2);
-    ctx.lineWidth = 1.6;
-    ctx.strokeStyle = 'rgba(60,60,66,0.55)';
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = `rgba(60,60,66,${(0.7 + 0.3 * this.chargeShown).toFixed(3)})`;
     ctx.stroke();
   }
 
-  /** The fold: the whole drawing as one picture shrinking to a single square in the middle. */
+  /** The zoom out and the pixel: the whole drawing as one picture, shrinking into the middle. */
   private drawFolding(ctx: CanvasRenderingContext2D, width: number, height: number, dpr: number): void {
     const snap = this.snap;
     const k = this.zoom * dpr;
@@ -406,75 +390,34 @@ export class AloneStage implements PlayableStage {
     const oy = (height * dpr) / 2 - this.camY * k;
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    if (!snap) return;
-    const x = ox + snap.x0 * k;
-    const y = oy + snap.y0 * k;
-    const w = snap.size * k;
-    // As it gets small it becomes a square: tinted with its average colour, a hairline edge firming up round it.
-    const small = Math.max(0, Math.min(1, 1 - Math.log10(Math.max(1, w / (60 * dpr)))));
-    if (small > 0) {
-      ctx.globalAlpha = small;
-      ctx.fillStyle = this.foldTint;
-      ctx.fillRect(x, y, w, w);
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = 'multiply';
-    }
-    ctx.drawImage(snap.canvas, x, y, w, w);
-    ctx.globalCompositeOperation = 'source-over';
-    // Early on the picture is softer than the screen: the sharp chunk pictures still kept go over it.
-    const sharp = Math.min(1, Math.max(0, (k * snap.size) / snap.canvas.width - 1));
-    if (sharp > 0 && this.tileScale > 0) {
-      ctx.globalAlpha = sharp;
-      const t = ALONE.chunk * ALONE.cell * k;
-      for (const [key, tile] of this.tiles) {
-        const [cx, cy] = key.split(',').map(Number) as [number, number];
-        ctx.drawImage(tile.canvas, ox + cx * t, oy + cy * t, t, t);
+    if (snap) {
+      const b = snap.bounds;
+      const w = (snap.canvas.width / snap.scale) * k;
+      const h = (snap.canvas.height / snap.scale) * k;
+      ctx.drawImage(snap.canvas, ox + b.x0 * k, oy + b.y0 * k, Math.max(w, 0.5), Math.max(h, 0.5));
+      // Early on the picture is softer than the screen: the sharp chunk pictures still kept go over it.
+      const sharp = Math.min(1, Math.max(0, k / snap.scale - 1));
+      if (sharp > 0 && this.tileScale > 0) {
+        ctx.globalAlpha = sharp;
+        const t = ALONE.chunk * k;
+        for (const [key, tile] of this.tiles) {
+          const [cx, cy] = key.split(',').map(Number) as [number, number];
+          ctx.drawImage(tile.canvas, ox + cx * ALONE.chunk * k, oy + cy * ALONE.chunk * k, t, t);
+        }
+        ctx.globalAlpha = 1;
       }
-      ctx.globalAlpha = 1;
     }
-    if (small > 0) {
-      ctx.strokeStyle = `rgba(50,50,58,${(0.6 * small).toFixed(3)})`;
-      ctx.lineWidth = Math.max(1, dpr * 0.8);
-      ctx.strokeRect(x, y, w, w);
+    if (this.phase === 'dot') {
+      // A thin ring opens round the pixel as it lands.
+      const u = Math.min(1, this.phaseTime / DOT_HOLD);
+      ctx.beginPath();
+      ctx.arc((width * dpr) / 2, (height * dpr) / 2, (4 + 40 * u) * dpr, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(50,50,58,${(0.5 * (1 - u)).toFixed(3)})`;
+      ctx.lineWidth = 1.2 * dpr;
+      ctx.stroke();
     }
   }
 
-  /** Paints cell c at `grow` of its size (it settles in from 0): a flat square inside its white gap. */
-  private paintCell(ctx: CanvasRenderingContext2D, cell: Cell, grow: number, clear: boolean): void {
-    const c = ALONE.cell;
-    const g = ALONE.gap;
-    const side = (c - 2 * g) * grow;
-    const x = cell.i * c + c / 2 - side / 2;
-    const y = cell.j * c + c / 2 - side / 2;
-    if (clear) ctx.clearRect(cell.i * c, cell.j * c, c, c);
-    if (side <= 0) return;
-    const pic = cell.picture !== undefined ? this.pictures[cell.picture] : undefined;
-    if (pic) {
-      ctx.fillStyle = pic.tint;
-      ctx.fillRect(x, y, side, side);
-      ctx.imageSmoothingQuality = 'high';
-      ctx.globalCompositeOperation = 'multiply';
-      ctx.drawImage(pic.canvas, x, y, side, side);
-      ctx.globalCompositeOperation = 'source-over';
-      return;
-    }
-    ctx.fillStyle = css(shade(cell));
-    ctx.fillRect(x, y, side, side);
-  }
-
-  /** Paints a cell into its kept chunk picture (pictures not kept paint it when next seen). */
-  private bakeCell(cell: Cell): void {
-    const tile = this.tiles.get(`${chunkOf(cell.i)},${chunkOf(cell.j)}`);
-    if (tile) this.paintCell(tile.ctx, cell, 1, true);
-  }
-
-  /** Empties a cell in its chunk picture (an echo turning into a square of yours pops in afresh). */
-  private clearCell(cell: Cell): void {
-    const tile = this.tiles.get(`${chunkOf(cell.i)},${chunkOf(cell.j)}`);
-    if (tile) tile.ctx.clearRect(cell.i * ALONE.cell, cell.j * ALONE.cell, ALONE.cell, ALONE.cell);
-  }
-
-  /** Film grain over everything, very faint, a new tile and offset a few times a second. */
   private drawGrain(ctx: CanvasRenderingContext2D, W: number, H: number, dpr: number): void {
     if (!grainTiles) grainTiles = [makeGrain(3), makeGrain(5), makeGrain(8)];
     if (this.grainPatterns.length === 0) this.grainPatterns = grainTiles.map((t) => ctx.createPattern(t, 'repeat')!).filter(Boolean);
@@ -491,43 +434,48 @@ export class AloneStage implements PlayableStage {
     ctx.globalCompositeOperation = 'source-over';
   }
 
-  /** Chunk (cx, cy)'s picture, painted from its cells when first needed; null if nothing is there. */
+  /** Chunk (cx, cy)'s picture, baked from its shapes when first needed; null if nothing is there. */
   private tile(cx: number, cy: number): Tile | null {
     const key = `${cx},${cy}`;
     const kept = this.tiles.get(key);
     if (kept) {
-      this.tiles.delete(key); // most recently used last
+      this.tiles.delete(key);
       this.tiles.set(key, kept);
       return kept;
     }
-    const cells = this.sim.chunkCells(cx, cy);
-    if (cells.length === 0) return null;
+    const born = this.sim.time - ALONE.live;
+    const shapes = this.sim.shapesForChunk(cx, cy).filter((sh) => sh.born <= born);
+    if (shapes.length === 0) return null;
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = this.tileSize;
     const tctx = canvas.getContext('2d');
     if (!tctx) return null;
-    const world = ALONE.chunk * ALONE.cell;
-    tctx.setTransform(this.tileScale, 0, 0, this.tileScale, -cx * world * this.tileScale, -cy * world * this.tileScale);
-    for (const c of cells) if (!this.live.has(c.id)) this.paintCell(tctx, c, 1, false);
+    tctx.setTransform(this.tileScale, 0, 0, this.tileScale, -cx * this.tileSize, -cy * this.tileSize);
+    for (const sh of shapes) paint(tctx, sh, 1, 1);
     const tile = { canvas, ctx: tctx };
     this.tiles.set(key, tile);
     while (this.tiles.size > TILE_CACHE) this.tiles.delete(this.tiles.keys().next().value!);
     return tile;
   }
+
+  /** A shape that has settled is painted into every kept tile it reaches (tiles not kept bake it later). */
+  private bakeShape(sh: Shape): void {
+    if (this.tileSize === 0) return;
+    const reach = sh.r * 1.6 + 2;
+    const c = ALONE.chunk;
+    for (let cy = Math.floor((sh.y - reach) / c); cy <= Math.floor((sh.y + reach) / c); cy++) {
+      for (let cx = Math.floor((sh.x - reach) / c); cx <= Math.floor((sh.x + reach) / c); cx++) {
+        const tile = this.tiles.get(`${cx},${cy}`);
+        if (tile) paint(tile.ctx, sh, 1, 1);
+      }
+    }
+  }
 }
 
-/** The average colour of a drawing's squares, halfway from the paper (echoes not counted). */
-function tintOf(cells: readonly Cell[]): string {
-  const sum = [0, 0, 0];
-  let n = 0;
-  for (const c of cells) {
-    if (c.echo) continue;
-    const s = shade(c);
-    for (let i = 0; i < 3; i++) sum[i]! += s[i]!;
-    n++;
-  }
-  if (n === 0) return PAPER_CSS;
-  return css(PAPER.map((p, i) => p + (sum[i]! / n - p) * 0.6));
+/** One shape at `grow` of its size (at (x, y), its resting place by default). */
+function paint(ctx: CanvasRenderingContext2D, sh: Shape, grow: number, _alpha: number, x = sh.x, y = sh.y): void {
+  if (grow <= 0.01) return;
+  drawShape(ctx, sh.kind, x, y, sh.r * grow, sh.angle, css(sh.colour));
 }
 
 /** A small, clean copy of a big picture (halving step by step, so it stays smooth rather than speckled). */

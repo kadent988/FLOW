@@ -1,7 +1,7 @@
-// ALONE, the grid (ORIGIN_ROADMAP.md section 8, owner 2026-12-07): pure rules of AloneSim.
+// ALONE (owner 2026-12-08): random shapes trailed round the cursor; random colour, a click changes it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ALONE, AloneSim, PALETTE, PAPER, cellKey, cellOf, chunkKey, chunkOf, colourFor, layersFor, shade } from '../dist/stages/alone/AloneSim.js';
+import { ALONE, AloneSim, SHAPE_KINDS, chunkKey, chunkOf, hsl, layersFor } from '../dist/stages/alone/AloneSim.js';
 
 /** Move in a straight line at `speedNorm` (of a top speed of 1000 units/s) for `seconds`. */
 function glide(sim, from, seconds, { speedNorm = 0.4, heading = 0, dt = 1 / 60 } = {}) {
@@ -15,137 +15,86 @@ function glide(sim, from, seconds, { speedNorm = 0.4, heading = 0, dt = 1 / 60 }
   }
   return { x, y };
 }
-const C = ALONE.cell;
-/** A sim that never echoes. */
-const plain = (seed = 1) => {
-  const sim = new AloneSim(seed);
-  sim.nextEchoAt = Infinity;
-  return sim;
-};
-const mine = (sim) => [...sim.cells.values()].filter((c) => !c.echo);
+const all = (sim) => [...sim.chunks.values()].flat();
 
-test('alone grid: standing still fills only the cell you are in', () => {
-  const sim = plain();
-  for (let i = 0; i < 120; i++) sim.step(1 / 60, { x: 5, y: 5, speed: 0, speedNorm: 0, heading: 0, turn: 0 });
-  assert.equal(sim.count, 1);
-  assert.ok(sim.cell(0, 0));
+test('alone: standing still leaves nothing', () => {
+  const sim = new AloneSim(1);
+  for (let i = 0; i < 120; i++) sim.step(1 / 60, { x: 0, y: 0, speed: 0, speedNorm: 0, heading: 0, turn: 0 });
+  assert.equal(sim.count, 0);
 });
 
-test('alone grid: moving fills every cell crossed, one square per cell, with no gaps and no overlaps', () => {
-  const sim = plain();
-  const end = glide(sim, { x: C / 2, y: C / 2 }, 1, { speedNorm: 0.5 });
-  const last = cellOf(end.x);
-  assert.equal(sim.count, last + 1);
-  for (let i = 0; i <= last; i++) assert.ok(sim.cell(i, 0), `cell ${i} filled`);
-  const keys = [...sim.cells.values()].map((c) => cellKey(c.i, c.j));
-  assert.equal(new Set(keys).size, keys.length, 'never two squares in one cell');
-});
-
-test('alone grid: even a long frame fills every cell on the path, not one big jump', () => {
-  const sim = plain();
-  sim.step(0.1, { x: C / 2, y: C / 2, speed: 0, speedNorm: 0.5, heading: 0, turn: 0 });
-  sim.step(0.1, { x: C / 2 + 20 * C, y: C / 2, speed: 3000, speedNorm: 0.5, heading: 0, turn: 0 });
-  assert.equal(sim.count, 21);
-});
-
-test('alone grid: speed picks the colour band and direction shifts it a little', () => {
-  assert.deepEqual(colourFor(0, 0), PALETTE[0]);
-  assert.deepEqual(colourFor(1, 0), PALETTE[PALETTE.length - 1]);
-  const mid = colourFor(0.5, 0);
-  const turned = colourFor(0.5, Math.PI / 2);
-  assert.notDeepEqual(mid, turned);
-  // A shift of less than one palette step.
-  const d = Math.hypot(mid[0] - turned[0], mid[1] - turned[1], mid[2] - turned[2]);
-  assert.ok(d > 5 && d < 150, `shift ${d.toFixed(1)}`);
-});
-
-test('alone grid: crossing an old square deepens it one step at a time, up to a limit', () => {
-  const sim = plain();
-  const at = (x) => ({ x, y: C / 2, speed: 300, speedNorm: 0.3, heading: 0, turn: 0 });
-  sim.step(1 / 60, at(C / 2));
-  for (let k = 0; k < ALONE.maxDepth + 3; k++) {
-    sim.step(1 / 60, at(C * 1.5));
-    sim.step(1 / 60, at(C / 2));
+test('alone: moving scatters shapes round the path, within reach of where you were', () => {
+  const sim = new AloneSim(2);
+  glide(sim, { x: 0, y: 0 }, 2, { speedNorm: 0.5 });
+  const drops = Math.floor(sim.travelled / ALONE.spacing);
+  assert.ok(sim.count >= drops * ALONE.perDropSlow * 0.5, `${sim.count} shapes for ${drops} drops`);
+  const maxReach = ALONE.reach + ALONE.reachFast;
+  for (const s of all(sim)) {
+    assert.ok(Math.hypot(s.x - s.fromX, s.y - s.fromY) <= maxReach + 1e-9, 'lands near the pen');
+    assert.equal(s.fromY, 0, 'flies out from the path');
   }
-  const first = sim.cell(0, 0);
-  assert.equal(first.depth, ALONE.maxDepth);
-  assert.equal(sim.count, 2, 'no new squares, only deeper ones');
-  const fresh = { ...first, depth: 0 };
-  assert.ok(shade(first)[0] < shade(fresh)[0], 'deeper is darker');
 });
 
-test('alone grid: echoes copy a block of old squares elsewhere, pale, incomplete, and never on top of anything', () => {
-  const sim = new AloneSim(3);
-  // Draw a dense patch: rows back and forth.
-  for (let r = 0; r < 10; r++) glide(sim, { x: 0, y: r * C + C / 2 }, 0.4, { speedNorm: 0.5, heading: 0 });
-  const before = sim.cells.size;
-  sim.nextEchoAt = 0;
-  sim.step(1 / 60, { x: 200, y: 9.5 * C, speed: 500, speedNorm: 0.5, heading: 0, turn: 0 });
-  const echoes = [...sim.cells.values()].filter((c) => c.echo);
-  assert.ok(echoes.length > 0, 'an echo appeared');
-  assert.equal(sim.echoes, 1);
-  assert.ok(sim.cells.size > before);
-  for (const e of echoes) {
-    const p = shade(e);
-    assert.ok(Math.abs(p[0] - PAPER[0]) < Math.abs(PALETTE[1][0] - PAPER[0]) + 1, 'pale');
+test('alone: faster movement lays more shapes per distance and spreads them wider', () => {
+  const slow = new AloneSim(3);
+  glide(slow, { x: 0, y: 0 }, 4, { speedNorm: 0.1 });
+  const fast = new AloneSim(3);
+  glide(fast, { x: 0, y: 0 }, 0.4, { speedNorm: 1 });
+  assert.ok(fast.count / fast.travelled > slow.count / slow.travelled);
+});
+
+test('alone: shapes come in random kinds and sizes', () => {
+  const sim = new AloneSim(4);
+  glide(sim, { x: 0, y: 0 }, 3, { speedNorm: 0.6 });
+  const kinds = new Set(all(sim).map((s) => s.kind));
+  assert.equal(kinds.size, SHAPE_KINDS.length, 'every kind turns up');
+  const sizes = all(sim).map((s) => s.r);
+  assert.ok(Math.min(...sizes) >= ALONE.sizeMin && Math.max(...sizes) <= ALONE.sizeMax);
+  assert.ok(Math.max(...sizes) - Math.min(...sizes) > (ALONE.sizeMax - ALONE.sizeMin) * 0.6, 'a wide range');
+});
+
+test('alone: the colour is random at the start and a click moves it well round the wheel', () => {
+  const hues = new Set([1, 2, 3, 4, 5].map((s) => Math.round(new AloneSim(s).hue)));
+  assert.ok(hues.size >= 4, 'different seeds start on different colours');
+  const sim = new AloneSim(9);
+  for (let i = 0; i < 20; i++) {
+    const before = sim.hue;
+    const after = sim.recolour();
+    const d = Math.abs(((after - before + 540) % 360) - 180);
+    assert.ok(d >= ALONE.hueStepMin - 1e-9, `step ${d.toFixed(1)}`);
   }
-  const side = ALONE.echoMax;
-  assert.ok(echoes.length < side * side, 'incomplete');
-  const keys = [...sim.cells.values()].map((c) => cellKey(c.i, c.j));
-  assert.equal(new Set(keys).size, keys.length, 'never two squares in one cell');
 });
 
-test('alone grid: crossing an echo makes it a square of yours', () => {
-  const sim = plain();
-  sim.step(1 / 60, { x: C / 2, y: C / 2, speed: 0, speedNorm: 0.3, heading: 0, turn: 0 });
-  const e = sim.put({ i: 1, j: 0, colour: [200, 200, 200], depth: 0, echo: true });
-  sim.step(1 / 60, { x: C * 1.5, y: C / 2, speed: 300, speedNorm: 0.3, heading: 0, turn: 0 });
-  assert.equal(e.echo, false);
-  assert.equal(sim.count, 2);
+test('alone: hsl gives the expected corners', () => {
+  assert.deepEqual(hsl(0, 100, 50), [255, 0, 0]);
+  assert.deepEqual(hsl(120, 100, 50), [0, 255, 0]);
+  assert.deepEqual(hsl(240, 100, 50), [0, 0, 255]);
+  assert.deepEqual(hsl(0, 0, 100), [255, 255, 255]);
 });
 
-test('alone grid: the cells are kept by chunk; a lifted pen moves without drawing', () => {
-  const sim = plain();
-  glide(sim, { x: C / 2, y: C / 2 }, 0.5);
+test('alone: the trace is permanent and kept by chunk; a lifted pen lays nothing', () => {
+  const sim = new AloneSim(5);
+  glide(sim, { x: 0, y: 0 }, 1);
   const n = sim.count;
-  sim.lift(5000, 5000);
-  sim.step(1 / 60, { x: 5000, y: 5000, speed: 0, speedNorm: 0, heading: 0, turn: 0 });
-  assert.equal(sim.count, n, 'lifting and landing again draws nothing in between');
-  const total = [...sim.chunks.values()].reduce((a, l) => a + l.length, 0);
-  assert.equal(total, sim.cells.size);
-  assert.ok(sim.chunks.has(chunkKey(chunkOf(0), chunkOf(0))));
+  sim.lift(9000, 9000);
+  sim.step(1 / 60, { x: 9000, y: 9000, speed: 0, speedNorm: 0, heading: 0, turn: 0 });
+  assert.equal(sim.count, n);
+  for (const [key, list] of sim.chunks) for (const s of list) assert.equal(chunkKey(chunkOf(s.x), chunkOf(s.y)), key);
 });
 
-test('alone grid: a folded drawing is planted as the new first cell', () => {
-  const sim = plain();
-  const c = sim.plant(0, 0, 0);
-  assert.equal(c.picture, 0);
-  assert.equal(sim.count, 1);
-  sim.step(1 / 60, { x: C / 2, y: C / 2, speed: 0, speedNorm: 0, heading: 0, turn: 0 });
-  assert.equal(sim.count, 1, 'the pen starts on it without adding another');
-  assert.equal(c.depth, 0);
-});
-
-test('alone grid: the same seed draws and echoes the same', () => {
+test('alone: the same seed lays the same drawing', () => {
   const run = () => {
     const sim = new AloneSim(7);
-    for (let r = 0; r < 12; r++) glide(sim, { x: 0, y: r * C * 2 }, 1, { speedNorm: 0.6, heading: r % 2 ? 0.3 : -0.3 });
-    return [...sim.cells.values()].map((c) => `${c.i},${c.j},${c.echo}`).join(';');
+    glide(sim, { x: 0, y: 0 }, 1.5, { speedNorm: 0.7, heading: 0.4 });
+    return all(sim).map((s) => `${s.kind},${s.x.toFixed(3)},${s.r.toFixed(3)}`).join(';');
   };
   assert.equal(run(), run());
 });
 
-test('alone grid: the song grows with the drawing, then thins over a long session', () => {
+test('alone: the song grows with the drawing, then thins over a long session', () => {
   assert.equal(layersFor(0), 0);
-  assert.equal(layersFor(5000), 5);
-  assert.equal(layersFor(5000, ALONE.thinStart), 5);
-  assert.ok(layersFor(5000, ALONE.thinStart + ALONE.thinStep * 2.5) < 5);
-  assert.equal(layersFor(5000, 99999), 0);
-  assert.equal(layersFor(10, 0), 0);
-});
-
-test('alone grid: mine() count matches count', () => {
-  const sim = new AloneSim(2);
-  for (let r = 0; r < 8; r++) glide(sim, { x: 0, y: r * C }, 0.5);
-  assert.equal(mine(sim).length, sim.count);
+  assert.equal(layersFor(99999), 5);
+  assert.equal(layersFor(99999, ALONE.thinStart), 5);
+  assert.ok(layersFor(99999, ALONE.thinStart + ALONE.thinStep * 2.5) < 5);
+  assert.equal(layersFor(99999, 99999), 0);
 });

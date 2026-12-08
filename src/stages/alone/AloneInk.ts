@@ -1,6 +1,6 @@
 /**
- * ALONE's texture: the hand-drawn grain stays, very faint, just enough that the white is not a screen white
- * (ORIGIN_ROADMAP.md section 8; the wobbly ink, handwriting and shapes went with the grid, owner 2026-12-07).
+ * ALONE's look: very faint grain, so the white is not a screen white, and the flat shapes.
+ * (Owner 2026-12-07/08: no wobbly ink, no words or symbols, no grid.)
  */
 
 /** A steady pseudo-random number in 0..1 for (seed, i). */
@@ -32,4 +32,62 @@ export function makeGrain(seed: number, size = 256): HTMLCanvasElement {
     ctx.fill();
   }
   return c;
+}
+
+/** Draws one flat, crisp shape of kind `kind`, radius r, at (x, y) turned by `angle`, in `fill`. */
+export function drawShape(ctx: CanvasRenderingContext2D, kind: string, x: number, y: number, r: number, angle: number, fill: string): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.fillStyle = fill;
+  ctx.strokeStyle = fill;
+  ctx.beginPath();
+  const poly = (n: number, rr: number, inner = 0): void => {
+    const pts = inner > 0 ? n * 2 : n;
+    for (let i = 0; i < pts; i++) {
+      const a = (i / pts) * Math.PI * 2 - Math.PI / 2;
+      const d = inner > 0 && i % 2 ? rr * inner : rr;
+      if (i === 0) ctx.moveTo(Math.cos(a) * d, Math.sin(a) * d);
+      else ctx.lineTo(Math.cos(a) * d, Math.sin(a) * d);
+    }
+    ctx.closePath();
+  };
+  switch (kind) {
+    case 'square':
+      ctx.rect(-r * 0.8, -r * 0.8, r * 1.6, r * 1.6);
+      break;
+    case 'triangle':
+      poly(3, r * 1.1);
+      break;
+    case 'diamond':
+      ctx.moveTo(0, -r * 1.15);
+      ctx.lineTo(r * 0.72, 0);
+      ctx.lineTo(0, r * 1.15);
+      ctx.lineTo(-r * 0.72, 0);
+      ctx.closePath();
+      break;
+    case 'star':
+      poly(5, r * 1.15, 0.45);
+      break;
+    case 'hexagon':
+      poly(6, r);
+      break;
+    case 'bar':
+      ctx.rect(-r * 1.3, -r * 0.32, r * 2.6, r * 0.64);
+      break;
+    case 'half':
+      ctx.arc(0, r * 0.25, r, Math.PI, 0);
+      ctx.closePath();
+      break;
+    case 'ring':
+      ctx.arc(0, 0, r * 0.85, 0, Math.PI * 2);
+      ctx.lineWidth = Math.max(1, r * 0.32);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    default:
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+  }
+  ctx.fill();
+  ctx.restore();
 }

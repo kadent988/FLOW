@@ -247,3 +247,11 @@ Design decisions live in `design/`. Process rules live in `CLAUDE.md`.
 - Fold: the drawing is painted into one square picture during the hold, shrinks to a cell-sized square tinted with its average colour, then stays as the new page's first cell (`plant`). Music: `layersFor(count, seconds)` thins after 5 min.
 - Removed: shapes, phrases, symbols, rings, click scatter; `AloneInk` trimmed to grain and `rnd`. All numbers proposals.
 - Tests: 505 pass (12 new grid tests replace the 14 shape tests). Browser: drawing, colour shift, an echo, the full fold and the planted square; no console errors. Feel, colours and audio need the owner's playtest.
+
+### 2026-12-08: entry 153, studio logo, title tidy, ALONE again (0.42.0)
+- Owner: remove the title bar, smaller FLOW, a "Ticky Studios" logo at launch (small white writing on black, right side), grey out the unplayable covers, remove the grid and echoes from ALONE and make it "more shapes, randomly trailed around the cursor", random sizes and kinds, random colour at the start, clicking to control it.
+- Logo: pure HTML/CSS in `index.html` so it shows before the game loads; fades in at 0.5 s, out at 2.9-3.8 s; a click skips it; not shown on `?stage=` links. Timing is a proposal.
+- Title: bar removed, wordmark 44 to 36 units. Playable covers show the plain print in colour at rest (0.75) and the depth of field on hover; locked ones stay grey under a 45% veil and no longer wake (proposal for the at-rest colour).
+- ALONE: `AloneSim` drops 1-3 shapes every 16 units travelled (more when faster), 9 kinds, radius 3-30 skewed small, landing within 46-86 units of the pen, colour = current hue +-16 deg with random saturation/lightness. Click: `recolour()` moves the hue 70-220 deg, with a ring of the new colour and a chord. Pen ring has a dot of the current colour.
+- Fold back to the confirmed version: the drawing zooms to one pixel that becomes the cursor. The grid version is in commit 686d016.
+- Tests: 502 pass (9 ALONE tests replace the 12 grid ones). Browser: logo, title, drawing, click recolour and the full fold; no console errors. Feel and audio need the owner's playtest.

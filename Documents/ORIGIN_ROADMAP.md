@@ -21,7 +21,7 @@ The next round of ORIGIN work, from the owner's list of 2026-12-07. One branch a
 | 5 | Bosses: fixed spawn, completion, health meter, look | Needs 4 to know where in the progression the boss appears |
 | 6 | Mutation cues and explanations | Needs the final mutation set from 1–2 |
 | 7 | Menu revamp | Last, so art and the DNA tree show the final systems |
-| 8 | ALONE: the grid | Built 0.41.0 (not owner-tested); independent of ORIGIN |
+| 8 | ALONE | Grid built 0.41.0, replaced 0.42.0 by random shapes round the cursor (owner 2026-12-08) |
 
 ---
 
@@ -173,6 +173,8 @@ The next round of ORIGIN work, from the owner's list of 2026-12-07. One branch a
 
 ## 8. ALONE: the grid (part of this update; not an ORIGIN milestone)
 
+**Superseded (owner 2026-12-08, built 0.42.0):** the grid and the echoes are removed. ALONE is now "more shapes, sort of randomly trailed around the cursor": random kinds (circle, square, triangle, diamond, star, ring, bar, hexagon, half circle) and random sizes, flying out from the pen and settling within 46–86 units of it; the colour is random at the start and a click changes it (both decided); each shape strays a little from the current colour (proposal). Kept: the almost white page, faint grain, no words or symbols, the music thinning, the confirmed hold-to-fold (back to the pixel that becomes the cursor). The text below is the grid design, kept for the record.
+
 Source: the owner's "FLOW / ALONE design direction" PDF (2026-12-07), edited with the owner. All of it is **Proposal** unless marked.
 
 **Built (0.41.0, not owner-tested):** all of "How it should look", echoes, the thinning music and the fold, as described below. Choices made while building (proposals): cell 18 units (about 18 px on a 1000 px-high screen), lilac → sky → mint → butter → coral from slow to fast, up to 6 deepening steps, an echo every 2600–6200 units travelled, the music losing a layer every 150 s after 5 minutes. A short click now does nothing (the scatter went with the old shapes). The folded square is tinted with the drawing's average colour so it reads as a square, and the pen keeps a plain ring beside the cell outline.
@@ -211,6 +213,7 @@ Source: the owner's "FLOW / ALONE design direction" PDF (2026-12-07), edited wit
 ---
 
 ## Changelog
+- 3.2 (2026-12-08): ALONE grid and echoes removed; random shapes round the cursor, click changes the colour (0.42.0).
 - 3.1 (2026-12-08): milestone 8 built: ALONE as the grid (0.41.0).
 - 3.0 (2026-12-07): time limit on giants and big prey; antidote back to a cell with a cross; quieter opening help (0.36.0).
 - 2.9 (2026-12-07): opening gets guide lines and words, holds you still for the attacks, adds a toxic and antidote lesson; new antidote model (0.35.0).

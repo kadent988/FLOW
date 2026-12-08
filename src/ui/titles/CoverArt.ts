@@ -9,7 +9,7 @@
  */
 import { CYAN_H, CYAN_W, paintCyanCover, type CyanPrint } from './CyanCovers.js';
 
-type Cut = { colour: HTMLCanvasElement; grey: HTMLCanvasElement; w: number; h: number; focus: number };
+type Cut = { colour: HTMLCanvasElement; plain: HTMLCanvasElement; grey: HTMLCanvasElement; w: number; h: number; focus: number };
 
 const cuts: (Cut | null)[] = [];
 /** Covers are made one a frame, so the title never stalls. */
@@ -86,17 +86,17 @@ function cut(i: number): Cut | null {
   if (frame === paintedThisFrame) return null;
   paintedThisFrame = frame;
   const p = paintCyanCover(i);
-  cuts[i] = { colour: focused(p, i), grey: layer(p.print, 'grayscale(1) brightness(0.75) contrast(1.1)').c, w: CYAN_W, h: CYAN_H, focus: 0.5 };
+  cuts[i] = { colour: focused(p, i), plain: p.print, grey: layer(p.print, 'grayscale(1) brightness(0.75) contrast(1.1)').c, w: CYAN_W, h: CYAN_H, focus: 0.5 };
   return cuts[i]!;
 }
 
 /**
- * Draws stage i's cover filling the box (cropped, never stretched), grey with `wake` 0 and in full colour
- * with `wake` 1. `view` is the visible column, so the crop keeps the focal point inside it. `fillW` is the
+ * Draws stage i's cover filling the box (cropped, never stretched): grey, then in plain colour by `lit`
+ * (a playable stage at rest), then focused (the depth of field) by `wake` (pointed at). `view` is the visible column, so the crop keeps the focal point inside it. `fillW` is the
  * widest the column ever gets: the scale is fixed by it and the height, so opening a column reveals more of
  * its cover instead of zooming in (owner 2026-12-07).
  */
-export function drawCover(ctx: CanvasRenderingContext2D, i: number, box: { x: number; y: number; w: number; h: number }, view: { x: number; w: number }, wake: number, fillW = box.w): boolean {
+export function drawCover(ctx: CanvasRenderingContext2D, i: number, box: { x: number; y: number; w: number; h: number }, view: { x: number; w: number }, wake: number, fillW = box.w, lit = 0): boolean {
   const c = cut(i);
   if (!c) return false;
   const s = Math.max(fillW / c.w, box.h / c.h);
@@ -109,6 +109,10 @@ export function drawCover(ctx: CanvasRenderingContext2D, i: number, box: { x: nu
   ctx.save();
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(c.grey, x, y, w, h);
+  if (lit > 0.005) {
+    ctx.globalAlpha = Math.min(1, lit);
+    ctx.drawImage(c.plain, x, y, w, h);
+  }
   if (wake > 0.005) {
     ctx.globalAlpha = Math.min(1, wake);
     ctx.drawImage(c.colour, x, y, w, h);
