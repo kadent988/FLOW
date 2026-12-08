@@ -305,6 +305,14 @@ export function glyph(ctx: CanvasRenderingContext2D, kind: MutationKind, x: numb
       }
       ctx.stroke();
       break;
+    case 'antibody': // a Y, the shape of an antibody (gameplay update)
+      ctx.moveTo(x, y + r * 0.85);
+      ctx.lineTo(x, y);
+      ctx.lineTo(x - r * 0.65, y - r * 0.7);
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + r * 0.65, y - r * 0.7);
+      ctx.stroke();
+      break;
     case 'plague':
     case 'contagion':
       for (const [dx, dy, rr] of [[-0.4, 0.3, 0.3], [0.4, 0.3, 0.3], [0, -0.38, 0.3], [0, 0.15, 0.18]] as const) {

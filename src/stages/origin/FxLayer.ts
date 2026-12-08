@@ -185,24 +185,33 @@ const WAKE_VERT = `#version 300 es
 in vec2 aPosition;
 in vec4 aEnds, aAcross, aColour;
 in float aEndAlpha;
+in vec2 aDry;
 uniform mat3 uProjectionMatrix;
 uniform vec3 uView;
+uniform vec4 uCam; // camera x, y (world), seconds
 out float vSide;
 out vec4 vColour;
+out vec2 vWorld;
+out float vDry;
 void main() {
   float s = aPosition.y * 2.0 - 1.0;
   vec2 p = mix(aEnds.xy, aEnds.zw, aPosition.x) + mix(aAcross.xy, aAcross.zw, aPosition.x) * s;
   vSide = s;
   vColour = vec4(aColour.rgb, mix(aColour.a, aEndAlpha, aPosition.x));
+  vWorld = p + uCam.xy;
+  vDry = mix(aDry.x, aDry.y, aPosition.x);
   gl_Position = vec4((uProjectionMatrix * vec3(uView.xy + p * uView.z, 1.0)).xy, 0.0, 1.0);
 }`;
 const WAKE_FRAG = `#version 300 es
 precision highp float;
 in float vSide;
 in vec4 vColour;
+in vec2 vWorld;
+in float vDry;
 out vec4 outColour;
 
 uniform float uInk;
+uniform vec4 uCam;
 float ihash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float inoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -215,16 +224,27 @@ void main() {
   float a = vColour.a * (smoothstep(1.0, 0.75, s) + smoothstep(0.6, 0.3, s) * (1.0 - vColour.a));
   vec3 c = vColour.rgb;
   if (uInk > 0.5) {
-    // The full Cyanotype style: ink leaking out behind the cell, blotchy and feathered, soaking into the paper.
-    float n = inoise(gl_FragCoord.xy / 7.0) * 0.65 + inoise(gl_FragCoord.xy / 2.5 + 3.0) * 0.35;
-    float edge = smoothstep(1.0, 0.45 + 0.35 * n, s);
-    a = min(1.0, vColour.a * 1.6) * edge * (0.45 + 0.9 * n);
-    c *= 0.9 + 0.2 * n;
+    // The full Cyanotype style (owner 2026-12-08: natural, liquid, almost caustic, dissolving into the
+    // water). Fresh ink is a soft, uneven wash; as it dries it breaks into drifting caustic filaments
+    // that thin and fade, so it seems to dissolve into the water rather than being cut off.
+    vec2 q = vWorld / 9.0;
+    float t = uCam.z * 0.25;
+    float n = inoise(q * 0.7 + vec2(t * 0.3, -t * 0.2)) * 0.65 + inoise(q * 2.1 - t * 0.4) * 0.35;
+    float n1 = inoise(q + vec2(t, -t * 0.7) + vDry * 1.5);
+    float n2 = inoise(q * 1.8 - vec2(t * 0.6, t * 0.4) + 5.0);
+    float caustic = pow(clamp(1.0 - abs(n1 + n2 - 1.0) * 2.4, 0.0, 1.0), 2.5);
+    float dry = clamp(vDry, 0.0, 1.0);
+    // The edge loosens as it dries: the ink creeps out along the paper's grain.
+    float edge = smoothstep(1.0, 0.15 + 0.4 * n, s + 0.35 * dry * (n - 0.5));
+    float wash = 0.55 + 0.6 * n;
+    float web = 0.15 + 1.9 * caustic;
+    a = min(1.0, vColour.a * 1.6) * edge * mix(wash, web, smoothstep(0.1, 0.7, dry));
+    c *= (0.9 + 0.2 * n) * (1.0 - 0.15 * caustic * dry);
   }
   outColour = vec4(c * a, a);
 }`;
 
-type Layout = readonly [name: string, format: 'float32' | 'float32x4', offset: number][];
+type Layout = readonly [name: string, format: 'float32' | 'float32x2' | 'float32x4', offset: number][];
 
 class Instanced {
   readonly mesh: Mesh<Geometry, Shader>;
@@ -239,7 +259,7 @@ class Instanced {
       },
       indexBuffer: new Uint32Array([0, 1, 2, 0, 2, 3]),
     });
-    this.mesh = new Mesh({ geometry, shader: new Shader({ glProgram: GlProgram.from({ name, vertex, fragment }), resources: { u: { uView: { value: new Float32Array(3), type: 'vec3<f32>' }, uInk: { value: 0, type: 'f32' } } } }) });
+    this.mesh = new Mesh({ geometry, shader: new Shader({ glProgram: GlProgram.from({ name, vertex, fragment }), resources: { u: { uView: { value: new Float32Array(3), type: 'vec3<f32>' }, uInk: { value: 0, type: 'f32' }, uCam: { value: new Float32Array(4), type: 'vec4<f32>' } } } }) });
   }
 
   destroy(): void {
@@ -257,6 +277,7 @@ class Instanced {
     this.mesh.geometry.instanceCount = n;
     const u = this.mesh.shader!.resources.u.uniforms as Record<string, Float32Array | number>;
     (u.uView as Float32Array).set([v.cx, v.cy, v.zoom]);
+    (u.uCam as Float32Array).set([v.camX, v.camY, performance.now() / 1000, 0]);
     const ink = currentLook() === 'cyanotype';
     u.uInk = ink ? 1 : 0;
     this.mesh.blendMode = ink && printed ? 'multiply' : 'normal';
@@ -264,5 +285,5 @@ class Instanced {
 }
 
 export const fxMesh = (batch: FxBatch): Instanced => new Instanced('origin-fx', VERT, FRAG, batch, FX_STRIDE, [['aBox', 'float32x4', 0], ['aShape', 'float32x4', 4], ['aColour', 'float32x4', 8]]);
-export const wakeMesh = (batch: WakeBatch): Instanced => new Instanced('origin-wakes', WAKE_VERT, WAKE_FRAG, batch, WAKE_STRIDE, [['aEnds', 'float32x4', 0], ['aAcross', 'float32x4', 4], ['aColour', 'float32x4', 8], ['aEndAlpha', 'float32', 12]]);
+export const wakeMesh = (batch: WakeBatch): Instanced => new Instanced('origin-wakes', WAKE_VERT, WAKE_FRAG, batch, WAKE_STRIDE, [['aEnds', 'float32x4', 0], ['aAcross', 'float32x4', 4], ['aColour', 'float32x4', 8], ['aEndAlpha', 'float32', 12], ['aDry', 'float32x2', 13]]);
 export type FxMesh = Instanced;

@@ -1,6 +1,6 @@
 import { DEFAULT_ORIGIN, type BossType, type OriginConfig } from './OriginConfig.js';
 import { byZone, currentAt, zoneAt, type WorldSettings, type ZoneMix } from './World.js';
-import { addEffects, ALL_KINDS, applyLeaf, birthPool, birthShares, canWriteLeaf, capEffects, EFFECT_LIMITS, emptyTree, finalPowers, isMainKind, KIND_EFFECTS, kindOf, kindSeed, mainOf, MAIN_KINDS, makeMutation, mutationOfKind, noEffects, passiveEffects, pickLeaf, DNA_LEAVES, rollBirth, treeStep, type BirthShare, type DNATree, type Effects, type FinalKind, type HybridKind, type HyperAbility, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
+import { addEffects, ALL_KINDS, applyLeaf, complexOf, birthPool, birthShares, canWriteLeaf, capEffects, EFFECT_LIMITS, emptyTree, finalPowers, isMainKind, KIND_EFFECTS, kindOf, kindSeed, mainOf, MAIN_KINDS, makeMutation, mutationOfKind, noEffects, passiveEffects, pickLeaf, DNA_LEAVES, rollBirth, treeStep, type BirthShare, type DNATree, type Effects, type FinalKind, type HybridKind, type HyperAbility, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
 
 /**
  * ORIGIN's rules, with no drawing code so they can be tested. The main cell is steered by the
@@ -135,6 +135,8 @@ export class Cell {
   frozen = 0;
   /** Wandering because a trap lured it or a current swept it away (being fed does not bring it back; the main cell coming close or a gather click can). */
   lured = false;
+  /** Wandering off because it is hungry (owner 2026-12-08: only these show a line back to the main cell). */
+  hungry = false;
   /** Frenzy: what it is attacking, seconds until its next bite, seconds it stays calm after being called back. */
   target: Enemy | null = null;
   biteTime = 0;
@@ -332,7 +334,7 @@ export type SimEvent =
   | { type: 'rescale'; x: number; y: number; f: number }
   | { type: 'ability'; final: FinalKind; x: number; y: number }
   | { type: 'teleport'; x: number; y: number; fromX: number; fromY: number }
-  | { type: 'hyper'; ability: HyperAbility; x: number; y: number }
+  | { type: 'hyper'; ability: HyperAbility; x: number; y: number; tx?: number; ty?: number; r?: number }
   | { type: 'fuse'; x: number; y: number; count: number; value: number; level: number; banked: number; final: boolean; genes: Mutation[]; hybrids: string[]; finalHybrid?: string | null };
 
 /** What a duplicate died of: a hunter, prey big enough to eat it, its toxin, the boss (its body, minions, arena or a lost fight), hunger, a carrier, or anything else. */
@@ -540,6 +542,9 @@ export class OriginSim {
   private heldFor = 0;
   /** Seconds until a gather click works again. */
   gatherCooldown = 0;
+  /** A left click's huddle (owner 2026-12-08): seconds left, and how drawn in the group is now (0..1). */
+  huddleTime = 0;
+  huddle = 0;
   /** Seconds the main cell has been (nearly) still. */
   idleTime = 0;
   /** Idle foraging this frame: which nutrient each duplicate is fetching. */
@@ -753,6 +758,7 @@ export class OriginSim {
    * many were called back; the cooldown only starts when someone was.
    */
   gather(): number {
+    if (this.phase === 'playing') this.huddleTime = this.config.huddleTime; // every press huddles, cooldown or not
     if (this.phase !== 'playing' || this.gatherCooldown > 0) return 0;
     let n = 0;
     for (const cell of this.cells) {
@@ -879,6 +885,8 @@ export class OriginSim {
     }
 
     this.gatherCooldown = Math.max(0, this.gatherCooldown - dt);
+    this.huddleTime = Math.max(0, this.huddleTime - dt);
+    this.huddle += ((this.huddleTime > 0 ? 1 : 0) - this.huddle) * Math.min(1, dt * 4);
     this.stepCharge(dt);
     if (this.phase === 'fusing') {
       this.stepFusing(dt);
@@ -1134,7 +1142,7 @@ export class OriginSim {
    * Owner 2026-12-07: food too small for the new sizes gathers into clumps. A small piece drifts to the
    * nearest other small one and they become one of their summed mass, until it is as big as food spawns.
    */
-  private stepFoodClumps(dt: number): void {
+  private stepFoodClumps(dt: number, instant = false): void {
     const c = this.config;
     const least = (Math.sqrt(this.smallestSpawn('food')) / c.nutrientRadius) * 0.98;
     const small = this.nutrients.filter((n) => (n.size ?? 1) < least);
@@ -1156,6 +1164,13 @@ export class OriginSim {
       }
       if (!best) continue;
       if (bestD <= this.nutrientRadius(a) + this.nutrientRadius(best) + pull) {
+        if (instant) {
+          // Between the two, weighted by mass, so a clump sits where its pieces were.
+          const wa = (a.size ?? 1) ** 2;
+          const wb = (best.size ?? 1) ** 2;
+          a.x = (a.x * wa + best.x * wb) / (wa + wb);
+          a.y = (a.y * wa + best.y * wb) / (wa + wb);
+        }
         a.size = Math.hypot(a.size ?? 1, best.size ?? 1);
         delete a.chunk;
         gone.add(best);
@@ -1289,7 +1304,10 @@ export class OriginSim {
       return;
     }
     if (cell.state === 'follow') {
-      if (cell.hunger >= this.driftStartFor(cell) && cell.graceTime <= 0) this.startWandering(cell);
+      if (cell.hunger >= this.driftStartFor(cell) && cell.graceTime <= 0) {
+        this.startWandering(cell);
+        cell.hungry = true;
+      }
     } else if (cell.state === 'forage') {
       cell.wanderTime += dt;
       if (cell.dash && !(cell.target && !cell.target.dying)) {
@@ -1313,6 +1331,7 @@ export class OriginSim {
   private rejoin(cell: Cell, fed: boolean): void {
     cell.state = 'follow';
     cell.lured = false;
+    cell.hungry = false;
     cell.target = null;
     cell.dash = false;
     cell.calmTime = this.config.frenzyCalm;
@@ -1363,7 +1382,8 @@ export class OriginSim {
     }
     // Holding to reorganize draws the group in.
     // Slow at first, then everyone hurries in (so holding visibly gathers pace).
-    const pull = 1 - c.holdDrawIn * this.charge * this.charge * (3 - 2 * this.charge);
+    // A left click huddles them a little closer for a moment (owner 2026-12-08).
+    const pull = (1 - c.holdDrawIn * this.charge * this.charge * (3 - 2 * this.charge)) * (1 - c.huddleSqueeze * this.huddle);
     return { x: main.x + ox * pull, y: main.y + oy * pull };
   }
 
@@ -2090,9 +2110,24 @@ export class OriginSim {
     this.fxVersion++;
     const main = mainOf(this.dna.leaves);
     if (main && main !== this.chosenMain) this.witherOtherMains(main);
+    if (main === 'plague' && this.chosenMain && this.chosenMain !== 'plague') this.plagueTakeover();
     this.chosenMain = main;
     const fin = this.dna.final?.kind ?? null;
     if (fin !== this.activeFinal) this.startFinal(fin);
+  }
+
+  /**
+   * Owner 2026-12-08: when plague takes over the DNA, the group follows: every duplicate with a
+   * hyper-mutation becomes Outbreak, every other mutated duplicate becomes plague.
+   */
+  private plagueTakeover(): void {
+    const plague = mutationOfKind('plague');
+    const outbreak = complexOf('plague', 'plague');
+    for (const cell of this.cells) {
+      if (cell.isMain || isDying(cell) || !cell.mutation) continue;
+      if (cell.mutation.kind === 'plague' && (!cell.mutation.pair || cell.mutation.ability === 'outbreak')) continue;
+      this.mutate(cell, cell.mutation.pair ? outbreak : plague);
+    }
   }
 
   /** The run's main, as last seen by refreshDNA. */
@@ -3169,7 +3204,7 @@ export class OriginSim {
   carrierPool(): MutationKind[] {
     const main = mainOf(this.dna.leaves);
     if (!main) return [...MAIN_KINDS];
-    const supports: MutationKind[] = ['glow', 'tendrils', 'leech', 'spores'];
+    const supports: MutationKind[] = ['glow', 'tendrils', 'leech', 'spores', 'antibody'];
     if (main === 'plague') return ['plague', 'plague', ...supports];
     return [main, main, ...supports, 'plague'];
   }
@@ -3556,14 +3591,15 @@ export class OriginSim {
             let bestD = c.quillRange * h.radius;
             for (const e of this.enemies) {
               if (e.dying || (e.kind !== 'prey' && e.kind !== 'hunter') || e.minion) continue;
-              const d = Math.hypot(e.x - h.x, e.y - h.y);
+              // Held enemies come first (gameplay update: Held is a state Quils punishes).
+              const d = Math.hypot(e.x - h.x, e.y - h.y) * (e.held > 0 ? 0.5 : 1);
               if (d < bestD) {
                 bestD = d;
                 target = e;
               }
             }
             if (target) {
-              const k = 1 - c.quillShrink;
+              const k = 1 - c.quillShrink * (target.held > 0 ? 2 : 1);
               target.units *= k;
               target.home *= k;
               target.radius *= k;
@@ -3572,7 +3608,7 @@ export class OriginSim {
                 target.deathTime = 0;
               }
               h.abilityTime = c.quillCooldown;
-              this.events.push({ type: 'hyper', ability: 'quills', x: h.x, y: h.y });
+              this.events.push({ type: 'hyper', ability: 'quills', x: h.x, y: h.y, tx: target.x, ty: target.y, r: h.radius });
             }
           }
           break;
@@ -3625,6 +3661,17 @@ export class OriginSim {
             }
           }
           break;
+        case 'lance':
+          // Lancet (owner 2026-12-08): a toxic enemy (or a toxic minion) it touches dies at once.
+          for (const e of this.enemies) {
+            if (e.dying || (e.kind !== 'toxic' && !e.venom)) continue;
+            if (Math.hypot(e.x - h.x, e.y - h.y) <= e.radius + h.radius * 1.15) {
+              e.dying = true;
+              e.deathTime = 0;
+              this.events.push({ type: 'hyper', ability: 'lance', x: e.x, y: e.y });
+            }
+          }
+          break;
         case 'decoy':
           if (h.abilityTime <= 0 && this.enemies.some((e) => !e.dying && e.kind === 'hunter' && Math.hypot(e.x - h.x, e.y - h.y) < c.hunterSight * s)) {
             this.decoys.push({ x: h.x, y: h.y, t: c.decoyTime });
@@ -3634,7 +3681,7 @@ export class OriginSim {
           break;
         case 'cling':
           // Harpoon (owner 2026-12-07): clings to an enemy and lowers its size.
-          this.cling(h, c.clingShrink, 0, dt);
+          this.cling(h, c.clingShrink, 0, dt, true);
           break;
         case 'latch':
           // Happy Parasite (owner 2026-12-07): latches onto enemies instead of the group, draining them.
@@ -3777,7 +3824,7 @@ export class OriginSim {
   }
 
   /** Harpoon and Happy Parasite: chase the nearest prey or hunter in reach, then cling to its rim and drain it. */
-  private cling(h: Cell, rate: number, feed: number, dt: number): void {
+  private cling(h: Cell, rate: number, feed: number, dt: number, hold = false): void {
     const c = this.config;
     let t = h.towing;
     if (!t || t.dying || Math.hypot(t.x - h.x, t.y - h.y) > c.towReach * this.scale) {
@@ -3810,6 +3857,8 @@ export class OriginSim {
     h.y = t.y + ((h.y - t.y) / d) * (t.radius + h.radius * 0.8);
     h.vx = t.vx;
     h.vy = t.vy;
+    // Harpoon (gameplay update): what it clings to is Held, stuck in place, while it clings.
+    if (hold) t.held = Math.max(t.held, 0.2);
     this.drainEnemy(t, rate, feed, dt);
   }
 
@@ -3950,6 +3999,8 @@ export class OriginSim {
       const fx = this.effects(cell);
       if (fx.lure > 0) glows.push({ x: cell.x, y: cell.y, v: fx.lure });
       if (fx.magnet > 0) magnets.push({ x: cell.x, y: cell.y, v: fx.magnet });
+      if (fx.repel > 0) this.repelToxic(cell, c.repelRange * fx.repel * this.scale, c.repelSpeed * this.scale * dt);
+      if (cell.mutation?.ability === 'mantle') this.repelToxic(cell, c.mantleRange * this.scale, Infinity);
     }
     const pull = (things: { x: number; y: number }[], from: typeof glows, range: number, speed: number): void => {
       if (from.length === 0) return;
@@ -3971,6 +4022,26 @@ export class OriginSim {
     };
     this.glows = glows; // prey steer toward these (moveEnemy)
     pull(this.nutrients, magnets, c.magnetRange * this.scale, c.magnetSpeed * this.scale);
+  }
+
+  /**
+   * Antibody (owner 2026-12-08): toxic enemies (and the toxic boss's minions) within `range` of the cell's edge
+   * are pushed out, `step` units this frame at most, harder the closer they are. Mantle passes an endless step:
+   * a barrier they cannot cross.
+   */
+  private repelToxic(cell: Cell, range: number, step: number): void {
+    for (const e of this.enemies) {
+      if (e.dying || (e.kind !== 'toxic' && !e.venom)) continue;
+      const dx = e.x - cell.x;
+      const dy = e.y - cell.y;
+      const d = Math.hypot(dx, dy) || 1e-6;
+      const edge = cell.radius + e.radius + range;
+      if (d >= edge) continue;
+      const push = Math.min(edge - d, step === Infinity ? Infinity : step * (1 - (d - cell.radius - e.radius) / range));
+      if (push <= 0) continue;
+      e.x += (dx / d) * push;
+      e.y += (dy / d) * push;
+    }
   }
 
   /** The glowing duplicate whose light reaches this prey (nearest), if any. */
@@ -4709,19 +4780,30 @@ export class OriginSim {
   }
 
   /** A cell's radius in screen units at this growth, without swelling: its mass is this squared (owner: mass is how big it looks). */
-  private unitRadius(isMain: boolean, growth: number): number {
-    return (this.targetRadius(growth) / this.scale) * (isMain ? this.mainScale : this.config.duplicateScale);
+  private unitRadius(isMain: boolean, growth: number, hyper = false): number {
+    return (this.targetRadius(growth) / this.scale) * (isMain ? this.mainScale : this.config.duplicateScale * (hyper ? this.hyperSize : 1));
+  }
+
+  /** A hyper-mutation duplicate's size factor (radius): its mass range is hyperMassScale times a plain one's. */
+  private get hyperSize(): number {
+    return Math.sqrt(this.config.hyperMassScale);
+  }
+
+  /** Whether a cell is a hyper-mutation duplicate (it is bigger, owner 2026-12-08). */
+  private isHyperCell(cell: Cell | null): boolean {
+    return !!cell && !cell.isMain && !!cell.mutation?.pair;
   }
 
   /** A cell's mass range [min, max] (screen units squared): a duplicate's (null) or the main cell's. Max is always twice min, so a cell over its max can always shed. */
   massRange(cell: Cell | null): [number, number] {
     const main = cell?.isMain ?? false;
-    return [this.unitRadius(main, 0) ** 2, this.unitRadius(main, 1) ** 2];
+    const hyper = this.isHyperCell(cell);
+    return [this.unitRadius(main, 0, hyper) ** 2, this.unitRadius(main, 1, hyper) ** 2];
   }
 
   /** A cell's mass: its size (screen units squared, no swelling), plus anything over its maximum not yet shed. */
   cellMass(cell: Cell): number {
-    return this.unitRadius(cell.isMain, Math.min(1, Math.max(0, cell.growth))) ** 2 + cell.fed;
+    return this.unitRadius(cell.isMain, Math.min(1, Math.max(0, cell.growth)), this.isHyperCell(cell)) ** 2 + cell.fed;
   }
 
   /** Set a cell's mass: its size shows it up to the maximum; more waits in `fed` to be shed. */
@@ -4838,7 +4920,7 @@ export class OriginSim {
       }
       const tiny = cell.mutation?.kind === 'parasite' || cell.mutation?.ability === 'ravage' || cell.symbiote ? this.config.parasiteSize : 1;
       const levi = cell.isMain ? this.mainScale * (this.leviathan ? this.config.leviathanScale * Math.sqrt(this.leviathan.mass) : 1) : 1;
-      const target = this.targetRadius(cell.growth) * (1 + 0.12 * cell.pulse) * (cell.isMain ? levi : this.config.duplicateScale * tiny); // size is mass: no per-cell size variety
+      const target = this.targetRadius(cell.growth) * (1 + 0.12 * cell.pulse) * (cell.isMain ? levi : this.config.duplicateScale * tiny * (this.isHyperCell(cell) ? this.hyperSize : 1)); // size is mass: no per-cell size variety
       cell.radius += (target - cell.radius) * ease;
     }
   }
@@ -4995,7 +5077,7 @@ export class OriginSim {
   }
 
   /** Outgrown enemies drift toward each other and merge into one clump of their summed mass. */
-  private stepClumps(dt: number): void {
+  private stepClumps(dt: number, instant = false): void {
     const c = this.config;
     if (this.settling > 0) return;
     const small = this.enemies.filter((e) => this.outgrown(e));
@@ -5024,13 +5106,29 @@ export class OriginSim {
         if (keep.kind === 'hunter' || keep.kind === 'giant') keep.kind = 'prey';
         gone.dying = true;
         gone.alpha = 0;
-        keep.pulse = 1;
+        if (!instant) keep.pulse = 1;
         continue;
       }
       const step = Math.min(pull, bestD / 2);
       a.x += ((best.x - a.x) / bestD) * step;
       a.y += ((best.y - a.y) / bestD) * step;
     }
+  }
+
+  /**
+   * Owner 2026-12-08: on a reorganize, outgrown food and enemies are already clumped when the view comes back,
+   * instead of drifting together on screen. Runs the clump steps with an endless pull until nothing merges.
+   */
+  private clumpNow(): void {
+    const settling = this.settling;
+    this.settling = 0;
+    for (let i = 0; i < 40; i++) {
+      const before = this.nutrients.length + this.enemies.filter((e) => !e.dying).length;
+      this.stepFoodClumps(1e6, true);
+      if (this.config.massGrowth) this.stepClumps(1e6, true);
+      if (this.nutrients.length + this.enemies.filter((e) => !e.dying).length === before) break;
+    }
+    this.settling = settling;
   }
 
   private startFuse(auto: boolean): void {
@@ -5105,7 +5203,10 @@ export class OriginSim {
     mainCell.pulse = 1.6;
     this.groupReady = false;
     this.readyTime = 0;
-    if (this.tiersOn) this.settling = SETTLE_AFTER_FUSE;
+    if (this.tiersOn) {
+      this.clumpNow();
+      this.settling = SETTLE_AFTER_FUSE;
+    }
     const final = this.banked >= this.config.goal || this.bossBeaten;
     this.phase = final ? 'complete' : 'playing';
     this.events.push({ type: 'fuse', x: mainCell.x, y: mainCell.y, count, value, level: this.level, banked: this.banked, final, genes: written, hybrids: newHybrids, finalHybrid: step.final?.name ?? null });

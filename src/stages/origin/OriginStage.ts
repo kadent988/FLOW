@@ -11,13 +11,16 @@ import { FISH_DONE, FishTransition } from './FishTransition.js';
 import { OriginSim, isToxic, massOf, type Cell, type Enemy, type Nutrient, type SimEvent } from './OriginSim.js';
 import { cellInfo, drawInfoCard, drawMassTag, enemyInfo, nearestTarget, nutrientInfo, trapInfo, type DevTarget } from './DevView.js';
 import { fuseFx, stepMote, type Mote } from './Payoff.js';
-import { hybridInfo, mutationOfKind, type Mutation, type MutationKind } from './Mutations.js';
+import { complexOf, hybridInfo, mutationOfKind, type Mutation, type MutationKind } from './Mutations.js';
 
 /** Camouflage blends toward the water; the leech is drawn toward a dark blood red (entries 107–108). */
 const WATER: Rgb = [38, 62, 120];
 const LEECH_RED: Rgb = [95, 22, 34];
 
 /** The antidote carrier's and the boss's species seeds (fixed, so they always look the same). */
+/** Quils' shot: seconds in flight, then seconds of the hit's spray (looks only). */
+const QUILL_FLIGHT = 0.12;
+const QUILL_HIT = 0.18;
 const ANTIDOTE_SEED = 0x0a11d07e;
 const BOSS_SEED = 0x0b055eed;
 
@@ -36,7 +39,8 @@ import { CanvasPen, curve, type Pen } from './Pen.js';
 import { DEFAULT_LIQUID, type LiquidSettings } from './liquid/LiquidConfig.js';
 import type { LiquidFrame } from './liquid/LiquidLayer.js';
 import { GROUP, LiquidMotion, type LiquidBody } from './liquid/LiquidMotion.js';
-import { FORM } from './liquid/LiquidPack.js';
+import { FORM, formRim } from './liquid/LiquidPack.js';
+import { drawHyperParts, hyperLook } from './HyperLooks.js';
 import { loadCameraSettings, type CameraSettings } from '../../core/camera/CameraSettings.js';
 import { Pilot, type View } from '../../core/handling/Pilot.js';
 import { MOVEMENTS, type MovementStyle } from '../../core/handling/Movement.js';
@@ -52,6 +56,7 @@ import { paintedCell, paintedDrop, paintedElectron, paintedEndingCell, paintedEn
 import { drawBent, simpleSpine } from '../../core/painting/Painter.js';
 import { mix, rgba, type Rgb } from '../../core/painting/Palette.js';
 import { currentLook } from '../../core/rendering/Style.js';
+import { PAPER } from '../../core/rendering/CyanTone.js';
 import { noise1 } from '../../core/painting/Random.js';
 // HUNT's fish painter is loaded only when the ending starts, so ORIGIN on its own (the shareable
 // endless edition) does not need any of HUNT's files.
@@ -181,7 +186,11 @@ export class OriginStage implements PlayableStage {
    */
   private stains: { x: number; y: number; r: number; c: Rgb; age: number; life: number; seed: number }[] = [];
   private dripFrom = new Map<number, { x: number; y: number }>();
+  /** Full Cyanotype: the ink each body leaks as it swims (owner 2026-12-08: a line of liquid ink, not dots). */
+  private inkTrails = new Map<number, { c: Rgb; live: boolean; dist: number; since: number; pts: { x: number; y: number; r: number; w: number; age: number; life: number; pool: number }[] }>();
   private bursts: { x: number; y: number; age: number; duration: number; power: number; spin: number }[] = [];
+  /** Quils' shots in flight (owner 2026-12-08: visible projectiles; the hit itself is instant in the rules). */
+  private quills: { x: number; y: number; tx: number; ty: number; r: number; age: number }[] = [];
   private lastSoakSound = 0;
   /** Camera centre in world coordinates. */
   private camX = 0;
@@ -532,6 +541,8 @@ export class OriginStage implements PlayableStage {
     this.glows = this.glows.filter((g) => g.age < g.duration);
     this.stepStains(dt);
     for (const b of this.bursts) b.age += dt;
+    for (const q of this.quills) q.age += dt;
+    this.quills = this.quills.filter((q) => q.age < QUILL_FLIGHT + QUILL_HIT);
     this.bursts = this.bursts.filter((b) => b.age < b.duration);
     this.ooze(dt);
     for (const p of this.specks) {
@@ -788,15 +799,34 @@ export class OriginStage implements PlayableStage {
       const t = s.age / s.life;
       u.blob(s.x, s.y, s.r * (1 + 0.25 * Math.min(1, t * 4)), s.seed, s.c, 0.6 * (1 - t) ** 1.4);
     }
+    // Full Cyanotype: ink lines leaking behind every body, spreading and drying (they replace the wakes).
+    const inked = currentLook() === 'cyanotype';
+    if (inked) for (const tr of this.inkTrails.values()) {
+      const pts = tr.pts;
+      if (pts.length < 2) continue;
+      const last = pts[pts.length - 1]!;
+      if (!this.visible(last.x, last.y, last.r * 40)) continue;
+      const out = pts.map((p) => {
+        const k = p.age / p.life;
+        // It soaks outward as it dries, and fades; pools stay darker for longer.
+        return { x: p.x, y: p.y, w: p.w * (1 + 3.2 * Math.pow(k, 0.55)), a: 0.2 * (1 + 0.4 * p.pool) * Math.pow(1 - k, 1.2), dry: k };
+      });
+      fx.wakes.addInk(out, mix(tr.c, PAPER, 0.55), this.camX, this.camY); // subtle, toward the paper (owner 2026-12-08)
+    }
     // A wake takes a pale version of its cell's paint.
-    for (const c of this.sim.cells) {
+    if (!inked) for (const c of this.sim.cells) {
       if (c.state === 'dying' || !this.visible(c.x, c.y, c.radius * 12)) continue;
       fx.wakes.add(this.wake.points(c.id), c.radius, c.isMain ? 0.34 : 0.26, mix(this.cells.individual('player', c.id).body, base, 0.25), this.camX, this.camY);
     }
     this.eachStreak((x, y, dx, dy, w, a) => u.streak(x, y, dx, dy, w, a));
     for (const p of this.air.particles) {
       const speed = Math.hypot(p.vx, p.vy);
-      if (speed > 25 * scale) u.streak(p.x, p.y, p.vx * 0.16, p.vy * 0.16, p.size * (2 + p.energy), 0.2 + 0.45 * p.energy);
+      // Fix (owner 2026-12-08): at full speed these drew long lines behind the cells; a stirred mote now only
+      // stretches a little (at most a few of its own sizes), and fainter.
+      if (speed > 25 * scale) {
+        const k = Math.min(0.16, (p.size * 2.5) / speed);
+        u.streak(p.x, p.y, p.vx * k, p.vy * k, p.size * (1.5 + p.energy), 0.12 + 0.3 * p.energy);
+      }
       else u.disc(p.x, p.y, p.size * 0.8, AIR, 0.12 + 0.4 * p.energy);
     }
     const food = this.sim.config.nutrientRadius * scale;
@@ -818,7 +848,7 @@ export class OriginStage implements PlayableStage {
     }
     const m = this.sim.main;
     for (const c of this.sim.cells) {
-      if (c.isMain || c.state !== 'forage') continue;
+      if (!this.hungerLine(c)) continue;
       u.thread(m.x, m.y, c.x, c.y, 1 - c.hunger, 1.8 * scale, mix(this.cells.individual('player', c.id).body, base, 0.25), this.time * 2 + c.id);
     }
     for (const trap of this.sim.traps) {
@@ -939,12 +969,14 @@ export class OriginStage implements PlayableStage {
       const kind = c.isMain ? undefined : c.mutation?.kind;
       // The main cell takes its final hybrid's shape and colour (owner, entry 117).
       const fin = c.isMain ? this.finalLook() : null;
+      // Hyper-mutations wear their own model (owner 2026-12-08, HyperLooks).
+      const hl = c.isMain ? null : hyperLook(c.mutation);
       // Bloat (entry 106): heavy, the liquid barely sways; frenzy shivers.
       const slow = kind === 'bloat' ? 0.3 : 1;
       out.push({
-        form: fin ? fin.form : this.formOf(kind),
-        spin: fin ? (fin.ahead ? hs.heading : this.spinOf(c.id)) : kind === 'leech' ? (c.isMain ? 0 : Math.atan2(c.vy, c.vx)) : this.spinOf(c.id),
-        reach: kind === 'tendrils' ? this.reachFor(c.x, c.y, c.radius, c.id, 3) : undefined,
+        form: fin ? fin.form : hl ? hl.form : this.formOf(kind),
+        spin: fin ? (fin.ahead ? hs.heading : this.spinOf(c.id)) : hl ? (hl.ahead ? Math.atan2(c.vy, c.vx) : this.spinOf(c.id)) : kind === 'leech' ? (c.isMain ? 0 : Math.atan2(c.vy, c.vx)) : this.spinOf(c.id),
+        reach: kind === 'tendrils' && !hl?.hand ? this.reachFor(c.x, c.y, c.radius, c.id, 3) : undefined,
         key: `c${c.id}`,
         id: c.id,
         group: GROUP.player,
@@ -955,7 +987,7 @@ export class OriginStage implements PlayableStage {
         stretch: c.isMain ? Math.min(1, hs.speedNorm) * 0.6 : Math.min(1, Math.hypot(c.vx, c.vy) / (maxSpeed * 0.8)),
         t: this.time * (1 + 1.5 * hunger * hunger) * slow + c.id * 7.3,
         // Camouflage (entry 107): blended toward the water's colour, flickering in and out of sight.
-        design: fin ? this.finalTint(this.cellDesign(c), fin.colour, fin.k) : kind === 'camouflage' ? this.camo(this.cellDesign(c), 0.78 + 0.17 * Math.sin(this.time * 1.7 + c.id)) : kind === 'leech' ? this.camo(this.cellDesign(c), 0.5, LEECH_RED) : this.cellDesign(c),
+        design: fin ? this.finalTint(this.cellDesign(c), fin.colour, fin.k) : hl ? this.finalTint(this.cellDesign(c), hl.colour, hl.k) : kind === 'camouflage' ? this.camo(this.cellDesign(c), 0.78 + 0.17 * Math.sin(this.time * 1.7 + c.id)) : kind === 'leech' ? this.camo(this.cellDesign(c), 0.5, LEECH_RED) : this.cellDesign(c),
         grey: hunger,
         shiver: 0.03 * hunger + (kind === 'frenzy' ? 0.06 : 0),
         level: this.sim.visualLevel,
@@ -1057,10 +1089,16 @@ export class OriginStage implements PlayableStage {
     const scale = this.uiScale;
     const kind = cell.mutation?.kind ?? null;
     const swell = kind === 'bloat' ? 1 + this.sim.effects(cell).bloat : 1;
-    if (kind) this.drawParts(pen, cell, kind, heading, swell, scale);
-    // A complex duplicate (entry 115) wears both its kinds' parts.
-    const second = cell.mutation?.pair?.[1];
-    if (second && second !== kind) this.drawParts(pen, cell, second, heading, 1, scale);
+    const hl = hyperLook(cell.mutation);
+    if (hl?.hand) {
+      // A hand-designed hyper (owner 2026-12-08) wears its own parts.
+      drawHyperParts(pen, cell.mutation!.name!, cell.x, cell.y, cell.radius * swell, heading, this.time + cell.id * 0.37, cell.id);
+    } else {
+      if (kind) this.drawParts(pen, cell, kind, heading, swell, scale);
+      // A complex duplicate (entry 115) and a support pair wear both its kinds' parts.
+      const second = cell.mutation?.pair?.[1];
+      if (second && second !== kind) this.drawParts(pen, cell, second, heading, 1, scale);
+    }
     if (cell.symbiote) this.drawSymbiote(pen, cell, scale);
     if (cell.hybrid) {
       // A hybrid duplicate wears the parts of its whole recipe, and a gold rim.
@@ -1469,7 +1507,7 @@ export class OriginStage implements PlayableStage {
     if (type === 'kind') mutation = mutationOfKind(rest as MutationKind);
     else if (type === 'hyper') {
       const pair = rest.split('+') as [MutationKind, MutationKind];
-      mutation = { ...mutationOfKind(pair[0]), pair };
+      mutation = complexOf(pair[0], pair[1]); // the whole hyper, with its name, so it wears its own model
     }
     // Yours, if one of your duplicates wears it, so it is the very model you have.
     const mine = this.sim.cells.find((c) => !c.isMain && c.mutation && (c.mutation.pair ? hyperId(...(c.mutation.pair as [MutationKind, MutationKind])) : kindId(c.mutation.kind)) === id);
@@ -1498,12 +1536,44 @@ export class OriginStage implements PlayableStage {
     const pen = new CanvasPen(ctx);
     if (this.hasGlow(cell)) this.drawGlow(pen, cell);
     const look = { level: this.sim.visualLevel, time: this.time, scale, heading: -Math.PI / 2, stretch: 0, readyPulse: 0 };
-    paintedCell(ctx, cell, look, this.plainDesign(cell)); // true colours, even during the white opening
+    // The model as it swims (owner 2026-12-08: the lineage shows each mutation's real model): a shaped
+    // body (its outline and tint) where it has one, else the painted cell.
+    const hl = type === 'final' ? null : hyperLook(cell.mutation);
+    const form = hl ? hl.form : type === 'final' ? 0 : this.formOf(cell.mutation?.kind);
+    if (form) {
+      const d = this.plainDesign(cell);
+      this.portraitBody(ctx, form, hl?.ahead || cell.mutation?.kind === 'leech' ? -Math.PI / 2 : 0, hl ? this.finalTint(d, hl.colour, hl.k) : d, r0);
+    } else paintedCell(ctx, cell, look, this.plainDesign(cell)); // true colours, even during the white opening
     this.drawCellExtras(pen, cell, -Math.PI / 2);
     if (type === 'final') pen.circle(0, 0, r0 * 1.25, 1.6 * scale, [255, 215, 120], 0.9);
     ctx.restore();
     this.time = was;
     return true;
+  }
+
+  /** A shaped body for a portrait: its outline filled with its colours, a soft skin and a nucleus. */
+  private portraitBody(ctx: CanvasRenderingContext2D, form: number, spin: number, d: CellDesign, r: number): void {
+    ctx.beginPath();
+    for (let i = 0; i <= 72; i++) {
+      const a = (i / 72) * Math.PI * 2;
+      const rr = r * formRim(form, a - spin) * (1 + 0.015 * Math.sin(a * 5 + this.time * 2));
+      if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    }
+    ctx.closePath();
+    const g = ctx.createRadialGradient(-r * 0.25, -r * 0.3, r * 0.1, 0, 0, r * 1.3);
+    g.addColorStop(0, rgba(mix(d.body, [255, 255, 255], 0.25), 1));
+    g.addColorStop(0.7, rgba(d.body, 1));
+    g.addColorStop(1, rgba(d.skin, 1));
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.lineWidth = Math.max(1, r * 0.08);
+    ctx.strokeStyle = rgba(mix(d.skin, [0, 0, 0], 0.25), 0.8);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(r * 0.05, r * 0.05, r * 0.28, 0, Math.PI * 2);
+    ctx.fillStyle = rgba(d.nucleus, 0.85);
+    ctx.fill();
   }
 
   /** The duplicates that carry the new find. */
@@ -2143,6 +2213,12 @@ export class OriginStage implements PlayableStage {
         break;
       }
       case 'hyper': {
+        if (event.ability === 'quills' && event.tx !== undefined && event.ty !== undefined) {
+          // A quill flies out to what it hit; no ring round the shooter, only a small puff where it lands.
+          this.quills.push({ x: event.x, y: event.y, tx: event.tx, ty: event.ty ?? event.y, r: event.r ?? 8 * scale, age: 0 });
+          a.playTone({ freq: 1400, endFreq: 700, duration: 0.07, gain: 0.025, type: 'triangle' });
+          break;
+        }
         this.addRing(event.x, event.y, 0.5, 6 * scale, 70 * scale, 0.6, 2 * scale, [255, 235, 190]);
         break;
       }
@@ -2388,48 +2464,60 @@ export class OriginStage implements PlayableStage {
   private stepStains(dt: number): void {
     for (const s of this.stains) s.age += dt;
     this.stains = this.stains.filter((s) => s.age < s.life);
+    for (const tr of this.inkTrails.values()) {
+      for (const p of tr.pts) p.age += dt;
+      while (tr.pts.length > 0 && tr.pts[0]!.age >= tr.pts[0]!.life) tr.pts.shift();
+    }
     if (currentLook() !== 'cyanotype') {
       this.dripFrom.clear();
+      this.inkTrails.clear();
       return;
     }
-    const seen = new Set<number>();
-    const drip = (key: number, x: number, y: number, r: number, c: Rgb): void => {
-      seen.add(key);
-      const last = this.dripFrom.get(key);
-      if (!last) {
-        this.dripFrom.set(key, { x, y });
+    for (const tr of this.inkTrails.values()) {
+      tr.live = false;
+      tr.since += dt;
+    }
+    // The ink line: a new point each time the body has moved a little; its width wanders, and now and
+    // then the ink pools (wider, darker) before running thin again.
+    const leak = (key: number, x: number, y: number, r: number, c: Rgb): void => {
+      let tr = this.inkTrails.get(key);
+      if (!tr) {
+        tr = { c, live: true, dist: 0, since: 0, pts: [] };
+        this.inkTrails.set(key, tr);
+      }
+      tr.live = true;
+      tr.c = c;
+      const last = tr.pts[tr.pts.length - 1];
+      if (last && Math.hypot(x - last.x, y - last.y) < r * 0.5) {
+        // Standing still, it keeps bleeding into the spot it is on.
+        last.w = Math.min(r * 0.9, last.w + r * 0.002);
+        last.age = Math.min(last.age, 0.3);
         return;
       }
-      const dx = x - last.x;
-      const dy = y - last.y;
-      const d = Math.hypot(dx, dy);
-      if (d < r * (0.7 + Math.random() * 1.8)) return;
-      last.x = x;
-      last.y = y;
-      if (this.stains.length > 900 || !this.visible(x, y, r * 4)) return;
-      // Behind the cell, a little to one side; now and then a bigger drop.
-      const side = (Math.random() - 0.5) * r * 1.6;
-      const back = r * (0.6 + Math.random() * 0.5);
-      const ux = dx / d;
-      const uy = dy / d;
-      const big = Math.random() < 0.15;
-      this.stains.push({
-        x: x - ux * back - uy * side,
-        y: y - uy * back + ux * side,
-        r: r * (big ? 0.3 + Math.random() * 0.15 : 0.1 + Math.random() * 0.14),
-        c,
-        age: 0,
-        life: 5 + Math.random() * 4,
-        seed: Math.random() * 100,
-      });
+      // Fast, the ink is drawn out thin; slow, it spreads and pools. Its width and a slight sideways
+      // wander follow the distance travelled, so the line is uneven like real ink, never ruled.
+      const moved = last ? Math.hypot(x - last.x, y - last.y) : 0;
+      const speed = moved / Math.max(1e-3, tr.since);
+      tr.since = 0;
+      tr.dist += moved;
+      const u = tr.dist / Math.max(1, r) + key * 3.1;
+      const thin = Math.min(1.4, Math.max(0.65, (160 * this.sim.scale) / Math.max(1, speed)));
+      const wander = 0.5 + 0.5 * Math.sin(u * 0.9) * Math.sin(u * 0.31 + 1.3);
+      const pool = Math.pow(Math.max(0, Math.sin(u * 0.13)), 10) * Math.min(1, thin);
+      const side = r * 0.12 * Math.sin(u * 0.55) * Math.sin(u * 0.17 + 2);
+      const lx = last ? -(y - last.y) / Math.max(1e-6, moved) : 0;
+      const ly = last ? (x - last.x) / Math.max(1e-6, moved) : 0;
+      tr.pts.push({ x: x + lx * side, y: y + ly * side, r, w: r * ((0.34 + 0.24 * wander) * thin + 0.5 * pool), age: 0, life: 6 + 3 * pool, pool });
+      // Only age takes ink away (owner 2026-12-08: it was cut off from behind at speed); this cap is a safety net.
+      if (tr.pts.length > 600) tr.pts.shift();
     };
-    for (const c of this.sim.cells) if (c.state !== 'dying') drip(c.id, c.x, c.y, c.radius, this.cellDesign(c).skin);
+    for (const c of this.sim.cells) if (c.state !== 'dying') leak(c.id, c.x, c.y, c.radius, this.cellDesign(c).skin);
     for (const e of this.sim.enemies) {
       if (e.dying || e.kind === 'boss') continue;
       const d = e.kind === 'carrier' ? this.carrierDesign(e) : e.kind === 'toxic' ? this.cells.toxic(null, e.id) : this.cells.individual(e.kind === 'prey' ? 'prey' : 'hunter', e.id);
-      drip(-1 - e.id, e.x, e.y, e.radius, d.skin);
+      leak(-1 - e.id, e.x, e.y, e.radius, d.skin);
     }
-    for (const k of [...this.dripFrom.keys()]) if (!seen.has(k)) this.dripFrom.delete(k);
+    for (const [k, tr] of this.inkTrails) if (!tr.live && tr.pts.length === 0) this.inkTrails.delete(k);
   }
 
   /** The first reorganize that writes DNA (owner 2026-12-08): a card explaining it, once per save. */
@@ -2486,6 +2574,7 @@ export class OriginStage implements PlayableStage {
     this.bursts = [];
     this.stains = [];
     this.dripFrom.clear();
+    this.inkTrails.clear();
     this.flash = 0;
     this.hurtFlash = 0;
     this.ending = null;
@@ -2626,6 +2715,30 @@ export class OriginStage implements PlayableStage {
     if (sim.lunge) pen.soft(sim.lunge.x, sim.lunge.y, 40 * s, [255, 200, 170], 0.4);
     if (sim.engulf > 0) pen.circle(m.x, m.y, m.radius * 1.7, 4 * s, [230, 240, 255], 0.6);
     for (const d of sim.decoys) pen.soft(d.x, d.y, 26 * s, [255, 240, 170], 0.5 * Math.min(1, d.t));
+    for (const q of this.quills) {
+      const dx = q.tx - q.x;
+      const dy = q.ty - q.y;
+      const len = Math.max(1e-6, Math.hypot(dx, dy));
+      const ux = dx / len;
+      const uy = dy / len;
+      if (q.age < QUILL_FLIGHT) {
+        // A pale needle with a fading streak behind it.
+        const k = q.age / QUILL_FLIGHT;
+        const hx = q.x + dx * k;
+        const hy = q.y + dy * k;
+        const needle = Math.min(len * 0.4, q.r * 1.3);
+        pen.line(hx - ux * needle * 2.4, hy - uy * needle * 2.4, hx - ux * needle, hy - uy * needle, Math.max(1, q.r * 0.12), [255, 245, 220], 0.3);
+        pen.spike(hx - ux * needle, hy - uy * needle, hx, hy, Math.max(2, q.r * 0.32), [255, 248, 228], 0.95);
+      } else {
+        // The hit: a short spray where it went in.
+        const k = (q.age - QUILL_FLIGHT) / QUILL_HIT;
+        for (let i = -1; i <= 1; i++) {
+          const a = Math.atan2(-uy, -ux) + i * 0.6;
+          const d0 = q.r * (0.4 + 1.0 * k);
+          pen.line(q.tx + Math.cos(a) * d0, q.ty + Math.sin(a) * d0, q.tx + Math.cos(a) * (d0 + 5 * s), q.ty + Math.sin(a) * (d0 + q.r * 0.5), Math.max(1, q.r * 0.14), [255, 240, 210], 0.8 * (1 - k));
+        }
+      }
+    }
     for (const b of sim.burrs) for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2 + b.t;
       pen.spike(b.x, b.y, b.x + Math.cos(a) * b.r, b.y + Math.sin(a) * b.r, 2 * s, [230, 230, 210], 0.7 * Math.min(1, b.t));
@@ -2759,12 +2872,27 @@ export class OriginStage implements PlayableStage {
           if (n >= 8) break;
           if (o === cell || Math.abs(o.x - x) > reach || Math.hypot(o.x - x, o.y - y) > reach) continue;
           n++;
-          curve(pen, x, y, (x + o.x) / 2 + Math.sin(t * 2 + n) * 6 * scale, (y + o.y) / 2 + Math.cos(t * 2 + n) * 6 * scale, o.x, o.y, Math.max(1, 1.4 * scale), [200, 255, 230], 0.45);
+          // Polish (owner 2026-12-08): a soft, sagging thread that sways, fading with distance, not a straight wire.
+          const dx = o.x - x;
+          const dy = o.y - y;
+          const len = Math.hypot(dx, dy) || 1;
+          const sag = len * (0.18 + 0.06 * Math.sin(t * 1.3 + n)) * (n % 2 ? 1 : -1);
+          const fade = 1 - Math.min(1, len / reach);
+          curve(pen, x, y, (x + o.x) / 2 - (dy / len) * sag, (y + o.y) / 2 + (dx / len) * sag, o.x, o.y, Math.max(0.8, r * 0.07), [200, 255, 230], 0.12 + 0.28 * fade);
         }
         break;
       }
       case 'cleanser':
         // The body itself is a soft plus (entries 106–107).
+        break;
+      case 'antibody':
+        // Small Y marks round its rim (owner 2026-12-08: its own look; proposal).
+        for (let i = 0; i < 4; i++) {
+          const a = (i / 4) * Math.PI * 2 + t * 0.25;
+          ray(a, 0.6, 0.85, Math.max(1, r * 0.06), [165, 205, 255], 0.85);
+          ray(a, 0.85, 1.0, Math.max(1, r * 0.05), [165, 205, 255], 0.85, a + 0.25);
+          ray(a, 0.85, 1.0, Math.max(1, r * 0.05), [165, 205, 255], 0.85, a - 0.25);
+        }
         break;
       case 'frenzy':
         for (let i = 0; i < 6; i++) ray((i / 6) * Math.PI * 2 + Math.sin(t * 30 + i) * 0.4, 1.05, 1.35, Math.max(1, r * 0.12), [255, 90, 60], 0.85);
@@ -3086,11 +3214,16 @@ export class OriginStage implements PlayableStage {
   }
 
   /** A thin line from the main cell to each foraging cell; it thins and fades as hunger grows. */
+  /** A line back to the main cell only for a duplicate wandering off hungry, never for a frenzy one (owner 2026-12-08). */
+  private hungerLine(c: Cell): boolean {
+    return !c.isMain && c.state === 'forage' && c.hungry && !c.lured && !c.dash && c.mutation?.kind !== 'frenzy';
+  }
+
   private drawTethers(ctx: CanvasRenderingContext2D): void {
     const m = this.sim.main;
     const scale = this.uiScale;
     for (const cell of this.sim.cells) {
-      if (cell.isMain || cell.state !== 'forage') continue;
+      if (!this.hungerLine(cell)) continue;
       const strength = 1 - cell.hunger;
       if (this.painted) {
         paintedTether(ctx, m.x, m.y, cell.x, cell.y, strength, 1.8 * scale, mix(this.cells.individual('player', cell.id).body, this.cells.pour.base, 0.25), cell.id, this.time);

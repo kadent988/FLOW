@@ -4,7 +4,7 @@
  * starts empty and fills with these. Kept in the browser's storage (FLOW.exe keeps it too). Everything but
  * load, add and forget is pure.
  */
-import { FINALS, hyperInfo, isToxicKind, KIND_INFO, orderPair, type DNATree, type FinalKind, type Mutation, type MutationKind } from './Mutations.js';
+import { ALL_HYPER_PAIRS, FINALS, hyperInfo, isToxicKind, KIND_INFO, orderPair, type DNATree, type FinalKind, type Mutation, type MutationKind } from './Mutations.js';
 
 /** 'kind:spikes', 'hyper:shell+spikes' (pair in its usual order) or 'final:spear'. */
 export type FindId = string;
@@ -16,6 +16,15 @@ export const hyperId = (a: MutationKind, b: MutationKind): FindId => `hyper:${or
 export const finalId = (k: FinalKind): FindId => `final:${k}`;
 /** The card at your first reorganize that writes DNA (owner 2026-12-08). */
 export const DNA_FIND: FindId = 'info:dna';
+
+/** Every find there is: each named mutation, every hyper-mutation pair, every final, and the DNA card (the lab's Unlock all). */
+export function allFinds(): FindId[] {
+  const ids: FindId[] = [DNA_FIND];
+  for (const k of Object.keys(KIND_INFO) as MutationKind[]) ids.push(kindId(k));
+  for (const [a, b] of ALL_HYPER_PAIRS) ids.push(hyperId(a, b));
+  for (const f of Object.keys(FINALS) as FinalKind[]) ids.push(finalId(f));
+  return ids;
+}
 
 /** Everything of yours right now: what your duplicates carry and what is written in your DNA. */
 export function carried(cells: readonly { isMain: boolean; state: string; mutation: Mutation | null }[], dna: DNATree): FindId[] {

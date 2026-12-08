@@ -138,7 +138,8 @@ export class AirField {
       const speed = Math.hypot(p.vx, p.vy);
       if (speed > 25 * scale) {
         if (streak) {
-          streak(p.x, p.y, p.vx * 0.16, p.vy * 0.16, p.size * (2 + p.energy), 0.2 + 0.45 * p.energy);
+          const k = Math.min(0.16, (p.size * 2.5) / speed); // short, even at full speed (owner 2026-12-08)
+          streak(p.x, p.y, p.vx * k, p.vy * k, p.size * (1.5 + p.energy), 0.12 + 0.3 * p.energy);
           continue;
         }
         ctx.lineCap = 'round';
@@ -146,7 +147,8 @@ export class AirField {
         ctx.lineWidth = p.size * (0.8 + 0.6 * p.energy);
         ctx.beginPath();
         ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - p.vx * 0.07, p.y - p.vy * 0.07);
+        const k = Math.min(0.07, (p.size * 2.5) / speed);
+        ctx.lineTo(p.x - p.vx * k, p.y - p.vy * k);
         ctx.stroke();
         ctx.lineCap = 'butt';
       } else {

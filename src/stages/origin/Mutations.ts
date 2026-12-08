@@ -76,7 +76,9 @@ export type MutationStat =
   /** Plague (toxic, owner 2026-12-03): extra daughters when it divides (2 = three instead of one). */
   | 'plague'
   /** Drifter (toxic): drifts out of formation to wander (chance per second). */
-  | 'loose';
+  | 'loose'
+  /** Antibody (owner 2026-12-08, gameplay update): pushes toxic enemies away from it (strength). */
+  | 'repel';
 export type Effects = Record<MutationStat, number>;
 
 /**
@@ -84,13 +86,13 @@ export type Effects = Record<MutationStat, number>;
  * order must never change. Since the mutation tree (entry 115, owner 2026-12-04) only the active kinds
  * below are found in the world; the retired ones stay for the lab, old tests and old behaviours.
  */
-export const ALL_KINDS = ['spikes', 'flagella', 'glow', 'spores', 'magnet', 'camouflage', 'leech', 'shell', 'tendrils', 'cleanser', 'frenzy', 'bloat', 'contagion', 'plague', 'parasite'] as const;
+export const ALL_KINDS = ['spikes', 'flagella', 'glow', 'spores', 'magnet', 'camouflage', 'leech', 'shell', 'tendrils', 'cleanser', 'frenzy', 'bloat', 'contagion', 'plague', 'parasite', 'antibody'] as const;
 export type MutationKind = (typeof ALL_KINDS)[number];
 /**
  * The active kinds (owner, 2026-12-04): spikes took in flagella, shell took in camouflage, glow took in
  * magnet; leech and spores came back as supports (round 4). Mains and supports: see MAIN_KINDS below.
  */
-export const HEALTHY_KINDS = ['spikes', 'shell', 'cleanser', 'glow', 'tendrils', 'leech', 'spores'] as const;
+export const HEALTHY_KINDS = ['spikes', 'shell', 'cleanser', 'glow', 'tendrils', 'leech', 'spores', 'antibody'] as const;
 export const TOXIC_KINDS = ['plague', 'parasite', 'frenzy'] as const;
 /** Kinds no longer found in the world (entry 115). */
 export const RETIRED_KINDS = ['flagella', 'magnet', 'camouflage', 'bloat', 'contagion'] as const;
@@ -120,6 +122,8 @@ export const KIND_EFFECTS: Record<MutationKind, Partial<Effects>> = {
   contagion: { hunger: 0.4, frailty: 0.25, contagion: 2 },
   plague: { hunger: 1, plague: 2 },
   parasite: { parasite: 0.5 },
+  // Owner 2026-12-08 (gameplay update): a support that pushes toxic enemies away.
+  antibody: { repel: 1 },
 };
 
 /** The one seed of each kind (its look). */
@@ -189,7 +193,7 @@ export const DEFAULT_RANGES: MutationRanges = {
 };
 
 export function noEffects(): Effects {
-  return { speed: 0, hunger: 0, drift: 0, reach: 0, appetite: 0, spikes: 0, armour: 0, immunity: 0, extraLife: 0, cleanse: 0, slow: 0, growth: 0, purify: 0, frailty: 0, contagion: 0, attraction: 0, freeze: 0, erosion: 0, thorns: 0, fetch: 0, anchor: 0, lure: 0, spore: 0, magnet: 0, camo: 0, leech: 0, tendril: 0, bloat: 0, parasite: 0, loose: 0, frenzy: 0, plague: 0 };
+  return { speed: 0, hunger: 0, drift: 0, reach: 0, appetite: 0, spikes: 0, armour: 0, immunity: 0, extraLife: 0, cleanse: 0, slow: 0, growth: 0, purify: 0, frailty: 0, contagion: 0, attraction: 0, freeze: 0, erosion: 0, thorns: 0, fetch: 0, anchor: 0, lure: 0, spore: 0, magnet: 0, camo: 0, leech: 0, tendril: 0, bloat: 0, parasite: 0, loose: 0, frenzy: 0, plague: 0, repel: 0 };
 }
 
 /**
@@ -229,6 +233,7 @@ export const EFFECT_LIMITS: Record<MutationStat, [number, number]> = {
   frenzy: [0, 1.5],
   plague: [0, 2],
   loose: [0, 0.15],
+  repel: [0, 2],
 };
 
 /** Clamp every effect into its limits. */
@@ -359,6 +364,8 @@ export function describeEffect(stat: MutationStat, v: number): string {
       return `divides into ${Math.round(v) + 1} instead of 1, all infected`;
     case 'loose':
       return 'keeps drifting out of formation';
+    case 'repel':
+      return 'pushes toxic enemies away from it';
   }
 }
 
@@ -418,13 +425,13 @@ export const DNA_LEAVES = 4;
 
 /** The main kinds (owner, round 4). The first one written is the run's main; no other main after it. */
 export const MAIN_KINDS = ['spikes', 'shell', 'cleanser', 'plague'] as const;
-export const SUPPORT_KINDS = ['glow', 'tendrils', 'leech', 'spores', 'parasite', 'frenzy'] as const;
+export const SUPPORT_KINDS = ['glow', 'tendrils', 'leech', 'spores', 'antibody', 'parasite', 'frenzy'] as const;
 export type MainKind = (typeof MAIN_KINDS)[number];
 export type Category = 'attack' | 'defence' | 'support';
 /** Each healthy kind's category (owner: glow support, tendrils defence; the rest proposals). Toxic supports have none: they make Blight. */
 export const CATEGORY: Partial<Record<MutationKind, Category>> = {
   spikes: 'attack', leech: 'attack',
-  shell: 'defence', tendrils: 'defence', spores: 'defence',
+  shell: 'defence', tendrils: 'defence', spores: 'defence', antibody: 'defence',
   cleanser: 'support', glow: 'support',
 };
 
@@ -461,9 +468,11 @@ export function canWriteLeaf(leaves: readonly MutationKind[], k: MutationKind): 
 export function applyLeaf(t: DNATree, k: MutationKind): boolean {
   if (!canWriteLeaf(t.leaves, k)) return false;
   if (k === 'plague' && t.leaves.length > 0 && t.leaves.some((x) => x !== 'plague')) {
+    // Owner 2026-12-08: plague replaces everything at once: every leaf becomes plague, every bonded
+    // hyper-mutation becomes Outbreak, and a final already formed becomes Pandemic.
     for (let i = 0; i < t.leaves.length; i++) t.leaves[i] = 'plague';
-    t.complexes = [null, null];
-    t.final = null;
+    t.complexes = t.complexes.map((c) => (c ? complexOf('plague', 'plague') : null));
+    if (t.final) t.final = finalHybridOf(t.leaves);
     return true;
   }
   if (t.leaves.length >= DNA_LEAVES) return false;
@@ -513,7 +522,9 @@ export type HyperAbility =
   | 'dawn' | 'mend' | 'purge' | 'baitConvert'
   | 'outbreak'
   | 'latch' | 'picky'
-  | 'drain' | 'rabid' | 'ravage';
+  | 'drain' | 'rabid' | 'ravage'
+  // Gameplay update (owner 2026-12-08): Antibody's pairs.
+  | 'lance' | 'mantle';
 
 export interface HyperInfo {
   name: string;
@@ -544,6 +555,10 @@ const HYPER_LIST: [MutationKind, MutationKind, HyperInfo][] = [
   ['cleanser', 'tendrils', { name: 'Mender', ability: 'mend', text: 'nearby duplicates share what they have eaten, hunger evening out between them' }],
   ['cleanser', 'leech', { name: 'Purger', ability: 'purge', text: 'each kill cures the nearest infected duplicate' }],
   ['cleanser', 'spores', { name: 'Seedbed', ability: 'baitConvert', text: 'launches spores that attract enemies; an enemy that eats one becomes your duplicate' }],
+  // Antibody (owner 2026-12-08, gameplay update): spikes and shell get their toxin counter from it.
+  ['spikes', 'antibody', { name: 'Lancet', ability: 'lance', text: 'kills a toxic enemy it touches at once, and is never infected by one' }],
+  ['shell', 'antibody', { name: 'Mantle', ability: 'mantle', text: 'a membrane toxic enemies cannot come close to' }],
+  ['cleanser', 'antibody', { name: 'Vaccine' }],
   // Any healthy kind + a toxic support (owner 2026-12-07): one Happy mutation each (listed once).
   ['spikes', 'parasite', HAPPY_PARASITE_INFO],
   ['spikes', 'frenzy', HAPPY_FRENZY_INFO],
@@ -558,6 +573,11 @@ const HYPER_LIST: [MutationKind, MutationKind, HyperInfo][] = [
   ['tendrils', 'leech', { name: 'Strangler' }],
   ['tendrils', 'spores', { name: 'Mycelium' }],
   ['leech', 'spores', { name: 'Tick' }],
+  ['antibody', 'antibody', { name: 'Serum' }],
+  ['glow', 'antibody', { name: 'Beacon' }],
+  ['tendrils', 'antibody', { name: 'Filter' }],
+  ['leech', 'antibody', { name: 'Phage' }],
+  ['spores', 'antibody', { name: 'Inoculum' }],
   // Toxic support pairs (owner 2026-12-07): harmful abilities.
   ['parasite', 'parasite', { name: 'Hive', ability: 'drain', text: 'slowly drains its host' }],
   ['frenzy', 'frenzy', { name: 'Rabid', ability: 'rabid', text: 'now and then attacks a duplicate with a healthy mutation' }],
@@ -602,6 +622,8 @@ const COMPLEX_OVERRIDES: Partial<Record<string, (e: Partial<Effects>) => void>> 
   [pairKey('parasite', 'parasite')]: (e) => (e.frailty = (e.frailty ?? 0) + 0.15),
   [pairKey('frenzy', 'frenzy')]: (e) => (e.drift = (e.drift ?? 0) - 0.15),
   [pairKey('parasite', 'frenzy')]: (e) => (e.frailty = (e.frailty ?? 0) + 0.2),
+  // Lancet is never infected by the toxic enemies it kills.
+  [pairKey('spikes', 'antibody')]: (e) => (e.immunity = 1),
 };
 
 /**
@@ -649,6 +671,7 @@ export const PASSIVES: Partial<Record<MutationKind, Partial<Effects>>> = {
   plague: { hunger: 0.12 },
   parasite: { frailty: 0.05 },
   frenzy: { drift: -0.05 },
+  antibody: { repel: 0.25 },
 };
 
 export type FinalKind = 'spear' | 'bastion' | 'garden' | 'leviathan' | 'mirror' | 'pandemic' | 'blight';
@@ -819,11 +842,12 @@ export const KIND_INFO: Partial<Record<MutationKind, { role: string; text: strin
   spikes: { role: 'main · attack', text: 'eats enemies nearer its size; bites on it can fail; swims faster' },
   shell: { role: 'main · defence', text: 'survives a hit now and then; hard for hunters to see' },
   cleanser: { role: 'main · support', text: 'immune to toxins; cures toxic duplicates near it' },
-  plague: { role: 'special', text: 'it can take hold at any point and turns every leaf you already have to plague; divides extra duplicates, but they are hungrier and the toxin kills in time' },
+  plague: { role: 'special', text: 'it can take hold at any point: every leaf becomes plague and every hyper-mutation Outbreak, in your DNA and your group; divides extra duplicates, but they are hungrier and the toxin kills in time' },
   glow: { role: 'support', text: 'lures prey and pulls food in' },
   tendrils: { role: 'support · defence', text: 'holds the group together; linked duplicates ignore traps' },
   spores: { role: 'support · defence', text: 'leaves a spore when it dies that hatches a new duplicate' },
   leech: { role: 'support · attack', text: 'its kills feed the whole group' },
+  antibody: { role: 'support · defence', text: 'pushes toxic enemies away from it' },
   parasite: { role: 'support · toxic', text: 'small, feeds off the group' },
   frenzy: { role: 'support · toxic', text: 'fast, attacks everything, wanders off' },
 };

@@ -7,7 +7,7 @@
  *   Tools  looks, liquid and handling sliders, jumps to other stages, with their keys, and the last
  *          logged run (the quiet run log, log entry 98; the lab's own play is never logged)
  */
-import { forgetDiscovered } from './Discovery.js';
+import { allFinds, forgetDiscovered, saveDiscovered } from './Discovery.js';
 import { addEffects, ALL_HYPER_PAIRS, capEffects, complexOf, describeEffect, describeMutation, FINALS, kindSeed, MAIN_KINDS, noEffects, SUPPORT_KINDS, mutationName, mutationOfKind, TOXIC_KINDS, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
 import type { OriginStage } from './OriginStage.js';
 import { isToxic } from './OriginSim.js';
@@ -35,6 +35,7 @@ const TRY: Record<MutationKind, string> = {
   contagion: 'Infected cells starve sooner and the toxin spreads to neighbours fast.',
   plague: 'Very hungry, and when one divides it makes three, all infected (hunger on, then spawn food).',
   parasite: 'Infect 2: they shrink and cling to healthy duplicates, making each host 50% hungrier per parasite, and breed every 18 s. Clear all but parasites: alone they wander off and die in about 10 s. They do not spread toxicity.',
+  antibody: 'Spawn a toxic cell nearby: antibody duplicates push it away from them.',
 };
 
 function cap1(s: string): string {
@@ -137,6 +138,9 @@ export class MutationLab {
   private selectedHyperIdx = 0;
   private hungerOff = true;
   private savedHunger: number[];
+  /** Natural spawning (owner 2026-12-08): the world fills itself as in a real run. The game's own values, saved before the lab quietens them. */
+  private natural = false;
+  private savedWorld: { enemyStartLevel: number; hunterStartLevel: number; mutationStartLevel: number; zonesOn: boolean; currentsOn: boolean };
   private readonly onKey = (e: KeyboardEvent): void => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
     const run = this.keys.get(e.key.toLowerCase());
@@ -156,6 +160,7 @@ export class MutationLab {
     stage.opening = null;
     // A quiet world: nothing spawns by itself, no zones, no hunger (toggle), so each mutation can be seen alone.
     const c = sim.config;
+    this.savedWorld = { enemyStartLevel: c.enemyStartLevel, hunterStartLevel: c.hunterStartLevel, mutationStartLevel: c.mutationStartLevel, zonesOn: c.zonesOn, currentsOn: c.currentsOn };
     c.enemyStartLevel = 99;
     c.hunterStartLevel = 99;
     c.mutationStartLevel = 99;
@@ -394,12 +399,26 @@ export class MutationLab {
     ]);
     this.group(page, 'Bosses', (['toxic', 'shielded', 'shadow'] as const).map((type) => ({ label: `${BOSS_NAMES[type]} (${type})`, tone: RED, run: () => sim.swapBoss(type) })));
     this.group(page, 'World', [
+      { label: () => `Spawning: ${this.natural ? 'natural' : 'off'}`, run: () => this.setNatural(!this.natural) },
       { label: () => `Current: ${sim.forcedCurrent ? 'on' : 'off'}`, run: () => (sim.forcedCurrent = sim.forcedCurrent ? null : { vx: sim.config.currentSpeed * sim.scale, vy: 0 }) },
       { label: () => `Hunger: ${this.hungerOff ? 'off' : 'on'}`, run: () => {
         this.hungerOff = !this.hungerOff;
         sim.config.hungerRates = this.hungerOff ? [0] : [...this.savedHunger];
       } },
     ]);
+  }
+
+  /**
+   * Natural spawning on: prey, hunters, carriers, toxic cells, traps, zones and currents come back as in a real run,
+   * and hunger with them. Off: the quiet lab world again (what is already out there stays).
+   */
+  private setNatural(on: boolean): void {
+    const c = this.stage.sim.config;
+    this.natural = on;
+    const w = on ? this.savedWorld : { enemyStartLevel: 99, hunterStartLevel: 99, mutationStartLevel: 99, zonesOn: false, currentsOn: false };
+    Object.assign(c, w);
+    this.hungerOff = !on;
+    c.hungerRates = on ? [...this.savedHunger] : [0];
   }
 
   // --- Tools -----------------------------------------------------------------------------------------
@@ -465,6 +484,8 @@ export class MutationLab {
     };
     this.group(page, 'Discoveries', [
       { label: 'Forget all', run: () => forgetDiscovered() },
+      // Owner 2026-12-08: a developer button to unlock everything in the Lineage page (dev tools live in the lab).
+      { label: 'Unlock all', run: () => saveDiscovered(new Set(allFinds())) },
     ]);
     this.group(page, 'Runs', [
       { label: 'Last run', run: () => void showRun() },

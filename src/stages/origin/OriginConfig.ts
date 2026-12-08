@@ -127,6 +127,9 @@ export interface OriginConfig {
   holdDrawIn: number;
   /** Seconds before another gather click works (only spent when it called someone back). */
   gatherCooldown: number;
+  /** A left click draws the group in a little (owner 2026-12-08): how much closer (fraction), and for how long (s). Proposals. */
+  huddleSqueeze: number;
+  huddleTime: number;
   /** Hunters ignore the group while it has fewer duplicates than this (the main cell does not count). Owner-decided: 1 (2026-12-03; was 3), so hunters only hunt you while you have duplicates. */
   hunterIgnoreBelow: number;
 
@@ -366,6 +369,8 @@ export interface OriginConfig {
   hunterDivideAfter: number;
   /** Duplicates are drawn and sized at this fraction of a cell (owner: smaller than you, so you stand out). */
   duplicateScale: number;
+  /** A hyper-mutation duplicate's mass range as a multiple of a plain duplicate's (owner 2026-12-08: hypers bigger; 1.8 is a proposal). */
+  hyperMassScale: number;
   /**
    * Antidote carriers (owner, round 5): this share of carriers. Killing one bursts it into
    * antidoteShards hostile small cells (antidoteShardSize x the main cell) that chase your cells;
@@ -755,6 +760,11 @@ export interface OriginConfig {
   mendRate: number;
   /** Halo (owner 2026-12-05): how fast it draws a toxic enemy in (units/s). */
   haloPull: number;
+  /** Antibody (owner 2026-12-08): toxic enemies within repelRange x strength of it are pushed away at up to repelSpeed (units). Proposals. */
+  repelRange: number;
+  repelSpeed: number;
+  /** Mantle: toxic enemies cannot come nearer than this to its edge (units). Proposal. */
+  mantleRange: number;
   /** Quils (owner 2026-12-05): how far it shoots, in its own radii. */
   quillRange: number;
   /** Quils: seconds between shots. */
@@ -821,6 +831,8 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   holdTease: 0, // (was 0.25: a half-drawn group that cannot fuse looked like a glitch; owner 2026-12-03)
   holdDrawIn: 0.92,
   gatherCooldown: 4,
+  huddleSqueeze: 0.35,
+  huddleTime: 1.6,
   hunterIgnoreBelow: 1, // hunters only hunt you while you have duplicates (owner 2026-12-03; was 3)
 
   // Zones and currents (milestone 3): all numbers are proposals.
@@ -923,19 +935,19 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
 
   hunterSpeedRange: [0.7, 1.25], // was [0.7, 1.4]; owner: lower enemy top speed
   enemyLevelGrowth: 0,
-  enemySpeedPerLevel: 0.15, // was 0.3
+  enemySpeedPerLevel: 0.1, // was 0.15; owner 2026-12-08 gameplay update: fewer, slower enemies (proposal)
   enemyStartLevel: 0,
-  preyBase: 34, // was 88; owner 2026-12-08: far fewer, spread out (proposal)
+  preyBase: 18, // was 34; owner 2026-12-08 gameplay update: fewer, slower enemies (proposal)
   preyPerLevel: 1,
-  preyMax: 120, // was 230
+  preyMax: 60, // was 120; owner 2026-12-08 gameplay update: fewer, slower enemies (proposal)
   preySize: [0.25, 0.85],
-  preyWanderSpeed: 45,
-  preyFleeSpeed: 230, // was 260
+  preyWanderSpeed: 35, // was 45; owner 2026-12-08 gameplay update: fewer, slower enemies (proposal)
+  preyFleeSpeed: 170, // was 230; owner 2026-12-08 gameplay update: fewer, slower enemies (proposal)
   preyFleeRange: 230,
   hunterStartLevel: 0,
-  hunterBase: 12, // was 32; owner 2026-12-08: spread out (proposal)
-  hunterPerLevel: 2, // was 4
-  hunterMax: 50, // was 110
+  hunterBase: 6, // was 12; owner 2026-12-08 gameplay update: fewer, slower enemies (proposal)
+  hunterPerLevel: 1, // was 2; owner 2026-12-08 gameplay update: fewer, slower enemies (proposal)
+  hunterMax: 25, // was 50; owner 2026-12-08 gameplay update: fewer, slower enemies (proposal)
   hunterSize: [0.9, 1.8], // was [0.9, 2.5]; owner 2026-12-07: big enemies are giants now (proposal: hunters up to 1.8)
   giantChance: 0.12, // was 0.04; proposal: giants replace the big hunters, so a few more of them
   giantSize: [2.4, 5], // was [3.5, 6]; proposal
@@ -960,11 +972,12 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   divideShootChance: 0.1, // owner 2026-12-04 (playtest, entry 99): "90% of the time just a normal duplication"; was always
   zoomExponent: 0.8,
   cameraCloser: 1.12,
-  hunterWanderSpeed: 70,
-  hunterChaseSpeed: 310, // was 360
+  hunterWanderSpeed: 55, // was 70; owner 2026-12-08 gameplay update: fewer, slower enemies (proposal)
+  hunterChaseSpeed: 230, // was 310; owner 2026-12-08 gameplay update: fewer, slower enemies (proposal)
   hunterSight: 360, // was 420; owner 2026-12-04 (entry 99): slightly less range
   hunterDivideAfter: 2, // breeders
   duplicateScale: 0.75,
+  hyperMassScale: 1.8, // owner 2026-12-08: slightly bigger again (was 1.5)
   antidoteChance: 0.2,
   antidoteShards: 5,
   antidoteShardSize: 0.8,
@@ -1051,7 +1064,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   hunterValue: 6,
   hurtLoss: 0.5,
   hurtGrace: 3,
-  enemyMaxSpeed: 420,
+  enemyMaxSpeed: 320, // was 420; owner 2026-12-08 gameplay update: fewer, slower enemies (proposal)
   trapLure: 200,
   trapLean: 0.25,
   trapLureRate: 1.2,
@@ -1077,7 +1090,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   hyperBirthShare: 0.5,
   toxicBase: 2, // was 3
   toxicPerLevel: 1,
-  toxicMax: 8, // was 16
+  toxicMax: 5, // was 8; owner 2026-12-08 gameplay update: fewer, slower enemies (proposal)
   toxicSize: [0.5, 0.9],
   toxicSight: 320,
   toxicSpeed: 55,
@@ -1162,7 +1175,10 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   rabidCooldown: 14,
   mendRate: 0.6,
   haloPull: 90,
-  quillRange: 6,
+  repelRange: 120,
+  repelSpeed: 120,
+  mantleRange: 140,
+  quillRange: 10, // owner 2026-12-08: longer reach (was 6; 10 is a proposal)
   quillCooldown: 0.6,
   quillShrink: 0.4,
   quillKillBelow: 0.6,

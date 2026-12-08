@@ -3,6 +3,7 @@
  * where it is, its colours, what floats inside it, and how far its rim reaches in every direction.
  * Pure (no DOM), so it can be tested. Positions and lengths are in screen (device) pixels.
  */
+import { hyperRim } from './HyperForms.js';
 import { drift, rimProfile } from '../../../core/painting/CellDesign.js';
 import { mix, type Rgb } from '../../../core/painting/Palette.js';
 import { mixSeed, noise1 } from '../../../core/painting/Random.js';
@@ -29,6 +30,7 @@ export const FORM = { none: 0, plus: 1, spiky: 2, leech: 3, spear: 4, bastion: 5
  * the round rim. Plus: two crossed bars. Spiky: nine points.
  */
 export function formRim(form: number, angle: number): number {
+  if (form >= 20) return hyperRim(form, angle); // hyper-mutation models (HyperForms)
   if (form === FORM.plus) {
     // A soft, blobby plus (owner, entry 107: less obvious): only part way from round to the crossed bars.
     const bar = (a: number): number => Math.min(1.3 / Math.max(1e-6, Math.abs(Math.cos(a))), 0.6 / Math.max(1e-6, Math.abs(Math.sin(a))));

@@ -15,7 +15,7 @@ export const FX = { soft: 0, disc: 1, streak: 2, drop: 3, ring: 4, food: 5, line
 export const FX_STRIDE = 12;
 export const FX_MAX = 8192;
 /** Numbers per piece of a wake: two points | two half-widths (as vectors across) | r, g, b, alpha at the first | alpha at the second. */
-export const WAKE_STRIDE = 13;
+export const WAKE_STRIDE = 15; // + how dry the ink is at each end (Cyanotype trail, owner 2026-12-08)
 export const WAKE_MAX = 4096;
 
 const pack = (c: Rgb): number => Math.round(c[0]) * 65536 + Math.round(c[1]) * 256 + Math.round(c[2]);
@@ -181,6 +181,51 @@ export class WakeBatch {
       d[k + 10] = c[2] / 255;
       d[k + 11] = (alpha * i) / n;
       d[k + 12] = (alpha * (i + 1)) / n;
+      d[k + 13] = 0;
+      d[k + 14] = 0;
+    }
+  }
+
+  /**
+   * A leaking ink line (full Cyanotype style, owner 2026-12-08: liquid ink, not dots): points oldest
+   * first, each with its own half-width and strength, so it swells into pools and thins and dries out.
+   */
+  addInk(pts: readonly { x: number; y: number; w: number; a: number; dry: number }[], c: Rgb, camX: number, camY: number): void {
+    const n = pts.length - 1;
+    if (n < 1) return;
+    const d = this.data;
+    let nx = 0;
+    let ny = 0;
+    const across = (i: number): void => {
+      const p = pts[Math.max(0, i - 1)]!;
+      const q = pts[Math.min(n, i + 1)]!;
+      const l = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+      const w = pts[i]!.w;
+      nx = (-(q.y - p.y) / l) * w;
+      ny = ((q.x - p.x) / l) * w;
+    };
+    across(0);
+    for (let i = 0; i < n; i++) {
+      if (this.count >= WAKE_MAX) return;
+      const k = this.count++ * WAKE_STRIDE;
+      const p = pts[i]!;
+      const q = pts[i + 1]!;
+      d[k] = p.x - camX;
+      d[k + 1] = p.y - camY;
+      d[k + 2] = q.x - camX;
+      d[k + 3] = q.y - camY;
+      d[k + 4] = nx;
+      d[k + 5] = ny;
+      across(i + 1);
+      d[k + 6] = nx;
+      d[k + 7] = ny;
+      d[k + 8] = c[0] / 255;
+      d[k + 9] = c[1] / 255;
+      d[k + 10] = c[2] / 255;
+      d[k + 11] = p.a;
+      d[k + 12] = q.a;
+      d[k + 13] = p.dry;
+      d[k + 14] = q.dry;
     }
   }
 }

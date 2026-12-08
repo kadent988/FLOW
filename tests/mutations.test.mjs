@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { OriginSim, isToxic } from '../dist/stages/origin/OriginSim.js';
-import { mutationOfKind, ALL_KINDS, HEALTHY_KINDS, TOXIC_KINDS } from '../dist/stages/origin/Mutations.js';
+import { mutationOfKind, ALL_KINDS, HEALTHY_KINDS, TOXIC_KINDS, SUPPORT_KINDS, hyperInfo, complexOf, canWriteLeaf } from '../dist/stages/origin/Mutations.js';
 
 const MAIN = { x: 500, y: 500, vx: 0, vy: 0, speedNorm: 0, heading: 0 };
 const QUIET = { fuseNeedsMutation: false, nutrientDensity: 0, nutrientsPerLevel: 0, autoFirstFuse: false, autoFuseDelay: 1e9, wanderTurn: 0, duplicateScale: 1, antidoteChance: 0, enemyStartLevel: 99, hunterStartLevel: 99, duplicateSizeVariety: 0, despawnDistance: 1e9, zonesOn: false, currentsOn: false, hungerRates: [0], idleForageRange: 0, hunterIgnoreBelow: 0 };
@@ -30,10 +30,10 @@ function dup(s, kind, x = 530, y = 500) {
 
 test('every named mutation exists with its own seed and look', () => {
   // Entry 116 (owner): seven healthy (four of them supports), three toxic in the world; every kind ever made keeps its own seed.
-  assert.equal(HEALTHY_KINDS.length, 7);
+  assert.equal(HEALTHY_KINDS.length, 8);
   assert.equal(TOXIC_KINDS.length, 3);
   const seeds = new Set(ALL_KINDS.map((k) => mutationOfKind(k).seed));
-  assert.equal(seeds.size, 15);
+  assert.equal(seeds.size, 16);
 });
 
 test('spikes: many hunter bites fail and the hunter recoils', () => {
@@ -330,4 +330,51 @@ test('tendrils: the rim reaches out toward a target and nowhere else', async () 
   reachRim(rim, [Math.PI / 2, 2], 0);
   assert.ok(rim[12] > 2.9, 'full length toward the target');
   assert.ok(rim[36] < 1.01 && rim[0] < 1.01, 'nothing elsewhere');
+});
+
+test('antibody: a support with a toxic push; Lancet and Mantle are its main pairs (gameplay update)', () => {
+  assert.ok(SUPPORT_KINDS.includes('antibody'));
+  assert.equal(hyperInfo('spikes', 'antibody').name, 'Lancet');
+  assert.equal(hyperInfo('antibody', 'spikes').ability, 'lance');
+  assert.equal(hyperInfo('shell', 'antibody').ability, 'mantle');
+  assert.equal(complexOf('spikes', 'antibody').effects.immunity, 1);
+  assert.ok(canWriteLeaf(['shell'], 'antibody'));
+  assert.ok(!canWriteLeaf([], 'antibody'));
+});
+
+test('antibody pushes a toxic cell away; Mantle keeps it out (gameplay update)', () => {
+  const mk = () => makeSim();
+  // Antibody leaf
+  let sim = mk();
+  let d = sim.spawnExtra(sim.main.x + 300, sim.main.y);
+  d.mutation = mutationOfKind('antibody');
+  let t = sim.spawnEnemy('toxic', d.x + d.radius + 20, d.y, sim.spawnUnits('toxic'));
+  const before = Math.hypot(t.x - d.x, t.y - d.y);
+  sim['applyAttractors'](1 / 30);
+  assert.ok(Math.hypot(t.x - d.x, t.y - d.y) > before, 'pushed away');
+  // Mantle
+  sim = mk();
+  d = sim.spawnExtra(sim.main.x + 300, sim.main.y);
+  d.mutation = complexOf('shell', 'antibody');
+  t = sim.spawnEnemy('toxic', d.x + d.radius + 5, d.y, sim.spawnUnits('toxic'));
+  sim['applyAttractors'](1 / 60);
+  const gap = Math.hypot(t.x - d.x, t.y - d.y) - d.radius - t.radius;
+  assert.ok(gap >= sim.config.mantleRange * sim.scale - 1e-6, 'kept out');
+});
+
+test('plague takes over the group: hyper-mutations become Outbreak, other mutations plague (owner 2026-12-08)', () => {
+  const sim = makeSim();
+  sim.addToDNA(mutationOfKind('spikes'));
+  sim.addToDNA(mutationOfKind('glow'));
+  sim.bondDNA();
+  const hyper = sim.spawnExtra(sim.main.x + 40, sim.main.y);
+  hyper.mutation = complexOf('spikes', 'glow');
+  const leaf = sim.spawnExtra(sim.main.x - 40, sim.main.y);
+  leaf.mutation = mutationOfKind('spikes');
+  const plain = sim.spawnExtra(sim.main.x, sim.main.y + 40);
+  sim.addToDNA(mutationOfKind('plague'));
+  assert.equal(sim.dna.complexes[0]?.name, 'Outbreak');
+  assert.equal(hyper.mutation.name, 'Outbreak');
+  assert.equal(leaf.mutation.kind, 'plague');
+  assert.equal(plain.mutation, null);
 });

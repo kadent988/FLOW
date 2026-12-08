@@ -34,9 +34,9 @@ function press(s, x = 900, y = 500) {
   s.setAbility(false, x, y);
 }
 
-test('kinds: four mains, six supports, every healthy kind has a category; retired kinds never come from a seed', () => {
+test('kinds: four mains, seven supports (antibody added 2026-12-08), every healthy kind has a category; retired kinds never come from a seed', () => {
   assert.deepEqual([...MAIN_KINDS].sort(), ['cleanser', 'plague', 'shell', 'spikes']);
-  assert.deepEqual([...SUPPORT_KINDS].sort(), ['frenzy', 'glow', 'leech', 'parasite', 'spores', 'tendrils']);
+  assert.deepEqual([...SUPPORT_KINDS].sort(), ['antibody', 'frenzy', 'glow', 'leech', 'parasite', 'spores', 'tendrils']);
   assert.equal(CATEGORY.glow, 'support');
   assert.equal(CATEGORY.tendrils, 'defence');
   for (const k of HEALTHY_KINDS) assert.ok(CATEGORY[k], k);
@@ -120,13 +120,13 @@ test('plague infection (owner round 5): caught with a different main, it turns e
   treeStep(t, 'plague');
   assert.deepEqual(t.leaves, ['plague', 'plague', 'plague']);
 
-  // A bonded pair is discarded along with the infection (the tree heads to Pandemic fresh).
+  // A bonded pair becomes Outbreak (owner 2026-12-08: plague replaces hyper-mutations with Outbreak).
   const u = emptyTree();
   for (const k of ['spikes', 'spikes', null]) treeStep(u, k);
   assert.ok(u.complexes[0], 'a pair bonded first');
   treeStep(u, 'plague');
   assert.deepEqual(u.leaves, ['plague', 'plague']);
-  assert.equal(u.complexes[0], null, 'the bonded pair is wiped by the infection');
+  assert.equal(u.complexes[0]?.name, 'Outbreak', 'the bonded pair becomes Outbreak');
 
   // The very first leaf ever is unaffected: plague just becomes your main, as before.
   const v = emptyTree();

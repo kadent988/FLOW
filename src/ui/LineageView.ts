@@ -33,7 +33,7 @@ const colourOf = (k: MutationKind): Rgb => (k === 'plague' ? SPECIAL : isToxic(k
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 const FINAL_ORDER: FinalKind[] = ['spear', 'bastion', 'garden', 'leviathan', 'mirror', 'pandemic', 'blight'];
-const KINDS: MutationKind[] = ['spikes', 'shell', 'cleanser', 'glow', 'tendrils', 'spores', 'leech', 'parasite', 'frenzy', 'plague'];
+const KINDS: MutationKind[] = ['spikes', 'shell', 'cleanser', 'glow', 'tendrils', 'spores', 'leech', 'antibody', 'parasite', 'frenzy', 'plague'];
 
 /** A thing on the page the cursor can point at. */
 interface Spot {
@@ -353,15 +353,15 @@ export class LineageView {
     const rows: Row[] = [
       { title: 'SINGLE MUTATIONS', ids: KINDS.map(kindId), gap: 86, r: 15, name: (i) => cap(KINDS[i]!), draw: (i, x, y, q) => {
         const kind = KINDS[i]!;
-        this.node(ctx, x, y, 15 * q, colourOf(kind), 1, () => glyph(ctx, kind, x, y, 8.5 * q, 0.95, kind === 'plague' ? SPECIAL : undefined));
+        this.node(ctx, x, y, 15 * q, colourOf(kind), 1, () => this.model(ctx, kindId(kind), x, y, 11 * q) || glyph(ctx, kind, x, y, 8.5 * q, 0.95, kind === 'plague' ? SPECIAL : undefined));
       } },
       { title: 'HYPER-MUTATIONS', ids: HYPER_PAIRS.map(([a, b]) => hyperId(a, b)), gap: 86, r: 17, name: (i) => HYPER_PAIRS[i]![2].name, draw: (i, x, y, q) => {
         const [a, b] = HYPER_PAIRS[i]!;
-        this.node(ctx, x, y, 17 * q, TEAL, 1, () => pairGlyphs(a, b, x, y, q, 6, 5.5));
+        this.node(ctx, x, y, 17 * q, TEAL, 1, () => this.model(ctx, hyperId(a, b), x, y, 12 * q) || pairGlyphs(a, b, x, y, q, 6, 5.5));
       } },
       { title: 'SUPPORT PAIRS (THEIR EFFECTS ADD UP)', ids: plain.map((p) => hyperId(...p.pair)), gap: 86, r: 13, name: (i) => plain[i]!.name, draw: (i, x, y, q) => {
         const [a, b] = plain[i]!.pair;
-        this.node(ctx, x, y, 13 * q, WHITE, 0.6, () => pairGlyphs(a, b, x, y, q, 5, 4.5));
+        this.node(ctx, x, y, 13 * q, WHITE, 0.6, () => this.model(ctx, hyperId(a, b), x, y, 10 * q) || pairGlyphs(a, b, x, y, q, 5, 4.5));
       } },
       { title: 'FINAL HYBRIDS', ids: FINAL_ORDER.map(finalId), gap: 96, r: 18, name: (i) => FINALS[FINAL_ORDER[i]!].name, draw: (i, x, y, q) => {
         const kind = FINAL_ORDER[i]!;
@@ -400,6 +400,14 @@ export class LineageView {
       });
       y += (Math.ceil(row.ids.length / n) * LINE + AFTER) * q;
     }
+  }
+
+  /** A mutation's real model (owner 2026-12-08), when the game can draw one; false for the glyph instead. */
+  private model(ctx: CanvasRenderingContext2D, id: FindId, x: number, y: number, r: number): boolean {
+    ctx.save();
+    const ok = this.portrait(ctx, id, x, y, r, this.time);
+    ctx.restore();
+    return ok;
   }
 
   /** A node that opens its mutation's card on a click. */

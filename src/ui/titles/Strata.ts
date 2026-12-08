@@ -7,6 +7,10 @@ import { drawStageArt } from '../StageArt.js';
 import { drawCover } from './CoverArt.js';
 import { STAGE_COLOURS, cornerLayout, corners, ease, grain, isOpen, label, rgba, stageName, vignette, wordmark, FONT_WIDE, type TitleDesign, type TitleLayout, type TitleState } from './TitleKit.js';
 
+/** Cyanotype blues for the column tops: an ink edge and a pale wash (CyanTone's INK, lightened). */
+const CYAN_EDGE: [number, number, number] = [96, 132, 186];
+const CYAN_WASH: [number, number, number] = [120, 152, 198];
+
 export class Strata implements TitleDesign {
   name = 'Strata';
   private weights = [1, 1, 1, 1, 1, 1];
@@ -40,8 +44,8 @@ export class Strata implements TitleDesign {
       ctx.rect(b.x, b.y, b.w, b.h);
       ctx.clip();
       // The stage's cover (owner 2026-12-07), or the drawn art until it has loaded.
-      // Playable stages show in colour; the rest are greyed out for now (owner 2026-12-08).
-      if (!drawCover(ctx, i, art, b, open ? hv : 0, (w * 2.3) / 7.3 + 40 * k, open ? 0.75 : 0)) drawStageArt(ctx, i, art, time, open ? hv : 0);
+      // Every stage is monotone until hovered, then a playable one wakes into colour (owner 2026-12-08).
+      if (!drawCover(ctx, i, art, b, open ? hv : 0, (w * 2.3) / 7.3 + 40 * k, 0)) drawStageArt(ctx, i, art, time, open ? hv : 0);
       if (!open) {
         ctx.fillStyle = 'rgba(4,6,10,0.45)';
         ctx.fillRect(b.x, 0, b.w, h);
@@ -54,13 +58,14 @@ export class Strata implements TitleDesign {
       g.addColorStop(1, 'rgba(2,3,6,0.92)');
       ctx.fillStyle = g;
       ctx.fillRect(b.x, 0, b.w, h);
-      // A thin accent light along the top of a woken column.
+      // The top of a woken column in the Cyanotype style (owner 2026-12-08): a Prussian-blue ink edge and a
+      // pale blue wash, instead of the stage's bright glow.
       if (hv > 0.01) {
-        ctx.fillStyle = rgba(c.accent, 0.9 * hv);
+        ctx.fillStyle = rgba(CYAN_EDGE, 0.85 * hv);
         ctx.fillRect(b.x, 0, b.w, Math.max(1, 2 * k));
         const lg = ctx.createLinearGradient(0, 0, 0, 220 * k);
-        lg.addColorStop(0, rgba(c.accent, 0.18 * hv));
-        lg.addColorStop(1, rgba(c.accent, 0));
+        lg.addColorStop(0, rgba(CYAN_WASH, 0.16 * hv));
+        lg.addColorStop(1, rgba(CYAN_WASH, 0));
         ctx.fillStyle = lg;
         ctx.fillRect(b.x, 0, b.w, 220 * k);
       }
