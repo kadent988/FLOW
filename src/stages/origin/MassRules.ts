@@ -21,6 +21,8 @@ export interface MassPlan {
   dupCapBase: number;
   dupCapPer: number;
   dupCapMax: number;
+  /** The most the main cell can ever weigh (owner 2026-12-08: about 10,000). */
+  massCap?: number;
 }
 
 /** How much bigger than the start the main cell's top is, as a radius factor. */
@@ -67,11 +69,12 @@ export interface Reorganized {
  */
 export function reorganize(total: number, top: number, era: number, p: MassPlan): Reorganized {
   const t = thresholdOf(era, p);
+  const cap = p.massCap ?? Infinity;
   if (total < t) {
-    const next = Math.max(top, total);
+    const next = Math.min(cap, Math.max(top, total));
     return { mass: next, top: next, era, crossed: false, factor: 1 };
   }
   const factor = p.top0 / t;
-  const mass = Math.max(p.top0, Math.min(total * factor, thresholdOf(era + 1, p) * p.thresholdCap));
+  const mass = Math.min(cap, Math.max(p.top0, Math.min(total * factor, thresholdOf(era + 1, p) * p.thresholdCap)));
   return { mass, top: mass, era: era + 1, crossed: true, factor };
 }

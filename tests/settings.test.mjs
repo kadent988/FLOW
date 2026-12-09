@@ -106,10 +106,10 @@ test('settings rows fit and tracks map points to 0..1', () => {
   assert.ok(Math.abs(alongTrack(t, t.x + t.w / 2) - 0.5) < 1e-9);
 });
 
-test('style (owner 2026-12-08) is normal by default, one of three, kept when saved, and the old switch carries over', () => {
-  assert.equal(DEFAULT_SETTINGS.style, 'normal');
+test('style (owner 2026-12-08) is Background by default (owner 2026-12-08), one of three, kept when saved, and the old switch carries over', () => {
+  assert.equal(DEFAULT_SETTINGS.style, 'background');
   assert.equal(parseSettings(JSON.stringify({ style: 'background' })).style, 'background');
-  assert.equal(parseSettings(JSON.stringify({ style: 'sepia' })).style, 'normal');
+  assert.equal(parseSettings(JSON.stringify({ style: 'sepia' })).style, 'background');
   assert.equal(parseSettings(JSON.stringify({ cyanotype: true })).style, 'cyanotype');
   assert.equal(formatSetting('style', 'cyanotype'), 'Cyanotype');
   assert.equal(nextStyle('normal'), 'background');

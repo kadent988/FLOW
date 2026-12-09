@@ -462,7 +462,7 @@ function liquid(ctx: CanvasRenderingContext2D, d: CellDesign, x: number, y: numb
   const off = d.offset * r;
   const inner = cellOutline(d, d.lobes, { ...base, x: x + off * 0.8, y: y - off * 0.6, k: 1 - d.skinWidth, t: t - d.slosh, points: n });
   fill(ctx, inner, tone(d.body));
-  const sx = 1 + 0.5 * stretch;
+  const sx = 1 + 0.15 * stretch; // gentler at speed (owner 2026-12-08)
   const sq = 1 / Math.sqrt(sx);
   const cos = Math.cos(heading);
   const sin = Math.sin(heading);

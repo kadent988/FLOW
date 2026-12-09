@@ -1,6 +1,6 @@
 import { DEFAULT_ORIGIN, type BossType, type OriginConfig } from './OriginConfig.js';
 import { byZone, currentAt, zoneAt, type WorldSettings, type ZoneMix } from './World.js';
-import { dupCap, dupRange, mainRange, reorganize, thresholdOf, type MassPlan } from './MassRules.js';
+import { dupCap, dupRange, growthOf, mainRange, reorganize, thresholdOf, type MassPlan } from './MassRules.js';
 import { addEffects, ALL_KINDS, applyLeaf, complexOf, birthPool, birthShares, canWriteLeaf, capEffects, EFFECT_LIMITS, emptyTree, finalPowers, isMainKind, KIND_EFFECTS, kindOf, kindSeed, mainOf, MAIN_KINDS, makeMutation, mutationOfKind, noEffects, passiveEffects, pickLeaf, DNA_LEAVES, rollBirth, treeStep, type BirthShare, type DNATree, type Effects, type FinalKind, type HybridKind, type HyperAbility, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
 
 /**
@@ -242,6 +242,9 @@ export class Enemy {
   /** Weaver: seconds before the net can hold it again. Tick: a tick has already jumped from its death. */
   netCool = 0;
   ticked = false;
+  /** Enemy states (gameplay update, proposals): Gathered = in a clump with others (slower); Exposed = shell cracked open by Harpoon or Clam, seconds left (takes more damage). */
+  gathered = false;
+  exposed = 0;
   plagued = 0;
   riders = 0;
   constructor(
@@ -668,6 +671,7 @@ export class OriginSim {
       dupCapBase: c.dupCapBase,
       dupCapPer: c.dupCapPer,
       dupCapMax: c.dupCapMax,
+      massCap: c.massCap,
     };
     return this.plan;
   }
@@ -1417,9 +1421,13 @@ export class OriginSim {
     const c = this.config;
     const mainCell = this.main;
     const r = mainCell.radius;
+    // Owner 2026-12-08: the bigger you are, the closer your duplicates keep. Spacing is measured in u, which
+    // grows much slower than the main cell (u = r at the start), and starts at the main cell's rim.
+    const g = this.mainGrowth;
+    const u = (r / g) * Math.pow(g, c.formationGrow);
     const i = cell.slot;
     const angle = i * GOLDEN_ANGLE + cell.orbitAngle;
-    const dist = r * c.slotSpacing * (0.9 + 0.75 * Math.sqrt(i + 1)) * cell.distMul;
+    const dist = (r + u * (c.slotSpacing * (0.9 + 0.75 * Math.sqrt(i + 1)) - 1)) * cell.distMul;
     let ox = Math.cos(angle) * dist;
     let oy = Math.sin(angle) * dist;
 
@@ -1431,16 +1439,16 @@ export class OriginSim {
     const along = ox * ux + oy * uy;
     const perpX = ox - along * ux;
     const perpY = oy - along * uy;
-    const stretched = along * (1 + c.stretchGain * s) - c.backShift * r * s + cell.lead * r * sFull;
+    const stretched = along * (1 + c.stretchGain * s) - c.backShift * u * s + cell.lead * u * sFull;
     ox = perpX + ux * stretched;
     oy = perpY + uy * stretched;
     // Personal wandering: slow roaming plus a fast shake.
     const t = this.time;
-    ox += r * (cell.roamAmp * Math.sin(t * cell.roamFreqX + cell.roamPhaseX) + cell.shakeAmp * Math.sin(t * cell.shakeFreq + cell.shakePhase));
-    oy += r * (cell.roamAmp * Math.sin(t * cell.roamFreqY + cell.roamPhaseY) + cell.shakeAmp * Math.cos(t * cell.shakeFreq * 1.13 + cell.shakePhase));
+    ox += u * (cell.roamAmp * Math.sin(t * cell.roamFreqX + cell.roamPhaseX) + cell.shakeAmp * Math.sin(t * cell.shakeFreq + cell.shakePhase));
+    oy += u * (cell.roamAmp * Math.sin(t * cell.roamFreqY + cell.roamPhaseY) + cell.shakeAmp * Math.cos(t * cell.shakeFreq * 1.13 + cell.shakePhase));
     // Wobble: sway across the direction of travel, more when moving.
     if (cell.wobbleAmp > 0) {
-      const sway = cell.wobbleAmp * r * Math.sin(t * cell.wobbleFreq + cell.wobblePhase) * (0.4 + 0.6 * sFull);
+      const sway = cell.wobbleAmp * u * Math.sin(t * cell.wobbleFreq + cell.wobblePhase) * (0.4 + 0.6 * sFull);
       ox += -uy * sway;
       oy += ux * sway;
     }
@@ -1449,8 +1457,8 @@ export class OriginSim {
       const epoch = Math.floor(t / cell.sporadicPeriod + cell.sporadicPhase);
       const a = hash2(cell.id, epoch) * Math.PI * 2;
       const d = cell.sporadicAmp * (0.3 + 0.7 * hash2(cell.id + 77, epoch));
-      ox += Math.cos(a) * d * r;
-      oy += Math.sin(a) * d * r;
+      ox += Math.cos(a) * d * u;
+      oy += Math.sin(a) * d * u;
     }
     // Holding to reorganize draws the group in.
     // Slow at first, then everyone hurries in (so holding visibly gathers pace).
@@ -1627,6 +1635,19 @@ export class OriginSim {
   }
 
   /** Bigger enemies are slower; higher levels are faster. */
+  /** Gathered (gameplay update, proposal): an enemy with enough others close round it is in a clump. */
+  private markGathered(): void {
+    const c = this.config;
+    const gap = c.gatherGap * this.scale;
+    const live = this.enemies.filter((e) => !e.dying && e.kind !== 'boss' && !isSiege(e));
+    for (const e of this.enemies) e.gathered = false;
+    for (const e of live) {
+      let n = 0;
+      for (const o of live) if (o !== e && Math.hypot(o.x - e.x, o.y - e.y) <= e.radius + o.radius + gap) n++;
+      e.gathered = n >= c.gatherCount;
+    }
+  }
+
   private enemySpeedFactor(e: Enemy): number {
     // Bigger than the stage's own base size = slower; stage 3 things are not slower just for being on a larger scale.
     const ratio = e.units / (this.config.baseRadius * this.stageSize(e.stage));
@@ -1732,6 +1753,7 @@ export class OriginSim {
       if (v > 0) this.slowers.push({ x: p.x, y: p.y, v });
     }
     const activeRange = this.spawnRadius() * c.enemyActiveRange;
+    this.markGathered();
     for (const e of [...this.enemies]) {
       if (e.dying) {
         e.deathTime += dt;
@@ -1741,6 +1763,7 @@ export class OriginSim {
       }
       e.pulse = Math.max(0, e.pulse - dt * 3);
       e.backoff = Math.max(0, e.backoff - dt);
+      e.exposed = Math.max(0, e.exposed - dt);
       e.units += (e.home - e.units) * (1 - Math.exp(-0.15 * dt));
       e.radius += (e.units * this.scale - e.radius) * (1 - Math.exp(-8 * dt));
       this.moveEnemy(e, players, dt);
@@ -1856,7 +1879,7 @@ export class OriginSim {
       e.vy = 0;
       return;
     }
-    const sc = this.scale * this.enemySpeedFactor(e) * e.speedMul;
+    const sc = this.scale * this.enemySpeedFactor(e) * e.speedMul * (e.gathered ? c.gatheredSlow : 1);
     const wanderSpeed = (e.kind === 'prey' ? c.preyWanderSpeed : c.hunterWanderSpeed) * sc;
     e.wanderAngle += (this.rng() - 0.5) * 2 * 1.5 * Math.sqrt(dt);
     if (e.post && Math.hypot(e.post.x - e.x, e.post.y - e.y) > c.guardLeash * this.scale) e.wanderAngle = Math.atan2(e.post.y - e.y, e.post.x - e.x);
@@ -3612,22 +3635,7 @@ export class OriginSim {
         break;
       }
     }
-    // Plagued enemies (Outbreak) die and come back as your plague duplicates.
-    if (kind === 'pandemic') {
-      for (const e of this.enemies) {
-        if (e.plagued <= 0 || e.dying) continue;
-        e.plagued -= dt;
-        if (e.plagued > 0) continue;
-        e.dying = true;
-        e.deathTime = 0;
-        if (this.aliveCount < this.cellCap) {
-          const born = this.spawnExtra(e.x, e.y);
-          this.setMutation(born, mutationOfKind('plague'));
-          born.pulse = 1.4;
-        }
-        this.events.push({ type: 'hatch', x: e.x, y: e.y });
-      }
-    }
+    // Infected enemies are stepped in stepInfected (gameplay update: Infected is a state).
   }
 
   /** An infected duplicate is cured (back to what it was before). */
@@ -3660,6 +3668,7 @@ export class OriginSim {
     this.nets = [];
     this.wisps = [];
     this.stepWhirls(dt);
+    this.stepInfected(dt, hypers);
     if (hypers.length === 0 && this.decoys.length === 0 && this.burrs.length === 0 && this.baits.length === 0) return;
     for (const h of hypers) {
       h.abilityTime = Math.max(0, h.abilityTime - dt);
@@ -3675,14 +3684,14 @@ export class OriginSim {
             for (const e of this.enemies) {
               if (e.dying || (e.kind !== 'prey' && e.kind !== 'hunter') || e.minion) continue;
               // Held enemies come first (gameplay update: Held is a state Quils punishes).
-              const d = Math.hypot(e.x - h.x, e.y - h.y) * (e.held > 0 ? 0.5 : 1);
+              const d = Math.hypot(e.x - h.x, e.y - h.y) * (e.held > 0 || e.exposed > 0 ? 0.5 : 1);
               if (d < bestD) {
                 bestD = d;
                 target = e;
               }
             }
             if (target) {
-              const k = 1 - c.quillShrink * (target.held > 0 ? 2 : 1);
+              const k = 1 - c.quillShrink * (target.held > 0 ? 2 : 1) * (target.exposed > 0 ? c.exposedDamage : 1);
               target.units *= k;
               target.home *= k;
               target.radius *= k;
@@ -3924,7 +3933,7 @@ export class OriginSim {
           // Puffball: a spore cloud bursts on a clump of enemies near it.
           if (h.abilityTime > 0) break;
           const near = this.enemies.filter((e) => !e.dying && e.kind !== 'boss' && !isSiege(e) && Math.hypot(e.x - h.x, e.y - h.y) <= c.puffSense * s);
-          const core = near.find((e) => near.filter((o) => Math.hypot(o.x - e.x, o.y - e.y) <= c.puffClumpRange * s).length >= c.puffClump);
+          const core = near.find((e) => e.gathered || near.filter((o) => Math.hypot(o.x - e.x, o.y - e.y) <= c.puffClumpRange * s).length >= c.puffClump);
           if (!core) break;
           const k = 1 - c.puffShrink;
           for (const e of near) {
@@ -3986,6 +3995,7 @@ export class OriginSim {
             if (e.dying || e.kind !== 'hunter' || e.held > 0) continue;
             if (Math.hypot(e.x - h.x, e.y - h.y) <= e.radius + h.radius * 1.2) {
               e.held = c.clampTime;
+              e.exposed = c.clampTime + c.exposedTime;
               h.towing = e;
               h.abilityTime = c.clampCooldown;
               this.events.push({ type: 'hyper', ability: 'clamp', x: h.x, y: h.y });
@@ -4074,6 +4084,47 @@ export class OriginSim {
     this.stepBaits(dt);
   }
 
+  /**
+   * Infected (gameplay update, owner 2026-12-08: plague builds only, from Outbreak and Pandemic).
+   * Outbreak duplicates infect what they touch; an infected enemy passes it to enemies touching it
+   * (twice as fast while an Outbreak lives) and, when its time runs out, dies and comes back as your
+   * plague duplicate (as Pandemic's always did).
+   */
+  private stepInfected(dt: number, hypers: Cell[]): void {
+    const c = this.config;
+    const s = this.scale;
+    const outbreaks = hypers.filter((h) => h.mutation?.ability === 'outbreak');
+    const open = (e: Enemy) => !e.dying && e.plagued <= 0 && e.kind !== 'boss' && !isSiege(e);
+    for (const h of outbreaks) {
+      for (const e of this.enemies) {
+        if (!open(e) || Math.hypot(e.x - h.x, e.y - h.y) > e.radius + h.radius * 1.1) continue;
+        e.plagued = c.outbreakTime;
+        this.events.push({ type: 'hyper', ability: 'outbreak', x: e.x, y: e.y });
+      }
+    }
+    const sick = this.enemies.filter((e) => !e.dying && e.plagued > 0);
+    if (sick.length === 0) return;
+    const chance = c.infectSpread * (outbreaks.length > 0 ? 2 : 1) * dt;
+    for (const e of sick) {
+      for (const o of this.enemies) {
+        if (o === e || !open(o) || Math.hypot(o.x - e.x, o.y - e.y) > e.radius + o.radius + c.infectGap * s) continue;
+        if (this.rng() < chance) o.plagued = c.outbreakTime;
+      }
+    }
+    for (const e of sick) {
+      e.plagued -= dt;
+      if (e.plagued > 0) continue;
+      e.dying = true;
+      e.deathTime = 0;
+      if (this.aliveCount < this.cellCap) {
+        const born = this.spawnExtra(e.x, e.y);
+        this.setMutation(born, mutationOfKind('plague'));
+        born.pulse = 1.4;
+      }
+      this.events.push({ type: 'hatch', x: e.x, y: e.y });
+    }
+  }
+
   /** Siren whirlpools pull the enemies in reach toward their centre; the Weaver net's cooldown runs down. */
   private stepWhirls(dt: number): void {
     const c = this.config;
@@ -4104,7 +4155,8 @@ export class OriginSim {
 
   /** An enemy being fed on loses a share of its size each second; the group is fed. Killed once small enough. */
   private drainEnemy(e: Enemy, rate: number, feed: number, dt: number): void {
-    const k = 1 - rate * dt;
+    // Exposed (gameplay update): a cracked shell gives way faster.
+    const k = 1 - rate * (e.exposed > 0 ? this.config.exposedDamage : 1) * dt;
     e.units *= k;
     e.home *= k;
     e.radius *= k;
@@ -4150,7 +4202,10 @@ export class OriginSim {
     h.vx = t.vx;
     h.vy = t.vy;
     // Harpoon (gameplay update): what it clings to is Held, stuck in place, while it clings.
-    if (hold) t.held = Math.max(t.held, 0.2);
+    if (hold) {
+      t.held = Math.max(t.held, 0.2);
+      t.exposed = c.exposedTime; // Harpoon cracks its shell (Exposed)
+    }
     this.drainEnemy(t, rate, feed, dt);
   }
 
@@ -5089,6 +5144,17 @@ export class OriginSim {
   /** A cell's radius in screen units at this growth, without swelling: its mass is this squared (owner: mass is how big it looks). */
   private unitRadius(isMain: boolean, growth: number, hyper = false): number {
     return (this.targetRadius(growth) / this.scale) * (isMain ? this.mainScale : this.config.duplicateScale * (hyper ? this.hyperSize : 1));
+  }
+
+  /** How many times its starting radius the main cell's top is this era (1 without mass thresholds). */
+  get mainGrowth(): number {
+    return this.thresholdsOn ? growthOf(this.top, this.massPlan) : 1;
+  }
+
+  /** The main cell's speed factor: a big cell swims a little slower (owner 2026-12-08). */
+  get bigSlowdown(): number {
+    const c = this.config;
+    return Math.max(c.bigSlowMin, 1 / (1 + c.bigSlow * (this.mainGrowth - 1)));
   }
 
   /** The top of the main cell's range (shown units). */

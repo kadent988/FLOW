@@ -161,7 +161,7 @@ export class GeneBubbles {
     }
   }
 
-  /** A bubble's world position, with the stretch along the heading that the shaders draw (`stretch` as packed: 1 + 0.7 * body stretch). */
+  /** A bubble's world position, with the stretch along the heading that the shaders draw (`stretch` as packed: 1 + 0.12 * body stretch). */
   static place(b: Bubble, x: number, y: number, r: number, heading: number, stretch: number): { x: number; y: number } {
     const c = Math.cos(heading);
     const s = Math.sin(heading);

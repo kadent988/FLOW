@@ -47,7 +47,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   fullscreen: true,
   mouseSpeed: 1,
   showFps: false,
-  style: 'normal',
+  style: 'background', // owner 2026-12-08: Background is the default look
 };
 
 /** Range and step of each number setting. */

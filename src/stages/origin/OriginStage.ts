@@ -35,12 +35,18 @@ import type { BackdropFrame, ZoneGrid } from './Backdrop.js';
 import { LOOK } from './LookConfig.js';
 import { Fx, type FxBatch } from './FxBatch.js';
 import { fxCarrierShell, fxTrap } from './FxShapes.js';
-import { CanvasPen, curve, type Pen } from './Pen.js';
+import { CanvasPen, curve, InsidePen, type Pen } from './Pen.js';
 import { DEFAULT_LIQUID, type LiquidSettings } from './liquid/LiquidConfig.js';
 import type { LiquidFrame } from './liquid/LiquidLayer.js';
 import { GROUP, LiquidMotion, type LiquidBody } from './liquid/LiquidMotion.js';
-import { FORM, formRim } from './liquid/LiquidPack.js';
+import { EDGES, edgeReach, FORM, formRim } from './liquid/LiquidPack.js';
 import { drawHyperParts, hyperLook } from './HyperLooks.js';
+
+/** Parts drawn inside the body (owner 2026-12-08: innards stay inside the cell); the rest reach out on purpose. */
+/** How far in from the edge innards keep (owner 2026-12-08). */
+const INSIDE = 0.8;
+const INNARD_KINDS = new Set<string>(['leech', 'spores', 'antibody', 'plague']);
+const INNARD_HYPERS = new Set<string>(['Clam', 'Cocoon', 'Vaccine', 'Outbreak', 'Bloodletter', 'Burr', 'Seedbed', 'Hive', 'Fortress', 'Panacea', 'Coral', 'Purger', 'Lancet']);
 import { loadCameraSettings, type CameraSettings } from '../../core/camera/CameraSettings.js';
 import { Pilot, type View } from '../../core/handling/Pilot.js';
 import { MOVEMENTS, type MovementStyle } from '../../core/handling/Movement.js';
@@ -438,7 +444,8 @@ export class OriginStage implements PlayableStage {
     this.sim.viewX = this.camX;
     this.sim.viewY = this.camY;
     // Keep the handling feeling the same on screen: distances and speeds grow as the world gets bigger on screen.
-    this.handling.scale = this.uiScale / Math.max(this.zoom, 0.05);
+    // A big main cell swims a little slower (owner 2026-12-08).
+    this.handling.scale = (this.uiScale / Math.max(this.zoom, 0.05)) * this.sim.bigSlowdown;
     // Camera effects: a slight pull-out at speed, a faint breathing when the group is ready to fuse.
     const sn = Math.min(1, this.handling.state.speedNorm);
     const wantSpeedZoom = this.ending ? 1 : 1 - 0.045 * sn * sn + (this.sim.groupReady ? 0.006 * Math.sin(this.time * 2.4) : 0);
@@ -754,7 +761,11 @@ export class OriginStage implements PlayableStage {
     // Carriers wear their mutation's parts too (owner, entry 106), so each kind reads at a glance.
     for (const e of this.sim.enemies) {
       if (e.kind !== 'carrier' || e.dying || e.antidote || !e.mutation || e === this.opening?.carrier || !this.visible(e.x, e.y, e.radius * 3)) continue;
-      this.drawParts(fx.over, this.carrierAsCell(e), e.mutation.kind, Math.atan2(e.vy, e.vx), 1, this.uiScale);
+      {
+        const ce = this.carrierAsCell(e);
+        const k = e.mutation.kind;
+        this.drawParts(INNARD_KINDS.has(k) ? this.insidePen(fx.over, ce, 1) : fx.over, ce, k, Math.atan2(e.vy, e.vx), 1, this.uiScale);
+      }
     }
     this.fxOver(fx);
     if (this.sim.bossType === 'shielded' && this.sim.shieldUp) {
@@ -975,6 +986,10 @@ export class OriginStage implements PlayableStage {
       const slow = kind === 'bloat' ? 0.3 : 1;
       out.push({
         form: fin ? fin.form : hl ? hl.form : this.formOf(kind),
+        formMix: fin?.mix,
+        form2: fin?.form2,
+        formMix2: fin?.mix2,
+        spin2: fin?.form2 ? (fin.ahead2 ? hs.heading : this.spinOf(c.id) + 1.3) : undefined,
         spin: fin ? (fin.ahead ? hs.heading : this.spinOf(c.id)) : hl ? (hl.ahead ? Math.atan2(c.vy, c.vx) : this.spinOf(c.id)) : kind === 'leech' ? (c.isMain ? 0 : Math.atan2(c.vy, c.vx)) : this.spinOf(c.id),
         reach: kind === 'tendrils' && !hl?.hand ? this.reachFor(c.x, c.y, c.radius, c.id, 3) : undefined,
         key: `c${c.id}`,
@@ -993,6 +1008,9 @@ export class OriginStage implements PlayableStage {
         level: this.sim.visualLevel,
         hunter: false,
         main: c.isMain,
+        // A big main cell's liquid is calmer and smoother (owner 2026-12-08).
+        calm: c.isMain ? 1 / (1 + 0.35 * (this.sim.mainGrowth - 1)) : undefined,
+        smooth: c.isMain ? Math.min(3, Math.round(this.sim.mainGrowth - 1)) : undefined,
         pulse: c.pulse,
         murk: isToxic(c.mutation) ? 1 : 0,
       });
@@ -1001,9 +1019,22 @@ export class OriginStage implements PlayableStage {
   }
 
   /** The main cell's look after its final hybrid (owner, entry 117; shapes and colours are proposals). */
-  private finalLook(): { form: number; ahead: boolean; colour: Rgb; k: number } | null {
+  private finalLook(): { form: number; ahead: boolean; colour: Rgb; k: number; mix?: number; form2?: number; mix2?: number; ahead2?: boolean; parts?: string[] } | null {
     const f = this.sim.dna.final;
-    if (!f) return null;
+    if (!f) {
+      // Owner 2026-12-08: before its final hybrid, each hyper-mutation is half of the main cell's look: one
+      // hyper and your own look share it half and half; two hypers make the whole look between them
+      // (colour, outline and parts each half). (The look of each hyper is in HyperLooks.)
+      const looks = this.sim.dna.complexes.map((m) => (m ? { m, l: hyperLook(m) } : null)).filter((x) => x?.l) as { m: Mutation; l: NonNullable<ReturnType<typeof hyperLook>> }[];
+      if (looks.length === 0) return null;
+      const [one, two] = looks as [(typeof looks)[number], (typeof looks)[number] | undefined];
+      const newest = two ?? one;
+      // A hyper's own full tint is its k (a duplicate wears it at that); half of the look is half of it.
+      const colour = two ? (one.l.colour.map((v, i) => (v + (two.l.colour[i] as number)) / 2) as Rgb) : one.l.colour;
+      const k = two ? (one.l.k + two.l.k) / 2 : one.l.k * 0.5;
+      const parts = looks.filter((x) => x.l.hand).map((x) => x.m.name!);
+      return { form: one.l.form, ahead: newest.l.ahead, colour, k, mix: 0.5, form2: two?.l.form, mix2: two ? 0.5 : 0, ahead2: two?.l.ahead, parts };
+    }
     switch (f.kind) {
       case 'spear': return { form: FORM.spear, ahead: true, colour: [240, 120, 70], k: 0.45 };
       case 'bastion': return { form: FORM.bastion, ahead: false, colour: [150, 175, 205], k: 0.5 };
@@ -1084,20 +1115,26 @@ export class OriginStage implements PlayableStage {
   }
 
   /** What a duplicate wears on top of its body: mutation parts, symbiote feelers, a hybrid's parts and gold rim (both looks). */
-  private drawCellExtras(pen: Pen, cell: Cell, heading: number): void {
-    if (cell.isMain) return;
+  private drawCellExtras(pen: Pen, cell: Cell, heading: number, spin?: number): void {
+    if (cell.isMain) {
+      // The main cell wears its newest hyper-mutation's parts (owner 2026-12-08), smaller, until its final hybrid.
+      for (const name of this.finalLook()?.parts ?? []) drawHyperParts(INNARD_HYPERS.has(name) ? new InsidePen(pen, cell.x, cell.y, () => cell.radius * INSIDE) : pen, name, cell.x, cell.y, cell.radius, heading, this.time, cell.id);
+      return;
+    }
     const scale = this.uiScale;
     const kind = cell.mutation?.kind ?? null;
     const swell = kind === 'bloat' ? 1 + this.sim.effects(cell).bloat : 1;
     const hl = hyperLook(cell.mutation);
+    const inner = this.insidePen(pen, cell, swell, spin);
     if (hl?.hand) {
-      // A hand-designed hyper (owner 2026-12-08) wears its own parts.
-      drawHyperParts(pen, cell.mutation!.name!, cell.x, cell.y, cell.radius * swell, heading, this.time + cell.id * 0.37, cell.id);
+      // A hand-designed hyper (owner 2026-12-08) wears its own parts; the innards stay inside its body.
+      const name = cell.mutation!.name!;
+      drawHyperParts(INNARD_HYPERS.has(name) ? inner : pen, name, cell.x, cell.y, cell.radius * swell, heading, this.time + cell.id * 0.37, cell.id);
     } else {
-      if (kind) this.drawParts(pen, cell, kind, heading, swell, scale);
+      if (kind) this.drawParts(INNARD_KINDS.has(kind) ? inner : pen, cell, kind, heading, swell, scale);
       // A complex duplicate (entry 115) and a support pair wear both its kinds' parts.
       const second = cell.mutation?.pair?.[1];
-      if (second && second !== kind) this.drawParts(pen, cell, second, heading, 1, scale);
+      if (second && second !== kind) this.drawParts(INNARD_KINDS.has(second) ? inner : pen, cell, second, heading, 1, scale);
     }
     if (cell.symbiote) this.drawSymbiote(pen, cell, scale);
     if (cell.hybrid) {
@@ -1105,6 +1142,24 @@ export class OriginStage implements PlayableStage {
       for (const k of hybridInfo(cell.hybrid).recipe) if (k !== kind) this.drawParts(pen, cell, k, heading, 1, scale);
       pen.circle(cell.x, cell.y, cell.radius * 1.12, Math.max(1, 1.6 * scale), [255, 215, 120], 0.9);
     }
+  }
+
+  /**
+   * A pen that keeps innards inside this cell's body (owner 2026-12-08): the same outline and turn the
+   * liquid body is drawn with, a little inside it. Carriers (ids from 50000) wear their kind's outline.
+   */
+  private insidePen(pen: Pen, cell: Cell, swell: number, spin?: number): Pen {
+    const kind = cell.mutation?.kind;
+    const carrier = cell.id >= 50000;
+    const hl = carrier ? null : hyperLook(cell.mutation);
+    const form = hl ? hl.form : this.formOf(kind);
+    const along = Math.atan2(cell.vy, cell.vx);
+    const turn = spin ?? (hl ? (hl.ahead ? along : this.spinOf(cell.id)) : kind === 'leech' ? along : this.spinOf(cell.id));
+    // In play: the edge the liquid body was last drawn with (stretch, waves, soft-body rim and all).
+    const edge = spin === undefined ? EDGES.get(carrier ? `e${cell.id - 50000}` : `c${cell.id}`) : undefined;
+    if (edge && edge.stamp > 0) return new InsidePen(pen, cell.x, cell.y, (a) => edgeReach(edge, a) * INSIDE);
+    const R = cell.radius * swell * (1 - 0.12 * (cell.hunger ?? 0)) * INSIDE;
+    return new InsidePen(pen, cell.x, cell.y, (a) => R * (form ? formRim(form, a - turn) : 1));
   }
 
   /** The cross on the antidote carrier and on each of its pieces. */
@@ -1544,7 +1599,7 @@ export class OriginStage implements PlayableStage {
       const d = this.plainDesign(cell);
       this.portraitBody(ctx, form, hl?.ahead || cell.mutation?.kind === 'leech' ? -Math.PI / 2 : 0, hl ? this.finalTint(d, hl.colour, hl.k) : d, r0);
     } else paintedCell(ctx, cell, look, this.plainDesign(cell)); // true colours, even during the white opening
-    this.drawCellExtras(pen, cell, -Math.PI / 2);
+    this.drawCellExtras(pen, cell, -Math.PI / 2, hl?.ahead || cell.mutation?.kind === 'leech' ? -Math.PI / 2 : 0);
     if (type === 'final') pen.circle(0, 0, r0 * 1.25, 1.6 * scale, [255, 215, 120], 0.9);
     ctx.restore();
     this.time = was;
@@ -2778,9 +2833,56 @@ export class OriginStage implements PlayableStage {
     }
     for (const e of sim.enemies) {
       if (e.dying) continue;
-      if (e.plagued > 0) pen.soft(e.x, e.y, e.radius * 1.3, [150, 220, 90], 0.35);
-      if (e.held > 0) pen.circle(e.x, e.y, e.radius * 1.15, 2.5 * s, [240, 240, 220], 0.6);
-      if (e.bleed > 0) pen.soft(e.x, e.y, e.radius * 1.1, [200, 40, 50], 0.25);
+      if (e.plagued > 0) {
+        // Infected (gameplay update): boils rising and bursting on its skin.
+        pen.soft(e.x, e.y, e.radius * 1.3, [150, 220, 90], 0.3);
+        for (let i = 0; i < 4; i++) {
+          const k = (t * 0.8 + i / 4 + e.id * 0.37) % 1;
+          const a = i * 2.4 + e.id;
+          const r = e.radius * (0.5 + 0.35 * Math.sin(i * 1.7));
+          pen.circle(e.x + Math.cos(a) * r, e.y + Math.sin(a) * r, e.radius * (0.1 + 0.22 * k), 1.5 * s, [200, 240, 150], 0.8 * (1 - k));
+        }
+      }
+      // Enemy states (gameplay update): each has a shape or motion cue, never colour alone (looks are proposals).
+      if (e.held > 0) {
+        // Held: a ring and short strands that pin it.
+        pen.circle(e.x, e.y, e.radius * 1.15, 2.5 * s, [240, 240, 220], 0.6);
+        for (let i = 0; i < 5; i++) {
+          const a = (i / 5) * Math.PI * 2 + 0.3;
+          const w = Math.sin(t * 5 + i) * 0.15;
+          pen.line(e.x + Math.cos(a) * e.radius * 1.15, e.y + Math.sin(a) * e.radius * 1.15, e.x + Math.cos(a + w) * e.radius * 1.7, e.y + Math.sin(a + w) * e.radius * 1.7, 1.5 * s, [240, 240, 220], 0.5);
+        }
+      }
+      if (e.bleed > 0) {
+        // Wounded: a trail of drops behind it.
+        pen.soft(e.x, e.y, e.radius * 1.1, [200, 40, 50], 0.25);
+        const sp = Math.hypot(e.vx, e.vy);
+        const bx = sp > 1 ? -e.vx / sp : 0;
+        const by = sp > 1 ? -e.vy / sp : 1;
+        for (let i = 0; i < 4; i++) {
+          const k = (t * 0.9 + i / 4) % 1;
+          const d = e.radius * (0.9 + 1.6 * k);
+          pen.disc(e.x + bx * d, e.y + by * d, Math.max(1.5 * s, e.radius * 0.12 * (1 - k)), [170, 30, 40], 0.7 * (1 - k));
+        }
+      }
+      if (e.exposed > 0) {
+        // Exposed: plates breaking off its rim.
+        for (let i = 0; i < 5; i++) {
+          const a = (i / 5) * Math.PI * 2 + e.id;
+          const k = (t * 0.7 + i / 5) % 1;
+          const r1 = e.radius * (1 + 0.6 * k);
+          pen.spike(e.x + Math.cos(a - 0.25) * r1, e.y + Math.sin(a - 0.25) * r1, e.x + Math.cos(a + 0.25) * r1, e.y + Math.sin(a + 0.25) * r1, 3 * s, [235, 225, 205], 0.8 * (1 - k));
+        }
+      }
+      if (e.gathered) {
+        // Gathered: small chevrons pressing in on it.
+        for (let i = 0; i < 3; i++) {
+          const a = (i / 3) * Math.PI * 2 + t * 0.6;
+          const r0 = e.radius * (1.55 + 0.1 * Math.sin(t * 3));
+          const r1 = e.radius * 1.3;
+          for (const side of [-0.18, 0.18]) pen.line(e.x + Math.cos(a + side) * r0, e.y + Math.sin(a + side) * r0, e.x + Math.cos(a) * r1, e.y + Math.sin(a) * r1, 1.5 * s, [225, 230, 240], 0.45);
+        }
+      }
       if (e.riders > 0) pen.circle(e.x, e.y, e.radius * 1.1, 1.5 * s, [220, 120, 150], 0.5);
     }
     for (const c of sim.cells) {

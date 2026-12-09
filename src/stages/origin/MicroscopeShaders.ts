@@ -339,7 +339,7 @@ precision highp float;
 out vec4 outColor;
 uniform sampler2D uScene;
 uniform vec2 uRes;
-uniform float uTime, uSpeed, uLight, uEye, uBlur;
+uniform float uTime, uSpeed, uLight, uEye, uBlur, uPrint;
 
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float noise(vec2 p) {
@@ -382,7 +382,20 @@ void main() {
   col = max(mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 1.3), 0.0);
   col = 1.0 - exp(-col * 1.4);
   col *= 1.0 - 0.55 * smoothstep(0.35, 1.05, r);
-  col *= smoothstep(uEye, uEye * 0.80, r + 0.02 * (h - 0.6));
-  col *= uLight;
+  float open = smoothstep(uEye, uEye * 0.80, r + 0.02 * (h - 0.6));
+  if (uPrint < 0.5) col *= open * uLight;
+  if (uPrint > 0.5) {
+    // The Cyanotype look (owner 2026-12-08): the rush printed as a photogram, light as Prussian-blue ink on
+    // paper, the dark left as paper. Same inks as the water's print.
+    float L = dot(col, vec3(0.3, 0.59, 0.11));
+    float grain = hash(gl_FragCoord.xy + floor(uTime * 4.0) * 17.31) - 0.5;
+    float dens = noise(gl_FragCoord.xy / (uRes.y * 0.06) + 17.0) - 0.5;
+    float t = clamp(L * 1.7 + dens * 0.12 + grain * 0.05, 0.0, 1.0);
+    vec3 paper = vec3(0.925, 0.906, 0.847) * (0.975 + 0.04 * noise(gl_FragCoord.xy / (uRes.y * 0.1) + 93.0));
+    vec3 ink = mix(vec3(0.4, 0.53, 0.72), vec3(0.094, 0.227, 0.463), t);
+    // Printed while you look; the eyepiece around it and the end fade into black (owner 2026-12-08).
+    outColor = vec4(mix(paper, ink, t) * open * uLight, 1.0);
+    return;
+  }
   outColor = vec4(col + (hash(gl_FragCoord.xy + fract(uTime) * 91.0) - 0.5) / 160.0 * uLight, 1.0);
 }`;

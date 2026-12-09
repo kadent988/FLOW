@@ -37,11 +37,20 @@ export interface LiquidBody {
   /** A body shape on top of the liquid (owner 2026-12-04, entry 106): FORM.plus (cleanser), FORM.spiky
    * (spikes); `spin` is the shape's world angle. Optional. */
   form?: number;
+  /** How strongly the form shapes the rim (1 = fully, the default). */
+  formMix?: number;
+  /** A second form blended in (the main cell's second hyper-mutation), with its own strength and turn. */
+  form2?: number;
+  formMix2?: number;
+  spin2?: number;
   spin?: number;
   /** Tendrils (entry 107): parts of the liquid reaching out, as [world angle, length in radii] pairs. */
   reach?: number[];
   /** Toxic: dark, mottled murk (0..1). Optional. */
   murk?: number;
+  /** A big main cell's calmer rim (owner 2026-12-08): its lumps scaled by this (0..1), and this many smoothing passes. Optional. */
+  calm?: number;
+  smooth?: number;
   /** Filled in by LiquidMotion: where the sloshing liquid has been thrown (world direction, fraction of the radius). */
   sloshX?: number;
   sloshY?: number;

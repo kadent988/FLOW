@@ -29,6 +29,8 @@ Started 2026-12-08. Goal: polish and balance ORIGIN's gameplay. Mutations, hyper
 - **Exposed:** shell cracked open.
 
 Setups put enemies into a state; payoffs punish it.
+- Built (0.53.0): Gathered (2+ enemies close, slower) and Exposed (Harpoon, Clam; double damage from drains and Quils) as states; Held and Wounded got shape cues. Proposals, log entry 165.
+- Built (0.54.0): Infected from Outbreak (touch) and Pandemic, spreading by touch, twice as fast with an Outbreak (owner: Outbreak and Pandemic only; numbers proposals, log entry 166).
 
 ### New supports, to give every main an answer to every boss
 - **Antibody** (support, confirmed): pushes toxic enemies away (owner). Proposed pairs: Lancet (spikes), Mantle (shell), Vaccine (cleanser), Serum, Beacon, Filter, Phage, Inoculum.

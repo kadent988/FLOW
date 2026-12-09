@@ -83,15 +83,17 @@ export class Microscope {
   }
 
   draw(ctx: CanvasRenderingContext2D, w: number, h: number): void {
-    ctx.fillStyle = '#000';
+    // The intro is printed in every look (owner 2026-12-08); around it and after it, black.
+    const print = true; // owner 2026-12-08: the intro is printed in every look
+    ctx.fillStyle = '#000'; // the intro ends in black (owner 2026-12-08)
     ctx.fillRect(0, 0, w, h);
     if (this.t >= MICROSCOPE.zoom) return;
     const p = this.progress;
     if (!this.gpu) {
       const r = Math.hypot(w, h) * (0.15 + p);
       const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, r);
-      g.addColorStop(0, `rgba(150, 215, 215, ${(0.7 * (1 - p)).toFixed(3)})`);
-      g.addColorStop(1, 'rgba(10, 30, 60, 0)');
+      g.addColorStop(0, print ? `rgba(24, 58, 118, ${(0.7 * (1 - p)).toFixed(3)})` : `rgba(150, 215, 215, ${(0.7 * (1 - p)).toFixed(3)})`);
+      g.addColorStop(1, print ? 'rgba(24, 58, 118, 0)' : 'rgba(10, 30, 60, 0)');
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, w, h);
       return;
@@ -253,7 +255,7 @@ class MicroscopeGpu {
     gl.disable(gl.BLEND);
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    pass(this.glass, { uLight: f.light, uEye: f.eye, uBlur: f.blur });
+    pass(this.glass, { uLight: f.light, uEye: f.eye, uBlur: f.blur, uPrint: 1 });
     return canvas;
   }
 }

@@ -541,3 +541,61 @@ test('Tick: a kill near it makes the next enemy bleed; Wisp drains bleeding enem
   s['onDeath'](linked, 'hunter');
   assert.ok(s.spores.length >= n0 + 2, 'spores sprout');
 });
+
+test('enemy states: a clump is Gathered and slower; Harpoon leaves its target Exposed, and Exposed drains faster', () => {
+  let s = makeSim();
+  const a = s.spawnEnemy('prey', s.main.x + 400, s.main.y, s.spawnUnits('prey'));
+  const b = s.spawnEnemy('prey', a.x + a.radius * 2 + 5, a.y, s.spawnUnits('prey'));
+  const c = s.spawnEnemy('prey', a.x, a.y + a.radius * 2 + 5, s.spawnUnits('prey'));
+  const lone = s.spawnEnemy('prey', s.main.x - 900, s.main.y, s.spawnUnits('prey'));
+  s['markGathered']();
+  assert.ok(a.gathered && b.gathered && c.gathered, 'the clump is gathered');
+  assert.ok(!lone.gathered, 'alone: not gathered');
+  s = makeSim();
+  const h = s.spawnExtra(s.main.x + 200, s.main.y);
+  h.mutation = complexOf('spikes', 'tendrils');
+  const e = s.spawnEnemy('hunter', h.x + 1, h.y, s.spawnUnits('hunter'));
+  s['cling'](h, 0, 0, 1 / 60, true);
+  assert.ok(e.exposed > 0, 'exposed');
+  const plain = s.spawnEnemy('hunter', s.main.x - 600, s.main.y, e.units);
+  const r0 = e.radius;
+  const p0 = plain.radius;
+  s['drainEnemy'](e, 0.2, 0, 0.5);
+  s['drainEnemy'](plain, 0.2, 0, 0.5);
+  assert.ok(r0 - e.radius > (p0 - plain.radius) * 1.5, 'exposed loses more');
+});
+
+test('Infected (owner 2026-12-08: Outbreak and Pandemic only): Outbreak infects by touch, it spreads, the enemy comes back as plague', () => {
+  const s = makeSim({ infectSpread: 50 });
+  const o = s.spawnExtra(s.main.x + 300, s.main.y);
+  o.mutation = complexOf('plague', 'plague');
+  const e = s.spawnEnemy('prey', o.x + 1, o.y, s.spawnUnits('prey'));
+  const near = s.spawnEnemy('prey', e.x + e.radius * 2 + 2, e.y, s.spawnUnits('prey'));
+  const plain = s.spawnExtra(s.main.x - 300, s.main.y);
+  const far = s.spawnEnemy('prey', plain.x + 1, plain.y, s.spawnUnits('prey'));
+  s['stepHypers'](1 / 60, [o, plain], 0);
+  assert.ok(e.plagued > 0, 'touched by Outbreak: infected');
+  assert.equal(far.plagued, 0, 'a plain duplicate does not infect');
+  s['stepHypers'](1 / 10, [o, plain], 0);
+  assert.ok(near.plagued > 0, 'spread to its neighbour');
+  const before = s.cells.length;
+  e.plagued = 0.01;
+  s['stepHypers'](1 / 10, [o, plain], 0);
+  assert.ok(e.dying, 'its time ran out');
+  assert.ok(s.cells.length > before, 'back as a plague duplicate');
+});
+
+test('a big main cell keeps its duplicates closer and swims a little slower (owner 2026-12-08)', () => {
+  const s = makeSim();
+  const d = s.spawnExtra(s.main.x + 50, s.main.y);
+  const at = () => {
+    const p = s['slotPosition'](d, MAIN);
+    return Math.hypot(p.x - MAIN.x, p.y - MAIN.y) / s.main.radius;
+  };
+  const small = at();
+  assert.equal(s.bigSlowdown, 1);
+  s.mainTop = s.massPlan.top0 * 9;
+  s.main.radius *= 3;
+  assert.ok(at() < small * 0.75, `closer, in main radii: ${at()} vs ${small}`);
+  assert.ok(s.bigSlowdown < 1 && s.bigSlowdown >= s.config.bigSlowMin, `slower ${s.bigSlowdown}`);
+});

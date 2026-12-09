@@ -354,3 +354,35 @@ Design decisions live in `design/`. Process rules live in `CLAUDE.md`.
 - Looks: whirl arcs, net strands, wisp lights, Lumen halo, Firefly lure without a ring (proposals).
 - Tests 530 pass (abilities table; Siren, Puffball, Weaver, Strangler, Tick, Wisp, Mycelium). Seen in the lab: Weaver strands draw. Not checked: Lumen against the Umbra, Firefly and Lamprey in play, feel.
 - Left: states as fields (Gathered, Exposed, Infected), hyper levels, new enemies, Mantle projectile weakness, bosses.
+
+### 165. 0.53.0 Enemy states: Gathered, Exposed, cues (branch gameplay-update-2)
+- Owner: commit, continue the gameplay update. Committed 0.52.0. Next piece chosen from the doc order (mutations, then enemies): enemy states.
+- Gathered (proposal): an enemy with 2+ others within 40 of its rim (markGathered each step); moves at 0.7 speed; Puffball also bursts on a Gathered enemy.
+- Exposed (proposal): Harpoon (while clinging) and Clam (clamp time + 4 s) crack the shell; drains and Quils take twice as much; Quils aim at Exposed first like Held.
+- Cues, shape or motion not colour (proposals): Held ring + pinning strands, Wounded drop trail behind it, Exposed plates breaking off, Gathered chevrons pressing in.
+- Tests 531 pass (Gathered clump, Harpoon exposes, Exposed drains faster). Seen in the lab: Gathered chevrons. Not checked: the other cues on screen, the 0.7 slow in play.
+- Not done: Infected as an enemy state for plague builds (Pandemic plagued exists; spreading and Outbreak's faster spread wait for the owner on plague balance), hyper levels, new enemies, bosses.
+
+### 166. 0.54.0 Infected, innards inside, lab carriers (branch gameplay-update-2)
+- Owner: Infected only from Outbreak and Pandemic (not every plague duplicate). Built stepInfected: Outbreak duplicates infect enemies they touch; an infected enemy passes it to enemies touching it (infectSpread 0.6/s, doubled while an Outbreak lives; infectGap 15); when outbreakTime runs out it dies and returns as a plague duplicate (now with Outbreak too, not only Pandemic: proposal). Cue: boils rising and bursting.
+- Owner: innards stay inside the cell. New InsidePen (Pen.ts) pulls lines and fits discs/circles inside the real body outline (formRim with the same turn as the liquid body, 0.84 of it, hunger shrink included). Used for leech, spores, antibody, plague parts (also on pairs and carriers) and the hand hypers Clam, Cocoon, Vaccine, Outbreak, Bloodletter, Burr, Seedbed, Hive, Fortress, Panacea, Coral, Purger, Lancet. Reaching parts (spikes, flagella, tendril threads, Halo, Mantle, Angler, Harpoon, parasite hooks) left as they are.
+- Owner: lab carrier of any picked mutation (hyper and toxic too): the World tab button is always shown and sets the carriers mutation to the pick.
+- Tests 533 pass (InsidePen; Outbreak infects, spreads, returns as plague). Measured in the browser: all 17 listed mutations draw inside their outline at radius 8 and 40. Seen: Carrier of Puffball. Not checked: killing a hyper carrier by hand, how parts look squeezed at the rim, the boils on screen.
+
+### 167. 0.54.1 Innards follow the real edge, gentler stretch (branch gameplay-update-2)
+- Owner: spores, tick and others still poked out; the stretch at speed looked poor. Cause of the first: 0.54.0 clamped to the resting outline, but the shader stretches the body (1 + 0.7 s along the heading, 1/sqrt sideways), adds waves and the soft-body rim.
+- LiquidPack now keeps each bodys final rim, heading, stretch and radius by key (EDGES, edgeReach = the shaders local frame turned round); InsidePen uses it in play (0.8 of the edge), the resting outline in portraits.
+- Stretch: 1 + 0.35 s (was 0.7); the 3- and 5-waves calm with speed (were growing with it); painted fallback 0.3 (was 0.5). Proposal for the owners playtest.
+- Measured in the lab while moving (stretch 1.35): every innard of Clam, Firefly, Lamprey, Puffball, Tick, Vaccine, spores at 0.80 of the real edge. Seen: fast duplicates are rounded drops.
+
+### 168. 0.54.2 Motion as pushed liquid, Cyanotype intro (branch gameplay-update-2)
+- Owner: stretching should read as liquid pushed as you move quickly, not the model stretched; a little more noticeable than 0.54.1. Stretch now 1 + 0.12 s (painted fallback 0.15); the motion is in the rim (LiquidPack): front pressed flat (-0.12 s cos^2), sides swept back (+0.2 s sin^2 behind), a soft tail (+0.55 s back^3) with a ripple running down it; the drop term at 0.3 of before. The core stays round. Innards follow it (EDGES).
+- Owner: the ORIGIN intro (Microscope) in the Cyanotype look: the glass pass prints it (light = Prussian-blue ink, dark = paper, grain and density like the waters print), and the black fill and the no-WebGL fallback use paper and ink. Normal look unchanged.
+- Tests 533 pass. Seen in the lab: moving duplicates with a blunt front and a tail. Seen: the intro printed in blue on paper (two frames). Not checked: the end of the intro into the opening in Cyanotype, the motion in a real run.
+- 0.54.3 (owner): the intro is printed in every look (uPrint always 1, paper fill); default look Background (DEFAULT_SETTINGS.style; a saved choice is kept, an unknown value now falls back to Background). Test updated, 533 pass.
+
+### 169. 0.55.0 Growing big (branch gameplay-update-2)
+- Owner: mass / main cell update. (1) Duplicates keep closer as you grow: slotPosition measures spacing, roam, sway, hops and the trail in u = (r / g) g^0.35 (g = main growth this era, growthOf(top)), from the main cells rim; same as before at g = 1. (2) A big main cell swims slower: handling.scale times bigSlowdown = max(0.75, 1 / (1 + 0.12 (g - 1))). (3) Mass cap 10,000 (MassPlan.massCap; reorganize never sets the main cell above it). (4) Big main liquid: the rims lumps scaled by 1 / (1 + 0.35 (g - 1)) and smoothed up to 3 passes (LiquidBody calm, smooth); the dents and corners at g 6 are gone. (5) Main cell look from its hyper-mutations before a final: tint toward their colours (0.35, two: 0.45 mixed), the newest ones outline at half strength (formMix), its hand parts at 0.8 size.
+- All numbers and looks are proposals. Tests 535 pass (cap; closer and slower). Seen in the lab: a 9,400-mass main cell before and after the smoothing, the group closer, the main cell with Quils. Not checked: feel of the slowdown, every hyper on the main cell.
+- Owner follow-up: the main cell's hyper look stronger: tint 0.7 (two: 0.8), the full outline (formMix 1, applied after the big-cell calming so it is not softened), parts at full size. Seen in the lab: Coral on the main cell.
+- 0.55.1 (owner): Ticky Studios splash centred (mark, rule and glow); the ORIGIN intro fades to black (the eyepiece edge and the end fade multiply the printed colour; the fill after it is black). Main cell look: each hyper-mutation is half of it. One hyper: half its tint (k/2) and its outline at 0.5, the rest your own look; two: their colours averaged at their own full tint, both outlines at 0.5 (LiquidBody form2, formMix2, spin2), both hand parts drawn. Seen: centred splash, black after the intro, Coral alone and Coral + Quils on the main cell.

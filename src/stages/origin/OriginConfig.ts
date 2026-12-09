@@ -117,6 +117,16 @@ export interface OriginConfig {
   thresholdRatio: number;
   thresholdGrowth: number;
   thresholdCap: number;
+  /** The most the main cell can weigh (owner 2026-12-08: about 10,000). */
+  massCap: number;
+  /**
+   * Growing big (owner 2026-12-08, proposals): the group's spacing grows only as growth^formationGrow (the
+   * main cell's radius factor this era), so a big cell keeps its duplicates close; and it swims at
+   * 1 / (1 + bigSlow (growth - 1)), never under bigSlowMin of its speed.
+   */
+  formationGrow: number;
+  bigSlow: number;
+  bigSlowMin: number;
   /** Most duplicates: this many at the start, more per threshold, never over the max (owner: start 50, at most 200-300). */
   dupCapBase: number;
   dupCapPer: number;
@@ -707,6 +717,9 @@ export interface OriginConfig {
   outbreakRange: number;
   /** Pandemic: seconds until an infected enemy dies and becomes your duplicate. */
   outbreakTime: number;
+  /** Infected (gameplay update, proposals): chance per second an infected enemy passes it to one touching it (doubled while an Outbreak lives), and the gap that counts as touching. */
+  infectSpread: number;
+  infectGap: number;
   /** Pandemic: seconds between outbreaks. */
   outbreakCooldown: number;
   /** Blight: hunger removed per second while riding. */
@@ -790,6 +803,13 @@ export interface OriginConfig {
   /** Inoculum: seconds between puffs, and how much of a toxic enemy's size a puff strips. */
   inoculumCooldown: number;
   inoculumShrink: number;
+  /** Enemy states (gameplay update; numbers are proposals). Gathered: an enemy with this many others within this gap of its rim, and how fast it then moves. */
+  gatherGap: number;
+  gatherCount: number;
+  gatheredSlow: number;
+  /** Exposed: seconds it lasts after Harpoon or Clam lets go, and how much more drains and Quils take from it. */
+  exposedTime: number;
+  exposedDamage: number;
   /** Support-pair abilities (owner 2026-12-08: small abilities; every number a proposal). */
   /** Lumen: how dark the shadow boss can make the level while one lives (1 = fully). */
   lumenDark: number;
@@ -891,7 +911,11 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   thresholds: true,
   thresholdRatio: 10, // first threshold: 10x the starting top (owner 2026-12-08: much higher than 3.33)
   thresholdGrowth: 1.15,
-  thresholdCap: 0.5, // after a crossing, at most half the next threshold, so the next reorganize cannot cross straight away (proposal 2026-12-08)
+  thresholdCap: 0.5,
+  massCap: 10000,
+  formationGrow: 0.35,
+  bigSlow: 0.12,
+  bigSlowMin: 0.75, // after a crossing, at most half the next threshold, so the next reorganize cannot cross straight away (proposal 2026-12-08)
   dupCapBase: 50,
   dupCapPer: 25,
   dupCapMax: 250,
@@ -1208,6 +1232,8 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   mirrorCooldown: 1.5,
   outbreakRange: 220,
   outbreakTime: 5,
+  infectSpread: 0.6,
+  infectGap: 15,
   outbreakCooldown: 8,
   blightFeed: 0.04,
   blightStarve: 0.01,
@@ -1258,6 +1284,11 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   phageFeed: 0.4,
   inoculumCooldown: 8,
   inoculumShrink: 0.5,
+  gatherGap: 40,
+  gatherCount: 2,
+  gatheredSlow: 0.7,
+  exposedTime: 4,
+  exposedDamage: 2,
   lumenDark: 0.45,
   sirenCooldown: 9,
   sirenSense: 320,

@@ -95,6 +95,39 @@ export interface View {
   height: number;
 }
 
+/**
+ * Each body's edge as the shader draws it (owner 2026-12-08: innards stay inside the cell): its rim in
+ * its own frame (RIM samples, x along its heading), the stretch, the heading and its radius in world
+ * units. Kept from the last pack, by body key.
+ */
+export interface BodyEdge {
+  rim: Float32Array;
+  heading: number;
+  stretch: number;
+  r: number;
+  stamp: number;
+}
+/** How much longer a body gets at full speed (was 0.7, then 0.35; owner 2026-12-08: motion shows as pushed liquid instead, see push). */
+const STRETCH = 0.12;
+export const EDGES = new Map<string, BodyEdge>();
+let packs = 0;
+
+/** How far a body's edge reaches from its centre toward world angle `a`, in world units (the shader's `local` turned round). */
+export function edgeReach(e: BodyEdge, a: number): number {
+  const c = Math.cos(a - e.heading);
+  const s = Math.sin(a - e.heading);
+  // A unit step in direction a, in the body's round frame.
+  const lx = c / e.stretch;
+  const ly = s * Math.sqrt(e.stretch);
+  const l = Math.hypot(lx, ly);
+  let u = (Math.atan2(ly, lx) / (Math.PI * 2)) * RIM;
+  u -= Math.floor(u / RIM) * RIM;
+  const i = Math.floor(u) % RIM;
+  const f = u - Math.floor(u);
+  const rim = (e.rim[i] as number) * (1 - f) + (e.rim[(i + 1) % RIM] as number) * f;
+  return (rim / l) * e.r;
+}
+
 export class LiquidPack {
   readonly data = new Float32Array(ROW * MAX_ROWS * 4);
   /** First row and number of rows of each group. */
@@ -102,10 +135,13 @@ export class LiquidPack {
   readonly count = [0, 0, 0, 0];
   rows = 0;
   private rim = new Float32Array(RIM);
+  private tmp = new Float32Array(RIM);
 
   pack(bodies: readonly LiquidBody[], bridges: readonly Bridge[], view: View, s: LiquidSettings, melt: number): void {
     const byKey = new Map(bodies.map((b) => [b.key, b]));
     this.rows = 0;
+    packs++;
+    if (packs % 60 === 0) for (const [k, e] of EDGES) if (packs - e.stamp > 5) EDGES.delete(k);
     // The player first, then the boss: if the table ever fills up, it is far-off prey that is left out.
     for (const group of [GROUP.player, GROUP.boss, GROUP.hunter, GROUP.prey]) {
       this.first[group] = this.rows;
@@ -140,7 +176,9 @@ export class LiquidPack {
     if (r < 0.3 || this.rows >= MAX_ROWS) return;
     const d = b.design;
     const k = Math.max(0.8, r * soft);
-    const stretch = 1 + 0.7 * b.stretch;
+    // Owner 2026-12-08: the stretch at speed looked poor (long, pointed almonds); half as long now, so a fast
+    // cell is a rounded drop, not a lens.
+    const stretch = 1 + STRETCH * b.stretch;
     const spike = b.hunter ? d.spikeLength * 1.35 * (1 + 0.3 * b.pulse) : 0;
 
     // Sloshing, turned into the body's own frame (x along its heading).
@@ -167,20 +205,37 @@ export class LiquidPack {
       rimProfile(d, b.t, rim);
       for (let i = 0; i < RIM; i++) rim[i] = 1 + (rim[i]! - 1) * s.shape;
     }
-    if (b.form) {
+    // A calmed big main cell gets its shape after the calming (below), so the calming does not soften it.
+    const late = b.calm !== undefined && b.calm < 1;
+    const shape = (): void => {
+      if (!b.form) return;
       const turn = b.heading - (b.spin ?? 0);
-      for (let i = 0; i < RIM; i++) rim[i] = rim[i]! * formRim(b.form, (i / RIM) * Math.PI * 2 + turn);
-    }
+      const fm = b.formMix ?? 1;
+      const f2 = b.form2 ?? 0;
+      const fm2 = b.formMix2 ?? 0;
+      const turn2 = b.heading - (b.spin2 ?? b.spin ?? 0);
+      for (let i = 0; i < RIM; i++) {
+        const a = (i / RIM) * Math.PI * 2;
+        rim[i] = rim[i]! * (1 + (formRim(b.form, a + turn) - 1) * fm + (f2 ? (formRim(f2, a + turn2) - 1) * fm2 : 0));
+      }
+    };
+    if (!late) shape();
     if (b.reach) reachRim(rim, b.reach, b.heading);
     // Waves running round the rim, the drop shape of moving liquid, and thrown liquid piling up on one
     // side. sin(k a + p) comes from tables: sin(ka) cos(p) + cos(ka) sin(p).
     const { c1, s1, c2, s2, c3, s3, c4, s4, c5, s5 } = TRIG;
     const ph = (b.id % 97) * 0.71;
-    const w3 = s.slosh * (0.5 + b.stretch + 2 * so);
-    const w5 = s.slosh * 0.5;
+    // The waves calm at speed instead of growing (they made a fast cell lumpy, owner 2026-12-08).
+    const w3 = s.slosh * (0.5 + 2 * so) * (1 - 0.5 * b.stretch);
+    const w5 = s.slosh * 0.5 * (1 - 0.5 * b.stretch);
     const A3 = w3 * Math.cos(ph - b.t * 2.3), B3 = w3 * Math.sin(ph - b.t * 2.3);
     const A5 = w5 * Math.cos(b.t * 3.1 + ph * 2), B5 = w5 * Math.sin(b.t * 3.1 + ph * 2);
-    const drop = s.drop * b.stretch;
+    // Motion (owner 2026-12-08: the liquid pushed as you move quickly, not the model stretched): the front
+    // presses flat against the water, the liquid sweeps back round the sides, and a soft tail trails behind
+    // with a ripple running down it. The core stays round (the shader measures it without this).
+    const m = b.stretch;
+    const drop = s.drop * m * 0.3;
+    const tailWave = b.t * 7 + ph;
     const shA = b.shiver > 0 ? b.shiver * Math.cos(b.t * 13) : 0, shB = b.shiver > 0 ? b.shiver * Math.sin(b.t * 13) : 0;
     const thrown = so > 0.001;
     let most = 1;
@@ -188,6 +243,13 @@ export class LiquidPack {
       let w = rim[i]! + shA * s5[i]! + shB * c5[i]!;
       w *= 1 + A3 * s3[i]! + B3 * c3[i]! + A5 * s5[i]! + B5 * c5[i]!;
       w *= 1 - drop * c1[i]!;
+      if (m > 0.01) {
+        const c = c1[i]!;
+        const back = c < 0 ? -c : 0;
+        const front = c > 0 ? c : 0;
+        const side = s1[i]! * s1[i]!;
+        w *= 1 - 0.12 * m * front * front + 0.1 * m * side * back * 2 + 0.55 * m * back * back * back * (1 + 0.12 * Math.sin(tailWave + back * 5));
+      }
       if (thrown) {
         const c = lx * c1[i]! + ly * s1[i]!;
         w *= 1 + 0.75 * c + (c > 0 ? (0.55 * c * c) / so : 0);
@@ -203,6 +265,27 @@ export class LiquidPack {
         rim[i] = rim[i]! * (1 + s.churn * ch * (a2 * s2[i]! + b2 * c2[i]! + a3 * s3[i]! + b3 * c3[i]! + a4 * s4[i]! + b4 * c4[i]!));
         if (rim[i]! > most) most = rim[i]!;
       }
+    }
+    // Kept for the parts drawn on top (innards stay inside the edge).
+    let edge = EDGES.get(b.key);
+    if (!edge) EDGES.set(b.key, (edge = { rim: new Float32Array(RIM), heading: 0, stretch: 1, r: 0, stamp: 0 }));
+    edge.rim.set(rim);
+    edge.heading = b.heading;
+    edge.stretch = stretch;
+    edge.r = b.r;
+    edge.stamp = packs;
+    if (b.calm !== undefined && b.calm < 1) {
+      // A big main cell (owner 2026-12-08): big liquid holds together, so its lumps are calmer, and the
+      // rim is smoothed so no kinks or corners show at that size.
+      const tmp = this.tmp;
+      for (let p = 0; p < (b.smooth ?? 0); p++) {
+        for (let i = 0; i < RIM; i++) tmp[i] = 0.25 * rim[(i + RIM - 1) % RIM]! + 0.5 * rim[i]! + 0.25 * rim[(i + 1) % RIM]!;
+        rim.set(tmp);
+      }
+      for (let i = 0; i < RIM; i++) rim[i] = 1 + (rim[i]! - 1) * b.calm;
+      shape();
+      most = 1;
+      for (let i = 0; i < RIM; i++) if (rim[i]! > most) most = rim[i]!;
     }
     const extent = r * (most + spike) * stretch + k * 4.5 + 2;
     if (x + extent < 0 || y + extent < 0 || x - extent > v.width || y - extent > v.height) return;

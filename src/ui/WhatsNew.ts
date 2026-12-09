@@ -12,6 +12,75 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.55.1',
+    date: '2026-12-08',
+    title: 'Centred studio, intro ends in black',
+    notes: [
+      'The Ticky Studios title is in the middle of the screen.',
+      'The ORIGIN intro fades out into black.',
+      'Each hyper-mutation makes up half of your main cell look: with one, the other half is still your own look; with two, they share it.',
+    ],
+  },
+  {
+    version: '0.55.0',
+    date: '2026-12-08',
+    title: 'Growing big',
+    notes: [
+      'The bigger your main cell gets, the closer your duplicates keep to it, so a big group stays together.',
+      'A big main cell swims a little slower (at most a quarter slower).',
+      'A big main cell looks like one calm drop of liquid: its lumps are gentler and its edge is smooth, without the kinks it sometimes showed.',
+      'Your main cell can weigh at most 10,000.',
+      'Before its final hybrid, your main cell takes on its hyper-mutations: their colours, and the full shape and parts of the newest one.',
+    ],
+  },
+  {
+    version: '0.54.3',
+    date: '2026-12-08',
+    title: 'Printed intro, Background by default',
+    notes: [
+      'The microscope intro at the start of ORIGIN is printed in blue ink on paper in every look.',
+      'Background is now the default look for new players (a saved choice is kept).',
+    ],
+  },
+  {
+    version: '0.54.2',
+    date: '2026-12-08',
+    title: 'Liquid in motion, printed intro',
+    notes: [
+      'Moving fast, a duplicate no longer stretches: its liquid is pushed instead, the front pressed flat against the water, the sides swept back and a soft tail trailing behind.',
+      'In the Cyanotype look, the microscope intro at the start of ORIGIN is printed too: blue ink on paper, and the dark at its end is the paper.',
+    ],
+  },
+  {
+    version: '0.54.1',
+    date: '2026-12-08',
+    title: 'Smoother cells at speed',
+    notes: [
+      'A duplicate moving fast now stretches into a rounded drop instead of a long pointed shape, and its edge stays calm instead of turning lumpy.',
+      'Parts inside a duplicate now follow its body as it is really drawn, stretch and ripples included, so spores, ticks and the rest stay inside while it moves.',
+    ],
+  },
+  {
+    version: '0.54.0',
+    date: '2026-12-08',
+    title: 'Infected, innards, lab carriers',
+    notes: [
+      'Infected enemies: Outbreak duplicates infect what they touch, and Pandemic still does. Infected enemies boil, pass it to enemies touching them (twice as fast while an Outbreak lives), then die and come back as your plague duplicates.',
+      'The parts inside a duplicate now always stay inside its body, whatever its shape (Clam, Cocoon, Vaccine, the leech and spores pairs, the Antibody pairs and more).',
+      'Lab: a carrier can now carry any mutation you pick, hyper-mutations and toxic ones included.',
+    ],
+  },
+  {
+    version: '0.53.0',
+    date: '2026-12-08',
+    title: 'Enemy states',
+    notes: [
+      'Enemies in a clump are Gathered: small chevrons press in on them, and they move slower. Puffball bursts on them.',
+      'Harpoon and Clam crack an enemy open: Exposed enemies shed plates and take twice the damage from drains and Quils for a few seconds.',
+      'Held enemies now show strands pinning them, and bleeding enemies leave a trail of drops, so every state reads by shape and not only colour.',
+    ],
+  },
+  {
     version: '0.52.0',
     date: '2026-12-08',
     title: 'Support pairs get abilities',

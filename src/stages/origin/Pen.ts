@@ -82,3 +82,59 @@ export class CanvasPen implements Pen {
     this.ctx.fill();
   }
 }
+
+/**
+ * A pen that keeps what it draws inside a body (owner 2026-12-08: a duplicate's innards stay inside the
+ * cell). `limit(a)` is how far from (x, y) the inside reaches at world angle `a`. Points beyond it are
+ * pulled in; discs and circles that would cross it are shrunk toward the centre until they fit.
+ */
+export class InsidePen implements Pen {
+  constructor(private readonly pen: Pen, private readonly x: number, private readonly y: number, private readonly limit: (a: number) => number) {}
+
+  private pull(px: number, py: number, pad = 0): [number, number] {
+    const dx = px - this.x;
+    const dy = py - this.y;
+    const d = Math.hypot(dx, dy);
+    if (d < 1e-6) return [px, py];
+    const l = Math.max(0, this.limit(Math.atan2(dy, dx)) - pad);
+    if (d <= l) return [px, py];
+    return [this.x + (dx * l) / d, this.y + (dy * l) / d];
+  }
+
+  /** A round shape at (px, py) of radius r, scaled toward the centre until every edge point fits. */
+  private fit(px: number, py: number, r: number): [number, number, number] {
+    let worst = 1;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const qx = px + Math.cos(a) * r - this.x;
+      const qy = py + Math.sin(a) * r - this.y;
+      const d = Math.hypot(qx, qy);
+      if (d > 1e-6) worst = Math.max(worst, d / Math.max(1e-6, this.limit(Math.atan2(qy, qx))));
+    }
+    if (worst <= 1) return [px, py, r];
+    return [this.x + (px - this.x) / worst, this.y + (py - this.y) / worst, r / worst];
+  }
+
+  soft(x: number, y: number, r: number, c: Rgb, a: number): void {
+    const [fx, fy, fr] = this.fit(x, y, r);
+    this.pen.soft(fx, fy, fr, c, a);
+  }
+  disc(x: number, y: number, r: number, c: Rgb, a: number): void {
+    const [fx, fy, fr] = this.fit(x, y, r);
+    this.pen.disc(fx, fy, fr, c, a);
+  }
+  line(x0: number, y0: number, x1: number, y1: number, width: number, c: Rgb, a: number): void {
+    const [ax, ay] = this.pull(x0, y0, width / 2);
+    const [bx, by] = this.pull(x1, y1, width / 2);
+    this.pen.line(ax, ay, bx, by, width, c, a);
+  }
+  circle(x: number, y: number, r: number, width: number, c: Rgb, a: number, part?: number): void {
+    const [fx, fy, fr] = this.fit(x, y, r + width / 2);
+    this.pen.circle(fx, fy, Math.max(0.5, fr - width / 2), width, c, a, part);
+  }
+  spike(x0: number, y0: number, x1: number, y1: number, width: number, c: Rgb, a: number): void {
+    const [ax, ay] = this.pull(x0, y0, width / 2);
+    const [bx, by] = this.pull(x1, y1);
+    this.pen.spike(ax, ay, bx, by, width, c, a);
+  }
+}

@@ -9,7 +9,7 @@
  * Duplicates are born out of the main cell as in a real division (sim.labBirth), never placed at a fixed size.
  */
 import { allFinds, forgetDiscovered, saveDiscovered } from './Discovery.js';
-import { addEffects, ALL_HYPER_PAIRS, capEffects, complexOf, describeEffect, describeMutation, FINALS, kindSeed, MAIN_KINDS, noEffects, SUPPORT_KINDS, mutationName, mutationOfKind, TOXIC_KINDS, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
+import { addEffects, ALL_HYPER_PAIRS, capEffects, complexOf, describeEffect, describeMutation, FINALS, MAIN_KINDS, noEffects, SUPPORT_KINDS, mutationName, mutationOfKind, TOXIC_KINDS, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
 import type { OriginStage } from './OriginStage.js';
 import { isToxic } from './OriginSim.js';
 import { BOSS_NAMES } from './OriginConfig.js';
@@ -511,12 +511,12 @@ export class MutationLab {
         sim.spawnCarrier(p.x, p.y, this.dupUnits() * 3, 0).antidote = true;
       } },
     ], true);
-    this.row(spawn, [{ label: () => `Carrier of ${this.pick.hyper ? '…' : this.pick.kind}`, shown: () => !this.pick.hyper && !this.picked().toxic, run: () => {
-      if (this.pick.hyper) return;
+    // Owner 2026-12-08: a carrier of any mutation picked on the Group page (leaf, hyper-mutation or toxic).
+    this.row(spawn, [{ label: () => `Carrier of ${this.pickName()}`, run: () => {
       const p = this.around(320);
-      sim.spawnCarrier(p.x, p.y, this.dupUnits() * 3, 0, kindSeed(this.pick.kind));
+      sim.spawnCarrier(p.x, p.y, this.dupUnits() * 3, 0).mutation = this.picked();
     } }], true);
-    this.note(spawn, 'The carrier carries the leaf picked on the Group page.');
+    this.note(spawn, 'The carrier carries the mutation picked on the Group page; killing it gives you one duplicate with it.');
     this.row(spawn, [{ label: 'Clear enemies', tone: RED, run: () => {
       sim.enemies.length = 0;
       sim.traps.length = 0;

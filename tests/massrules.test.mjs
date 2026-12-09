@@ -57,3 +57,9 @@ test('most duplicates: 50 at the start, more each threshold, never over 250', ()
   assert.equal(dupCap(1, P), 75);
   assert.equal(dupCap(100, P), 250);
 });
+
+test('the main cell never weighs more than the mass cap (owner 2026-12-08: about 10,000)', () => {
+  const capped = { ...P, massCap: 10000, thresholdRatio: 1e9 };
+  assert.equal(reorganize(50000, 9000, 0, capped).mass, 10000);
+  assert.equal(reorganize(9500, 9000, 0, capped).mass, 9500);
+});
