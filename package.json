@@ -1,6 +1,6 @@
 {
   "name": "flow",
-  "version": "0.55.1",
+  "version": "0.79.0",
   "private": true,
   "description": "FLOW — a 2D mouse-controlled game about the progression of life, civilization, and creation.",
   "type": "module",
@@ -16,6 +16,7 @@
   },
   "devDependencies": {
     "@electron/packager": "^20.3.1",
+    "@types/three": "^0.187.0",
     "electron": "^45.6.1",
     "typescript": "^6.0.0"
   },
@@ -23,6 +24,7 @@
     "node": ">=20"
   },
   "dependencies": {
-    "pixi.js": "^8.23.0"
+    "pixi.js": "^8.23.0",
+    "three": "^0.187.0"
   }
 }

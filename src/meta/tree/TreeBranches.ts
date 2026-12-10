@@ -1,0 +1,287 @@
+/**
+ * The tree, system 2 of 3: BRANCHES. Pure, no drawing. Owner 2026-12-09 (from the brief): a trunk that
+ * develops, branches that come out of branches, natural variation and slight irregularity; branches extend
+ * and thicken, and emerge at different times; everything driven by one progress value 0..1.
+ *
+ * How it works: the whole tree the seed WILL become is laid out once (an architecture): each limb has a curved
+ * path (bending towards the light, sagging with weight, wandering a little), a full length and thickness, and a
+ * birth time. A child limb is born a little after its parent's growing tip has passed the point it comes from.
+ * At a progress, a limb shows the part of its path it has grown so far (its tip extends), and its wood keeps
+ * thickening for the rest of the tree's life. Shapes, density and timings are proposals.
+ */
+import { mulberry32 } from '../../core/painting/Random.js';
+import type { Vec3 } from './TreeGrowth.js';
+
+export type Shape = 'upright' | 'round' | 'spreading' | 'weeping';
+export const SHAPES: readonly Shape[] = ['upright', 'round', 'spreading', 'weeping'];
+
+/**
+ * Kinds of plant (owner 2026-12-09: "add different types of plants", with pictures of a fiddle-leaf fig and a
+ * dieffenbachia). The tree has four shapes; the others have one form each. Proposals.
+ */
+export type Plant = 'succulent' | 'fern' | 'flower' | 'tree' | 'fiddle' | 'rubber' | 'cane';
+export const PLANTS: readonly Plant[] = ['succulent', 'fern', 'flower', 'tree', 'fiddle', 'rubber', 'cane'];
+
+export interface TreeSettings {
+  seed: number;
+  plant: Plant;
+  /** Branching density, 0.4..2 (1 normal). */
+  density: number;
+  shape: Shape;
+  /** Leaf density, 0.3..2 (1 normal). */
+  leafDensity: number;
+}
+
+interface ShapeParams {
+  trunk: number;
+  /** Branch angle from the parent (radians) and its spread. */
+  angle: number;
+  jitter: number;
+  /** Bend towards the light, and sag at the tips (deeper limbs sag more). */
+  upward: number;
+  droop: number;
+  /** A child's length as a share of its parent's, and how that changes along the parent (0 base .. 1 tip). */
+  child: number;
+  along: (u: number) => number;
+  /** Where on the trunk branches start (share of its length). */
+  clear: number;
+  /** Laterals per unit length at density 1. */
+  laterals: number;
+  wobble: number;
+}
+
+const SHAPE: Record<Shape, ShapeParams> = {
+  upright: { trunk: 1.05, angle: 0.55, jitter: 0.18, upward: 0.42, droop: 0.02, child: 0.5, along: (u) => 1.25 - 0.85 * u, clear: 0.22, laterals: 9, wobble: 0.1 },
+  round: { trunk: 0.8, angle: 0.85, jitter: 0.22, upward: 0.2, droop: 0.06, child: 0.62, along: (u) => 0.55 + 0.75 * Math.sin(Math.PI * Math.min(1, u * 1.1)), clear: 0.3, laterals: 8, wobble: 0.13 },
+  spreading: { trunk: 0.62, angle: 1.12, jitter: 0.2, upward: 0.08, droop: 0.04, child: 0.78, along: (u) => 0.7 + 0.5 * u, clear: 0.35, laterals: 7, wobble: 0.14 },
+  weeping: { trunk: 1.0, angle: 0.8, jitter: 0.2, upward: 0.18, droop: 2.2, child: 0.6, along: (u) => 0.75 + 0.4 * Math.sin(Math.PI * u), clear: 0.35, laterals: 6, wobble: 0.08 },
+};
+
+interface Form extends ShapeParams {
+  maxDepth: number;
+  trunkRadius: number;
+  trunkGrow: number;
+  /** Stems from the soil (a cane plant has several), how far apart and how much they lean out. */
+  roots: number;
+  rootSpread: number;
+  rootLean: number;
+}
+
+const TREE_FORM = { maxDepth: 4, trunkRadius: 0.075, trunkGrow: 0.6, roots: 1, rootSpread: 0, rootLean: 0 };
+
+/** Fiddle-leaf fig: one slender woody stem, a branch or two late on, big leaves all the way up. */
+const FIDDLE: Form = { trunk: 0.95, angle: 0.5, jitter: 0.15, upward: 0.55, droop: 0.02, child: 0.42, along: (u) => 0.6 + 0.6 * u, clear: 0.5, laterals: 2.2, wobble: 0.07, maxDepth: 1, trunkRadius: 0.026, trunkGrow: 0.7, roots: 1, rootSpread: 0, rootLean: 0 };
+/** Rubber plant: a thicker stem with a few upright branches. */
+const RUBBER: Form = { trunk: 0.85, angle: 0.6, jitter: 0.18, upward: 0.5, droop: 0.03, child: 0.5, along: (u) => 0.7 + 0.5 * u, clear: 0.35, laterals: 3, wobble: 0.08, maxDepth: 1, trunkRadius: 0.032, trunkGrow: 0.65, roots: 1, rootSpread: 0, rootLean: 0 };
+/** Dumb cane: a clump of green canes from the soil, no branches. */
+const CANE: Form = { trunk: 0.62, angle: 0, jitter: 0, upward: 0.35, droop: 0.05, child: 0, along: () => 0, clear: 1, laterals: 0, wobble: 0.06, maxDepth: 0, trunkRadius: 0.022, trunkGrow: 0.5, roots: 5, rootSpread: 0.06, rootLean: 0.22 };
+
+/** Succulent: only a stub of stem under the rosette (its leaves are the rosette system, `Rosette.ts`). */
+const STUB: Form = { trunk: 0.025, angle: 0, jitter: 0, upward: 0.4, droop: 0, child: 0, along: () => 0, clear: 1, laterals: 0, wobble: 0.02, maxDepth: 0, trunkRadius: 0.011, trunkGrow: 0.5, roots: 1, rootSpread: 0, rootLean: 0 };
+
+function formFor(s: TreeSettings): Form {
+  if (s.plant === 'succulent') return STUB;
+  // Fern and flowering plant: their stems are their own (SmallPlants.ts); only a speck of the shared stem.
+  if (s.plant === 'fern' || s.plant === 'flower') return { ...STUB, trunk: 0.002, trunkRadius: 0.001 };
+  if (s.plant === 'fiddle') return FIDDLE;
+  if (s.plant === 'rubber') return RUBBER;
+  if (s.plant === 'cane') return { ...CANE, roots: Math.max(2, Math.round(CANE.roots * Math.sqrt(s.density))) };
+  return { ...SHAPE[s.shape], ...TREE_FORM };
+}
+
+export const BRANCHES = {
+  maxDepth: 4,
+  /** A cap on the limbs (a very dense setting stays cheap). */
+  maxLimbs: 1100,
+  /** The trunk's base radius when fully grown. */
+  trunkRadius: 0.075,
+  /** Path points per unit length (at least 3, at most 14). */
+  pointsPerUnit: 26,
+  /** Progress the trunk takes to reach its full height. */
+  trunkGrow: 0.6,
+  /** Wait after the parent's tip passes, before a child starts. */
+  lag: [0.02, 0.07] as const,
+  /** All limbs finish growing by this progress (the leaves need the rest). */
+  done: 0.9,
+  /** A fresh shoot's radius as a share of its full radius; it thickens to 1 by the end. */
+  youngGirth: 0.07,
+  tipRadius: 0.0022,
+};
+
+export interface Limb {
+  id: number;
+  parent: number;
+  depth: number;
+  /** Where on the parent it comes from (0 base .. 1 tip). */
+  attach: number;
+  /** Progress when it starts, and how long it takes to reach full length. */
+  birth: number;
+  grow: number;
+  length: number;
+  /** Full base radius at the end of growth. */
+  radius: number;
+  /** The full path from its base to its tip (equal arc steps). */
+  path: Vec3[];
+}
+
+const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const mul = (a: Vec3, k: number): Vec3 => [a[0] * k, a[1] * k, a[2] * k];
+const unit = (a: Vec3): Vec3 => {
+  const l = Math.hypot(a[0], a[1], a[2]) || 1;
+  return [a[0] / l, a[1] / l, a[2] / l];
+};
+const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+/** A direction tilted `tilt` from `d`, turned `turn` round it. */
+export function tiltFrom(d: Vec3, tilt: number, turn: number): Vec3 {
+  const ref: Vec3 = Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  const u = unit(cross(d, ref));
+  const v = cross(d, u);
+  const side = add(mul(u, Math.cos(turn)), mul(v, Math.sin(turn)));
+  return unit(add(mul(d, Math.cos(tilt)), mul(side, Math.sin(tilt))));
+}
+
+/** The growing tip's share of the full length at a share of the grow time (fast, then easing in). */
+export function extent(x: number): number {
+  const c = Math.max(0, Math.min(1, x));
+  return 1 - (1 - c) * (1 - c);
+}
+
+/** The inverse of `extent`: when (as a share of the grow time) the tip reaches a share of the length. */
+export function reachTime(u: number): number {
+  return 1 - Math.sqrt(1 - Math.max(0, Math.min(1, u)));
+}
+
+/** The whole tree the settings will grow into. */
+export function buildArchitecture(s: TreeSettings): Limb[] {
+  const p = formFor(s);
+  const rnd = mulberry32(s.seed);
+  const limbs: Limb[] = [];
+  const GOLDEN = Math.PI * (3 - Math.sqrt(5));
+
+  const pathFrom = (start: Vec3, dir: Vec3, length: number, depth: number): Vec3[] => {
+    const n = Math.max(3, Math.min(14, Math.round(length * BRANCHES.pointsPerUnit)));
+    const step = length / n;
+    const pts: Vec3[] = [start];
+    let d = dir;
+    let at = start;
+    for (let i = 0; i < n; i++) {
+      const u = i / n;
+      // Towards the light, sagging with weight further out, and a little wander.
+      const sag = p.droop * (depth >= 2 ? 1 : depth * 0.6) * u * 1.4;
+      const wander: Vec3 = [(rnd() - 0.5) * p.wobble * 2, (rnd() - 0.5) * p.wobble, (rnd() - 0.5) * p.wobble * 2];
+      d = unit(add(add(d, [0, (p.upward * (1 - u * 0.5) - sag) * 0.35, 0]), wander));
+      at = add(at, mul(d, step));
+      pts.push(at);
+    }
+    return pts;
+  };
+
+  const tangentAt = (path: Vec3[], u: number): { p: Vec3; d: Vec3 } => {
+    const f = u * (path.length - 1);
+    const i = Math.min(path.length - 2, Math.floor(f));
+    const k = f - i;
+    const a = path[i]!;
+    const b = path[i + 1]!;
+    return { p: add(a, mul([b[0] - a[0], b[1] - a[1], b[2] - a[2]], k)), d: unit([b[0] - a[0], b[1] - a[1], b[2] - a[2]]) };
+  };
+
+  // The stems from the soil: a tree or fig has one, with a slight lean; a cane clump several, leaning out,
+  // the later ones shorter and starting later.
+  const trunkLen = p.trunk * (0.92 + rnd() * 0.16);
+  for (let r = 0; r < p.roots; r++) {
+    const around = r * GOLDEN * 2 + rnd() * 0.6;
+    const off = r === 0 ? 0 : p.rootSpread * (0.5 + rnd() * 0.5);
+    const base: Vec3 = [Math.cos(around) * off, 0, Math.sin(around) * off];
+    const lean = tiltFrom([0, 1, 0], r === 0 ? rnd() * 0.12 : p.rootLean * (0.5 + rnd() * 0.8), around);
+    const length = r === 0 ? trunkLen : trunkLen * (0.5 + rnd() * 0.45);
+    const radius = p.trunkRadius * (r === 0 ? 1 : 0.8 + rnd() * 0.2);
+    limbs.push({ id: limbs.length, parent: -1, depth: 0, attach: 0, birth: r * 0.13 + rnd() * 0.05 * Math.min(1, r), grow: p.trunkGrow * Math.sqrt(length / trunkLen), length, radius, path: pathFrom(base, lean, length, 0) });
+  }
+
+  // Children, breadth first (so a cap keeps the tree balanced).
+  let turn = rnd() * Math.PI * 2;
+  for (let q = 0; q < limbs.length; q++) {
+    const parent = limbs[q]!;
+    if (parent.depth >= p.maxDepth) continue;
+    const per = p.laterals * s.density * (parent.depth === 0 ? 1 : 1.25);
+    const least = parent.depth === 0 && s.plant === 'tree' ? 3 : 0;
+    const count = Math.max(least, Math.round(parent.length * per * (0.85 + rnd() * 0.3)));
+    const from = parent.depth === 0 ? p.clear : 0.12;
+    for (let i = 0; i < count && limbs.length < BRANCHES.maxLimbs; i++) {
+      const attach = from + (0.97 - from) * ((i + 0.3 + rnd() * 0.5) / count);
+      turn += GOLDEN + (rnd() - 0.5) * 0.5;
+      const { p: base, d } = tangentAt(parent.path, attach);
+      const angle = p.angle + (rnd() - 0.5) * 2 * p.jitter;
+      const dir = tiltFrom(d, angle, turn);
+      const length = parent.length * p.child * p.along(attach) * (0.72 + rnd() * 0.5) * (parent.depth === 0 ? 1 : 0.92);
+      if (length < 0.03) continue;
+      // Thickness follows the limb's share of its parent (a pipe-model feel), never as thick as the parent there.
+      const parentR = parent.radius * (1 - attach * 0.8);
+      const radius = Math.max(BRANCHES.tipRadius * 1.5, Math.min(parentR * 0.75, parentR * 0.95 * Math.sqrt(length / parent.length)));
+      const birth = parent.birth + parent.grow * reachTime(attach) + BRANCHES.lag[0] + rnd() * (BRANCHES.lag[1] - BRANCHES.lag[0]);
+      const grow = 0.12 + 0.3 * Math.sqrt(length / trunkLen);
+      limbs.push({ id: limbs.length, parent: parent.id, depth: parent.depth + 1, attach, birth, grow, length, radius, path: pathFrom(base, dir, length, parent.depth + 1) });
+    }
+  }
+  // Fit the timeline: everything finishes growing by BRANCHES.done.
+  const end = Math.max(...limbs.map((l) => l.birth + l.grow));
+  const k = BRANCHES.done / end;
+  for (const l of limbs) {
+    l.birth *= k;
+    l.grow *= k;
+  }
+  return limbs;
+}
+
+/** A limb as it is at a progress: the grown part of its path, with a radius at each point. */
+export interface LimbView {
+  limb: Limb;
+  points: Vec3[];
+  radii: number[];
+  /** Share of the full length grown (0..1). */
+  grown: number;
+}
+
+/** How thick a limb's base is at a progress (it thickens from birth until the tree is grown). */
+export function baseRadius(l: Limb, progress: number): number {
+  const age = Math.max(0, Math.min(1, (progress - l.birth) / Math.max(1e-6, 1 - l.birth)));
+  return l.radius * (BRANCHES.youngGirth + (1 - BRANCHES.youngGirth) * Math.pow(age, 0.9));
+}
+
+/** Every limb that has started, at a progress. */
+export function limbsAt(limbs: readonly Limb[], progress: number): LimbView[] {
+  const out: LimbView[] = [];
+  for (const l of limbs) {
+    if (progress <= l.birth) continue;
+    const grown = extent((progress - l.birth) / l.grow);
+    const full = l.path;
+    const f = grown * (full.length - 1);
+    const n = Math.floor(f);
+    const points = full.slice(0, n + 1);
+    if (n < full.length - 1 && f > n) {
+      const a = full[n]!;
+      const b = full[n + 1]!;
+      const k = f - n;
+      points.push([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]);
+    }
+    if (points.length < 2) continue;
+    const r0 = baseRadius(l, progress);
+    const tip = Math.min(r0, BRANCHES.tipRadius);
+    // Tapering to the growing tip, which is always thin.
+    const radii = points.map((_, i) => tip + (r0 - tip) * Math.pow(1 - i / (points.length - 1), 1.15));
+    out.push({ limb: l, points, radii, grown });
+  }
+  return out;
+}
+
+/** The point and direction a share of the way along a limb's full path. */
+export function along(l: Limb, u: number): { p: Vec3; d: Vec3 } {
+  const path = l.path;
+  const f = Math.max(0, Math.min(1, u)) * (path.length - 1);
+  const i = Math.min(path.length - 2, Math.floor(f));
+  const k = f - i;
+  const a = path[i]!;
+  const b = path[i + 1]!;
+  return { p: [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k], d: unit([b[0] - a[0], b[1] - a[1], b[2] - a[2]]) };
+}

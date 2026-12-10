@@ -1,4 +1,6 @@
-# Gameplay update (ORIGIN): brainstorm
+# Gameplay update (ORIGIN): design
+
+What is left to build: `../FUTURE_PLANS.md` section 7.
 
 Started 2026-12-08. Goal: polish and balance ORIGIN's gameplay. Mutations, hyper-mutations, enemies and bosses should work together and feel intentional. Order: mutations, then enemies, then progression, then bosses last.
 
@@ -29,8 +31,7 @@ Started 2026-12-08. Goal: polish and balance ORIGIN's gameplay. Mutations, hyper
 - **Exposed:** shell cracked open.
 
 Setups put enemies into a state; payoffs punish it.
-- Built (0.53.0): Gathered (2+ enemies close, slower) and Exposed (Harpoon, Clam; double damage from drains and Quils) as states; Held and Wounded got shape cues. Proposals, log entry 165.
-- Built (0.54.0): Infected from Outbreak (touch) and Pandemic, spreading by touch, twice as fast with an Outbreak (owner: Outbreak and Pandemic only; numbers proposals, log entry 166).
+- Built (0.53.0-0.54.0): Gathered, Exposed, Infected (Outbreak and Pandemic only), cues for Held and Wounded; proposals.
 
 ### New supports, to give every main an answer to every boss
 - **Antibody** (support, confirmed): pushes toxic enemies away (owner). Proposed pairs: Lancet (spikes), Mantle (shell), Vaccine (cleanser), Serum, Beacon, Filter, Phage, Inoculum.

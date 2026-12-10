@@ -15,7 +15,7 @@ export class Strata implements TitleDesign {
   name = 'Strata';
   private weights = [1, 1, 1, 1, 1, 1];
 
-  layout(w: number, h: number, k: number): TitleLayout {
+  layout(w: number, h: number, k: number, hasQuit = true): TitleLayout {
     const total = this.weights.reduce((a, b) => a + b, 0);
     let x = 0;
     const stages: Box[] = this.weights.map((wt) => {
@@ -23,13 +23,13 @@ export class Strata implements TitleDesign {
       x += b.w;
       return b;
     });
-    return { stages, ...cornerLayout(w, h, k) };
+    return { stages, ...cornerLayout(w, h, k, hasQuit) };
   }
 
   draw(s: TitleState): void {
     const { ctx, w, h, k, time, dt } = s;
     for (let i = 0; i < 6; i++) this.weights[i] = ease(this.weights[i]!, s.hovered === i ? 2.3 : 1, 7, dt);
-    const lay = this.layout(w, h, k);
+    const lay = this.layout(w, h, k, s.hasQuit);
     ctx.fillStyle = '#04060a';
     ctx.fillRect(0, 0, w, h);
     for (let i = 0; i < 6; i++) {

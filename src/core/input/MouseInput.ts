@@ -12,6 +12,7 @@
  *
  * takeDelta (log entry 112): the captured mouse's bare movement, for the movement that has no pointer on screen.
  */
+import { onOverlay } from '../../ui/Overlay.js';
 export class MouseInput {
   x: number;
   y: number;
@@ -64,6 +65,7 @@ export class MouseInput {
     });
     window.addEventListener('pointerup', (e) => {
       this.buttons = e.buttons;
+      if (onOverlay(e)) return;
       for (const handler of this.clickHandlers) handler(e.button);
     });
     window.addEventListener('blur', () => {

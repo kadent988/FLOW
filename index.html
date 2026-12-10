@@ -17,7 +17,7 @@
        * "Studios" smaller, and the page given a texture (film grain, a soft vignette, a faint warm light, a thin
        * rule drawn in beside the name). Timing and look are proposals.
        */
-      #studio {
+      #studio { user-select: none; -webkit-user-select: none; cursor: default;
         position: fixed; inset: 0; z-index: 20; pointer-events: auto; overflow: hidden;
         background: radial-gradient(ellipse 70% 60% at 50% 50%, #15130f 0%, #070706 55%, #000 100%);
       }
@@ -73,7 +73,7 @@
     </script>
     <noscript>FLOW needs JavaScript enabled.</noscript>
     <!-- PixiJS as one ready-made ES module; no bundler. scripts/serve.mjs serves exactly this file. -->
-    <script type="importmap">{ "imports": { "pixi.js": "/node_modules/pixi.js/dist/pixi.min.mjs" } }</script>
+    <script type="importmap">{ "imports": { "pixi.js": "/node_modules/pixi.js/dist/pixi.min.mjs", "three": "/node_modules/three/build/three.module.js" } }</script>
     <script type="module" src="/dist/main.js"></script>
   </body>
 </html>

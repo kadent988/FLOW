@@ -3,7 +3,7 @@
  * LOCKED here; the cell designer (?stage=cells) can try new ones and save them in the browser, which
  * overrides these defaults until they are copied in here. Same pattern as HUNT's PaintedFish.ts.
  */
-import { cellIndividual, designCell, designPour, toxicCell, type CellDesign, type CellRole, type PourDesign } from '../../core/painting/CellDesign.js';
+import { cellIndividual, creatureCell, designCell, type CreatureKind, designPour, toxicCell, type CellDesign, type CellRole, type PourDesign } from '../../core/painting/CellDesign.js';
 import { mixSeed } from '../../core/painting/Random.js';
 import { toneDesign, type ToneSide } from '../../core/rendering/CyanTone.js';
 import { currentLook } from '../../core/rendering/Style.js';
@@ -134,6 +134,18 @@ export class CellLibrary {
       this.mutants.set(key, d);
     }
     return d;
+  }
+
+  /** The spitter, mimic and thief (gameplay update 2): their own designs. */
+  creature(kind: CreatureKind, id: number): CellDesign {
+    const i = Math.abs(Math.floor(id)) % CELL_POOL;
+    const key = `c:${kind}:${i}`;
+    let d = this.mutants.get(key);
+    if (!d) {
+      d = creatureCell(kind === 'spitter' ? this.rawToxic(null, id) : this.rawIndividual(kind === 'thief' ? 'prey' : 'hunter', id), kind);
+      this.mutants.set(key, d);
+    }
+    return this.look(d, kind === 'spitter' ? 'toxic' : 'hunter');
   }
 
   design(role: CellRole): CellDesign {

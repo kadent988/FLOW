@@ -633,6 +633,44 @@ export interface OriginConfig {
   /** Toxic cells drift toward a duplicate within toxicSight units, slowly (toxicSpeed). */
   toxicSight: number;
   toxicSpeed: number;
+  /** Spitters (gameplay update 2, proposals): toxic cells that keep their distance and shoot toxin. They arrive from this reorganize on, spitterBase + one more per spitterEvery reorganizes, at most spitterMax. */
+  spitterTier: number;
+  spitterEvery: number;
+  spitterMax: number;
+  /** Range (units) they shoot from, seconds between shots, glob speed (units/s), life (s) and size (units). */
+  spitRange: number;
+  spitCooldown: number;
+  spitSpeed: number;
+  spitLife: number;
+  spitSize: number;
+  /** Hyper levels (gameplay update 2): kills by duplicates carrying a hyper-mutation needed for its level 1, 2 and 3. Lancet's reach (times its radius). */
+  hyperLevelKills: [number, number, number];
+  lanceReach: number;
+  /** Coral: armour charge rate (times a shell's). Happy Frenzy: enemies up to this many times its size. Ravager: every Nth birth withers. */
+  reefRate: number;
+  pickyRatio: number;
+  ravageEvery: number;
+  /** The spit is a thick spray (owner 2026-12-09: not bullets): for `spitSprayTime` seconds it pours `spitSprayRate` drops a second in a cone of +-spitSpread radians; each drop is `spitDrop` of the glob size, slows in the water and lasts `spitSprayLife` seconds. */
+  spitSprayTime: number;
+  spitSprayRate: number;
+  spitSpread: number;
+  spitDrop: number;
+  spitSprayLife: number;
+  /** Mimics (gameplay update 2, proposal): a hunter disguised as food. It first appears at this reorganize, and then one more every `mimicEvery`, to `mimicMax`. */
+  mimicTier: number;
+  mimicEvery: number;
+  mimicMax: number;
+  /** Distance (screen units) at which a hidden mimic springs on a cell it can eat; seconds a mimic stays exposed after Glow's light last reached it. */
+  mimicSpring: number;
+  mimicLit: number;
+  /** Thieves (gameplay update 2, proposal): a small prey-like cell that grabs a healthy duplicate and drags it away from the main cell. First at this reorganize, one more per `thiefEvery`, to `thiefMax`. */
+  thiefTier: number;
+  thiefEvery: number;
+  thiefMax: number;
+  /** How far (screen units) it notices a duplicate, its speed, and seconds it can carry one before the duplicate is lost. */
+  thiefSight: number;
+  thiefSpeed: number;
+  thiefHold: number;
   /** Traps (still toxic patches) wanted around the player, and their radius range (units, times the largest size stage). */
   trapBase: number;
   trapPerLevel: number;
@@ -1188,6 +1226,35 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   toxicSize: [0.5, 0.9],
   toxicSight: 320,
   toxicSpeed: 55,
+  spitterTier: 2,
+  spitterEvery: 2,
+  spitterMax: 2,
+  spitRange: 380,
+  spitCooldown: 3.5,
+  spitSpeed: 520, // was 240; the spray's drops slow in the water
+  spitLife: 2.4,
+  spitSize: 9,
+  hyperLevelKills: [40, 120, 300],
+  lanceReach: 1.15,
+  reefRate: 1,
+  pickyRatio: 1,
+  ravageEvery: 2,
+  spitSprayTime: 0.55,
+  spitSprayRate: 75,
+  spitSpread: 0.2,
+  spitDrop: 0.45,
+  spitSprayLife: 1.5,
+  mimicTier: 1,
+  mimicEvery: 2,
+  mimicMax: 3,
+  mimicSpring: 90,
+  mimicLit: 0.6,
+  thiefTier: 3,
+  thiefEvery: 3,
+  thiefMax: 2,
+  thiefSight: 300,
+  thiefSpeed: 230,
+  thiefHold: 7,
   trapBase: 1, // was 2
   trapPerLevel: 1,
   trapMax: 5, // was 9

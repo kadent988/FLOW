@@ -16,7 +16,7 @@ import { BOSS_NAMES } from './OriginConfig.js';
 import { opticsOn, setOptics } from './PaintedOrigin.js';
 import { lastRunSummary } from './RunStore.js';
 import { MOVEMENT_STYLES, MOVEMENTS, type MovementStyle } from '../../core/handling/Movement.js';
-import { SONG_TITLES, SONGS, songForBoss } from '../../core/audio/PocketSongs.js';
+import { SONG_TITLES, SONGS, songForBoss, type Voice } from '../../core/audio/PocketSongs.js';
 import { MAX_LAYERS } from '../../core/audio/MusicLayers.js';
 
 /** What to try with each leaf to see it work (only the kinds still in the game). */
@@ -502,6 +502,40 @@ export class MutationLab {
         const p = this.around(300);
         sim.spawnEnemy('toxic', p.x, p.y, this.dupUnits() * 1.6);
       } },
+      { label: 'Spitter', tone: RED, run: () => {
+        const p = this.around(380);
+        const e = sim.spawnEnemy('toxic', p.x, p.y, this.dupUnits() * 1.6);
+        e.spits = true;
+        e.spitTimer = sim.config.spitCooldown;
+      } },
+      { label: 'Mimic', tone: RED, run: () => {
+        const p = this.around(300);
+        const e = sim.spawnEnemy('hunter', p.x, p.y, this.dupUnits() * 1.2, false);
+        e.mimic = true;
+        e.divideTimer = 1e9;
+      } },
+      { label: 'Thief', tone: RED, run: () => {
+        const p = this.around(340);
+        sim.spawnEnemy('prey', p.x, p.y, this.dupUnits() * 0.6).thief = true;
+      } },
+      { label: 'Gathered', tone: RED, run: () => {
+        // A tight clump of prey: each has enough neighbours to be Gathered (three chevrons, slower).
+        const p = this.around(300);
+        for (let i = 0; i < 5; i++) sim.spawnEnemy('prey', p.x + Math.cos(i * 1.26) * 18 * sim.scale, p.y + Math.sin(i * 1.26) * 18 * sim.scale, this.dupUnits() * 0.6);
+      } },
+      ...(['Held', 'Wounded', 'Exposed', 'Infected'] as const).map((state) => ({
+        label: state,
+        tone: RED,
+        run: () => {
+          // One prey in the state for a long while, so there is time to look (they normally run out).
+          const p = this.around(260);
+          const e = sim.spawnEnemy('prey', p.x, p.y, this.dupUnits() * 0.6);
+          if (state === 'Held') e.held = 60;
+          else if (state === 'Wounded') e.bleed = 60;
+          else if (state === 'Exposed') e.exposed = 60;
+          else e.plagued = 60;
+        },
+      })),
       { label: 'Trap', tone: RED, run: () => {
         const p = this.around(240);
         sim.spawnTrap(p.x, p.y, 30);
@@ -517,6 +551,7 @@ export class MutationLab {
       sim.spawnCarrier(p.x, p.y, this.dupUnits() * 3, 0).mutation = this.picked();
     } }], true);
     this.note(spawn, 'The carrier carries the mutation picked on the Group page; killing it gives you one duplicate with it.');
+    this.note(spawn, 'Spitter shoots toxin globs (Antibody pushes it away). Mimic looks like food until it springs; a Glow duplicate shows it. Thief steals a duplicate; eat it, or link duplicates with Tendrils.');
     this.row(spawn, [{ label: 'Clear enemies', tone: RED, run: () => {
       sim.enemies.length = 0;
       sim.traps.length = 0;
@@ -581,14 +616,46 @@ export class MutationLab {
     const audio = s.audio;
     const music = this.box(page, 'Music');
     this.row(music, [
-      { label: () => `By boss: ${SONG_TITLES[songForBoss(s.sim.upcomingBoss)]}`, on: () => audio.songOverride === null, run: () => (audio.songOverride = null) },
+      { label: () => `By boss: ${SONG_TITLES[songForBoss(s.sim.upcomingBoss, s.sim.songVariant)]}`, on: () => audio.songOverride === null, run: () => (audio.songOverride = null) },
       ...SONGS.map((name) => ({ label: SONG_TITLES[name], tone: GOLD, on: () => audio.songOverride === name, run: () => (audio.songOverride = name) })),
     ]);
-    this.row(music, [{ label: 'All layers', on: () => audio.layerOverride !== null, run: () => {
-      audio.layerOverride = audio.layerOverride === null ? MAX_LAYERS : null;
-      audio.setMusicLayers(MAX_LAYERS);
-    } }]);
-    this.note(music, 'M turns music on or off. Layers grow with the group; All layers plays the whole song.');
+    // The dissector (owner 2026-12-09): hear a song stage by stage without changing the group, and part by part.
+    const stage = (n: number | null): void => {
+      audio.layerOverride = n;
+      audio.setMusicLayers(n ?? 0);
+    };
+    this.row(music, [
+      { label: 'By group', on: () => audio.layerOverride === null, run: () => stage(null) },
+      ...Array.from({ length: MAX_LAYERS + 1 }, (_, n) => ({ label: `Stage ${n}`, on: () => audio.layerOverride === n, run: () => stage(n) })),
+    ]);
+    const PARTS: [string, Voice[]][] = [
+      ['Kick', ['kick']], ['Pad', ['pad']], ['Bass', ['bass']], ['Melody', ['lead']], ['Hats', ['hat', 'openHat']],
+      ['Snare, clap, rim', ['snare', 'clap', 'rim']], ['Percussion', ['perc']], ['Arpeggio', ['pluck']], ['Toms', ['tom']],
+    ];
+    this.row(music, PARTS.map(([label, voices]) => ({
+      label,
+      on: () => !voices.some((v) => audio.mutedParts.has(v)),
+      run: () => {
+        const mute = !voices.some((v) => audio.mutedParts.has(v));
+        for (const v of voices) {
+          if (mute) audio.mutedParts.add(v);
+          else audio.mutedParts.delete(v);
+        }
+      },
+    })), true);
+    this.row(music, [
+      { label: 'Solo melody', run: () => { for (const [, vs] of PARTS) for (const v of vs) if (v !== 'lead') audio.mutedParts.add(v); audio.mutedParts.delete('lead'); } },
+      { label: 'Drums only', run: () => { audio.mutedParts.clear(); for (const v of ['pad', 'bass', 'lead', 'pluck'] as Voice[]) audio.mutedParts.add(v); } },
+      { label: 'All parts', run: () => audio.mutedParts.clear() },
+    ]);
+    this.note(music, 'M turns music on or off. Stage 0 to 5 is what the song plays as the group grows (By group follows your duplicates). Click a part to mute it.');
+    // The plant demo (meta progress, owner 2026-12-09; the earlier canvas tree removed): opened from the lab for now.
+    const tree = this.box(page, 'The plant');
+    this.row(tree, [
+      // The three.js demo (owner 2026-12-09), loaded only when opened.
+      { label: 'Plant testing', run: () => void import('../../meta/tree/TreeDemo3D.js').then((m) => new m.TreeDemo3D({ testing: true }).open()) },
+    ], true);
+    this.note(tree, 'Every plant setting, with its own save (the player\'s plant room, from the menu, is not changed). Drag to turn, wheel to zoom, Esc closes.');
     const finds = this.box(page, 'Discoveries');
     this.row(finds, [
       // Owner 2026-12-08: unlock everything in the Lineage page (developer tools live in the lab).

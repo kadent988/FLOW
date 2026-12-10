@@ -1,0 +1,1556 @@
+/**
+ * The three.js plant demo (owner 2026-12-09; rebuilt the same day after the owner's brief: one plant growing
+ * organically in a simple setting; growth controlled by one progress value; individual 3D leaves that unfold;
+ * wind; instancing; custom shaders; save and restore; controls for growth speed, branching density, shape and
+ * leaf density. Later passes: a full crown and stylised light; then kinds of plant, a studio with soft window
+ * light and floor shadows, detailed leaves, many pots). Opened from the lab. Every look here is a proposal.
+ *
+ * The rules are in TreeGrowth / TreeBranches / TreeLeaves / TreeRecord (pure); the look in TreeLook3D and
+ * TreePots3D.
+ */
+import * as THREE from 'three';
+import { buildArchitecture, PLANTS, SHAPES, type Limb, type Plant, type Shape } from './TreeBranches.js';
+import { addRun, chooseSapling, currentSapling, giveSapling, loadText, newRecord, progressOf, saveText, treeAt, withProgress, withSapling, type Sapling, type TreeRecord, type TreeView } from './TreeRecord.js';
+import { maturity } from './TreeGrowth.js';
+import { CURSOR, CURSOR_OVER, markOverlay } from '../../ui/Overlay.js';
+
+/** What the game offers the plant room's pause menu. */
+export interface RoomHost {
+  /** Open the game's settings; `back` brings the room back when they close. */
+  settings?: (back: () => void) => void;
+  /** Quit the game (FLOW.exe only). */
+  quit?: () => void;
+}
+import type { Vec3 } from './TreeGrowth.js';
+import { BACKDROP_LOOKS, colourCove, contactShadow, environmentScene, leafGeometry, leafTextures, PALETTES3, PLANT_LOOKS, soilGroup, softSprite, stemTextures, STUDIO, studioCove, swaying, WIND, type Palette3, type PlantLook } from './TreeLook3D.js';
+import { POT_FAMILIES, POTS3, potMesh } from './TreePots3D.js';
+import { leanTowards, settle, SUCCULENT_FORMS, succulentStem, type LeafMotion, type RosetteLeaf, type RosetteSettings, type SucculentForm, FORM_SHAPES } from './Rosette.js';
+import { applySucculentPalette, FERN_PALETTES, FLOWER_LEAVES, FLOWER_PALETTES, SUCCULENT_FX, SUCCULENT_PALETTES, SucculentMesh, succulentMaterials, type SucculentPalette } from './SucculentLook3D.js';
+import { rosetteInstances, type LeafInstance, type StemPath } from './SmallPlants.js';
+import { BACKDROPS, kindOf, potId, SAPLING_KINDS, unlockPots, type Backdrop } from './PlantChoices.js';
+import { POST, PostFX, type PostKey } from './PostFX3D.js';
+
+/** The player's plant room, and the lab's plant testing (kept apart, so testing never changes the player's plant). */
+const SAVE_KEY = 'flow.tree3d.v1';
+const LAB_KEY = 'flow.tree3d.lab';
+/** The closest the camera comes (a share of the distance that frames the whole plant and pot). */
+const ZOOM_MIN = 0.72;
+/** How grown a 0% sapling looks in the player's room. */
+const SPROUT = 0.05;
+/** The look settings (effects and their strengths), kept apart from the plant's save. */
+const FX_KEY = 'flow.tree3d.fx2';
+const MAX_LEAVES = 14000;
+const MAX_CATKINS = 80;
+const MAX_FALLERS = 40;
+
+type RGB = readonly [number, number, number];
+const col = (c: RGB): THREE.Color => new THREE.Color().setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace);
+
+interface Faller {
+  p: THREE.Vector3;
+  v: THREE.Vector3;
+  q: THREE.Quaternion;
+  spin: THREE.Vector3;
+  size: number;
+  color: THREE.Color;
+  life: number;
+  /** Seconds lying on the floor (they fade out there). */
+  landed: number;
+}
+
+type Shown = HTMLElement & { show?: () => void };
+
+export class TreeDemo3D {
+  private readonly root = document.createElement('div');
+  private readonly canvas = document.createElement('canvas');
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.PerspectiveCamera(32, 1, 0.01, 60);
+  private readonly key: THREE.DirectionalLight;
+  private readonly world = new THREE.Group();
+  private readonly tree = new THREE.Group();
+  private readonly potGroup = new THREE.Group();
+  private readonly cove: THREE.Mesh;
+  private readonly contact: THREE.Mesh;
+  private readonly wood: THREE.Mesh;
+  private readonly woodMat: THREE.MeshStandardMaterial;
+  private readonly leaves: THREE.InstancedMesh;
+  private readonly leafMat: THREE.MeshStandardMaterial;
+  private readonly leafAttr: THREE.InstancedBufferAttribute;
+  private readonly crownAttr: THREE.InstancedBufferAttribute;
+  private readonly catkins: THREE.InstancedMesh;
+  private readonly fallMesh: THREE.InstancedMesh;
+  private readonly fallMat: THREE.MeshStandardMaterial;
+  private readonly fallAttr: THREE.InstancedBufferAttribute;
+  private readonly fallCrown: THREE.InstancedBufferAttribute;
+  private readonly dust: THREE.Points[] = [];
+  private readonly fill: THREE.DirectionalLight;
+  private readonly hemi: THREE.HemisphereLight;
+  /** The succulent: its leaves (one instanced mesh), their springs, and the plant's lean towards the light. */
+  private readonly succ: SucculentMesh;
+  private readonly succMat: THREE.MeshPhysicalMaterial;
+  private readonly succStem = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }));
+  private readonly post: PostFX;
+  private motion = new Map<number, LeafMotion>();
+  private lean: [number, number] = [0, 0];
+  private shownLeaves: LeafInstance[] = [];
+  /** The fern's and flowering plant's petals, flower centres and stems (the leaves share the succulent's mesh). */
+  private readonly petals: SucculentMesh;
+  private readonly petalMat: THREE.MeshPhysicalMaterial;
+  private readonly eyes = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 14, 10), new THREE.MeshStandardMaterial({ roughness: 0.8 }), 24);
+  private readonly smallStems = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }));
+  /** Effect strengths that are not post-processing (lights and the succulent's surface), saved with POST. */
+  private readonly look3 = { key: 1, ambient: 1, shadows: 1, farina: 1, post: 1 };
+  private record: TreeRecord;
+  private arch: Limb[];
+  private view: TreeView | null = null;
+  /** The progress shown (eases to the record's). */
+  private shown = 0;
+  private lastBuild = 0;
+  private dirty = true;
+  private auto = false;
+  /** Progress per second for the auto-grow and the easing after runs. */
+  private speed = 0.02;
+  private fallers: Faller[] = [];
+  private footY = -0.25;
+  private rimR = 0.2;
+  private yaw = 0.5;
+  private pitch = 0.18;
+  private zoom = 1;
+  private spin = 0;
+  private idle = 9;
+  private aimY = 0.2;
+  private dist = 1.6;
+  private dragging = false;
+  private lastX = 0;
+  private lastY = 0;
+  private time = 0;
+  private lastT = 0;
+  private frame = 0;
+  private flash = '';
+  private wasAuto = false;
+  private status!: HTMLDivElement;
+  private progressInput!: Shown;
+  private refresh: () => void = () => undefined;
+  private refillPots: () => void = () => undefined;
+  private paintChooser: () => void = () => undefined;
+  /** The selection open from the bottom-right icons (null: closed). */
+  private chooserTab: 'sapling' | 'pot' | 'style' | null = null;
+  private chooserEl?: HTMLElement;
+  private pauseEl?: HTMLElement;
+  private readonly host: RoomHost;
+  private readonly onKey = (e: KeyboardEvent): void => {
+    e.stopImmediatePropagation();
+    if (e.key !== 'Escape' || e.type !== 'keydown' || e.repeat) return;
+    // Testing closes at once; the player's room pauses (Esc again resumes).
+    if (this.testing) this.close();
+    else if (this.chooserTab) this.openTab(null);
+    else this.setPaused(!this.pauseEl);
+  };
+
+  /** Plant testing (the lab): the left panel of every setting, its own save. Otherwise the player's plant room. */
+  private readonly testing: boolean;
+  private readonly saveKey: string;
+
+  constructor(opts: { testing?: boolean; host?: RoomHost } = {}) {
+    this.testing = opts.testing ?? false;
+    this.host = opts.host ?? {};
+    this.saveKey = this.testing ? LAB_KEY : SAVE_KEY;
+    const saved = loadText(localStorage.getItem(this.saveKey));
+    this.record = saved ?? newRecord(1 + Math.floor(Math.random() * 1e6));
+    this.loadFx();
+    this.shown = progressOf(this.record);
+    this.arch = buildArchitecture(this.sap.settings);
+
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });
+    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    const wall = col(STUDIO.wall);
+    this.scene.background = wall;
+    this.scene.fog = new THREE.FogExp2(wall, 0.05);
+
+    // A studio: one big soft window light from the front left (the key, with soft shadows on the floor), the
+    // room's light for reflections (glossy leaves and glazes catch the window in it), a cool fill from the
+    // right and a rim from behind.
+    const keyDir = new THREE.Vector3(-2.4, 3.2, 2.0);
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(environmentScene(keyDir), 0.03).texture;
+    this.scene.environmentIntensity = 0.55;
+    pmrem.dispose();
+    this.hemi = new THREE.HemisphereLight(0xdde8ec, 0x6b6458, 0.35);
+    this.scene.add(this.hemi);
+    this.key = new THREE.DirectionalLight(0xfff0dc, 3.0);
+    this.key.position.copy(keyDir);
+    this.key.castShadow = true;
+    this.key.shadow.mapSize.set(2048, 2048);
+    this.key.shadow.bias = -0.0002;
+    this.key.shadow.normalBias = 0.0025;
+    // A tight depth range round the plant (the default 0.5..500 is too coarse and drew a false ring on the floor).
+    this.key.shadow.camera.near = 1.5;
+    this.key.shadow.camera.far = 8;
+    this.scene.add(this.key, this.key.target);
+    this.fill = new THREE.DirectionalLight(0xbcd6e8, 0.45);
+    this.fill.position.set(2.6, 1.0, 1.4);
+    const rim = new THREE.DirectionalLight(0xe4f0ff, 1.0);
+    rim.position.set(1.2, 2.2, -3.0);
+    this.scene.add(this.fill, rim);
+    this.post = new PostFX(this.renderer);
+
+    this.cove = studioCove();
+    this.contact = contactShadow();
+    this.scene.add(this.cove, this.contact);
+
+    // Stems: one geometry rebuilt as the plant grows, textured, swaying in the shader.
+    const wood = swaying('wood', { roughness: 0.85, vertexColors: true });
+    this.woodMat = wood.material;
+    this.wood = new THREE.Mesh(new THREE.BufferGeometry(), this.woodMat);
+    this.wood.customDepthMaterial = wood.depth;
+    this.wood.castShadow = this.wood.receiveShadow = true;
+
+    // Leaves and buds: one instanced mesh; the shader unfolds, curls and flutters them.
+    this.leafAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAX_LEAVES * 4), 4);
+    this.crownAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAX_LEAVES * 4), 4);
+    const leaf = swaying('leaf', { side: THREE.DoubleSide, roughness: 0.55 });
+    this.leafMat = leaf.material;
+    this.leaves = new THREE.InstancedMesh(new THREE.BufferGeometry(), this.leafMat, MAX_LEAVES);
+    this.leaves.customDepthMaterial = leaf.depth;
+    this.leaves.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_LEAVES * 3), 3);
+    this.leaves.castShadow = this.leaves.receiveShadow = true;
+    this.leaves.count = 0;
+
+    // Catkins (one per discovery, on the tree): soft hanging tassels.
+    const cat = swaying('leaf', { roughness: 1 });
+    const cg = new THREE.CapsuleGeometry(0.11, 0.7, 4, 8);
+    cg.translate(0, 0.46, 0);
+    cg.setAttribute('aLeaf', new THREE.InstancedBufferAttribute(new Float32Array(MAX_CATKINS * 4).fill(1), 4));
+    cg.setAttribute('aCrown', new THREE.InstancedBufferAttribute(new Float32Array(MAX_CATKINS * 4).map((_, i) => (i % 4 === 1 ? 1 : 0)), 4));
+    this.catkins = new THREE.InstancedMesh(cg, cat.material, MAX_CATKINS);
+    this.catkins.customDepthMaterial = cat.depth;
+    this.catkins.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_CATKINS * 3), 3);
+    this.catkins.castShadow = true;
+    this.catkins.count = 0;
+
+    // Falling leaves (in world space: they drift on their own, then lie on the floor a while).
+    this.fallAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAX_FALLERS * 4), 4);
+    this.fallCrown = new THREE.InstancedBufferAttribute(new Float32Array(MAX_FALLERS * 4).map((_, i) => (i % 4 === 1 ? 1 : 0)), 4);
+    const fall = swaying('leaf', { side: THREE.DoubleSide, roughness: 0.7 });
+    this.fallMat = fall.material;
+    this.fallMesh = new THREE.InstancedMesh(new THREE.BufferGeometry(), this.fallMat, MAX_FALLERS);
+    this.fallMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_FALLERS * 3), 3);
+    this.fallMesh.castShadow = true;
+    this.fallMesh.count = 0;
+
+    const succ = succulentMaterials();
+    this.succMat = succ.material;
+    this.succ = new SucculentMesh(succ.material, succ.depth, 480);
+
+    const pet = succulentMaterials();
+    this.petalMat = pet.material;
+    this.petals = new SucculentMesh(pet.material, pet.depth, 120);
+    this.eyes.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(24 * 3), 3);
+    this.eyes.count = 0;
+    this.eyes.castShadow = this.eyes.receiveShadow = true;
+    this.smallStems.castShadow = this.smallStems.receiveShadow = true;
+    this.succStem.castShadow = this.succStem.receiveShadow = true;
+    this.tree.add(this.wood, this.leaves, this.catkins, this.succ.mesh, this.succStem, this.petals.mesh, this.eyes, this.smallStems);
+    this.world.add(this.potGroup, this.tree);
+    this.scene.add(this.world, this.fallMesh);
+
+    // A little dust in the window light.
+    // Many fine motes and a few larger, all faint (owner 2026-12-09: more, more subtle).
+    for (const [count, size, opacity] of [[300, 0.0055, 0.26], [45, 0.009, 0.2]] as const) {
+      const dustPos: number[] = [];
+      for (let i = 0; i < count; i++) dustPos.push((Math.random() - 0.5) * 2.4, -0.2 + Math.random() * 1.8, (Math.random() - 0.5) * 2.4);
+      const dg = new THREE.BufferGeometry();
+      dg.setAttribute('position', new THREE.Float32BufferAttribute(dustPos, 3));
+      const motes = new THREE.Points(dg, new THREE.PointsMaterial({ map: softSprite(), size, color: 0xfffbf2, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending }));
+      this.dust.push(motes);
+      this.scene.add(motes);
+    }
+    this.applyBackdrop();
+
+    this.applyPlant();
+    this.buildPot();
+
+    this.root.style.cssText = 'position:fixed;inset:0;z-index:9000;user-select:none;-webkit-user-select:none;font:13px Georgia,"Times New Roman",serif;color:#eef3f4;background:#6f8086';
+    this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block';
+    // A soft vignette over the picture, centred on the plant.
+    // The game's little circle cursor, wider over anything that can be clicked.
+    this.root.style.cursor = CURSOR;
+    const cursors = document.createElement('style');
+    cursors.textContent = `.flow-room button, .flow-room input { cursor: ${CURSOR_OVER} !important; }`;
+    this.root.classList.add('flow-room');
+    this.root.append(cursors);
+    const vignette = document.createElement('div');
+    vignette.style.cssText = 'position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 75% 85% at 63% 50%, rgba(10,20,26,0) 60%, rgba(10,20,26,0.3) 100%)';
+    // The settings panel is built either way (the frame code reads its status line) but only shown for testing.
+    const panel = this.panel();
+    this.root.append(this.canvas, vignette, ...(this.testing ? [panel] : []), this.chooser());
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (this.chooserTab) this.openTab(null);
+      this.dragging = true;
+      this.lastX = e.clientX;
+      this.lastY = e.clientY;
+      this.canvas.setPointerCapture(e.pointerId);
+
+    });
+    this.canvas.addEventListener('pointermove', (e) => {
+      if (!this.dragging) return;
+      const dx = e.clientX - this.lastX;
+      this.yaw -= dx * 0.008;
+      this.spin = -dx * 0.25;
+      this.pitch = Math.max(-0.05, Math.min(1.2, this.pitch + (e.clientY - this.lastY) * 0.005));
+      this.lastX = e.clientX;
+      this.lastY = e.clientY;
+      this.idle = 0;
+    });
+    const up = (): void => {
+      this.dragging = false;
+
+    };
+    this.canvas.addEventListener('pointerup', up);
+    this.canvas.addEventListener('pointercancel', up);
+    this.canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      // Owner 2026-12-09: not so close (was 0.35).
+      this.zoom = Math.max(ZOOM_MIN, Math.min(2.2, this.zoom * Math.exp(e.deltaY * 0.001)));
+    }, { passive: false });
+  }
+
+  open(): void {
+    document.body.append(this.root);
+    // The game and its menu leave the mouse to the room while it is open.
+    markOverlay(this.root, true);
+    window.addEventListener('keydown', this.onKey, true);
+    window.addEventListener('keyup', this.onKey, true);
+    this.lastT = performance.now();
+    const loop = (t: number): void => {
+      this.step(Math.min(0.05, (t - this.lastT) / 1000));
+      this.lastT = t;
+      this.render();
+      this.frame = requestAnimationFrame(loop);
+    };
+    this.frame = requestAnimationFrame(loop);
+  }
+
+  close(): void {
+    markOverlay(this.root, false);
+    this.save();
+    cancelAnimationFrame(this.frame);
+    window.removeEventListener('keydown', this.onKey, true);
+    window.removeEventListener('keyup', this.onKey, true);
+    this.root.remove();
+    this.wood.geometry.dispose();
+    this.post.dispose();
+    this.renderer.dispose();
+  }
+
+  private save(): void {
+    localStorage.setItem(this.saveKey, saveText(this.testing ? withProgress(this.record, this.shown) : this.record));
+    this.saveFx();
+  }
+
+  private look(): PlantLook {
+    return PLANT_LOOKS[this.sap.settings.plant] ?? PLANT_LOOKS.tree;
+  }
+
+  /**
+   * The growth the plant is drawn at: a new sapling (0%) shows as a small sprout, not an empty pot (proposal).
+   * Testing draws the slider's value as it is.
+   */
+  private drawn(): number {
+    return this.testing ? this.shown : SPROUT + (1 - SPROUT) * this.shown;
+  }
+
+  /** The sapling on display. */
+  private get sap(): Sapling {
+    return currentSapling(this.record);
+  }
+
+  private palette(): Palette3 {
+    return this.look().palette ?? PALETTES3[this.sap.colouring] ?? PALETTES3[0]!;
+  }
+
+  /** The current plant's colouring (an index into its own list), and choosing one. */
+  private colour(): number {
+    return this.sap.colouring;
+  }
+
+  private setColour(i: number): void {
+    this.record = withSapling(this.record, { colouring: i });
+    this.dirty = true;
+    this.applyPlant();
+  }
+
+  private setBackdrop(b: Backdrop): void {
+    this.record = { ...this.record, backdrop: b };
+    this.applyBackdrop();
+  }
+
+  /** The room's style: wall, fog and haze colour, the floor's colours, the motes. */
+  private applyBackdrop(): void {
+    const b = BACKDROP_LOOKS[this.record.backdrop];
+    const wall = col(b.wall);
+    (this.scene.background as THREE.Color).copy(wall);
+    (this.scene.fog as THREE.FogExp2).color.copy(wall);
+    colourCove(this.cove, b.floor, b.wall);
+    for (const m of this.dust) (m.material as THREE.PointsMaterial).color.set(b.dust);
+  }
+
+  // --- The player's chooser ------------------------------------------------------------------------
+
+  /**
+   * What the player sees (owner 2026-12-09): three icons at the bottom right (Saplings, Pots, Style); a click
+   * opens that selection above them, a second click (or a click on the picture, or Esc) closes it. Locked pots
+   * show dimmed, with a lock and the word Locked (never colour alone). Layout is a proposal.
+   */
+  private chooser(): HTMLElement {
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'position:absolute;right:24px;bottom:22px;display:flex;flex-direction:column;align-items:flex-end;gap:10px;pointer-events:none';
+    const box = document.createElement('div');
+    box.style.cssText = `max-width:min(760px, calc(100vw - ${this.testing ? 420 : 48}px));display:none;flex-direction:column;gap:10px;background:rgba(20,32,38,.55);backdrop-filter:blur(8px);padding:12px 16px 14px;border-radius:4px;border:1px solid rgba(238,243,244,.18);box-shadow:0 10px 40px rgba(0,0,0,.2);pointer-events:auto`;
+    const heading = document.createElement('div');
+    heading.style.cssText = 'font-size:11px;letter-spacing:.3em;opacity:.7';
+    const strip = document.createElement('div');
+    strip.style.cssText = 'display:flex;gap:8px;overflow-x:auto;scrollbar-width:thin;scrollbar-color:rgba(238,243,244,.3) transparent;padding-bottom:4px;min-height:96px;align-items:stretch';
+    box.append(heading, strip);
+    const icons = document.createElement('div');
+    icons.style.cssText = 'display:flex;gap:14px;pointer-events:auto';
+    wrap.append(box, icons);
+    const TABS = [['sapling', 'Saplings', ICON_SAPLING], ['pot', 'Pots', ICON_POT], ['style', 'Style', ICON_STYLE]] as const;
+    const card = (o: { name: string; sub?: string; icon: string; on: boolean; locked: boolean; pick: () => void }): HTMLElement => {
+      const c = document.createElement('button');
+      const lit = o.on && !o.locked;
+      c.style.cssText = `flex:0 0 auto;width:92px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px 7px;font:inherit;color:#eef3f4;background:${lit ? 'rgba(238,243,244,.16)' : 'transparent'};border:1px ${o.locked ? 'dashed' : 'solid'} rgba(238,243,244,${lit ? 0.85 : o.locked ? 0.2 : 0.3});border-radius:3px;opacity:${o.locked ? 0.45 : 1}`;
+      c.innerHTML = `<span style="height:34px;display:flex;align-items:center">${o.locked ? LOCK_ICON : o.icon}</span><span style="font-size:12px;line-height:1.2;text-align:center">${o.name}</span><span style="font-size:10px;opacity:.65;font-style:italic">${o.locked ? 'Locked' : lit && !o.sub ? 'Chosen' : (o.sub ?? '')}</span>`;
+      c.dataset.locked = o.locked ? '1' : '0';
+      c.dataset.chosen = lit ? '1' : '0';
+      c.title = o.locked ? `${o.name}: locked (unlocked later)` : o.name;
+      if (o.locked) c.style.setProperty('cursor', CURSOR, 'important');
+      else c.addEventListener('click', () => {
+        o.pick();
+        // The player's choices are kept at once (testing saves only on its Save button).
+        if (!this.testing) this.save();
+        this.refresh();
+        paint();
+      });
+      return c;
+    };
+    const has = (id: string): boolean => this.record.pots.includes(id);
+    const paint = (): void => {
+      icons.replaceChildren(...TABS.map(([k, label, svgIcon]) => {
+        const t = document.createElement('button');
+        const on = this.chooserTab === k;
+        t.title = label;
+        t.style.cssText = `display:flex;flex-direction:column;align-items:center;gap:3px;font:inherit;font-size:10px;letter-spacing:.25em;color:#eef3f4;background:none;border:none;padding:0;opacity:${on ? 1 : 0.72}`;
+        t.innerHTML = `<span style="width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(20,32,38,${on ? 0.7 : 0.45});backdrop-filter:blur(6px);border:1px solid rgba(238,243,244,${on ? 0.85 : 0.3})">${svgIcon}</span><span>${label.toUpperCase()}</span>`;
+        t.addEventListener('click', () => this.openTab(on ? null : k));
+        return t;
+      }));
+      box.style.display = this.chooserTab ? 'flex' : 'none';
+      if (!this.chooserTab) return;
+      heading.textContent = TABS.find(([k]) => k === this.chooserTab)![1].toUpperCase();
+      const cards: HTMLElement[] = [];
+      if (this.chooserTab === 'sapling') {
+        // The saplings the player owns, each at its own growth.
+        this.record.saplings.forEach((sp, i) => {
+          const pl = sp.settings.plant;
+          const colours = colourChoices(pl)[sp.colouring]?.colours;
+          const icon = `<span style="position:relative;display:block">${PLANT_ICONS[pl]}${colours ? `<span style="position:absolute;right:-6px;bottom:-2px">${swatch(colours, 13)}</span>` : ''}</span>`;
+          const grown = Math.round(maturity(i === this.record.current ? withProgress(this.record, this.shown).saplings[i]!.points : sp.points) * 100);
+          cards.push(card({ name: kindOf(sp.kind)?.name ?? PLANT_LOOKS[pl].name, sub: `${grown}% grown`, icon, on: i === this.record.current, locked: false, pick: () => this.showSapling(i) }));
+        });
+      } else if (this.chooserTab === 'pot') {
+        POTS3.forEach((pot, i) => cards.push(card({ name: pot.name, sub: pot.family, icon: swatch([pot.surface(0.2, 0.8, false).c, pot.surface(0.6, 0.45, false).c, pot.surface(0.9, 0.1, false).c]), on: this.record.pot === i, locked: !has(potId(pot.family, pot.name)), pick: () => {
+          this.setPot(i);
+          this.refillPots();
+        } })));
+      } else {
+        for (const b of BACKDROPS) {
+          const l = BACKDROP_LOOKS[b];
+          cards.push(card({ name: l.name, icon: swatch([l.floor, l.wall]), on: this.record.backdrop === b, locked: false, pick: () => this.setBackdrop(b) }));
+        }
+      }
+      strip.replaceChildren(...cards.filter((c) => c.dataset.locked !== '1'), ...cards.filter((c) => c.dataset.locked === '1'));
+      // Keep the chosen card in view.
+      const chosen = cards.find((c) => c.dataset.chosen === '1');
+      if (chosen) strip.scrollLeft = Math.max(0, chosen.offsetLeft - strip.offsetLeft - strip.clientWidth / 2 + chosen.offsetWidth / 2);
+    };
+    this.paintChooser = paint;
+    paint();
+    return wrap;
+  }
+
+  private openTab(tab: 'sapling' | 'pot' | 'style' | null): void {
+    this.chooserTab = tab;
+    this.paintChooser();
+  }
+
+  // --- The pause menu (the player's room) ------------------------------------------------------------
+
+  /** Esc in the room (owner 2026-12-09): its own menu, Settings, Main menu, Quit, over the softened room. */
+  private setPaused(on: boolean): void {
+    this.pauseEl?.remove();
+    this.pauseEl = undefined;
+    if (!on) return;
+    const veil = document.createElement('div');
+    veil.style.cssText = 'position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;background:rgba(6,10,14,.55);backdrop-filter:blur(6px);font:300 20px "Segoe UI Light","Segoe UI",system-ui,sans-serif;letter-spacing:.45em;color:#eef3f4';
+    const item = (label: string, run: () => void): HTMLButtonElement => {
+      const b = document.createElement('button');
+      b.textContent = label.toUpperCase();
+      b.style.cssText = 'font:inherit;letter-spacing:inherit;color:inherit;background:none;border:none;padding:4px 0 4px .45em;opacity:.6;transition:opacity .15s';
+      b.addEventListener('pointerenter', () => (b.style.opacity = '1'));
+      b.addEventListener('pointerleave', () => (b.style.opacity = '.6'));
+      b.addEventListener('click', run);
+      return b;
+    };
+    const items = [item('Resume', () => this.setPaused(false))];
+    if (this.host.settings) items.push(item('Settings', () => this.openSettings()));
+    items.push(item('Main menu', () => this.close()));
+    if (this.host.quit) items.push(item('Quit', () => {
+      this.save();
+      this.host.quit!();
+    }));
+    veil.append(...items);
+    // A click on the veil itself (not an item) resumes.
+    veil.addEventListener('click', (e) => {
+      if (e.target === veil) this.setPaused(false);
+    });
+    this.pauseEl = veil;
+    this.root.append(veil);
+  }
+
+  /** The game's settings, with the room set aside until they close. */
+  private openSettings(): void {
+    this.setPaused(false);
+    this.save();
+    this.root.style.display = 'none';
+    markOverlay(this.root, false);
+    window.removeEventListener('keydown', this.onKey, true);
+    window.removeEventListener('keyup', this.onKey, true);
+    this.host.settings!(() => {
+      this.root.style.display = '';
+      markOverlay(this.root, true);
+      window.addEventListener('keydown', this.onKey, true);
+      window.addEventListener('keyup', this.onKey, true);
+    });
+  }
+
+  // --- Panel -----------------------------------------------------------------------------------------
+
+  private panel(): HTMLElement {
+    const p = document.createElement('div');
+    p.style.cssText = 'position:absolute;left:24px;top:24px;bottom:24px;overflow:auto;width:340px;display:flex;flex-direction:column;gap:8px;background:rgba(20,32,38,.62);backdrop-filter:blur(8px);padding:16px 18px;border-radius:4px;border:1px solid rgba(238,243,244,.18);box-shadow:0 10px 40px rgba(0,0,0,.25);cursor:default';
+    const title = document.createElement('div');
+    title.innerHTML = '<span style="letter-spacing:.35em;font-size:15px">THE PLANT</span><div style="opacity:.55;font-style:italic;margin-top:2px">three.js · drag to turn, wheel to zoom, Esc closes</div>';
+    this.status = document.createElement('div');
+    this.status.style.cssText = 'opacity:.8;font-size:12px;line-height:1.5';
+    p.append(title, this.status);
+    const buttons: { b: HTMLButtonElement; on?: () => boolean }[] = [];
+    const paint = (): void => {
+      for (const { b, on } of buttons) {
+        if (!b.isConnected && b.parentElement === null) continue;
+        const lit = on?.() ?? false;
+        b.style.cssText = `font:inherit;font-size:12px;color:${lit ? '#14222a' : '#eef3f4'};background:${lit ? '#eef3f4' : 'transparent'};border:1px solid rgba(238,243,244,${lit ? 0.9 : 0.3});border-radius:2px;padding:3px 9px;cursor:pointer`;
+      }
+      const plant = this.sap.settings.plant;
+      shapeBox.style.display = paletteBox.style.display = plant === 'tree' ? '' : 'none';
+      stemBox.style.display = plant === 'succulent' ? 'none' : 'flex';
+      const small = plant === 'succulent' || plant === 'fern' || plant === 'flower';
+      succBox.style.display = small ? 'flex' : 'none';
+      stemBox.style.display = small ? 'none' : 'flex';
+      formRow.style.display = succPal.style.display = plant === 'succulent' ? 'flex' : 'none';
+      fernPal.style.display = plant === 'fern' ? 'flex' : 'none';
+      flowerPal.style.display = plant === 'flower' ? 'flex' : 'none';
+      const names = plant === 'fern' ? ['Fronds', 'Spread', 'Frond length', 'Leaflet width', 'Warmth'] : plant === 'flower' ? ['Flowers', 'Spread', 'Height', 'Petals', 'Blush'] : ['Leaves', 'Openness', 'Leaf length', 'Plumpness', 'Blush'];
+      rosLabels.forEach((l, k) => (l.textContent = names[k]!));
+    };
+    this.refresh = (): void => {
+      paint();
+      this.paintChooser();
+    };
+    const button = (label: string, run: () => void, on?: () => boolean): HTMLButtonElement => {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.addEventListener('click', () => {
+        run();
+        this.refresh();
+      });
+      buttons.push({ b, on });
+      return b;
+    };
+    const heading = (text: string, into: HTMLElement = p): void => {
+      const h = document.createElement('div');
+      h.textContent = text;
+      h.style.cssText = 'margin-top:6px;opacity:.55;font-style:italic;border-top:1px solid rgba(238,243,244,.15);padding-top:6px';
+      into.append(h);
+    };
+    const row = (items: HTMLElement[], into: HTMLElement = p): HTMLDivElement => {
+      const r = document.createElement('div');
+      r.style.cssText = 'display:flex;gap:5px;align-items:center;flex-wrap:wrap';
+      r.append(...items);
+      into.append(r);
+      return r;
+    };
+    const slider = (label: string, min: number, max: number, value: () => number, set: (v: number) => void, fmt: (v: number) => string, into: HTMLElement = p): Shown => {
+      const wrap = document.createElement('label');
+      wrap.style.cssText = 'display:flex;gap:8px;align-items:center';
+      const name = document.createElement('span');
+      name.style.cssText = 'width:96px';
+      const out = document.createElement('span');
+      out.style.cssText = 'width:44px;text-align:right;opacity:.7;font-variant-numeric:tabular-nums';
+      const input = document.createElement('input') as HTMLInputElement & { show?: () => void };
+      input.type = 'range';
+      input.min = '0';
+      input.max = '1000';
+      input.style.cssText = 'flex:1;accent-color:#eef3f4';
+      input.show = (): void => {
+        input.value = String(Math.round(((value() - min) / (max - min)) * 1000));
+        out.textContent = fmt(value());
+      };
+      input.addEventListener('input', () => {
+        set(min + (Number(input.value) / 1000) * (max - min));
+        out.textContent = fmt(value());
+      });
+      name.textContent = label;
+      input.show();
+      wrap.append(name, input, out);
+      into.append(wrap);
+      return input;
+    };
+
+    heading('Growth');
+    this.progressInput = slider('Progress', 0, 1, () => this.shown, (v) => {
+      this.record = withProgress(this.record, v);
+      this.shown = v;
+      this.dirty = true;
+    }, (v) => `${Math.round(v * 100)}%`);
+    slider('Growth speed', 0.002, 0.08, () => this.speed, (v) => (this.speed = v), (v) => `${(v * 100).toFixed(1)}/s`);
+    row([
+      button('Grow', () => (this.auto = !this.auto), () => this.auto),
+      button('From seed', () => {
+        this.record = withProgress(this.record, 0);
+        this.shown = 0;
+        this.auto = true;
+        this.fallers = [];
+        this.dirty = true;
+      }),
+    ]);
+    heading('Runs (simulated)');
+    row([button('Play a run', () => this.play(1)), button('+10', () => this.play(10)), button('+50', () => this.play(50)), button('Beat a boss', () => this.play(1, true))]);
+
+    heading('Plant');
+    row(PLANTS.map((pl) => button(PLANT_LOOKS[pl].name, () => this.setPlant(pl), () => this.sap.settings.plant === pl)));
+    const shapeBox = document.createElement('div');
+    p.append(shapeBox);
+    row(SHAPES.map((s) => button(s[0]!.toUpperCase() + s.slice(1), () => this.setSettings({ shape: s as Shape }), () => this.sap.settings.shape === s)), shapeBox);
+    const stemBox = document.createElement('div');
+    stemBox.style.cssText = 'display:flex;flex-direction:column;gap:8px';
+    p.append(stemBox);
+    slider('Branching', 0.4, 2, () => this.sap.settings.density, (v) => this.setSettings({ density: v }), (v) => v.toFixed(2), stemBox);
+    slider('Leaf density', 0.3, 2, () => this.sap.settings.leafDensity, (v) => this.setSettings({ leafDensity: v }), (v) => v.toFixed(2), stemBox);
+    // The succulent's own shape and colour.
+    const succBox = document.createElement('div');
+    succBox.style.cssText = 'display:flex;flex-direction:column;gap:8px';
+    p.append(succBox);
+    const formNames: Record<SucculentForm, string> = { rosette: 'Rosette', star: 'Star', tower: 'Tower' };
+    const formRow = row(SUCCULENT_FORMS.map((f) => button(formNames[f], () => this.setRosette({ form: f }), () => this.sap.rosette.form === f)), succBox);
+    // One palette choice per record, read by each small plant from its own list.
+    const palRow = (names: string[]): HTMLDivElement => row(names.map((name, i) => button(name, () => this.setColour(i), () => this.colour() === i)), succBox);
+    const succPal = palRow(SUCCULENT_PALETTES.map((x) => x.name));
+    const fernPal = palRow(FERN_PALETTES.map((x) => x.name));
+    const flowerPal = palRow(FLOWER_PALETTES.map((x) => x.petal.name));
+    const rosLabels: HTMLElement[] = [];
+    const ros = (key: Exclude<keyof RosetteSettings, 'form'>, label: string, lo: number, hi: number, fmt: (v: number) => string): void => {
+      slider(label, lo, hi, () => this.sap.rosette[key], (v) => this.setRosette({ [key]: key === 'leaves' ? Math.round(v) : v }), fmt, succBox);
+      rosLabels.push(succBox.lastElementChild!.firstElementChild as HTMLElement);
+    };
+    ros('leaves', 'Leaves', 14, 60, (v) => String(Math.round(v)));
+    ros('openness', 'Openness', 0.5, 1.5, (v) => v.toFixed(2));
+    ros('length', 'Leaf length', 0.6, 1.5, (v) => v.toFixed(2));
+    ros('plumpness', 'Plumpness', 0.6, 1.6, (v) => v.toFixed(2));
+    ros('blush', 'Blush', 0, 1, (v) => v.toFixed(2));
+    slider('Wind', 0, 2.5, () => WIND.uWind.value, (v) => (WIND.uWind.value = v), (v) => v.toFixed(2));
+    row([
+      button('New seed', () => this.setSettings({ seed: 1 + Math.floor(Math.random() * 1e6) })),
+      // Turning the pot shows the plant slowly leaning back towards the window.
+      button('Turn the pot', () => (this.world.rotation.y += Math.PI)),
+    ]);
+
+    heading('Pot');
+    const familyOf = (): string => (POTS3[this.record.pot] ?? POTS3[0]!).family;
+    const variants = document.createElement('div');
+    const fillVariants = (): void => {
+      variants.replaceChildren();
+      const list = POTS3.map((pot, i) => ({ pot, i })).filter(({ pot }) => pot.family === familyOf());
+      row(list.map(({ pot, i }) => button(pot.name, () => this.setPot(i), () => this.record.pot === i)), variants);
+    };
+    row(POT_FAMILIES.map((f) => button(f, () => {
+      if (familyOf() === f) return;
+      this.setPot(POTS3.findIndex((pot) => pot.family === f));
+      fillVariants();
+    }, () => familyOf() === f)));
+    p.append(variants);
+    fillVariants();
+    this.refillPots = fillVariants;
+
+    const paletteBox = document.createElement('div');
+    p.append(paletteBox);
+    heading('Leaves', paletteBox);
+    row(PALETTES3.map((pal, i) => button(pal.name, () => this.setColour(i), () => this.colour() === i)), paletteBox);
+
+    // The lab can unlock everything (how a player unlocks things is not decided yet), and pick the room.
+    heading('Room and unlocks (lab)');
+    row(BACKDROPS.map((b) => button(BACKDROP_LOOKS[b].name, () => this.setBackdrop(b), () => this.record.backdrop === b)));
+    row([
+      button('Every sapling and pot', () => {
+        this.record = giveEverything(this.record);
+        this.paintChooser();
+      }),
+      button('Back to the start', () => {
+        this.record = newRecord(1 + Math.floor(Math.random() * 1e6));
+        this.showSapling(0);
+        this.buildPot();
+        this.paintChooser();
+      }),
+    ]);
+    // The player's own plant room (its save, not this one).
+    row([
+      button("Player: every sapling and pot", () => {
+        const r = loadText(localStorage.getItem(SAVE_KEY)) ?? newRecord(1 + Math.floor(Math.random() * 1e6));
+        localStorage.setItem(SAVE_KEY, saveText(giveEverything(r)));
+        this.flash = "The player's room has every sapling and pot.";
+      }),
+      button("Player: reset", () => {
+        localStorage.removeItem(SAVE_KEY);
+        this.flash = "The player's room is back to the willow and the classic pot.";
+      }),
+    ]);
+
+    // Every effect on its own slider (0 = off), to compare them one at a time.
+    heading('Light and surface');
+    const pct = (v: number): string => `${Math.round(v * 100)}%`;
+    const fx = (label: string, max: number, get: () => number, set: (v: number) => void): void => {
+      slider(label, 0, max, get, (v) => {
+        set(v);
+        this.applyFx();
+      }, pct);
+    };
+    fx('Window light', 2, () => this.look3.key, (v) => (this.look3.key = v));
+    fx('Ambient', 2, () => this.look3.ambient, (v) => (this.look3.ambient = v));
+    fx('Shadows', 1, () => this.look3.shadows, (v) => (this.look3.shadows = v));
+    fx('Translucency', 2, () => SUCCULENT_FX.uTrans.value, (v) => (SUCCULENT_FX.uTrans.value = v));
+    fx('Backlight', 2, () => SUCCULENT_FX.uBack.value, (v) => (SUCCULENT_FX.uBack.value = v));
+    fx('Occlusion', 1.5, () => SUCCULENT_FX.uAO.value, (v) => (SUCCULENT_FX.uAO.value = v));
+    fx('Variation', 2, () => SUCCULENT_FX.uVar.value, (v) => (SUCCULENT_FX.uVar.value = v));
+    fx('Powder', 1.5, () => this.look3.farina, (v) => (this.look3.farina = v));
+    heading('Post-processing');
+    row([button('Post-processing', () => {
+      this.look3.post = this.look3.post > 0 ? 0 : 1;
+      this.applyFx();
+    }, () => this.look3.post > 0)]);
+    const postFx = (key: PostKey, label: string, max: number): void => fx(label, max, () => POST[key], (v) => (POST[key] = v));
+    postFx('bloom', 'Bloom', 1.5);
+    postFx('dof', 'Depth of field', 1.5);
+    postFx('back', 'Background blur', 1.5);
+    postFx('grain', 'Grain', 1.5);
+    postFx('grade', 'Grading', 1.5);
+    postFx('haze', 'Haze', 1.5);
+    postFx('vignette', 'Vignette', 1.5);
+    row([button('Default look', () => {
+      this.resetFx();
+      for (const input of p.querySelectorAll('input')) (input as Shown).show?.();
+    })]);
+
+    heading('Save');
+    row([
+      button('Save', () => {
+        this.save();
+        this.flash = 'Saved.';
+      }),
+      button('Restore', () => {
+        const r = loadText(localStorage.getItem(this.saveKey));
+        if (!r) {
+          this.flash = 'Nothing saved yet.';
+          return;
+        }
+        this.record = r;
+        this.shown = progressOf(r);
+        this.arch = buildArchitecture(currentSapling(r).settings);
+        this.auto = false;
+        this.applyPlant();
+        this.buildPot();
+        this.applyBackdrop();
+        fillVariants();
+        this.paintChooser();
+        this.dirty = true;
+        this.flash = 'Restored.';
+        for (const input of p.querySelectorAll('input')) (input as Shown).show?.();
+      }),
+      button('Close', () => this.close()),
+    ]);
+    paint();
+    return p;
+  }
+
+  private play(n: number, boss = false): void {
+    for (let i = 0; i < n; i++) {
+      const finished = boss || Math.random() < 0.6;
+      this.record = addRun(this.record, { finished, boss: boss || (finished && Math.random() < 0.15), finds: Math.random() < 0.3 ? 1 : 0 });
+    }
+    this.auto = false;
+  }
+
+  private setPlant(plant: Plant): void {
+    this.setSettings({ plant });
+    this.fallers = [];
+    this.applyPlant();
+  }
+
+  /** Put an owned sapling on display: it shows at its own growth, and runs now grow it. */
+  private showSapling(i: number): void {
+    this.record = chooseSapling(this.record, i);
+    this.arch = buildArchitecture(this.sap.settings);
+    this.shown = progressOf(this.record);
+    this.fallers = [];
+    this.motion.clear();
+    this.applyPlant();
+    this.dirty = true;
+    if (!this.testing) this.save();
+  }
+
+  private setSettings(change: Partial<Sapling['settings']>): void {
+    this.record = withSapling(this.record, { settings: { ...this.sap.settings, ...change } });
+    this.arch = buildArchitecture(this.sap.settings);
+    this.dirty = true;
+  }
+
+  private setRosette(change: Partial<RosetteSettings>): void {
+    this.record = withSapling(this.record, { rosette: { ...this.sap.rosette, ...change } });
+    this.applyFx();
+    this.dirty = true;
+  }
+
+  // --- Effects -----------------------------------------------------------------------------------------
+
+  private static readonly FX_DEFAULTS = {
+    post: { ...POST },
+    look: { key: 1, ambient: 1, shadows: 1, farina: 1, post: 1 },
+    succ: { uTrans: 1, uBack: 1, uAO: 1, uVar: 1 },
+  };
+
+  private resetFx(): void {
+    const d = TreeDemo3D.FX_DEFAULTS;
+    Object.assign(POST, d.post);
+    Object.assign(this.look3, d.look);
+    for (const [k, v] of Object.entries(d.succ)) SUCCULENT_FX[k as keyof typeof d.succ].value = v;
+    this.applyFx();
+  }
+
+  private loadFx(): void {
+    this.resetFx();
+    try {
+      const o = JSON.parse(localStorage.getItem(FX_KEY) ?? 'null') as Record<string, Record<string, unknown>> | null;
+      if (!o) return;
+      const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(2, v)) : d);
+      for (const k of Object.keys(POST) as PostKey[]) POST[k] = num(o.post?.[k], POST[k]);
+      for (const k of Object.keys(this.look3) as (keyof typeof this.look3)[]) this.look3[k] = num(o.look?.[k], this.look3[k]);
+      for (const k of Object.keys(TreeDemo3D.FX_DEFAULTS.succ) as (keyof typeof TreeDemo3D.FX_DEFAULTS.succ)[]) SUCCULENT_FX[k].value = num(o.succ?.[k], SUCCULENT_FX[k].value);
+    } catch {
+      // A broken save keeps the defaults.
+    }
+  }
+
+  private saveFx(): void {
+    const succ: Record<string, number> = {};
+    for (const k of Object.keys(TreeDemo3D.FX_DEFAULTS.succ) as (keyof typeof TreeDemo3D.FX_DEFAULTS.succ)[]) succ[k] = SUCCULENT_FX[k].value;
+    localStorage.setItem(FX_KEY, JSON.stringify({ post: POST, look: this.look3, succ }));
+  }
+
+  /** Lights and surfaces from the effect sliders (called before the lights exist, at load: then skipped). */
+  private applyFx(): void {
+    if (!this.key) return;
+    this.key.intensity = 3.0 * this.look3.key;
+    this.fill.intensity = 0.45 * this.look3.ambient;
+    this.hemi.intensity = 0.35 * this.look3.ambient;
+    this.scene.environmentIntensity = 0.55 * this.look3.ambient;
+    this.key.shadow.intensity = this.look3.shadows;
+    (this.contact.material as THREE.Material).opacity = this.look3.shadows;
+    const plant = this.sap.settings.plant;
+    const i = this.colour();
+    const blush = this.sap.rosette.blush;
+    if (plant === 'fern') applySucculentPalette(pick(FERN_PALETTES, i), this.succMat, this.look3.farina, blush * 0.5);
+    else if (plant === 'flower') {
+      const fl = pick(FLOWER_PALETTES, i);
+      applySucculentPalette(FLOWER_LEAVES, this.succMat, this.look3.farina, blush * 0.3);
+      applySucculentPalette(fl.petal, this.petalMat, this.look3.farina, blush);
+    } else applySucculentPalette(pick(SUCCULENT_PALETTES, i), this.succMat, this.look3.farina, blush);
+  }
+
+  private setPot(i: number): void {
+    this.record = { ...this.record, pot: Math.max(0, i) };
+    this.buildPot();
+  }
+
+  // --- Looks -----------------------------------------------------------------------------------------
+
+  /** The plant's leaves, stems and light: its blade and surfaces, how it is lit, the stem colour. */
+  private applyPlant(): void {
+    const look = this.look();
+    const leafTex = leafTextures(look.leaf);
+    const stem = stemTextures(look.stem);
+    const blade = (attr: THREE.InstancedBufferAttribute, crown: THREE.InstancedBufferAttribute): THREE.BufferGeometry => {
+      const g = leafGeometry(look.leaf);
+      g.setAttribute('aLeaf', attr);
+      g.setAttribute('aCrown', crown);
+      return g;
+    };
+    this.leaves.geometry.dispose();
+    this.leaves.geometry = blade(this.leafAttr, this.crownAttr);
+    this.fallMesh.geometry.dispose();
+    this.fallMesh.geometry = blade(this.fallAttr, this.fallCrown);
+    for (const m of [this.leafMat, this.fallMat]) {
+      m.map = leafTex.map;
+      m.bumpMap = leafTex.bump;
+      m.bumpScale = look.leafBump;
+      m.roughness = look.roughness;
+      // Leaves catch the window as a sheen, not a mirror.
+      m.envMapIntensity = 0.5;
+      m.needsUpdate = true;
+    }
+    this.woodMat.map = stem.map;
+    this.woodMat.bumpMap = stem.bump;
+    this.woodMat.bumpScale = look.stemBump;
+    this.woodMat.color.copy(col(this.palette().bark));
+    this.woodMat.needsUpdate = true;
+    WIND.uCrown.value = look.crown;
+    WIND.uCurl.value = look.curl;
+    this.applyFx();
+    this.motion.clear();
+    this.dirty = true;
+  }
+
+  private buildPot(): void {
+    for (const c of [...this.potGroup.children]) {
+      this.potGroup.remove(c);
+      c.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.geometry) m.geometry.dispose();
+      });
+    }
+    const def = POTS3[this.record.pot] ?? POTS3[0]!;
+    const { mesh, soilY, soilR, footY, rimR } = potMesh(def);
+    const soil = soilGroup(soilR, 7 + this.record.pot);
+    soil.position.y = soilY;
+    this.potGroup.add(mesh, soil);
+    // The plant stands in the soil; the pot stands on the studio floor.
+    this.tree.position.y = soilY + 0.004;
+    this.footY = footY;
+    this.rimR = rimR;
+    this.cove.position.y = footY - 0.0005;
+    this.contact.position.y = footY + 0.0008;
+    const footR = def.outer[1]![0];
+    this.contact.scale.setScalar(Math.max(footR, rimR * 0.7) * 2.7);
+  }
+
+  // --- Building the plant ----------------------------------------------------------------------------
+
+
+  /** The succulent's own stem (the tower's shows; a rosette's is hidden under its leaves): tapered, tan at the base, green up top. */
+  private buildSucculentStem(): void {
+    this.succStem.geometry.dispose();
+    const st = succulentStem(this.sap.rosette, this.sap.settings.seed, this.drawn());
+    if (this.sap.settings.plant !== 'succulent' || st.radius <= 0 || st.height < 0.004) {
+      this.succStem.geometry = new THREE.BufferGeometry();
+      return;
+    }
+    const rings = 24;
+    const sides = 12;
+    const pos: number[] = [];
+    const nor: number[] = [];
+    const colour: number[] = [];
+    const idx: number[] = [];
+    const base = new THREE.Color().setRGB(0.42, 0.34, 0.24, THREE.SRGBColorSpace);
+    const top = new THREE.Color().setRGB(0.55, 0.62, 0.46, THREE.SRGBColorSpace);
+    const c = new THREE.Color();
+    const h = st.height + st.radius;
+    for (let i = 0; i <= rings; i++) {
+      const f = i / rings;
+      const y = f * h;
+      const x = st.bendX * y * y;
+      const z = st.bendZ * y * y;
+      // Slope of the bend, to tilt each ring.
+      const dx = 2 * st.bendX * y;
+      const dz = 2 * st.bendZ * y;
+      // Tapered, with faint swellings at the leaf nodes, closing in a rounded tip.
+      const node = 1 + 0.08 * Math.cos((y / Math.max(1e-4, FORM_SHAPES.tower.step)) * Math.PI * 2);
+      const r = st.radius * (1.15 - 0.3 * f) * node * (f > 0.92 ? Math.sqrt(Math.max(0, 1 - ((f - 0.92) / 0.08) ** 2)) : 1);
+      c.copy(base).lerp(top, Math.min(1, f * 1.6));
+      for (let k = 0; k <= sides; k++) {
+        const a = (k / sides) * Math.PI * 2;
+        const nx = Math.cos(a);
+        const nz = Math.sin(a);
+        pos.push(x + nx * r, y - (nx * dx + nz * dz) * r, z + nz * r);
+        nor.push(nx, 0, nz);
+        colour.push(c.r, c.g, c.b);
+      }
+    }
+    for (let i = 0; i < rings; i++) {
+      for (let k = 0; k < sides; k++) {
+        const a0 = i * (sides + 1) + k;
+        const b0 = a0 + sides + 1;
+        idx.push(a0, b0, a0 + 1, a0 + 1, b0, b0 + 1);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(colour, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    this.succStem.geometry = g;
+  }
+  /** The fern's fronds and the flowering plant's stems as thin tubes, and the flower centres. */
+  private buildSmallPlant(): void {
+    const v = this.view!.small;
+    this.smallStems.geometry.dispose();
+    this.smallStems.geometry = stemTubes(v.stems);
+    const plant = this.sap.settings.plant;
+    const fl = pick(FLOWER_PALETTES, this.sap.colouring);
+    const bud = new THREE.Color().setRGB(0.4, 0.55, 0.28, THREE.SRGBColorSpace);
+    const eye = new THREE.Color().setRGB(fl.eye[0] / 255, fl.eye[1] / 255, fl.eye[2] / 255, THREE.SRGBColorSpace);
+    const seed = new THREE.Color().setRGB(fl.seedHead[0] / 255, fl.seedHead[1] / 255, fl.seedHead[2] / 255, THREE.SRGBColorSpace);
+    const c = new THREE.Color();
+    const m = new THREE.Matrix4();
+    const n = plant === 'flower' ? Math.min(24, v.eyes.length) : 0;
+    for (let i = 0; i < n; i++) {
+      const e = v.eyes[i]!;
+      if (e.stage >= 2) c.copy(seed);
+      else c.copy(bud).lerp(eye, Math.min(1, e.stage));
+      this.eyes.setColorAt(i, c);
+      // A flat dome: a centre is wider than it is deep.
+      m.makeScale(e.r, e.r * 0.7, e.r).setPosition(e.pos[0], e.pos[1], e.pos[2]);
+      this.eyes.setMatrixAt(i, m);
+    }
+    this.eyes.count = n;
+    this.eyes.instanceMatrix.needsUpdate = true;
+    if (this.eyes.instanceColor) this.eyes.instanceColor.needsUpdate = true;
+  }
+
+  private rebuild(): void {
+    this.view = treeAt(this.record, this.drawn(), this.arch);
+    this.buildSucculentStem();
+    this.buildSmallPlant();
+    this.dirty = false;
+    const v = this.view;
+    const look = this.look();
+
+    // The leaves' mass as a soft ellipsoid: it tells how deep inside each leaf and piece of stem sits, and
+    // (for a tree) lights the crown as one mass.
+    const lo = new THREE.Vector3(Infinity, Infinity, Infinity);
+    const hi = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
+    const tmpV = new THREE.Vector3();
+    for (const l of v.leaves) {
+      if (l.kind !== 'leaf') continue;
+      tmpV.set(l.p[0], l.p[1], l.p[2]);
+      lo.min(tmpV);
+      hi.max(tmpV);
+    }
+    if (!Number.isFinite(lo.x)) {
+      lo.set(-0.05, 0, -0.05);
+      hi.set(0.05, 0.1, 0.05);
+    }
+    const centre = lo.clone().add(hi).multiplyScalar(0.5);
+    const half = hi.clone().sub(lo).multiplyScalar(0.5).max(new THREE.Vector3(0.05, 0.05, 0.05)).multiplyScalar(1.08);
+    const inCrown = (p: Vec3): { x: number; y: number; z: number; depth: number } => {
+      const x = (p[0] - centre.x) / half.x;
+      const y = (p[1] - centre.y) / half.y;
+      const z = (p[2] - centre.z) / half.z;
+      return { x, y, z, depth: Math.max(0, Math.min(1, 1 - Math.hypot(x, y, z))) };
+    };
+
+    // Stems: rings along each limb (frames carried along the path so they never twist), wound so their
+    // faces point outward.
+    const pos: number[] = [];
+    const nor: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    const ao: number[] = [];
+    const colour: number[] = [];
+    const t = new THREE.Vector3();
+    const n = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const prevT = new THREE.Vector3();
+    const tmp = new THREE.Vector3();
+    const woody = look.stem !== 'cane';
+    for (const lv of v.limbs) {
+      const pts = lv.points;
+      const sides = lv.limb.depth === 0 ? 16 : lv.limb.depth === 1 ? 10 : lv.limb.depth === 2 ? 7 : 5;
+      const base = pos.length / 3;
+      let along = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[Math.max(0, i - 1)]!;
+        const c = pts[Math.min(pts.length - 1, i + 1)]!;
+        t.set(c[0] - a[0], c[1] - a[1], c[2] - a[2]).normalize();
+        if (i === 0) {
+          n.set(0, 1, 0);
+          if (Math.abs(t.y) > 0.9) n.set(1, 0, 0);
+          n.crossVectors(t, n).normalize();
+        } else {
+          // Parallel transport: turn the last frame by the change in direction.
+          const axis = tmp.crossVectors(prevT, t);
+          const s = axis.length();
+          if (s > 1e-6) n.applyAxisAngle(axis.normalize(), Math.asin(Math.min(1, s)));
+        }
+        prevT.copy(t);
+        b.crossVectors(t, n).normalize();
+        if (i > 0) {
+          const q = pts[i - 1]!;
+          along += Math.hypot(pts[i]![0] - q[0], pts[i]![1] - q[1], pts[i]![2] - q[2]);
+        }
+        // A tree's trunk flares where it meets the soil.
+        let r = lv.radii[i]!;
+        if (lv.limb.depth === 0 && woody) r *= 1 + 0.6 * Math.max(0, 1 - along / 0.06);
+        const p = pts[i]!;
+        // Deep inside the plant the stem is shaded; a tree's young shoots are greener.
+        const at = inCrown(p);
+        const shade = Math.pow(at.depth, 0.7) * look.shade;
+        const green = woody ? Math.min(1, Math.max(0, (lv.limb.depth - 1.5) / 2.5)) * 0.55 + (lv.grown < 1 ? (i / Math.max(1, pts.length - 1)) * 0.35 : 0) : 0;
+        for (let k = 0; k <= sides; k++) {
+          const ang = (k / sides) * Math.PI * 2;
+          const cx = Math.cos(ang);
+          const sx = Math.sin(ang);
+          const nx = n.x * cx + b.x * sx;
+          const ny = n.y * cx + b.y * sx;
+          const nz = n.z * cx + b.z * sx;
+          pos.push(p[0] + nx * r, p[1] + ny * r, p[2] + nz * r);
+          nor.push(nx, ny, nz);
+          uv.push(k / sides, along * 3);
+          ao.push(shade);
+          colour.push(1 - green * 0.25, 1 - green * 0.02, 1 - green * 0.45);
+        }
+      }
+      for (let i = 0; i < pts.length - 1; i++) {
+        for (let k = 0; k < sides; k++) {
+          const a0 = base + i * (sides + 1) + k;
+          const b0 = a0 + sides + 1;
+          idx.push(a0, a0 + 1, b0, a0 + 1, b0 + 1, b0);
+        }
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute('aAO', new THREE.Float32BufferAttribute(ao, 1));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(colour, 3));
+    g.setIndex(idx);
+    g.computeBoundingSphere();
+    this.wood.geometry.dispose();
+    this.wood.geometry = g;
+
+    // Leaves, buds and catkins.
+    const pal = this.palette();
+    const shades = pal.leaves.map(col);
+    const young = col(pal.young);
+    const bud = col(pal.bud);
+    const old = col(pal.old);
+    const catkin = col(pal.catkin);
+    const top = shades[shades.length - 1]!.clone().lerp(new THREE.Color(1, 0.96, 0.8), 0.2);
+    const m = new THREE.Matrix4();
+    const c = new THREE.Color();
+    const X = new THREE.Vector3();
+    const Y = new THREE.Vector3();
+    const Z = new THREE.Vector3();
+    let nl = 0;
+    let nc = 0;
+    const attr = this.leafAttr.array as Float32Array;
+    const crown = this.crownAttr.array as Float32Array;
+    const lift = look.crown > 0.5 ? 0.45 : 0.2;
+    for (const l of v.leaves) {
+      Y.set(l.dir[0], l.dir[1], l.dir[2]);
+      Z.set(l.up[0], l.up[1], l.up[2]);
+      X.crossVectors(Y, Z).normalize();
+      if (l.kind === 'catkin') {
+        if (nc >= MAX_CATKINS) continue;
+        const s = l.size * 0.9;
+        m.makeBasis(X.multiplyScalar(s), Y.multiplyScalar(s), Z.multiplyScalar(s)).setPosition(l.p[0], l.p[1], l.p[2]);
+        this.catkins.setMatrixAt(nc, m);
+        this.catkins.setColorAt(nc, c.copy(catkin).multiplyScalar(0.85 + l.tint * 0.3));
+        nc++;
+        continue;
+      }
+      if (nl >= MAX_LEAVES) continue;
+      const len = l.size * look.leafLength;
+      m.makeBasis(X.multiplyScalar(len), Y.multiplyScalar(len), Z.multiplyScalar(len)).setPosition(l.p[0], l.p[1], l.p[2]);
+      this.leaves.setMatrixAt(nl, m);
+      if (l.kind === 'bud') c.copy(bud);
+      else {
+        const x = l.tint * (shades.length - 1);
+        const k = Math.floor(x);
+        c.copy(shades[k]!).lerp(shades[Math.min(shades.length - 1, k + 1)]!, x - k);
+        // Young leaves are fresher and lighter; ageing ones yellow before they fall.
+        c.lerp(young, (1 - l.unfold) * 0.7);
+        c.lerp(old, l.age * 0.9);
+      }
+      const at = inCrown(l.p);
+      if (l.kind === 'leaf' && look.crown > 0.5) c.lerp(top, Math.max(0, at.y) * 0.22);
+      this.leaves.setColorAt(nl, c);
+      attr[nl * 4] = l.unfold;
+      attr[nl * 4 + 1] = l.phase;
+      // The mass's outward direction here (a little upward, as a dome is lit), and how deep inside it is.
+      const ox = at.x / half.x;
+      const oy = at.y / half.y + lift;
+      const oz = at.z / half.z;
+      const ol = Math.hypot(ox, oy, oz) || 1;
+      crown[nl * 4] = ox / ol;
+      crown[nl * 4 + 1] = oy / ol;
+      crown[nl * 4 + 2] = oz / ol;
+      crown[nl * 4 + 3] = Math.pow(at.depth, 0.6) * look.shade;
+      nl++;
+    }
+    this.leaves.count = nl;
+    this.leaves.instanceMatrix.needsUpdate = true;
+    this.leaves.instanceColor!.needsUpdate = true;
+    this.leafAttr.needsUpdate = true;
+    this.crownAttr.needsUpdate = true;
+    this.leaves.computeBoundingSphere();
+    this.catkins.count = nc;
+    this.catkins.instanceMatrix.needsUpdate = true;
+    this.catkins.instanceColor!.needsUpdate = true;
+    this.catkins.computeBoundingSphere();
+  }
+
+  // --- Per frame -------------------------------------------------------------------------------------
+
+  private step(dt: number): void {
+    this.time += dt;
+    WIND.uTime.value = this.time;
+    // Growth: the auto-grow raises the record; otherwise the shown plant eases up to it at the growth speed.
+    if (this.auto) {
+      const next = Math.min(1, this.shown + this.speed * dt);
+      this.record = withProgress(this.record, next);
+      this.shown = next;
+      if (next >= 1) this.auto = false;
+      this.dirty = true;
+    } else {
+      const target = progressOf(this.record);
+      if (Math.abs(target - this.shown) > 1e-5) {
+        const stepBy = Math.max(this.speed * dt, Math.abs(target - this.shown) * Math.min(1, dt * 0.8));
+        this.shown = target > this.shown ? Math.min(target, this.shown + stepBy) : Math.max(target, this.shown - stepBy * 4);
+        this.dirty = true;
+      }
+    }
+    const now = performance.now();
+    if (this.dirty && (now - this.lastBuild > 70 || !this.view)) {
+      this.rebuild();
+      this.lastBuild = now;
+    }
+    SUCCULENT_FX.uTime.value = this.time;
+    SUCCULENT_FX.uWind.value = WIND.uWind.value;
+    this.stepPlantMotion(dt);
+    if (!this.dragging) {
+      this.idle += dt;
+      this.yaw += this.spin * dt * 0.1;
+      this.spin += ((this.idle > 2 ? 0.6 : 0) - this.spin) * Math.min(1, dt * 1.5);
+    }
+    // Frame the pot and the plant that has grown (its height and spread).
+    let top = 0.12;
+    let wide = Math.max(0.25, this.rimR * 1.05);
+    for (const lv of this.view!.limbs) {
+      for (const q of lv.points) {
+        if (q[1] > top) top = q[1];
+        const r = Math.hypot(q[0], q[2]);
+        if (r > wide) wide = r;
+      }
+    }
+    // The leaves reach past the stems (a fig's leaves are as long as a hand).
+    // A succulent: its rosette's spread and height.
+    for (const l of this.shownLeaves) {
+      const ty = l.pos[1] + l.along[1] * l.length + l.thickness;
+      if (ty > top) top = ty;
+      const r = Math.hypot(l.pos[0] + l.along[0] * l.length, l.pos[2] + l.along[2] * l.length);
+      if (r > wide) wide = r;
+    }
+    const reach = this.look().leafLength;
+    for (const l of this.view!.leaves) {
+      if (l.kind !== 'leaf') continue;
+      const len = l.size * reach;
+      const ty = l.p[1] + Math.max(0, l.dir[1]) * len;
+      if (ty > top) top = ty;
+      const r = Math.hypot(l.p[0] + l.dir[0] * len, l.p[2] + l.dir[2] * len);
+      if (r > wide) wide = r;
+    }
+    const h = top + this.tree.position.y + 0.03;
+    const k = Math.min(1, dt * 2);
+    const aspect = Math.max(0.6, Math.min(1.6, this.camera.aspect));
+    // Aim between the pot's foot and the plant's top; zooming in moves the aim onto the plant itself (from the
+    // soil to its top), so the camera closes in on the plant, not on the pot.
+    const plantMid = (h + this.tree.position.y) * 0.5;
+    const onPlant = Math.max(0, Math.min(1, (1.15 - this.zoom) / (1.15 - ZOOM_MIN)));
+    const aim = (h + this.footY) * 0.5 * (1 - onPlant) + plantMid * onPlant;
+    this.aimY += (aim - this.aimY) * k;
+    // Room for the chooser along the bottom: the picture above it is shorter.
+    const clear = 1;
+    this.dist += (Math.min(6.5, (0.35 + Math.max((h - this.footY) * 2.4 * clear, (wide * 3.4) / aspect)) * this.zoom) - this.dist) * k;
+    // Shadows follow the plant's size.
+    const sc = this.key.shadow.camera;
+    const span = Math.max(0.6, Math.max(h - this.footY, wide * 2) * 0.9);
+    if (Math.abs(sc.right - span) > 0.05) {
+      sc.left = sc.bottom = -span;
+      sc.right = sc.top = span;
+      sc.updateProjectionMatrix();
+    }
+    this.key.target.position.set(0, (h + this.footY) * 0.5, 0);
+    this.stepFallers(dt);
+    for (const motes of this.dust) {
+      const dp = motes.geometry.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < dp.count; i++) {
+        // Each mote drifts at its own pace, rising slowly and wandering sideways.
+        let y = dp.getY(i) + dt * (0.008 + (i % 7) * 0.0025);
+        if (y > 1.6) y = -0.2;
+        dp.setY(i, y);
+        dp.setX(i, dp.getX(i) + Math.sin(this.time * 0.4 + i) * dt * 0.005);
+        dp.setZ(i, dp.getZ(i) + Math.cos(this.time * 0.31 + i * 1.7) * dt * 0.004);
+      }
+      dp.needsUpdate = true;
+    }
+    const v = this.view!;
+    const leafCount = v.leaves.filter((l) => l.kind === 'leaf').length;
+    const buds = v.leaves.filter((l) => l.kind === 'bud').length;
+    const pot = POTS3[this.record.pot] ?? POTS3[0]!;
+    const rosette = v.rosette.length;
+    const sm = v.small;
+    const what = this.sap.settings.plant === 'fern' ? `${sm.stems.length} fronds` : this.sap.settings.plant === 'flower' ? `${sm.eyes.length} flowers · ${sm.leaves.length} leaves` : rosette ? `${rosette} leaves` : `${v.limbs.length} stems · ${leafCount} leaves · ${buds} buds`;
+    this.status.innerHTML = `${this.look().name} · ${Math.round(this.shown * 100)}% grown · ${what}<br>${pot.family}, ${pot.name} · ${this.record.runs} runs · ${this.record.bosses} bosses · ${this.record.finds} finds${this.flash ? `<br><i>${this.flash}</i>` : ''}`;
+    this.progressInput.show?.();
+    if (this.auto !== this.wasAuto) {
+      this.wasAuto = this.auto;
+      this.refresh();
+    }
+  }
+
+  /**
+   * Motion that is not growth: the whole plant leans slowly towards the window (in its own frame, so turning
+   * the pot shows it leaning back); each succulent leaf springs to where the rules put it (settling after it
+   * grows or the sliders move) and breathes very slightly.
+   */
+  private stepPlantMotion(dt: number): void {
+    const yaw = this.world.rotation.y;
+    const lx = this.key.position.x;
+    const lz = this.key.position.z;
+    this.lean = leanTowards(this.lean, lx * Math.cos(yaw) - lz * Math.sin(yaw), lx * Math.sin(yaw) + lz * Math.cos(yaw), dt);
+    this.tree.rotation.set(this.lean[1], 0, -this.lean[0]);
+    const small = this.view?.small;
+    if (small && (small.leaves.length || small.stems.length)) {
+      // Fern and flowering plant: the rules place every part; the wind moves them in the shader.
+      this.succ.set(small.leaves);
+      this.petals.set(small.petals);
+      this.shownLeaves = [...small.leaves, ...small.petals];
+      return;
+    }
+    this.petals.set([]);
+    const target = this.view?.rosette ?? [];
+    for (const rank of this.motion.keys()) if (rank >= target.length) this.motion.delete(rank);
+    const out: RosetteLeaf[] = [];
+    for (const l of target) {
+      const m = settle(this.motion.get(l.rank), l, dt);
+      this.motion.set(l.rank, m);
+      out.push({ ...l, tilt: m.tilt + Math.sin(this.time * 0.45 + l.phase) * 0.004, curl: m.curl });
+    }
+    this.shownLeaves = rosetteInstances(out);
+    this.succ.set(this.shownLeaves);
+  }
+
+  /** Ageing leaves on the old wood drop now and then, drift down and lie on the floor a while. */
+  private stepFallers(dt: number): void {
+    const v = this.view!;
+    const dropping = v.leaves.filter((l) => l.kind === 'leaf' && l.age > 0.4);
+    const pal = this.palette();
+    const chance = Math.min(3, dropping.length * 0.05 + (pal.name === 'Autumn' ? 0.5 : 0.04));
+    if (this.fallers.length < MAX_FALLERS && Math.random() < chance * dt) {
+      const pool = dropping.length ? dropping : v.leaves.filter((l) => l.kind === 'leaf' && l.unfold >= 1);
+      const from = pool[Math.floor(Math.random() * pool.length)];
+      if (from) {
+        this.fallers.push({
+          p: new THREE.Vector3(from.p[0], from.p[1], from.p[2]).add(this.tree.position),
+          v: new THREE.Vector3((Math.random() - 0.5) * 0.05, -0.07, (Math.random() - 0.5) * 0.05),
+          q: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6)),
+          spin: new THREE.Vector3((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3),
+          size: from.size * this.look().leafLength,
+          color: col(pal.old).lerp(col(pal.leaves[1]!), Math.random() * 0.5),
+          life: 0,
+          landed: 0,
+        });
+      }
+    }
+    const m = new THREE.Matrix4();
+    const dq = new THREE.Quaternion();
+    const flat = new THREE.Quaternion();
+    const floor = this.footY + 0.004;
+    let i = 0;
+    for (const f of this.fallers) {
+      f.life += dt;
+      if (f.p.y > floor) {
+        f.p.x += (f.v.x + Math.sin(this.time * 1.6 + f.life * 2) * 0.04) * dt;
+        f.p.y = Math.max(floor, f.p.y + f.v.y * dt);
+        f.p.z += (f.v.z + Math.cos(this.time * 1.2 + f.life * 2) * 0.04) * dt;
+        dq.setFromEuler(new THREE.Euler(f.spin.x * dt, f.spin.y * dt, f.spin.z * dt));
+        f.q.multiply(dq);
+      } else {
+        // Settle flat on the floor, then fade.
+        f.landed += dt;
+        flat.setFromEuler(new THREE.Euler(-Math.PI / 2, 0, f.life));
+        f.q.slerp(flat, Math.min(1, dt * 6));
+      }
+      const fade = Math.max(0, 1 - Math.max(0, f.landed - 4) / 2);
+      m.compose(f.p, f.q, new THREE.Vector3(f.size * fade, f.size * fade, f.size * fade));
+      this.fallMesh.setMatrixAt(i, m);
+      this.fallMesh.setColorAt(i, f.color);
+      (this.fallAttr.array as Float32Array)[i * 4] = 0.85;
+      i++;
+    }
+    this.fallers = this.fallers.filter((f) => f.landed < 6);
+    this.fallMesh.count = i;
+    this.fallMesh.instanceMatrix.needsUpdate = true;
+    if (this.fallMesh.instanceColor) this.fallMesh.instanceColor.needsUpdate = true;
+    this.fallAttr.needsUpdate = true;
+  }
+
+  private render(): void {
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    // Set aside (the game settings are open over it): draw nothing at zero size.
+    if (w < 2 || h < 2) return;
+    const pr = this.renderer.getPixelRatio();
+    if (this.canvas.width !== Math.round(w * pr) || this.canvas.height !== Math.round(h * pr)) {
+      this.renderer.setSize(w, h, false);
+      this.camera.aspect = w / Math.max(1, h);
+      this.camera.updateProjectionMatrix();
+    }
+    const y = this.aimY;
+    const camY = Math.max(this.footY + 0.03, y + Math.sin(this.pitch) * this.dist);
+    this.camera.position.set(Math.sin(this.yaw) * Math.cos(this.pitch) * this.dist, camY, Math.cos(this.yaw) * Math.cos(this.pitch) * this.dist);
+    this.camera.lookAt(0, y, 0);
+    // Off centre to the right, clear of the panel, and up, clear of the chooser.
+    this.camera.setViewOffset(w, h, this.testing ? -w * 0.13 : 0, 0, w, h);
+    this.camera.updateMatrixWorld();
+    // The window's direction in view space, for the succulent's light through its flesh.
+    const toKey = this.key.position.clone().sub(this.key.target.position).normalize();
+    SUCCULENT_FX.uKeyDir.value.copy(toKey).transformDirection(this.camera.matrixWorldInverse);
+    SUCCULENT_FX.uKeyCol.value.copy(this.key.color).multiplyScalar(this.key.intensity * 0.35);
+    if (this.look3.post > 0) {
+      this.post.setSize(w, h);
+      const lp = this.key.position.clone().project(this.camera);
+      const focus = this.camera.position.distanceTo(new THREE.Vector3(0, y, 0));
+      this.post.render(this.scene, this.camera, focus, this.time, new THREE.Vector2(lp.x * 0.5 + 0.5, lp.y * 0.5 + 0.5), this.scene.background as THREE.Color);
+    } else this.renderer.render(this.scene, this.camera);
+  }
+}
+
+export type { Vec3 };
+
+const pick = <T>(list: readonly T[], i: number): T => list[((i % list.length) + list.length) % list.length]!;
+
+/** Stem paths as one tapered tube mesh (5 sides; colour along each from base to tip). */
+function stemTubes(paths: readonly StemPath[]): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const col: number[] = [];
+  const idx: number[] = [];
+  const SIDES = 5;
+  const c0 = new THREE.Color();
+  const c1 = new THREE.Color();
+  const c = new THREE.Color();
+  const t = new THREE.Vector3();
+  const nrm = new THREE.Vector3();
+  const bin = new THREE.Vector3();
+  for (const p of paths) {
+    const pts = p.points;
+    if (pts.length < 2) continue;
+    c0.setRGB(p.c0[0], p.c0[1], p.c0[2], THREE.SRGBColorSpace);
+    c1.setRGB(p.c1[0], p.c1[1], p.c1[2], THREE.SRGBColorSpace);
+    const base = pos.length / 3;
+    nrm.set(1, 0, 0);
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[Math.max(0, i - 1)]!;
+      const b = pts[Math.min(pts.length - 1, i + 1)]!;
+      t.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
+      // Carry the side direction along the path (parallel transport), so the tube does not twist.
+      nrm.addScaledVector(t, -nrm.dot(t));
+      if (nrm.lengthSq() < 1e-8) nrm.set(0, 0, 1).addScaledVector(t, -t.z);
+      nrm.normalize();
+      bin.crossVectors(t, nrm);
+      const u = i / (pts.length - 1);
+      const r = p.r0 + (p.r1 - p.r0) * u;
+      c.copy(c0).lerp(c1, u);
+      for (let k = 0; k < SIDES; k++) {
+        const ang = (k / SIDES) * Math.PI * 2;
+        const ox = Math.cos(ang) * nrm.x + Math.sin(ang) * bin.x;
+        const oy = Math.cos(ang) * nrm.y + Math.sin(ang) * bin.y;
+        const oz = Math.cos(ang) * nrm.z + Math.sin(ang) * bin.z;
+        pos.push(pts[i]![0] + ox * r, pts[i]![1] + oy * r, pts[i]![2] + oz * r);
+        col.push(c.r, c.g, c.b);
+      }
+      if (i > 0) {
+        const r0 = base + (i - 1) * SIDES;
+        const r1 = base + i * SIDES;
+        for (let k = 0; k < SIDES; k++) {
+          const k1 = (k + 1) % SIDES;
+          idx.push(r0 + k, r1 + k, r0 + k1, r0 + k1, r1 + k, r1 + k1);
+        }
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** A record with every sapling (each at 0%, with its own seed) and every pot (the lab's buttons). */
+function giveEverything(r: TreeRecord): TreeRecord {
+  let out = r;
+  for (const k of SAPLING_KINDS) out = giveSapling(out, k.key, 1 + Math.floor(Math.random() * 1e6));
+  return { ...out, pots: unlockPots(out.pots, ...POTS3.map((p) => potId(p.family, p.name))) };
+}
+
+/** A plant's colourings with a few colours each for the swatch (the figs and cane have one, their own). */
+function colourChoices(plant: Plant): { name: string; colours: readonly (readonly [number, number, number])[] }[] {
+  const leaf = (p: SucculentPalette) => ({ name: p.name, colours: [p.base, p.body, p.tip] });
+  switch (plant) {
+    case 'tree': return PALETTES3.map((p) => ({ name: p.name, colours: p.leaves }));
+    case 'succulent': return SUCCULENT_PALETTES.map(leaf);
+    case 'fern': return FERN_PALETTES.map(leaf);
+    case 'flower': return FLOWER_PALETTES.map((p) => ({ name: p.petal.name, colours: [p.petal.base, p.petal.body, p.eye] }));
+    default: return [];
+  }
+}
+
+/** A round swatch of a few colours (sRGB 0..255; brighter-than-white painting values are clamped). */
+function swatch(colours: readonly (readonly [number, number, number])[], size = 30): string {
+  const css = (c: readonly [number, number, number]): string => `rgb(${c.map((v) => Math.max(0, Math.min(255, Math.round(v)))).join(',')})`;
+  const stops = colours.map((c, i) => `${css(c)} ${Math.round((i / colours.length) * 100)}% ${Math.round(((i + 1) / colours.length) * 100)}%`).join(',');
+  return `<span style="display:block;width:${size}px;height:${size}px;border-radius:50%;background:conic-gradient(${stops});border:1px solid rgba(238,243,244,.35)"></span>`;
+}
+
+const svg = (body: string): string => `<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="#eef3f4" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+/** Line drawings of each plant (proposals). */
+const PLANT_ICONS: Record<Plant, string> = {
+  succulent: svg('<path d="M17 27c-4-3-5-8-4-13 2 2 3 6 4 9 1-3 2-7 4-9 1 5 0 10-4 13z"/><path d="M15 26c-4 0-8-3-9-7 3 0 6 2 8 5"/><path d="M19 26c4 0 8-3 9-7-3 0-6 2-8 5"/><path d="M10 29h14"/>'),
+  fern: svg('<path d="M10 30c2-8 6-15 14-20 2-1 3 0 2 2-1 1-3 1-3 0"/><path d="M13 23l-4-2M15 19l-4-3M18 15l-3-4M14 24l4 0M17 20l4 0M20 16l3-1"/>'),
+  flower: svg('<path d="M17 30V14"/><circle cx="17" cy="10" r="2"/><path d="M17 8c-1-3 2-3 0 0M19 10c3-1 3 2 0 0M17 12c1 3-2 3 0 0M15 10c-3 1-3-2 0 0"/><path d="M17 24c-3-1-6-1-8 1 3 1 6 1 8-1zM17 21c3-2 6-2 8 0-3 1-6 1-8 0z"/>'),
+  tree: svg('<path d="M17 30V18M17 22l-4-3M17 20l4-3"/><path d="M9 15c-3-6 3-11 8-10 5-1 11 4 8 10-2 3-14 3-16 0z"/>'),
+  fiddle: svg('<path d="M17 30V16"/><path d="M17 17c-7-1-9-8-6-12 3 2 5 1 6 0 1 1 3 2 6 0 3 4 1 11-6 12z"/><path d="M17 23c-4 0-7-2-7-5"/>'),
+  rubber: svg('<path d="M17 30V8"/><path d="M17 14c-6-1-9-4-9-8 5 0 8 3 9 8zM17 21c6-1 9-4 9-8-5 0-8 3-9 8zM17 26c-5 0-8-2-8-5 4 0 7 2 8 5z"/>'),
+  cane: svg('<path d="M15 30V10M19 30V14"/><path d="M15 12c-4-1-8 0-9 3M15 10c3-3 7-4 10-3M19 16c4-1 7 0 8 3M19 15c-3-2-6-2-8 0"/>'),
+};
+const LOCK_ICON = svg('<rect x="10" y="15" width="14" height="11" rx="1.5"/><path d="M13 15v-3a4 4 0 0 1 8 0v3"/>');
+
+const ICON_SAPLING = svg('<path d="M17 27V15"/><path d="M17 17c-5 0-8-3-8-7 5 0 8 3 8 7zM17 14c4-1 7-4 7-8-5 0-7 4-7 8z"/><path d="M11 27h12"/>').replace('width="34" height="34"', 'width="26" height="26"');
+const ICON_POT = svg('<path d="M8 12h18l-2.5 15h-13z"/><path d="M7 9h20v3H7z"/>').replace('width="34" height="34"', 'width="26" height="26"');
+const ICON_STYLE = svg('<rect x="6" y="8" width="22" height="18" rx="1.5"/><circle cx="13" cy="14" r="2.5"/><path d="M6 23l7-6 5 4 4-3 6 5"/>').replace('width="34" height="34"', 'width="26" height="26"');

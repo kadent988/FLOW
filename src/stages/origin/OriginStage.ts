@@ -438,7 +438,7 @@ export class OriginStage implements PlayableStage {
     this.audio.setMusicLayers(this.musicGate.step(layersFor(this.sim.duplicateCount), dt));
     // Owner 2026-12-04 (entry 100): the song of the boss this run will face (the lab can pick one); the
     // title screen's showcase keeps the soft music.
-    this.audio.setSong(this.isShowcase ? 'soft' : (this.audio.songOverride ?? songForBoss(this.sim.upcomingBoss)));
+    this.audio.setSong(this.isShowcase ? 'soft' : (this.audio.songOverride ?? songForBoss(this.sim.upcomingBoss, this.sim.songVariant)));
     this.targetZoom = targetZoom;
     this.sim.viewTargetZoom = this.ending ? this.zoom : targetZoom;
     this.sim.viewX = this.camX;
@@ -645,7 +645,7 @@ export class OriginStage implements PlayableStage {
       const small = m.radius * this.sim.config.duplicateScale * this.sim.config.eatRatio * 0.85;
       const horizon = 1.6; // seconds ahead (was 0.9; owner: earlier)
       for (const e of this.sim.enemies) {
-        if (e.dying) continue;
+        if (e.dying || this.sim.mimicHidden(e)) continue;
         const danger = e.kind === 'boss' || e.minion || e.shardGroup > 0 || e.kind === 'toxic' || (e.kind === 'hunter' && e.radius >= small);
         if (!danger) continue;
         // Closest approach of the two on their current courses.
@@ -862,6 +862,8 @@ export class OriginStage implements PlayableStage {
       if (!this.hungerLine(c)) continue;
       u.thread(m.x, m.y, c.x, c.y, 1 - c.hunger, 1.8 * scale, mix(this.cells.individual('player', c.id).body, base, 0.25), this.time * 2 + c.id);
     }
+    this.drawMimicLegs(u);
+    for (const b of this.mimicBits(food)) if (this.visible(b.x, b.y, b.r * 5)) bit(b.x, b.y, b.r, b.phase, b.id);
     for (const trap of this.sim.traps) {
       if (!this.visible(trap.x, trap.y, trap.radius * 1.5)) continue;
       // The shadow boss's baits look like food (0.9).
@@ -894,6 +896,38 @@ export class OriginStage implements PlayableStage {
     // Drops shrink away instead of fading, like the paint trails.
     for (const p of this.specks) u.drop(p.x, p.y, p.vx, p.vy, p.size * (1 - p.age / p.duration), p.rgb ?? PALE);
     for (const p of this.motes) u.drop(p.x, p.y, p.vx, p.vy, p.size, p.rgb);
+    // A spitter's spray (owner 2026-12-09: a thick spray of liquid, not bullets): a wet haze over the stream, and drops
+    // drawn out along their flight, shrinking as they slow and spend.
+    const venom = this.cells.creature('spitter', 0).body;
+    const venomLight = mix(venom, [246, 238, 78], 0.35);
+    const globs = this.sim.globs;
+    for (let i = 0; i < globs.length; i++) {
+      const g = globs[i]!;
+      const gr = this.sim.config.spitSize * scale * (g.s ?? 1);
+      if (!this.visible(g.x, g.y, gr * 8)) continue;
+      const left = Math.min(1, g.life / 0.4);
+      // A wet haze round each drop: close together they merge into one thick, misty stream.
+      u.soft(g.x, g.y, gr * 5.5, venom, 0.3 * left);
+      // Drops poured one after another stay joined by a thinning thread of liquid while they are close: one stream.
+      const next = globs[i + 1];
+      if (next && next.s !== undefined) {
+        const d = Math.hypot(next.x - g.x, next.y - g.y);
+        if (d < gr * 7) u.line(g.x, g.y, next.x, next.y, gr * 1.1 * (1 - d / (gr * 7)) * left, venom, 0.85);
+      }
+      const k = g.k ?? 0.5;
+      const sp = Math.max(1e-6, Math.hypot(g.vx, g.vy));
+      const px = -g.vy / sp;
+      const py = g.vx / sp;
+      const size = gr * (0.55 + 0.45 * left);
+      // Blobs (owner 2026-12-09: more blobby): a fat round gob that wobbles, with smaller gobs clinging to it.
+      const wob = 1 + 0.18 * Math.sin(this.time * 14 + k * 40);
+      u.drop(g.x, g.y, g.vx * 0.08, g.vy * 0.08, size * 1.5 * wob, k < 0.3 ? venomLight : venom);
+      for (const side of [-1, 1]) {
+        const off = size * (0.9 + 0.8 * ((k * (side > 0 ? 7.3 : 3.1)) % 1));
+        const lag = size * (side > 0 ? k : 1 - k) * 1.2;
+        u.drop(g.x + px * off * side - (g.vx / sp) * lag, g.y + py * off * side - (g.vy / sp) * lag, g.vx * 0.05, g.vy * 0.05, size * (0.7 + 0.2 * Math.sin(this.time * 11 + side + k * 20)), venom);
+      }
+    }
     this.drawSpores(u, scale);
     this.drawBlooms(u, scale);
     if (this.sim.hasHybrid('purifier')) this.drawPurifierLinks(u, scale);
@@ -911,7 +945,7 @@ export class OriginStage implements PlayableStage {
     // Dying cells drain away instead of fading: paint gets smaller, it does not go see-through.
     const drain = (alpha: number): number => Math.sqrt(Math.max(0, alpha));
     for (const e of this.sim.enemies) {
-      if (!this.visible(e.x, e.y, e.radius * 3)) continue;
+      if (!this.visible(e.x, e.y, e.radius * 3) || this.sim.mimicHidden(e)) continue;
       const hunter = e.kind === 'hunter';
       const special = e.kind === 'boss' || e.minion || e.shardGroup > 0;
       let r = e.radius * (1 + 0.1 * e.pulse);
@@ -956,19 +990,24 @@ export class OriginStage implements PlayableStage {
           ey += Math.cos(this.time * 53 + e.id * 1.7) * shake;
         }
       } else if (e.kind === 'toxic') {
-        design = this.cells.toxic(null, e.id);
+        design = e.spits ? this.cells.creature('spitter', e.id) : this.cells.toxic(null, e.id);
+        if (e.spits) heading = e.aim; // the spitter faces what it sprays at
         r = e.radius * (1 + 0.12 * stutter(e.id, this.time) + 0.1 * e.pulse);
       } else {
         design = this.cells.individual(hunter ? 'hunter' : 'prey', e.id);
+        // A mimic is a hunter gone dark (paler while Glow lights it); a thief a darkened prey.
+        if (e.mimic) design = e.sprung ? this.cells.creature('mimic', e.id) : this.camo(this.cells.creature('mimic', e.id), 0.3);
+        else if (e.thief) design = this.cells.creature('thief', e.id);
         stretch = Math.min(0.6, Math.hypot(e.vx, e.vy) / (300 * scale));
         t = t * (hunter ? 0.9 : 1.2) + e.id * 5.1;
         level = 0;
       }
       if (e.kind === 'carrier' || e.kind === 'toxic' || special) t += e.id * 7.3;
       const group = (hunter || e.kind === 'giant') && !special ? GROUP.hunter : special ? GROUP.boss : GROUP.prey;
-      const shape = e.kind === 'carrier' && !e.antidote && e !== this.opening?.carrier ? this.formOf(e.mutation?.kind) : 0;
+      const own = e.spits ? FORM.spitter : e.mimic ? FORM.mimic : e.thief ? FORM.thief : 0;
+      const shape = own || (e.kind === 'carrier' && !e.antidote && e !== this.opening?.carrier ? this.formOf(e.mutation?.kind) : 0);
       const reach = e.kind === 'carrier' && !e.antidote && e.mutation?.kind === 'tendrils' ? this.reachFor(e.x, e.y, carrierRadius(e), e.id, 4) : undefined;
-      out.push({ reach, form: shape, spin: e.mutation?.kind === 'leech' ? heading : this.spinOf(e.id + 50000), key: `e${e.id}`, id: e.id, group, x: ex, y: ey, r: r * drain(e.alpha), heading, stretch, t, design, grey, shiver: 0, level, hunter: hunter && !special, main: e.kind === 'boss', pulse: e.pulse, murk: e.kind === 'toxic' || (special && this.sim.bossType === 'toxic' && (e.kind === 'boss' || e.venom)) ? 1 : 0 });
+      out.push({ reach, form: shape, spin: e.mutation?.kind === 'leech' || own ? heading : this.spinOf(e.id + 50000), key: `e${e.id}`, id: e.id, group, x: ex, y: ey, r: r * drain(e.alpha), heading, stretch, t, design, grey, shiver: 0, level, hunter: hunter && !special && !e.mimic, main: e.kind === 'boss', pulse: e.pulse, murk: e.kind === 'toxic' || (special && this.sim.bossType === 'toxic' && (e.kind === 'boss' || e.venom)) ? 1 : 0 });
     }
     if (this.ending && this.ending.t > 0.45) return out;
     const readyPulse = this.sim.groupReady ? 0.5 + 0.5 * Math.sin(this.time * 4) : 0;
@@ -1396,7 +1435,7 @@ export class OriginStage implements PlayableStage {
     const pen = new CanvasPen(ctx);
     const scale = this.uiScale;
     for (const enemy of this.sim.enemies) {
-      if (!this.visible(enemy.x, enemy.y, enemy.radius * 3)) continue;
+      if (!this.visible(enemy.x, enemy.y, enemy.radius * 3) || this.sim.mimicHidden(enemy)) continue;
       // Carriers and toxic cells have only the painted look (also with P's old look on).
       if (enemy.kind === 'carrier') paintedCarrier(ctx, enemy, this.time, scale, this.carrierDesign(enemy));
       else if (enemy.kind === 'boss') continue;
@@ -1706,7 +1745,7 @@ export class OriginStage implements PlayableStage {
     if (!this.ending) this.drawSiegeClocks(ctx, width, height, scale);
     if (this.opening) this.guide.draw(ctx, this.opening.guide(), { width, height, camX: this.camX, camY: this.camY, zoom: this.view }, me, scale);
     this.holdPrompt.draw(ctx, width / 2 + (me.x - this.camX) * this.view, height / 2 + (me.y - this.camY) * this.view, me.radius * this.view, scale, height, this.sim.holding, this.sim.charge);
-    if (!this.ending) this.dnaTree.draw(ctx, height, scale, this.sim.dna);
+    if (!this.ending) this.dnaTree.draw(ctx, height, scale, this.sim.dna, (m) => this.sim.hyperLevel(m.ability));
     if (!this.ending) this.drawSpotlight(ctx, width, height, scale);
     // ORIGIN 0.9: the shadow boss's dark level, and the darkening that marks any boss's arrival.
     if (this.sim.darkness > 0.01 && !this.ending) this.drawFog(ctx, width, height, { fog: this.sim.darkness, sight: this.sim.config.shadowSight }, 0.45);
@@ -1777,7 +1816,7 @@ export class OriginStage implements PlayableStage {
       targets.push({ ...p, mass: m, info: () => cellInfo(c, m) });
     }
     for (const e of this.sim.enemies) {
-      if (e.dying) continue;
+      if (e.dying || this.sim.mimicHidden(e)) continue;
       const p = place(e.x, e.y, e.radius);
       if (!p) continue;
       const m = this.sim.shownMassOfRadius(e.radius);
@@ -2265,6 +2304,36 @@ export class OriginStage implements PlayableStage {
         const col: Record<string, [number, number, number]> = { spear: [255, 200, 170], bastion: [190, 220, 255], garden: [190, 255, 200], leviathan: [230, 240, 255], mirror: [200, 230, 255], pandemic: [170, 230, 110], blight: [220, 120, 150] };
         this.addRing(event.x, event.y, 0.8, 20 * scale, 260 * scale, 0.8, 4 * scale, col[event.final] ?? [255, 255, 255]);
         a.playTone({ freq: 330, endFreq: 660, duration: 0.3, gain: 0.07, type: 'triangle' });
+        break;
+      }
+      case 'spit': {
+        a.playTone({ freq: 260, endFreq: 150, duration: 0.14, gain: 0.03, type: 'sine' });
+        break;
+      }
+      case 'steal': {
+        a.playTone({ freq: 520, endFreq: 260, duration: 0.14, gain: 0.035, type: 'triangle' });
+        this.addRing(event.x, event.y, 0.3, 5 * scale, 40 * scale, 0.45, 2 * scale, [235, 190, 110]);
+        break;
+      }
+      case 'rescue': {
+        a.playTone({ freq: 330, endFreq: 640, duration: 0.12, gain: 0.035, type: 'sine' });
+        this.addRing(event.x, event.y, 0.35, 5 * scale, 45 * scale, 0.5, 2 * scale, [190, 235, 200]);
+        break;
+      }
+      case 'hyperLevel': {
+        // A hyper-mutation levelled up: a rising tone, a gold ring round the duplicate, and its place in the tree lights.
+        a.playTone({ freq: 440 + 110 * event.level, endFreq: 660 + 150 * event.level, duration: 0.25, gain: 0.04, type: 'sine' });
+        this.addRing(event.x, event.y, 0.6, 8 * scale, 70 * scale, 0.6, 3 * scale, [255, 220, 120]);
+        if (event.pair) this.dnaTree.light('hyper:' + event.pair, 4);
+        break;
+      }
+      case 'mimicSpring': {
+        a.playTone({ freq: 190, endFreq: 420, duration: 0.12, gain: 0.04, type: 'triangle' });
+        this.addRing(event.x, event.y, 0.3, 6 * scale, 50 * scale, 0.5, 2.5 * scale, [255, 200, 120]);
+        break;
+      }
+      case 'globHit': {
+        this.addRing(event.x, event.y, 0.3, 4 * scale, 30 * scale, 0.4, 2 * scale, [190, 235, 120]);
         break;
       }
       case 'hyper': {
@@ -2792,6 +2861,22 @@ export class OriginStage implements PlayableStage {
       pen.soft(w.x1 + (w.x2 - w.x1) * k, w.y1 + (w.y2 - w.y1) * k, 10 * s, [255, 245, 200], 0.6);
     }
     for (const x of sim.cells) if (x.mutation?.ability === 'lumen' && x.state !== 'dying') pen.soft(x.x, x.y, x.radius * 5, [255, 250, 215], 0.12 + 0.05 * pulse);
+    for (const e of sim.enemies) {
+      // A spitter wears a thin outer ring that swells as it readies a shot.
+      // A mimic Glow has lit up: a double ring says it is an enemy, not food (and harmless while lit).
+      if (e.mimic && !e.sprung && e.lit > 0 && !e.dying) {
+        pen.circle(e.x, e.y, e.radius * 1.3, Math.max(1, e.radius * 0.06), [255, 240, 170], 0.6);
+        pen.circle(e.x, e.y, e.radius * 1.5, Math.max(1, e.radius * 0.04), [255, 240, 170], 0.3);
+      }
+      if (e.thief && !e.dying) {
+        // A thread runs from a thief to the duplicate it is dragging off.
+        if (e.loot) {
+          const flick = 0.5 + 0.3 * Math.sin(this.time * 12);
+          pen.line(e.x, e.y, e.loot.x, e.loot.y, Math.max(1, e.radius * 0.1), [235, 190, 110], flick);
+          pen.circle(e.loot.x, e.loot.y, e.loot.radius * 1.4, Math.max(1, e.loot.radius * 0.1), [235, 190, 110], flick);
+        }
+      }
+    }
     for (const q of this.quills) {
       const dx = q.tx - q.x;
       const dy = q.ty - q.y;
@@ -3312,14 +3397,66 @@ export class OriginStage implements PlayableStage {
     return id;
   }
 
+  /**
+   * A mimic's thin crawling legs (owner 2026-12-09). Hidden, a few short ones stick out from under its food and
+   * twitch now and then; sprung, many longer ones scuttle under its body. Drawn under the food and bodies.
+   */
+  private drawMimicLegs(u: Pen): void {
+    const sim = this.sim;
+    const food = sim.config.nutrientRadius * this.uiScale;
+    const ink: Rgb = [14, 12, 18];
+    for (const e of sim.enemies) {
+      if (!e.mimic || e.dying || e.kind !== 'hunter' || !this.visible(e.x, e.y, e.radius * 4)) continue;
+      const hidden = sim.mimicHidden(e);
+      const t = this.time + e.id * 3.1;
+      const moving = Math.hypot(e.vx, e.vy) > 8 * this.uiScale;
+      const r = hidden ? food * e.baitSize : e.radius;
+      const n = hidden ? 6 : 12;
+      const reach = hidden ? r * 0.6 : r * 0.95; // hidden: only the tips peek out
+      const width = Math.max(0.7, hidden ? r * 0.05 : r * 0.045);
+      const facing = moving ? Math.atan2(e.vy, e.vx) : e.wanderAngle;
+      for (let k = 0; k < n; k++) {
+        // Legs fan round the sides, not straight ahead or behind.
+        const side = k % 2 === 0 ? 1 : -1;
+        const j = Math.floor(k / 2) / Math.max(1, Math.ceil(n / 2) - 1);
+        const at = facing + side * (0.55 + 2.0 * j);
+        const step = hidden ? 0.15 * Math.pow(Math.max(0, Math.sin(t * 1.1 + k * 2.3)), 8) : Math.sin(t * (moving ? 11 : 3) + k * 1.7 + (side > 0 ? 0 : Math.PI)) * 0.28;
+        const bx = e.x + Math.cos(at) * r * 0.55;
+        const by = e.y + Math.sin(at) * r * 0.55;
+        // Out to a knee, then bent down to the foot.
+        const ka = at + step;
+        const kx = e.x + Math.cos(ka) * ((hidden ? r * 0.8 : r) + reach * 0.6);
+        const ky = e.y + Math.sin(ka) * ((hidden ? r * 0.8 : r) + reach * 0.6);
+        const fa = ka + side * 0.35 + step * 0.5;
+        const fx = kx + Math.cos(fa) * reach * 0.65;
+        const fy = ky + Math.sin(fa) * reach * 0.65;
+        u.line(bx, by, kx, ky, width, ink, 0.9);
+        u.line(kx, ky, fx, fy, width * 0.75, ink, 0.85);
+      }
+    }
+  }
+
+  /** Mimics still passing as food, as food bits of the size of the food they hide under (it looks like any other food). */
+  private mimicBits(food: number): { x: number; y: number; r: number; phase: number; id: number }[] {
+    const out: { x: number; y: number; r: number; phase: number; id: number }[] = [];
+    for (const e of this.sim.enemies) {
+      if (!this.sim.mimicHidden(e)) continue;
+      out.push({ x: e.x, y: e.y, r: food * e.baitSize, phase: e.id * 1.7 + this.time, id: 30000 + e.id }); // pulses like any food
+    }
+    return out;
+  }
+
   private drawNutrients(ctx: CanvasRenderingContext2D, scale: number): void {
     const base = this.sim.config.nutrientRadius * scale;
-    for (const n of this.sim.nutrients) {
-      const r = base * (n.size ?? 1);
+    // Hidden mimics are drawn here as food, in the same look (the stage never shows them as enemies).
+    const bits: { n: Nutrient; r: number; id: number }[] = this.sim.nutrients.map((n) => ({ n, r: base * (n.size ?? 1), id: -1 }));
+    for (const b of this.mimicBits(base)) bits.push({ n: { x: b.x, y: b.y, vx: 0, vy: 0, phase: b.phase }, r: b.r, id: b.id });
+    for (const bit of bits) {
+      const { n, r } = bit;
       // The margin covers the whole halo, so nutrients slide in from the edge instead of popping in.
       if (!this.visible(n.x, n.y, r * 5)) continue;
       if (this.painted) {
-        const id = this.foodId(n);
+        const id = bit.id >= 0 ? bit.id : this.foodId(n);
         paintedNutrient(ctx, n, r, this.time, id, this.cells.individual('food', id));
         continue;
       }

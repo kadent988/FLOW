@@ -25,6 +25,9 @@ copy('index.html');
 copy('dist');
 copy('assets');
 copy('node_modules/pixi.js/dist/pixi.min.mjs');
+// three.js for the tree demo (owner 2026-12-09); loaded only when the demo opens.
+copy('node_modules/three/build/three.module.js');
+copy('node_modules/three/build/three.core.js');
 fs.copyFileSync(path.join(root, 'desktop', 'main.cjs'), path.join(stage, 'main.cjs'));
 fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify({ name: 'flow', productName: 'FLOW', version: pkg.version, main: 'main.cjs' }, null, 2));
 

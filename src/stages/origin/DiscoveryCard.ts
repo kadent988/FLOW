@@ -6,6 +6,7 @@
  * Owner 2026-12-08: it also says where the find came from, and MORE (a button; right click in the game, where
  * the mouse may be captured) opens a larger page: a live demo in the lens, a fuller description and its numbers.
  */
+import { DEFAULT_ORIGIN } from './OriginConfig.js';
 import { describeFind, DNA_FIND, isToxicFind, type FindId } from './Discovery.js';
 import { finalGlyph, glyph } from './DnaTree.js';
 import { findDetails, findOrigin } from './FindDetails.js';
@@ -124,12 +125,13 @@ export class DiscoveryCard {
     const statLines = details ? details.stats : [];
     const passive = details && details.passive.length ? `Each copy in your DNA gives every duplicate: ${details.passive.join(', ')}.` : '';
     const passiveLines = passive ? wrap(ctx, passive, cw - 80) : [];
+    const levels = details?.levels ?? [];
     ctx.font = `300 13px ${FONT}`;
     // Two columns only when every line fits in one; otherwise one line each, in full.
     const two = statLines.length > 3 && statLines.every((s) => ctx.measureText(`· ${s}`).width <= (cw - 80) / 2 - 8);
     const statRows = two ? Math.ceil(statLines.length / 2) : statLines.length;
     const ch = this.more
-      ? 552 + originLines.length * 18 + aboutLines.length * 20 + statRows * 20 + (passiveLines.length ? 14 + passiveLines.length * 19 : 0)
+      ? 552 + originLines.length * 18 + aboutLines.length * 20 + statRows * 20 + (passiveLines.length ? 14 + passiveLines.length * 19 : 0) + (levels.length ? 40 + levels.length * 30 : 0)
       : 392 + lines.length * 24 + (originLines.length ? 12 + originLines.length * 18 : 0) + (id === DNA_FIND ? 0 : 34);
     const k = Math.min(base, (w - 24) / cw, (h - 24) / ch);
     ctx.translate(w / 2, h / 2 + (1 - ease) * 18);
@@ -222,6 +224,37 @@ export class DiscoveryCard {
         });
         ctx.textAlign = 'center';
         y += statRows * 20 + 6;
+      }
+      if (levels.length) {
+        // Hyper rings (levels): a gold badge with one more ring for each, then what the level adds.
+        y = this.heading(ctx, 'RINGS', y + 4, GOLD);
+        levels.forEach((text, i) => {
+          const bx = -cw / 2 + 62;
+          const by = y + 4;
+          ctx.beginPath();
+          ctx.arc(bx, by, 5, 0, Math.PI * 2);
+          ctx.fillStyle = rgba(GOLD, 0.9);
+          ctx.fill();
+          for (let l = 0; l <= i; l++) {
+            ctx.beginPath();
+            ctx.arc(bx, by, 8.5 + 3.2 * l, 0, Math.PI * 2);
+            ctx.strokeStyle = rgba(GOLD, 0.45 + 0.2 * l);
+            ctx.lineWidth = 1.1 + 0.25 * l;
+            ctx.stroke();
+          }
+          ctx.lineWidth = 1;
+          ctx.textAlign = 'left';
+          ctx.font = `300 14px ${FONT}`;
+          ctx.fillStyle = rgba(WHITE, 0.88);
+          ctx.fillText(fit(ctx, text, cw - 230), -cw / 2 + 96, by);
+          ctx.textAlign = 'right';
+          ctx.font = `300 12px ${FONT}`;
+          ctx.fillStyle = rgba(GOLD, 0.6);
+          ctx.fillText(`${DEFAULT_ORIGIN.hyperLevelKills[i]} kills`, cw / 2 - 44, by);
+          ctx.textAlign = 'center';
+          y += 30;
+        });
+        y += 4;
       }
       if (passiveLines.length) {
         y += 8;

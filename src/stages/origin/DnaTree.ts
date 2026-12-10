@@ -54,7 +54,8 @@ export class DnaTreeView {
     this.bright += (want - this.bright) * Math.min(1, dt * (want > this.bright ? 6 : 1.5));
   }
 
-  draw(ctx: CanvasRenderingContext2D, height: number, scale: number, dna: DNATree): void {
+  /** `levelOf`: a hyper-mutation's level 0-3 (gameplay update 2: one more ring round it for each level). */
+  draw(ctx: CanvasRenderingContext2D, height: number, scale: number, dna: DNATree, levelOf: (m: NonNullable<DNATree['complexes'][number]>) => number = () => 0): void {
     if (dna.leaves.length === 0 && !this.lit) return;
     const a = 0.3 + 0.65 * this.bright;
     const s = scale * (1 + 0.15 * this.bright);
@@ -98,6 +99,9 @@ export class DnaTreeView {
       ring(ctx, x, y, 10.5 * s, c.toxic ? TOXIC : HEALTHY, a, 1.4 * s);
       glyph(ctx, c.pair[0], x - 4.2 * s, y, 4.6 * s, a);
       glyph(ctx, c.pair[1], x + 4.2 * s, y, 4.6 * s, a);
+      // Levels: a ring for each, stepping outward (owner 2026-12-09), brightening as it climbs.
+      const level = levelOf(c);
+      for (let l = 0; l < level; l++) ring(ctx, x, y, (13.4 + 2.8 * l) * s, GOLD, a * (0.55 + 0.15 * l), (1.1 + 0.25 * l) * s);
     }
     if (dna.final) {
       ring(ctx, top[0], top[1], 12 * s, GOLD, a, 1.6 * s);

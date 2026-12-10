@@ -3,6 +3,7 @@
  * numbers; plus what a live demo of it needs. Pure: no drawing. Texts are proposals.
  */
 import { DNA_FIND, type FindId } from './Discovery.js';
+import { levelList } from './HyperLevels.js';
 import { addEffects, capEffects, complexOf, describeEffect, describeMutation, FINALS, hyperInfo, isToxicKind, MAIN_KINDS, mutationOfKind, noEffects, PASSIVES, type FinalKind, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
 
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
@@ -118,7 +119,7 @@ export function findMutation(id: FindId): Mutation | null {
 }
 
 /** The card's longer page: what it does in full, its numbers, and (a leaf) what each copy in your DNA gives every duplicate. */
-export function findDetails(id: FindId): { about: string; stats: string[]; passive: string[] } {
+export function findDetails(id: FindId): { about: string; stats: string[]; passive: string[]; levels?: string[] } {
   const [type, rest] = id.split(':') as [string, string];
   if (id === DNA_FIND) return { about: 'Four leaves, two hyper-mutations and a final: the tree in the corner.', stats: [], passive: [] };
   if (type === 'final') {
@@ -133,7 +134,7 @@ export function findDetails(id: FindId): { about: string; stats: string[]; passi
     const [a, b] = rest.split('+') as [MutationKind, MutationKind];
     const h = hyperInfo(a, b);
     const about = h.ability ? (ABILITY_ABOUT[h.ability] ?? cap(h.text ?? '') + '.') : `No ability of its own: it carries everything both ${a} and ${b} do, added together.`;
-    return { about, stats, passive: [] };
+    return { about, stats, passive: [], levels: levelList(h.ability) };
   }
   const k = rest as MutationKind;
   const passive = Object.entries(PASSIVES[k] ?? {}).map(([s, v]) => describeEffect(s as MutationStat, v as number));

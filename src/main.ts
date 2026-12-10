@@ -9,6 +9,7 @@ import { HuntStage } from './stages/hunt/HuntStage.js';
 import { FrameClock } from './core/rendering/FrameClock.js';
 import { MutationLab, type FrameStats, type LabHost } from './stages/origin/MutationLab.js';
 import { OriginStage } from './stages/origin/OriginStage.js';
+import { warmMicroscope } from './stages/origin/Microscope.js';
 import { gameVersion, RunWatch } from './stages/origin/RunStore.js';
 import type { EndReason } from './stages/origin/RunLog.js';
 import { lineageEntryOf, loadLineage, saveLineage } from './stages/origin/Lineage.js';
@@ -20,6 +21,7 @@ import type { PlayableStage } from './stages/Stage.js';
 import { addCameraControls } from './ui/CameraControls.js';
 import { Fullscreen, isDesktop } from './ui/Fullscreen.js';
 import { Menu } from './ui/Menu.js';
+import { overlayOpen } from './ui/Overlay.js';
 import { SettingsStore } from './ui/Settings.js';
 import { setLook } from './core/rendering/Style.js';
 import { TuningPanel } from './ui/TuningPanel.js';
@@ -179,7 +181,8 @@ function start(): void {
   const FADE_SECONDS = 1.5;
   let fade: { image: HTMLCanvasElement; t: number; seconds: number } | null = null;
   const switchTo = (id: string, afterCreate?: (s: PlayableStage) => void, fromTitle = false): void => {
-    fade = { image: snapshot(fromTitle), t: 0, seconds: FADE_SECONDS };
+    // ORIGIN from the title goes straight into its black intro (owner 2026-12-09): the title's picture fading over it showed as a flash of the menu.
+    fade = fromTitle && id === 'origin' ? null : { image: snapshot(fromTitle), t: 0, seconds: FADE_SECONDS };
     if (runs.isWatching(stage)) void stopRun(stage.nextStage === 'hunt' ? 'ending' : 'quit');
     stage.dispose?.();
     stage = makeStage(id);
@@ -211,7 +214,7 @@ function start(): void {
   };
   let swallow = false;
   window.addEventListener('pointerdown', (e) => {
-    if (!lab || menu.open) return;
+    if (!lab || menu.open || overlayOpen()) return;
     if (e.button !== 1 && !(labPaused && e.target === canvas)) return;
     e.stopPropagation();
     swallow = true;
@@ -230,6 +233,7 @@ function start(): void {
   // and nothing of the game behind it. The title screen at launch (no ?stage) and on Main menu;
   // the pause menu on Escape. Items are proposals.
   let title = !new URLSearchParams(window.location.search).has('stage');
+  if (title) warmMicroscope(renderer.width, renderer.height); // the intro's shaders, ready before ORIGIN is chosen
   const pick = (id: string): void => {
     const fromTitle = title;
     title = false;
@@ -256,6 +260,11 @@ function start(): void {
       { name: 'Alone', open: true, pick: () => pick('alone') },
     ],
     quit: isDesktop() ? () => fullscreen.quit() : undefined,
+    // Owner 2026-12-09: the player's plant room (no settings panel; loaded only when opened).
+    plant: () => void import('./meta/tree/TreeDemo3D.js').then((m) => new m.TreeDemo3D({
+      // The room's pause menu: the title's own settings (the room comes back when they close), and Quit.
+      host: { settings: (back) => menu.openSettings(back), quit: isDesktop() ? () => fullscreen.quit() : undefined },
+    }).open()),
     lineage: loadLineage,
     portrait: (ctx, id, x, y, r, age) => stage instanceof OriginStage && stage.drawPortrait(ctx, id, x, y, r, age),
     items: [
@@ -329,7 +338,8 @@ function start(): void {
   // Keep the mouse in the game (owner 2026-12-08: with two monitors it could slip onto the other one). A
   // browser only captures it on a click; FLOW.exe captures it again by itself whenever the game is being
   // played and the capture was lost (alt-tab, a refused capture, the window losing focus and coming back).
-  const wantsCapture = (): boolean => input.lockPointer && !menu.open && !labPaused && !title && document.hasFocus();
+  // Never while a page is open over the game (the plant room has its own mouse).
+  const wantsCapture = (): boolean => input.lockPointer && !menu.open && !labPaused && !title && !overlayOpen() && document.hasFocus();
   (window as unknown as { flowCapture?: () => void }).flowCapture = () => {
     if (wantsCapture() && !document.pointerLockElement) input.capture();
   };
@@ -345,6 +355,7 @@ function start(): void {
   // ORIGIN on the GPU (log entry 52): liquid cells. Until the GPU view has started (a moment), or without
   // WebGL 2, ORIGIN shows its painted 2D look.
   let view: OriginView | null = null;
+  let gpuWarm = false;
   void OriginView.create(canvas).then((v) => {
     view = v;
     debugHandle.view = v;
@@ -395,6 +406,24 @@ function start(): void {
         if (title) audio.setSong('soft');
         view?.setActive(false);
         const px = renderer.pixelRatio;
+        if (title && view && !gpuWarm) {
+          // Once, behind the title (owner 2026-12-09: choosing ORIGIN hitched for about a second while the GPU built
+          // its shaders): a throwaway ORIGIN frame, silent and never shown, so the real one starts at once.
+          gpuWarm = true;
+          try {
+            const quiet = new Proxy({}, { get: () => () => undefined }) as unknown as AudioManager;
+            const w = new OriginStage(input, quiet, renderer.width, renderer.height, loadParams(DEFAULT_MOVEMENT), camera, DEFAULT_MOVEMENT);
+            w.gpuReady = true;
+            w.update(1 / 60);
+            const over = view.beginOver(px);
+            const liquid = w.renderLiquid(renderer.ctx, over, renderer.width, renderer.height, px);
+            if (liquid) view.show(liquid, w.liquidSettings);
+            w.dispose();
+          } catch (err) {
+            console.warn('GPU warm-up skipped:', err);
+          }
+          view.setActive(false);
+        }
         renderer.ctx.setTransform(px, 0, 0, px, 0, 0);
         menu.render(renderer.ctx, renderer.width, renderer.height, dt);
         drawFps();

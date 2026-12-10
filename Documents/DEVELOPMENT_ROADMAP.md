@@ -6,7 +6,7 @@ Small testable prototypes. A phase that fails its exit criteria gets refined bef
 |---|---|
 | 0 Foundation | Done (`_archive/DEVELOPMENT_LOG_HISTORY.md`) |
 | 1 Handling | Done, owner-tuned; movement later reworked (entries 111–113) |
-| 2 ORIGIN (2A–2F, milestones 0.2–0.9) | Built and merged; round 2 in `ORIGIN_ROADMAP.md` (old: `_archive/ORIGIN_ROADMAP.md`) |
+| 2 ORIGIN (2A–2F, milestones 0.2–0.9) | Built and merged; round 2 archived (`_archive/ORIGIN_ROADMAP_round2.md`); open work in `FUTURE_PLANS.md` |
 | 3 HUNT | In progress |
 | 7 ALONE | Prototype built early at the owner's request |
 | Globe spike, 4–6, 8 | Not in `main` (spike WIP on `breathe-globe-spike`) |

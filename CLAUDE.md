@@ -24,7 +24,7 @@ A 2D, mouse-controlled, stage-based game for Steam (Windows exe) about the flow 
 - After a session add a 5–10 line entry to `Documents/DEVELOPMENT_LOG.md`.
 
 ## Stack
-TypeScript + Canvas 2D, `pixi.js` for ORIGIN's GPU drawing, no bundler, Electron for the exe, Node >= 20. **Imports use `.js` extensions.** Windows.
+TypeScript + Canvas 2D, `pixi.js` for ORIGIN's GPU drawing, `three` for the tree demo, no bundler, Electron for the exe, Node >= 20. **Imports use `.js` extensions.** Windows.
 
 | Command | Does |
 |---|---|
@@ -37,8 +37,9 @@ TypeScript + Canvas 2D, `pixi.js` for ORIGIN's GPU drawing, no bundler, Electron
 ## Where to look (read a doc only when the task needs it)
 | Task | Read (in `Documents/`) |
 |---|---|
-| Status, open questions, next steps | `DEVELOPMENT_LOG.md` |
-| Plan and phase exit criteria | `DEVELOPMENT_ROADMAP.md` |
+| Status, current version | `DEVELOPMENT_LOG.md` |
+| What is not built yet, open questions, next steps | `FUTURE_PLANS.md` |
+| Phase exit criteria | `DEVELOPMENT_ROADMAP.md` |
 | A stage's design | `design/stage-N-<name>.md` |
 | Shared design, handling, transitions | `design/CORE.md` |
 | Code layout, conventions, lab, URLs | `CODEMAP.md` |

@@ -1,4 +1,5 @@
 import { DEFAULT_ORIGIN, type BossType, type OriginConfig } from './OriginConfig.js';
+import { HYPER_LEVELS, levelFor, levelMuls } from './HyperLevels.js';
 import { byZone, currentAt, zoneAt, type WorldSettings, type ZoneMix } from './World.js';
 import { dupCap, dupRange, growthOf, mainRange, reorganize, thresholdOf, type MassPlan } from './MassRules.js';
 import { addEffects, ALL_KINDS, applyLeaf, complexOf, birthPool, birthShares, canWriteLeaf, capEffects, EFFECT_LIMITS, emptyTree, finalPowers, isMainKind, KIND_EFFECTS, kindOf, kindSeed, mainOf, MAIN_KINDS, makeMutation, mutationOfKind, noEffects, passiveEffects, pickLeaf, DNA_LEAVES, rollBirth, treeStep, type BirthShare, type DNATree, type Effects, type FinalKind, type HybridKind, type HyperAbility, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
@@ -144,6 +145,8 @@ export class Cell {
   calmTime = 0;
   /** Parasite: the healthy duplicate it clings to, and seconds toward breeding. */
   host: Cell | null = null;
+  /** Thief: the enemy dragging this duplicate away. */
+  stolenBy: Enemy | null = null;
   breedTime = 0;
   /** Hybrid Predator: dashing out at a kill (comes back as soon as the target is gone). */
   dash = false;
@@ -247,6 +250,24 @@ export class Enemy {
   exposed = 0;
   plagued = 0;
   riders = 0;
+  /** Spitter: a toxic cell that shoots toxin from range (the rest of its rules are a toxic cell's). */
+  spits = false;
+  spitTimer = 0;
+  /** Spitter: the direction it faces (toward its target), for the stage. */
+  aim = 0;
+  /** Spitter: seconds of spray still pouring, and drops owed (fractions carry over). */
+  spraying = 0;
+  sprayOwed = 0;
+  /** Mimic: the size of the food it passes as (a real piece of food, pushed out behind it when it springs). */
+  baitSize = 1;
+  /** Mimic: a hunter disguised as food until it springs; `lit` = seconds Glow's light keeps it exposed (and harmless). */
+  mimic = false;
+  sprung = false;
+  lit = 0;
+  /** Thief: marks it, and the duplicate it is carrying off (with seconds left before that duplicate is lost). */
+  thief = false;
+  loot: Cell | null = null;
+  holdTime = 0;
   constructor(
     readonly id: number,
     public kind: EnemyKind,
@@ -269,6 +290,8 @@ export interface Nutrient {
   phase: number;
   /** Size multiplier (1 = normal). Newly spawned nutrients are larger every second reorganization. */
   size?: number;
+  /** Flung by a mimic bursting out from under it: a velocity that fades (owner 2026-12-09). */
+  fling?: { vx: number; vy: number };
   /** Key of the chunk that spawned it (absent for nutrients added by tests). */
   chunk?: number;
 }
@@ -328,6 +351,12 @@ export type SimEvent =
   /** A duplicate died, and what killed it (for the run log; changes nothing in play). */
   | { type: 'lost'; cause: LossCause }
   | { type: 'toxicPopped'; x: number; y: number }
+  | { type: 'spit'; x: number; y: number }
+  | { type: 'globHit'; x: number; y: number }
+  | { type: 'mimicSpring'; x: number; y: number }
+  | { type: 'hyperLevel'; ability: HyperAbility; level: number; pair: string; x: number; y: number }
+  | { type: 'steal'; x: number; y: number }
+  | { type: 'rescue'; x: number; y: number }
   | { type: 'fuseStart'; auto: boolean }
   | { type: 'gather'; x: number; y: number; count: number }
   | { type: 'thorns'; x: number; y: number }
@@ -468,7 +497,9 @@ export class OriginSim {
   /** Pearls hunters are drawn to this step. */
   private pearls: Cell[] = [];
   /** Ravager: flips each birth of the main cell; every other one withers. */
-  private ravageFlip = false;
+  private ravageCount = 0;
+  /** The widest Pearl lure this step (a levelled Pearl draws from further). */
+  private pearlReach = 0;
   /** What the main cell may birth: the DNA's mutations (kept in step with `genes` by refreshDNA). */
   unlocked: Mutation[] = [];
   /** How often the main cell births each of them (kept in step with `unlocked` by refreshDNA). */
@@ -521,6 +552,8 @@ export class OriginSim {
    * which plays from the start). From its own random stream, so the rest of the run's randomness is unchanged.
    */
   nextBoss: BossType = 'toxic';
+  /** Which of the boss's songs this run plays (music update, owner 2026-12-09), rolled with the boss. */
+  songVariant = 0;
   private runs = 0;
   /** Shielded boss: is the shield up, and how long until it changes. */
   shieldUp = false;
@@ -529,6 +562,11 @@ export class OriginSim {
   darkness = 0;
   /** Toxic boss: the clouds it leaves behind (world units; t = age in seconds). */
   toxicClouds: { x: number; y: number; r: number; t: number }[] = [];
+  /** Toxin globs in flight from spitters. */
+  /** Kills made by duplicates carrying each hyper-mutation (its level comes from these). */
+  hyperKills = new Map<HyperAbility, number>();
+  private levelConfigs = new Map<string, OriginConfig>();
+  globs: { x: number; y: number; vx: number; vy: number; life: number; s?: number; k?: number }[] = [];
   private cloudTimer = 0;
   /** Shadow boss: the duplicate it is darting at, how long the dart has left, its rest, its next bait. */
   private dartTarget: Cell | null = null;
@@ -761,13 +799,17 @@ export class OriginSim {
     this.runs++;
     {
       const types = this.config.bossTypes.length > 0 ? this.config.bossTypes : (['toxic'] as BossType[]);
-      const pick = mulberry32(((this.seed | 0) ^ Math.imul(this.runs, 0x9e3779b1)) >>> 0)();
+      const roll = mulberry32(((this.seed | 0) ^ Math.imul(this.runs, 0x9e3779b1)) >>> 0);
+      const pick = roll();
       this.nextBoss = types[Math.floor(pick * types.length)] as BossType;
+      this.songVariant = Math.floor(roll() * 3);
     }
     this.shieldUp = false;
     this.shieldTimer = 0;
     this.darkness = 0;
     this.toxicClouds = [];
+    this.globs = [];
+    this.hyperKills.clear();
     this.dartTarget = null;
     this.dartTime = 0;
     this.shardsLeft.clear();
@@ -1037,6 +1079,8 @@ export class OriginSim {
     this.stepFinal(dt, followers.filter((x) => x.state !== 'dying'));
     this.stepHypers(dt, followers.filter((x) => x.state !== 'dying'), hungerRate);
     this.trapContacts();
+    this.stepThieves(dt);
+    this.stepGlobs(dt);
     this.applyAttractors(dt);
     this.stepSpores(dt);
     this.stepBlooms(dt);
@@ -1346,6 +1390,14 @@ export class OriginSim {
       }
       n.x += n.vx * dt;
       n.y += n.vy * dt;
+      if (n.fling) {
+        n.x += n.fling.vx * dt;
+        n.y += n.fling.vy * dt;
+        const k = Math.exp(-3 * dt);
+        n.fling.vx *= k;
+        n.fling.vy *= k;
+        if (Math.hypot(n.fling.vx, n.fling.vy) < 5 * this.scale) delete n.fling;
+      }
     }
   }
 
@@ -1724,8 +1776,8 @@ export class OriginSim {
       const target = this.enemyTargets();
       const activeR = this.spawnRadius() * c.enemyActiveRange;
       const near = this.enemies.filter((e) => !e.dying && !this.outgrown(e) && Math.hypot(e.x - m.x, e.y - m.y) < activeR);
-      let prey = near.filter((e) => e.kind === 'prey').length;
-      let hunters = near.filter((e) => e.kind === 'hunter').length;
+      let prey = near.filter((e) => e.kind === 'prey' && !e.thief).length;
+      let hunters = near.filter((e) => e.kind === 'hunter' && !e.mimic).length;
       const total = target.prey + target.hunters;
       this.enemyTimer = Math.max(0, this.enemyTimer - dt);
       if (!this.bossFight && this.enemyTimer <= 0 && (prey < target.prey || hunters < target.hunters)) {
@@ -1886,9 +1938,27 @@ export class OriginSim {
     let wantX = Math.cos(e.wanderAngle) * wanderSpeed;
     let wantY = Math.sin(e.wanderAngle) * wanderSpeed;
 
-    const glow = e.kind === 'prey' ? this.glowFor(e) : null;
-    const lure = this.baits.length > 0 || this.pearls.length > 0 ? this.lureFor(e) : null;
-    if (lure) {
+    const glow = e.kind === 'prey' && !e.thief ? this.glowFor(e) : null;
+    const lurking = e.mimic && !e.sprung && e.kind === 'hunter';
+    const lure = !lurking && (this.baits.length > 0 || this.pearls.length > 0) ? this.lureFor(e) : null;
+    if (lurking) {
+      // Mimic: sits still like a piece of food. Glow's light exposes it and keeps it from springing; otherwise it
+      // springs on the nearest cell it can eat that comes close, and from then on it is a hunter.
+      e.lit = this.glowFor(e) ? c.mimicLit : Math.max(0, e.lit - dt);
+      wantX = 0;
+      wantY = 0;
+      if (e.lit <= 0 && !this.ignoredBy(e)) {
+        const reach = c.mimicSpring * this.scale + e.radius;
+        for (const p of players) {
+          if (e.radius < p.radius * c.eatRatio || Math.hypot(p.x - e.x, p.y - e.y) - p.radius > reach) continue;
+          e.sprung = true;
+          e.pulse = 1;
+          this.burstFood(e, p);
+          this.events.push({ type: 'mimicSpring', x: e.x, y: e.y });
+          break;
+        }
+      }
+    } else if (lure) {
       // Cocoon and Seedbed spores, and Pearls (owner 2026-12-07): it goes for the lure instead.
       const a = Math.atan2(lure.y - e.y, lure.x - e.x);
       const sp = (e.kind === 'hunter' ? c.hunterChaseSpeed : c.lureSpeed) * sc;
@@ -1902,6 +1972,32 @@ export class OriginSim {
       const s = c.lureSpeed * this.scale * Math.min(1, d / (40 * this.scale));
       wantX = (dx / d) * s;
       wantY = (dy / d) * s;
+    } else if (e.thief) {
+      // Thief: goes for the nearest duplicate it can steal; once it has one it runs from the main cell.
+      const sp = c.thiefSpeed * sc;
+      let a = e.wanderAngle;
+      let s = wanderSpeed;
+      if (e.loot) {
+        a = Math.atan2(e.y - this.main.y, e.x - this.main.x);
+        s = sp;
+      } else {
+        let best: Cell | undefined;
+        let bestD = c.thiefSight * this.scale;
+        for (const p of players) {
+          if (!this.stealable(p)) continue;
+          const d = Math.hypot(p.x - e.x, p.y - e.y);
+          if (d < bestD) {
+            bestD = d;
+            best = p;
+          }
+        }
+        if (best) {
+          a = Math.atan2(best.y - e.y, best.x - e.x);
+          s = sp;
+        }
+      }
+      wantX = Math.cos(a) * s;
+      wantY = Math.sin(a) * s;
     } else if (e.kind === 'prey') {
       // Flee from the nearest cell that could eat it.
       let best: Cell | undefined;
@@ -1945,9 +2041,37 @@ export class OriginSim {
         }
       }
       const a = best ? Math.atan2(best.y - e.y, best.x - e.x) : e.wanderAngle;
-      const sp = best ? s : s * 0.6;
-      wantX = Math.cos(a) * sp;
-      wantY = Math.sin(a) * sp;
+      let sp = best ? s : s * 0.6;
+      let dir = a;
+      if (e.spits && best) {
+        e.aim = a;
+        // A spitter keeps its distance and shoots; it backs away from what comes close.
+        const range = c.spitRange * this.scale;
+        if (bestD < range * 0.55) dir = a + Math.PI;
+        else if (bestD < range * 0.9) sp = 0;
+        e.spitTimer -= dt;
+        if (bestD <= range && e.spitTimer <= 0 && e.held <= 0) {
+          e.spitTimer = c.spitCooldown * (0.8 + 0.4 * this.rng());
+          // A thick spray: it pours for a moment (below), each drop infecting the first healthy duplicate it touches.
+          e.spraying = c.spitSprayTime;
+          e.sprayOwed = 1;
+          e.pulse = 1;
+          this.events.push({ type: 'spit', x: e.x, y: e.y });
+        }
+      }
+      if (e.spits && e.spraying > 0) {
+        e.spraying -= dt;
+        e.sprayOwed += c.spitSprayRate * dt;
+        const gs = c.spitSpeed * this.scale;
+        for (; e.sprayOwed >= 1; e.sprayOwed--) {
+          const da = e.aim + (this.rng() + this.rng() - 1) * c.spitSpread;
+          const v = gs * (0.65 + 0.5 * this.rng());
+          this.globs.push({ x: e.x + Math.cos(da) * e.radius * 1.2, y: e.y + Math.sin(da) * e.radius * 1.2, vx: Math.cos(da) * v, vy: Math.sin(da) * v, life: c.spitSprayLife * (0.7 + 0.3 * this.rng()), s: c.spitDrop * (0.6 + 0.8 * this.rng()), k: this.rng() });
+        }
+        sp *= 0.3; // it braces while it sprays
+      }
+      wantX = Math.cos(dir) * sp;
+      wantY = Math.sin(dir) * sp;
     } else if (e.kind === 'hunter' && !e.minion && this.decoys.length > 0 && this.decoyFor(e)) {
       // Angler: hunters chase the glowing decoy instead.
       const d = this.decoyFor(e) as { x: number; y: number };
@@ -2024,6 +2148,8 @@ export class OriginSim {
       this.carrierContacts(e, players, dt);
       return;
     }
+    if (e.thief && !e.loot && !e.dying) this.thiefGrab(e);
+    if (e.mimic && e.sprung && !e.dying) this.plowFood(e, dt);
     if (e.kind === 'prey' && e === this.engaged) {
       this.bigPreyContacts(e, players, dt);
       return;
@@ -2051,6 +2177,7 @@ export class OriginSim {
     }
     for (const p of players) {
       if (e.dying) return;
+      if (p.stolenBy === e) continue; // a duplicate being dragged off does not eat its thief
       if (p.ride === e) continue; // Blight: a mount never eats its rider, nor the rider its mount
       if (this.bastionClosed && !p.isMain && e.kind !== 'prey') continue; // the closed Bastion is a shell
       if (p.state === 'dying') continue;
@@ -2061,6 +2188,7 @@ export class OriginSim {
         e.dying = true;
         e.deathTime = 0;
         p.pulse = 1;
+        this.creditKill(p);
         // Worth more the bigger it is, and prey are worth much more than hunters.
         const value = Math.max(1, Math.round(((e.kind === 'prey' ? c.preyValue : c.hunterValue) * e.units) / c.baseRadius));
         if (p.isMain && this.leviathan) this.leviathan.mass = Math.min(c.leviathanMassMax, this.leviathan.mass + value * c.leviathanEat);
@@ -2106,7 +2234,7 @@ export class OriginSim {
         e.backoff = Math.max(e.backoff, c.frenzyBiteEvery + 0.2); // reeling until the next bite: it cannot eat the biter
         e.pulse = 1;
         this.events.push({ type: 'thorns', x: p.x, y: p.y });
-      } else if (e.kind !== 'prey' && e.radius >= p.radius * c.eatRatio && d <= e.radius && !this.ignoredBy(e) && !(e.backoff > 0 && !p.isMain && this.effects(p).frenzy > 0)) {
+      } else if (e.kind !== 'prey' && !(e.mimic && !e.sprung) && e.radius >= p.radius * c.eatRatio && d <= e.radius && !this.ignoredBy(e) &&!(e.backoff > 0 && !p.isMain && this.effects(p).frenzy > 0)) {
         if (p.isMain) {
           if (this.mainGrace > 0) continue;
           if (this.power.main.thorns > 0 && this.rng() < Math.min(0.9, this.power.main.thorns)) {
@@ -2157,7 +2285,7 @@ export class OriginSim {
             e.backoff = c.hurtGrace;
             continue;
           }
-          if (e.kind === 'hunter' && e.eaten >= (e.breeder ? c.hunterDivideAfter : c.chaserDivideAfter)) this.divideEnemy(e);
+          if (e.kind === 'hunter' && !e.mimic && e.eaten >= (e.breeder ? c.hunterDivideAfter : c.chaserDivideAfter)) this.divideEnemy(e);
         }
       }
     }
@@ -3184,7 +3312,7 @@ export class OriginSim {
       this.events.push({ type: 'resist', x: cell.x, y: cell.y });
       return;
     }
-    if (this.near('filter', cell.x, cell.y, this.config.hyperAura * this.scale)) {
+    if (this.near('filter', cell.x, cell.y, this.config.hyperAura * this.scale)) { // (near() widens it for a levelled Filter)
       // Filter (gameplay update part two, proposal): duplicates near it cannot be infected.
       cell.resistTime = this.config.resistTime;
       this.events.push({ type: 'resist', x: cell.x, y: cell.y });
@@ -3653,7 +3781,8 @@ export class OriginSim {
   private near(ability: HyperAbility, x: number, y: number, range: number, list: Cell[] = this.cells): Cell | null {
     for (const h of list) {
       if (h.isMain || h.state === 'dying' || h.mutation?.ability !== ability) continue;
-      if (Math.hypot(h.x - x, h.y - y) <= range) return h;
+      const reach = ability === 'filter' || ability === 'dawn' ? range * (this.hyperConfig(h).hyperAura / this.config.hyperAura) : range; // a levelled aura reaches further
+      if (Math.hypot(h.x - x, h.y - y) <= reach) return h;
     }
     return null;
   }
@@ -3665,12 +3794,15 @@ export class OriginSim {
     const auraR = c.hyperAura * s;
     const hypers = followers.filter((x) => x.mutation?.ability && x.state !== 'dying');
     this.pearls = [];
+    this.pearlReach = this.config.pearlLure;
     this.nets = [];
     this.wisps = [];
     this.stepWhirls(dt);
     this.stepInfected(dt, hypers);
     if (hypers.length === 0 && this.decoys.length === 0 && this.burrs.length === 0 && this.baits.length === 0) return;
     for (const h of hypers) {
+      const c = this.hyperConfig(h); // its level's boosts
+      const auraR = c.hyperAura * s;
       h.abilityTime = Math.max(0, h.abilityTime - dt);
       h.walled = Math.max(0, h.walled - dt);
       const ab = h.mutation?.ability;
@@ -3698,6 +3830,7 @@ export class OriginSim {
               if (target.radius < h.radius * c.quillKillBelow) {
                 target.dying = true;
                 target.deathTime = 0;
+                this.creditKill(h);
               }
               h.abilityTime = c.quillCooldown;
               this.events.push({ type: 'hyper', ability: 'quills', x: h.x, y: h.y, tx: target.x, ty: target.y, r: h.radius });
@@ -3757,9 +3890,10 @@ export class OriginSim {
           // Lancet (owner 2026-12-08): a toxic enemy (or a toxic minion) it touches dies at once.
           for (const e of this.enemies) {
             if (e.dying || (e.kind !== 'toxic' && !e.venom)) continue;
-            if (Math.hypot(e.x - h.x, e.y - h.y) <= e.radius + h.radius * 1.15) {
+            if (Math.hypot(e.x - h.x, e.y - h.y) <= e.radius + h.radius * c.lanceReach) {
               e.dying = true;
               e.deathTime = 0;
+              this.creditKill(h);
               this.events.push({ type: 'hyper', ability: 'lance', x: e.x, y: e.y });
             }
           }
@@ -3974,12 +4108,13 @@ export class OriginSim {
         case 'hoard':
           // Pearl (owner 2026-12-07): hunters are drawn to it instead of the others, and bounce off.
           this.pearls.push(h);
+          this.pearlReach = Math.max(this.pearlReach, c.pearlLure);
           break;
         case 'reef':
           // Coral (owner 2026-12-07): duplicates near it share its armour (a shell's spare life, charging).
           for (const o of followers) {
             if (o === h || Math.hypot(o.x - h.x, o.y - h.y) > auraR) continue;
-            o.lifeCharge = Math.min(1, o.lifeCharge + (KIND_EFFECTS.shell.extraLife ?? 0) * dt);
+            o.lifeCharge = Math.min(1, o.lifeCharge + (KIND_EFFECTS.shell.extraLife ?? 0) * c.reefRate * dt);
           }
           break;
         case 'clamp': {
@@ -4025,6 +4160,7 @@ export class OriginSim {
             if (victim && !this.useExtraLife(victim)) {
               victim.state = 'dying';
               victim.deathTime = 0;
+              this.creditKill(h);
               this.events.push({ type: 'hyper', ability: 'rabid', x: victim.x, y: victim.y });
               this.onDeath(victim, 'toxic');
             }
@@ -4094,6 +4230,7 @@ export class OriginSim {
     const c = this.config;
     const s = this.scale;
     const outbreaks = hypers.filter((h) => h.mutation?.ability === 'outbreak');
+    const oc = outbreaks.length > 0 ? this.hyperConfig(outbreaks[0]!) : c; // the first Outbreak's level sets the spread
     const open = (e: Enemy) => !e.dying && e.plagued <= 0 && e.kind !== 'boss' && !isSiege(e);
     for (const h of outbreaks) {
       for (const e of this.enemies) {
@@ -4104,10 +4241,10 @@ export class OriginSim {
     }
     const sick = this.enemies.filter((e) => !e.dying && e.plagued > 0);
     if (sick.length === 0) return;
-    const chance = c.infectSpread * (outbreaks.length > 0 ? 2 : 1) * dt;
+    const chance = oc.infectSpread * (outbreaks.length > 0 ? 2 : 1) * dt;
     for (const e of sick) {
       for (const o of this.enemies) {
-        if (o === e || !open(o) || Math.hypot(o.x - e.x, o.y - e.y) > e.radius + o.radius + c.infectGap * s) continue;
+        if (o === e || !open(o) || Math.hypot(o.x - e.x, o.y - e.y) > e.radius + o.radius + oc.infectGap * s) continue;
         if (this.rng() < chance) o.plagued = c.outbreakTime;
       }
     }
@@ -4255,7 +4392,7 @@ export class OriginSim {
       }
     }
     if (best || e.kind !== 'hunter') return best;
-    bestD = c.pearlLure * this.scale;
+    bestD = Math.max(c.pearlLure, this.pearlReach) * this.scale;
     for (const p of this.pearls) {
       const d = Math.hypot(p.x - e.x, p.y - e.y);
       if (d < bestD) {
@@ -4283,10 +4420,11 @@ export class OriginSim {
   /** A hyper-mutation duplicate died: a Burr bursts into spiked spores that hatch as spikes duplicates (owner 2026-12-07). */
   private hyperDeath(cell: Cell): void {
     if (cell.mutation?.ability !== 'burrs') return;
-    const c = this.config;
+    const c = this.hyperConfig(cell);
     const spikes = mutationOfKind('spikes');
-    for (let i = 0; i < c.burrSpores; i++) {
-      const a = (i / c.burrSpores) * Math.PI * 2 + this.rng();
+    const n = Math.round(c.burrSpores);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + this.rng();
       const x = cell.x + Math.cos(a) * cell.radius * 1.6;
       const y = cell.y + Math.sin(a) * cell.radius * 1.6;
       this.spores.push({ x, y, t: 0, m: spikes });
@@ -4362,7 +4500,7 @@ export class OriginSim {
       if (fx.lure > 0) glows.push({ x: cell.x, y: cell.y, v: fx.lure });
       if (fx.magnet > 0) magnets.push({ x: cell.x, y: cell.y, v: fx.magnet });
       if (fx.repel > 0) this.repelToxic(cell, c.repelRange * fx.repel * this.scale, c.repelSpeed * this.scale * dt);
-      if (cell.mutation?.ability === 'mantle') this.repelToxic(cell, c.mantleRange * this.scale, Infinity);
+      if (cell.mutation?.ability === 'mantle') this.repelToxic(cell, this.hyperConfig(cell).mantleRange * this.scale, Infinity);
     }
     const pull = (things: { x: number; y: number }[], from: typeof glows, range: number, speed: number): void => {
       if (from.length === 0) return;
@@ -4406,6 +4544,143 @@ export class OriginSim {
     }
   }
 
+  /** A duplicate a thief can take: healthy, not linked by Tendrils, not already stolen or riding. */
+  private stealable(p: Cell): boolean {
+    return !p.isMain && !isDying(p) && !isToxic(p.mutation) && !p.stolenBy && !p.ride && !this.tethered.has(p);
+  }
+
+  /** A mimic coming out from under its food: the food (a real piece) is left behind it, on the far side from its prey. */
+  private burstFood(e: Enemy, prey: Cell): void {
+    const a = Math.atan2(e.y - prey.y, e.x - prey.x);
+    const n = { x: e.x, y: e.y, vx: 0, vy: 0, phase: this.rng() * 6, size: e.baitSize };
+    const gap = e.radius + this.nutrientRadius(n) * 1.1;
+    n.x = e.x + Math.cos(a) * gap;
+    n.y = e.y + Math.sin(a) * gap;
+    // Kicked hard backwards as it scrambles out.
+    const kick = 650 * this.scale;
+    (n as Nutrient).fling = { vx: Math.cos(a) * kick, vy: Math.sin(a) * kick };
+    this.nutrients.push(n);
+  }
+
+  /** A mimic on the move shoves the food it meets to its far side, so it leaves the food behind it. */
+  private plowFood(e: Enemy, dt: number): void {
+    const sp = Math.hypot(e.vx, e.vy);
+    const bx = sp > 1 ? -e.vx / sp : 0;
+    const by = sp > 1 ? -e.vy / sp : 0;
+    for (const n of this.nutrients) {
+      const dx = n.x - e.x;
+      const dy = n.y - e.y;
+      const d = Math.hypot(dx, dy) || 1e-6;
+      const edge = e.radius + this.nutrientRadius(n);
+      if (d >= edge) continue;
+      // Out of its body, and a little toward its back.
+      let ux = dx / d + bx * 0.9;
+      let uy = dy / d + by * 0.9;
+      const l = Math.hypot(ux, uy) || 1;
+      ux /= l;
+      uy /= l;
+      const step = Math.min(edge - d + 1, 420 * this.scale * dt);
+      n.x += ux * step;
+      n.y += uy * step;
+    }
+  }
+
+  /** A thief that has reached a duplicate takes it. Checked with the enemy's contacts, before a duplicate could eat the thief. */
+  private thiefGrab(e: Enemy): void {
+    for (const p of this.cells) {
+      if (!this.stealable(p) || Math.hypot(p.x - e.x, p.y - e.y) > p.radius + e.radius * 1.5) continue;
+      e.loot = p;
+      p.stolenBy = e;
+      e.holdTime = this.config.thiefHold;
+      e.pulse = 1;
+      this.events.push({ type: 'steal', x: p.x, y: p.y });
+      return;
+    }
+  }
+
+  /** Thieves (gameplay update 2): grab a duplicate on touch and drag it off; it is lost if not freed in time. Killing the thief or linking the duplicate with Tendrils frees it. */
+  private stepThieves(dt: number): void {
+    const c = this.config;
+    const m = this.main;
+    for (const p of this.cells) {
+      const th = p.stolenBy;
+      if (!th) continue;
+      const free = (): void => {
+        p.stolenBy = null;
+        th.loot = null;
+      };
+      if (isDying(p) || isToxic(p.mutation)) { free(); continue; }
+      if (th.dying) {
+        free();
+        this.events.push({ type: 'rescue', x: p.x, y: p.y });
+        continue;
+      }
+      if (this.tethered.has(p)) {
+        // Tendrils: the link holds it, and the thief lets go.
+        free();
+        th.backoff = 1;
+        this.events.push({ type: 'rescue', x: p.x, y: p.y });
+        continue;
+      }
+      th.holdTime -= dt;
+      if (th.holdTime <= 0 || !this.enemies.includes(th)) {
+        free();
+        this.kill(p, 'wither', 'other');
+        continue;
+      }
+      // Dragged along behind the thief, on the side of the main cell.
+      const dx = m.x - th.x;
+      const dy = m.y - th.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const gap = p.radius + th.radius * 1.05;
+      p.x = th.x + (dx / d) * gap;
+      p.y = th.y + (dy / d) * gap;
+      p.vx = 0;
+      p.vy = 0;
+    }
+  }
+
+  /** A hyper-mutation's level, 0 to 3 (from the kills its carriers have made). */
+  hyperLevel(ability: HyperAbility | undefined): number {
+    return ability ? levelFor(this.hyperKills.get(ability) ?? 0, this.config.hyperLevelKills) : 0;
+  }
+
+  /** The config as this hyper-mutation duplicate sees it: its level's boosts applied (live over the real config). */
+  hyperConfig(cell: Cell): OriginConfig {
+    const ab = cell.mutation?.ability;
+    const level = this.hyperLevel(ab);
+    if (!ab || level === 0) return this.config;
+    const key = `${ab}:${level}`;
+    let cfg = this.levelConfigs.get(key);
+    if (!cfg) {
+      cfg = Object.create(this.config) as OriginConfig;
+      for (const [k, m] of Object.entries(levelMuls(ab, level))) {
+        const name = k as keyof OriginConfig;
+        Object.defineProperty(cfg, name, { get: () => (this.config[name] as number) * (m as number) });
+      }
+      this.levelConfigs.set(key, cfg);
+    }
+    return cfg;
+  }
+
+  /** A kill by a duplicate counts toward its hyper-mutation's level. */
+  private creditKill(p: Cell): void {
+    const ab = p.mutation?.ability;
+    if (!ab || p.isMain || !(ab in HYPER_LEVELS)) return;
+    const before = this.hyperLevel(ab);
+    this.hyperKills.set(ab, (this.hyperKills.get(ab) ?? 0) + 1);
+    const after = this.hyperLevel(ab);
+    if (after > before) {
+      p.pulse = 1.4;
+      this.events.push({ type: 'hyperLevel', ability: ab, level: after, pair: (p.mutation?.pair ?? []).join('+'), x: p.x, y: p.y });
+    }
+  }
+
+  /** A mimic still passing as food: not sprung and not lit by Glow. The stage draws it as a food bit. */
+  mimicHidden(e: Enemy): boolean {
+    return e.mimic && !e.sprung && e.lit <= 0 && e.kind === 'hunter' && !e.dying;
+  }
+
   /** The glowing duplicate whose light reaches this prey (nearest), if any. */
   private glowFor(e: Enemy): { x: number; y: number } | null {
     let best: { x: number; y: number } | null = null;
@@ -4430,7 +4705,7 @@ export class OriginSim {
     let bestD = this.config.frenzyRange * this.scale;
     for (const e of this.enemies) {
       if (e.dying || e.kind === 'boss') continue;
-      if (cell.mutation?.ability === 'picky' && e.radius >= cell.radius) continue; // Happy Frenzy: only smaller enemies
+      if (cell.mutation?.ability === 'picky' && e.radius >= cell.radius * this.hyperConfig(cell).pickyRatio) continue; // Happy Frenzy: only smaller enemies
       const d = Math.hypot(e.x - cell.x, e.y - cell.y);
       if (d < bestD) {
         bestD = d;
@@ -4611,8 +4886,9 @@ export class OriginSim {
         this.parasiteLoad.set(p.host, (this.parasiteLoad.get(p.host) ?? 0) + 1);
         if (p.mutation?.ability === 'drain') {
           // Hive (owner 2026-12-07): slowly drains its host.
-          p.host.hunger = Math.min(1, p.host.hunger + c.hiveDrain * dt);
-          p.hunger = Math.max(0, p.hunger - c.hiveDrain * dt);
+          const drain = this.hyperConfig(p).hiveDrain;
+          p.host.hunger = Math.min(1, p.host.hunger + drain * dt);
+          p.hunger = Math.max(0, p.hunger - drain * dt);
         }
         p.breedTime += dt;
         if (p.breedTime >= c.parasiteBreed && this.aliveCount < this.cellCap) {
@@ -4744,6 +5020,33 @@ export class OriginSim {
   }
 
   /** A toxic cell infects the first healthy duplicate it touches and is used up; the main cell simply pops it. */
+  /** Globs fly straight; the first healthy duplicate one touches is infected (immunity and filters still count). The main cell shrugs them off. */
+  private stepGlobs(dt: number): void {
+    if (this.globs.length === 0) return;
+    const live = this.globs.filter((g) => {
+      const gr = this.config.spitSize * this.scale * (g.s ?? 1);
+      g.life -= dt;
+      // Spray drops slow in the water.
+      if (g.s !== undefined) {
+        const drag = Math.exp(-1.6 * dt);
+        g.vx *= drag;
+        g.vy *= drag;
+      }
+      g.x += g.vx * dt;
+      g.y += g.vy * dt;
+      if (g.life <= 0) return false;
+      for (const p of this.cells) {
+        if (p.state === 'dying' || isToxic(p.mutation)) continue;
+        if (Math.hypot(p.x - g.x, p.y - g.y) > p.radius + gr * 0.5) continue;
+        if (!p.isMain) this.infect(p);
+        this.events.push({ type: 'globHit', x: g.x, y: g.y });
+        return false;
+      }
+      return true;
+    });
+    this.globs = live;
+  }
+
   private toxicContacts(e: Enemy, players: Cell[]): void {
     for (const p of players) {
       if (e.dying) return;
@@ -5047,6 +5350,51 @@ export class OriginSim {
       e.stage = this.tiersOn ? 0 : stage;
     }
 
+    // Spitters arrive in a later reorganize, a few at most, and are toxic cells in every other rule.
+    if (this.tier >= c.spitterTier) {
+      const spitTarget = Math.min(c.spitterMax, 1 + Math.floor((this.tier - c.spitterTier) / Math.max(1, c.spitterEvery)));
+      let spitters = near.filter((e) => e.kind === 'toxic' && e.spits && !e.dying).length;
+      if (spitters < spitTarget && toxicMul > 0.2) {
+        const p = this.roomy(() => this.zonedPoint(() => this.ringPoint(), c.zoneToxic), false, c.zoneToxic);
+        const [lo, hi] = c.toxicSize;
+        const e = this.spawnEnemy('toxic', p.x, p.y, this.tiersOn ? this.spawnUnits('toxic', 1) : this.enemyBaseUnits(this.maxStage) * (lo + (hi - lo) * this.rng()));
+        e.stage = this.tiersOn ? 0 : this.maxStage;
+        e.spits = true;
+        e.spitTimer = c.spitCooldown;
+        spitters++;
+      }
+    }
+
+    // Thieves: small cells that steal duplicates. The area keeps a few without a catch.
+    if (this.tier >= c.thiefTier) {
+      const thiefTarget = Math.min(c.thiefMax, 1 + Math.floor((this.tier - c.thiefTier) / Math.max(1, c.thiefEvery)));
+      const free = near.filter((e) => e.thief && !e.loot && !e.dying).length;
+      if (free < thiefTarget) {
+        const p = this.roomy(() => this.zonedPoint(() => this.ringPoint(), c.zonePrey), false, c.zonePrey);
+        const units = this.tiersOn ? this.spawnUnits('prey', 1.6, 0.2, 0.8) : this.enemyBaseUnits(this.maxStage) * c.preySize[1];
+        const e = this.spawnEnemy('prey', p.x, p.y, units * 1.25); // a bit bigger (owner 2026-12-09)
+        e.stage = this.tiersOn ? 0 : this.maxStage;
+        e.thief = true;
+        e.divideTimer = this.nextDivideTimeFixed();
+      }
+    }
+
+    // Mimics: hunters that look like food until they spring (Glow shows them). The area keeps a few unsprung ones.
+    if (this.tier >= c.mimicTier) {
+      const mimicTarget = Math.min(c.mimicMax, 1 + Math.floor((this.tier - c.mimicTier) / Math.max(1, c.mimicEvery)));
+      const hidden = near.filter((e) => e.mimic && !e.sprung && !e.dying).length;
+      if (hidden < mimicTarget) {
+        const p = this.roomy(() => this.zonedPoint(() => this.ringPoint(), c.zoneHunters), false, c.zoneHunters);
+        // Small for a hunter (owner 2026-12-09: it was too big): just big enough to eat a duplicate.
+        const units = this.tiersOn ? this.spawnUnits('hunter', 3, 0, 0.12) * 0.62 : this.enemyBaseUnits(this.maxStage) * c.hunterSize[0] * 0.62;
+        const e = this.spawnEnemy('hunter', p.x, p.y, units, false);
+        e.baitSize = this.nutrientSize();
+        e.stage = this.tiersOn ? 0 : this.maxStage;
+        e.mimic = true;
+        e.divideTimer = this.nextDivideTimeFixed();
+      }
+    }
+
     const activeR = this.spawnRadius() * c.enemyActiveRange;
     const trapTarget = Math.floor(Math.min(c.trapMax, (c.trapBase + c.trapPerLevel * since) * area * toxicMul));
     const traps = this.traps.filter((t) => Math.hypot(t.x - m.x, t.y - m.y) < activeR).length;
@@ -5302,10 +5650,12 @@ export class OriginSim {
     } else if (cell.mutation && !isToxic(cell.mutation)) this.mutate(daughter, this.daughterMutation(cell.mutation));
     else if (cell.isMain) {
       this.bornOfMain(daughter);
-      if (this.cells.some((o) => o.mutation?.ability === 'ravage' && !isDying(o))) {
-        // Ravager (owner 2026-12-07): every other duplicate you birth withers.
-        this.ravageFlip = !this.ravageFlip;
-        if (this.ravageFlip) {
+      const rav = this.cells.find((o) => o.mutation?.ability === 'ravage' && !isDying(o));
+      if (rav) {
+        // Ravager (owner 2026-12-07): every other duplicate you birth withers (levels stretch that to every 3rd, 4th, 5th).
+        const every = Math.max(1, Math.round(this.hyperConfig(rav).ravageEvery));
+        if (this.ravageCount++ % every === 0) {
+          this.creditKill(rav);
           daughter.state = 'dying';
           daughter.deathTime = 0;
           this.onDeath(daughter, 'toxic');

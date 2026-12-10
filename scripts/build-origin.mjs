@@ -38,6 +38,9 @@ while (queue.length) {
 }
 // PixiJS: one ready-made file, found through the page's import map.
 files.add('node_modules/pixi.js/dist/pixi.min.mjs');
+// three.js for the tree demo in the lab (loaded only when the demo opens).
+files.add('node_modules/three/build/three.module.js');
+files.add('node_modules/three/build/three.core.js');
 // Which build this is, for the run log (fetched, not imported).
 files.add('dist/build-info.json');
 const banned = [...files].filter((f) => /stages\/(hunt|breathe|painter|sandbox)\//.test(f));

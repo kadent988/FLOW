@@ -1,0 +1,379 @@
+/**
+ * The small plants that are not succulents (owner 2026-12-09: build fern and flowering plants, in the same
+ * delicate miniature style as the succulent). Pure rules, no drawing. Every number is a proposal.
+ *
+ * Fern: fronds rise one after another from the centre as tight coils (fiddleheads) and unroll from the base
+ * up; each leaflet (pinna) stays folded against the stem until the unrolling passes it, then opens out. A grown
+ * frond arches outward; the oldest yellow and droop at the end.
+ *
+ * Flowering plant: a low ring of narrow leaves, then slender stems that rise one after another. Each carries a
+ * nodding bud that lifts as it opens; the petals open out, stay a while, then fade, curl back and drop, leaving a
+ * small seed head on a drying stem. Stems come at different times, so a grown plant has buds, open flowers and
+ * spent heads together.
+ *
+ * Both give leaf instances (a position, the direction along the leaf, its upper face, its size and character)
+ * for the shared leaf mesh, and stem paths for tubes.
+ */
+import { mulberry32 } from '../../core/painting/Random.js';
+import type { RosetteLeaf, RosetteSettings } from './Rosette.js';
+
+export type V3 = [number, number, number];
+
+/** One leaf, leaflet or petal as the shared leaf mesh draws it. */
+export interface LeafInstance {
+  pos: V3;
+  /** Unit vector along the leaf (base to tip) and its upper face (perpendicular). */
+  along: V3;
+  up: V3;
+  length: number;
+  width: number;
+  thickness: number;
+  /** Bend towards the upper face (radians), opening (0..1), drying (0..1). */
+  curl: number;
+  open: number;
+  dry: number;
+  tint: number;
+  asym: number;
+  twist: number;
+  phase: number;
+  point: number;
+  cup: number;
+  wave: number;
+  /** Shade at the base from leaves round it (1 a rosette leaf .. 0 open air), and from leaves above it. */
+  nest: number;
+  under: number;
+}
+
+/** A stem as a path, with its radius at base and tip and its colour (sRGB 0..1) at base and tip. */
+export interface StemPath {
+  points: V3[];
+  r0: number;
+  r1: number;
+  c0: V3;
+  c1: V3;
+}
+
+export interface Eye {
+  pos: V3;
+  r: number;
+  /** 0 a bud's closed centre .. 1 open .. 2 a seed head. */
+  stage: number;
+}
+
+export interface SmallPlantView {
+  leaves: LeafInstance[];
+  petals: LeafInstance[];
+  eyes: Eye[];
+  stems: StemPath[];
+}
+
+const GOLDEN = Math.PI * (3 - Math.sqrt(5));
+const clamp01 = (x: number): number => Math.max(0, Math.min(1, x));
+const ease = (x: number): number => 1 - (1 - clamp01(x)) ** 2;
+const smooth = (x: number): number => {
+  const c = clamp01(x);
+  return c * c * (3 - 2 * c);
+};
+const add = (a: V3, b: V3, k = 1): V3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+const scale = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
+const dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const norm = (a: V3): V3 => {
+  const l = Math.hypot(a[0], a[1], a[2]) || 1;
+  return [a[0] / l, a[1] / l, a[2] / l];
+};
+/** `up` made perpendicular to `along` (falling back to a sideways direction). */
+const faceUp = (along: V3, up: V3): V3 => {
+  const u = add(up, along, -dot(up, along));
+  return Math.hypot(u[0], u[1], u[2]) < 1e-6 ? norm(cross(along, [0, 0, 1])) : norm(u);
+};
+
+/** A succulent's rosette leaves as leaf instances (lean from upright towards the azimuth; upper face up and in). */
+export function rosetteInstances(leaves: readonly RosetteLeaf[]): LeafInstance[] {
+  const total = Math.max(1, leaves.length);
+  return leaves.map((l) => {
+    const sa = Math.sin(l.azimuth);
+    const ca = Math.cos(l.azimuth);
+    const st = Math.sin(l.tilt);
+    const ct = Math.cos(l.tilt);
+    return {
+      pos: [l.cx + l.r * ca, l.y, l.cz + l.r * sa],
+      along: [st * ca, ct, st * sa],
+      up: [-ct * ca, st, -ct * sa],
+      length: l.length,
+      width: l.width,
+      thickness: l.thickness,
+      curl: l.curl,
+      open: l.open,
+      dry: l.dry,
+      tint: l.tint,
+      asym: l.asym,
+      twist: l.twist,
+      phase: l.phase,
+      point: l.point,
+      cup: l.cup,
+      wave: l.wave,
+      nest: 1,
+      under: 1 - l.rank / total,
+    };
+  });
+}
+
+/** How many of the main parts (fronds, flower stems) a count setting of 14..60 gives. */
+export function partCount(s: RosetteSettings, lo: number, hi: number): number {
+  return Math.round(lo + ((Math.max(14, Math.min(60, s.leaves)) - 14) / 46) * (hi - lo));
+}
+
+/** Trace a path from `start` in the vertical plane of `out` (horizontal): `angle(t)` is the lean from upright. */
+function trace(start: V3, out: V3, length: number, segs: number, angle: (t: number) => number): { points: V3[]; dirs: V3[] } {
+  const points: V3[] = [start];
+  const dirs: V3[] = [];
+  let p = start;
+  for (let j = 1; j <= segs; j++) {
+    const th = angle((j - 0.5) / segs);
+    const d: V3 = [out[0] * Math.sin(th), Math.cos(th), out[2] * Math.sin(th)];
+    dirs.push(d);
+    p = add(p, d, length / segs);
+    points.push(p);
+  }
+  dirs.push(dirs[dirs.length - 1]!);
+  return { points, dirs };
+}
+
+/** A point and direction a share `t` (0..1) along a traced path. */
+function along(path: { points: V3[]; dirs: V3[] }, t: number): { p: V3; d: V3 } {
+  const n = path.points.length - 1;
+  const f = Math.max(0, Math.min(n - 1e-6, t * n));
+  const i = Math.floor(f);
+  const k = f - i;
+  const a = path.points[i]!;
+  const b = path.points[i + 1]!;
+  return { p: [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k], d: path.dirs[Math.min(i, path.dirs.length - 1)]! };
+}
+
+export const FERN = {
+  /** Full frond length (world units), the share of progress over which fronds appear, and one frond's unrolling. */
+  frond: 0.26,
+  appear: 0.8,
+  unroll: 0.32,
+  /** Leaflet pairs per frond. */
+  pairs: 13,
+  /** Total turn of a fresh fiddlehead's coil (radians). */
+  coil: 8.5,
+};
+
+/** The fern at a progress (0..1). */
+export function fernAt(s: RosetteSettings, seed: number, progress: number): SmallPlantView {
+  const n = partCount(s, 5, 18);
+  const leaves: LeafInstance[] = [];
+  const stems: StemPath[] = [];
+  for (let i = 0; i < n; i++) {
+    const birth = (i / n) * FERN.appear;
+    if (progress <= birth) break;
+    const r = mulberry32(seed * 613 + i * 97 + 3);
+    const age = clamp01((progress - birth) / FERN.unroll);
+    const u = smooth(age);
+    const order = i / n;
+    const full = FERN.frond * s.length * (0.5 + 0.5 * smooth(order / 0.5)) * (0.85 + r() * 0.3);
+    const L = full * (0.2 + 0.8 * ease(age * 1.1));
+    const az = i * GOLDEN + (r() - 0.5) * 0.5;
+    const out: V3 = [Math.cos(az), 0, Math.sin(az)];
+    const side: V3 = [-Math.sin(az), 0, Math.cos(az)];
+    // The oldest two yellow and droop at the end.
+    const dry = i < 2 ? clamp01((progress - 0.9 - i * 0.03) / 0.1) : 0;
+    // Lean at the base: a young frond stands up; a grown one leans out (the oldest furthest).
+    const lean = 0.05 + (0.12 + 0.4 * s.openness * (1 - order * 0.5) + (r() - 0.5) * 0.15) * smooth(age * 1.3);
+    const arch = (0.55 + r() * 0.45) * s.openness * u + dry * 1.0;
+    const coilTotal = FERN.coil * Math.pow(1 - u, 0.6);
+    const angle = (t: number): number => {
+      // Outward arch along the frond; the part not yet unrolled curls in on itself, tighter towards the tip.
+      let th = lean + arch * t;
+      if (t > u && u < 0.999) {
+        const x = (t - u) / (1 - u);
+        th -= coilTotal * x * x;
+      }
+      return th;
+    };
+    const path = trace(scale(out, 0.006), out, L, 28, angle);
+    stems.push({ points: path.points, r0: 0.0016 * (full / FERN.frond) * (0.6 + 0.4 * u), r1: 0.0005, c0: [0.36, 0.3, 0.18], c1: dry > 0 ? [0.55, 0.5, 0.28] : [0.42, 0.56, 0.28] });
+    // Leaflets: pairs along the frond, largest a third of the way up; each opens once the unrolling passes it.
+    for (let k = 0; k < FERN.pairs; k++) {
+      for (const sd of [-1, 1]) {
+        const t = 0.16 + (0.8 * (k + 0.5)) / FERN.pairs + sd * 0.012;
+        const open = smooth((u - t * 0.92) / 0.16);
+        const profile = Math.pow(Math.sin((Math.PI * (t - 0.08)) / 0.96), 0.7) * (1 - 0.3 * t);
+        const rr = r();
+        const pl = L * 0.2 * profile * (0.35 + 0.65 * open) * (0.88 + rr * 0.24);
+        if (pl < 0.002) continue;
+        const at = along(path, t);
+        const T = at.d;
+        // Out to the side and a little forward; folded along the stem until open.
+        const fwd = 0.45 + (1 - open) * 0.9;
+        const dir = norm(add(scale(side, sd * Math.cos(fwd)), T, Math.sin(fwd)));
+        // The frond's upper face, tipped a little so the pair forms a shallow V.
+        let face = cross(T, side);
+        if (face[1] < 0) face = scale(face, -1);
+        face = faceUp(dir, add(face, side, -sd * 0.25));
+        leaves.push({
+          pos: at.p,
+          along: dir,
+          up: face,
+          length: pl,
+          width: pl * 0.34 * (0.8 + 0.4 * s.plumpness),
+          thickness: pl * 0.03,
+          curl: 0.12 + (1 - open) * 1.6,
+          open,
+          dry,
+          tint: r(),
+          asym: (r() - 0.5) * 0.6,
+          twist: (r() - 0.5) * 0.3,
+          phase: r() * Math.PI * 2,
+          point: 0.55,
+          cup: 0.12,
+          wave: 0.6,
+          nest: 0.12,
+          under: (1 - order) * 0.25,
+        });
+      }
+    }
+  }
+  return { leaves, petals: [], eyes: [], stems };
+}
+
+export const FLOWER = {
+  /** Low leaves round the base, and when they appear. */
+  basal: 7,
+  basalAppear: 0.35,
+  /** Flower stems appear between these progresses. */
+  stemsFrom: 0.12,
+  stemsTo: 0.8,
+  /** A flower's life (share of progress after its stem appears): stem and bud; opening; open; fading; dropped. */
+  grown: 0.16,
+  opened: 0.26,
+  fades: 0.55,
+  dropped: 0.7,
+  /** Stem height and petal length (world units). */
+  height: 0.15,
+  petal: 0.03,
+};
+
+/** The flowering plant at a progress (0..1). */
+export function flowerAt(s: RosetteSettings, seed: number, progress: number): SmallPlantView {
+  const leaves: LeafInstance[] = [];
+  const petals: LeafInstance[] = [];
+  const eyes: Eye[] = [];
+  const stems: StemPath[] = [];
+  // Low leaves: a loose ring of narrow, wavy leaves arching out.
+  const basal: RosetteLeaf[] = [];
+  for (let i = 0; i < FLOWER.basal; i++) {
+    const birth = (i / FLOWER.basal) * FLOWER.basalAppear;
+    if (progress <= birth) break;
+    const r = mulberry32(seed * 331 + i * 59 + 1);
+    const age = clamp01((progress - birth) / 0.3);
+    const open = smooth(age * 1.1);
+    const full = 0.085 * s.length * (0.75 + r() * 0.5);
+    basal.push({
+      rank: i,
+      azimuth: i * GOLDEN + (r() - 0.5) * 0.4,
+      tilt: 0.2 + (0.95 + (r() - 0.5) * 0.3) * s.openness * open,
+      length: full * (0.2 + 0.8 * ease(age)),
+      width: full * 0.19 * (0.5 + 0.5 * open),
+      thickness: full * 0.035,
+      curl: 0.9 - 0.5 * open,
+      y: 0.002,
+      r: 0.004,
+      cx: 0,
+      cz: 0,
+      open,
+      dry: 0,
+      tint: r(),
+      asym: (r() - 0.5) * 2,
+      twist: (r() - 0.5) * 0.5,
+      phase: r() * Math.PI * 2,
+      point: 0.6,
+      cup: 0.3,
+      wave: 0.5 + r() * 0.5,
+    });
+  }
+  for (const l of rosetteInstances(basal)) leaves.push({ ...l, nest: 0.5, under: l.under * 0.5 });
+  // Flower stems.
+  const n = partCount(s, 3, 10);
+  const petalsPer = Math.max(4, Math.min(9, Math.round(4 + s.plumpness * 2.5)));
+  for (let k = 0; k < n; k++) {
+    const birth = FLOWER.stemsFrom + (k / n) * (FLOWER.stemsTo - FLOWER.stemsFrom);
+    if (progress <= birth) break;
+    const r = mulberry32(seed * 877 + k * 113 + 9);
+    const life = progress - birth;
+    const g = ease(life / FLOWER.grown);
+    const open = smooth((life - FLOWER.grown * 0.7) / (FLOWER.opened - FLOWER.grown * 0.7));
+    const fade = smooth((life - FLOWER.fades) / (FLOWER.dropped - FLOWER.fades));
+    const H = FLOWER.height * s.length * (0.7 + r() * 0.55) * (0.15 + 0.85 * g);
+    const az = k * GOLDEN * 1.3 + r() * 0.6;
+    const out: V3 = [Math.cos(az), 0, Math.sin(az)];
+    const lean = (0.2 + r() * 0.35) * s.openness;
+    // A bud nods on its stem; the head lifts as it opens; a spent head droops again.
+    const nod = (1 - open) * 2.0 * g + fade * 0.9;
+    const angle = (t: number): number => lean * (1 - 0.6 * t) + nod * smooth((t - 0.8) / 0.2);
+    const path = trace(scale(out, 0.008), out, H, 24, angle);
+    const dryStem = fade * 0.8;
+    stems.push({
+      points: path.points,
+      r0: 0.0017,
+      r1: 0.0011,
+      c0: [0.3 + dryStem * 0.2, 0.4, 0.2],
+      c1: [0.42 + dryStem * 0.2, 0.56 - dryStem * 0.1, 0.3],
+    });
+    // One or two small leaves on the stem.
+    for (const [t, sd] of [[0.32, 1], [0.55, -1]] as const) {
+      if (t > 0.45 && r() < 0.4) continue;
+      const at = along(path, t);
+      const sideways: V3 = [-out[2] * sd, 0, out[0] * sd];
+      const dir = norm(add(add(sideways, at.d, 0.9), [0, 0.2, 0]));
+      const ll = 0.035 * s.length * g * (0.8 + r() * 0.4);
+      if (ll < 0.003) continue;
+      leaves.push({ pos: at.p, along: dir, up: faceUp(dir, [0, 1, 0]), length: ll, width: ll * 0.3, thickness: ll * 0.03, curl: 0.5, open: g, dry: 0, tint: r(), asym: (r() - 0.5), twist: 0, phase: r() * 6.3, point: 0.7, cup: 0.3, wave: 0.3, nest: 0.1, under: 0 });
+    }
+    // The head.
+    const tip = path.points[path.points.length - 1]!;
+    const A = norm(path.dirs[path.dirs.length - 1]!);
+    const pl = FLOWER.petal * s.length * (0.9 + r() * 0.2) * (0.35 + 0.65 * ease(life / FLOWER.opened));
+    if (fade < 0.97) {
+      const ref = Math.abs(A[1]) > 0.9 ? ([1, 0, 0] as V3) : ([0, 1, 0] as V3);
+      const e1 = norm(cross(A, ref));
+      const e2 = cross(A, e1);
+      const spin = r() * Math.PI * 2;
+      for (let j = 0; j < petalsPer; j++) {
+        const rr = r();
+        // Petals drop one by one as the flower fades.
+        if (fade > 0.35 + (j / petalsPer) * 0.6) continue;
+        const a = spin + (j / petalsPer) * Math.PI * 2 + (rr - 0.5) * 0.25;
+        const R = add(scale(e1, Math.cos(a)), e2, Math.sin(a));
+        // Lean from the flower's axis: a closed bud, open, then curling back as it fades.
+        const tau = 0.18 + 0.95 * open + fade * 0.8 + (rr - 0.5) * 0.12;
+        const dir = norm(add(scale(A, Math.cos(tau)), R, Math.sin(tau)));
+        petals.push({
+          pos: add(tip, A, 0.0015),
+          along: dir,
+          up: faceUp(dir, A),
+          length: pl * (0.92 + rr * 0.16),
+          width: pl * 0.72,
+          thickness: pl * 0.03,
+          curl: 1.4 * (1 - open) + 0.3 * open - fade * 0.25,
+          open,
+          dry: fade,
+          tint: r(),
+          asym: (r() - 0.5) * 0.8,
+          twist: (r() - 0.5) * 0.3,
+          phase: r() * 6.3,
+          point: 0.05,
+          cup: 0.5,
+          wave: 0.35,
+          nest: 0.25,
+          under: 0,
+        });
+      }
+    }
+    eyes.push({ pos: add(tip, A, 0.002), r: pl * (0.16 + 0.08 * open + 0.1 * fade), stage: fade > 0.5 ? 2 : open });
+  }
+  return { leaves, petals, eyes, stems };
+}

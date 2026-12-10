@@ -1,7 +1,7 @@
 // ORIGIN's three boss songs (owner 2026-12-04, log entry 100): pure patterns and rules; the boss is known from the start.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SONG, SONGS, VOICE_LAYER, audibleLayers, hitHz, hitsAt, layerVolume, songForBoss, stepOffset, stepSeconds, noteHz } from '../dist/core/audio/PocketSongs.js';
+import { HOLOS, SONG, SONG_TITLES, SONGS, VOICE_LAYER, audibleLayers, hitHz, hitsAt, layerVolume, songForBoss, stepOffset, stepSeconds, noteHz } from '../dist/core/audio/PocketSongs.js';
 import { MAX_LAYERS } from '../dist/core/audio/MusicLayers.js';
 import { OriginSim } from '../dist/stages/origin/OriginSim.js';
 
@@ -15,7 +15,14 @@ test('each boss has its own song', () => {
   assert.equal(songForBoss('toxic'), 'mire');
   assert.equal(songForBoss('shielded'), 'bulwark');
   assert.equal(songForBoss('shadow'), 'umbra');
-  assert.deepEqual([...SONGS].sort(), ['bulwark', 'mire', 'umbra']);
+  assert.equal(songForBoss('toxic', 1), 'bloom');
+  assert.equal(songForBoss('shadow', 1), 'hush');
+  assert.equal(songForBoss('toxic', 2), 'rampart');
+  assert.equal(songForBoss('shielded', 1), 'glowtide');
+  assert.equal(songForBoss('shielded', 2), 'summit');
+  assert.equal(songForBoss('shadow', 2), 'lantern');
+  assert.deepEqual([...SONGS].sort(), ['bloom', 'bulwark', 'glowtide', 'hush', 'lantern', 'mire', 'rampart', 'summit', 'umbra']);
+  assert.equal(new Set(SONGS.map((n) => SONG_TITLES[n])).size, SONGS.length, 'every song has its own name');
 });
 
 const leadNotes = (song) => {
@@ -29,16 +36,15 @@ const count = (song, voice) => {
   return n / (8 * 16 * stepSeconds(song));
 };
 
-test('the characters (owner, entry 102): the Mire all kick and bass, the Bulwark the warm melodic one, the Umbra sparse with a bell', () => {
+test('the characters: the Mire a murky swamp (redone 2026-12-09), the Bulwark the warm melodic one, the Umbra sparse with a bell', () => {
   const { mire, bulwark, umbra } = SONG;
+  assert.ok(mire.swamp && !mire.metal, 'the Mire uses the swamp kit');
+  assert.equal(mire.lead, 'sick', 'the Mire sings sickly');
   assert.ok(mire.subWeight > bulwark.subWeight && mire.subWeight > umbra.subWeight, 'the Mire has the heaviest sub');
   assert.ok(mire.pump > bulwark.pump && mire.pump > umbra.pump, 'the Mire pumps the hardest');
   assert.ok(mire.rootHz < 50, 'the Mire sits low');
-  for (const other of [bulwark, umbra]) {
-    assert.ok(count(mire, 'kick') > count(other, 'kick'), 'the Mire kicks the most');
-    assert.ok(count(mire, 'bass') > count(other, 'bass'), 'the Mire has the most bass notes');
-    assert.ok(leadNotes(mire) < leadNotes(other) / 2, 'the Mire has hardly any melody');
-  }
+  assert.ok(leadNotes(mire) >= 5, 'the Mire now has a melody');
+  assert.ok(count(mire, 'perc') > count(bulwark, 'perc'), 'the Mire bubbles more');
   assert.ok(count(umbra, 'kick') < count(bulwark, 'kick'), 'the Umbra kicks the least');
   assert.equal(umbra.lead, 'bell', 'the Umbra sings with a bell');
 });
@@ -144,4 +150,50 @@ test('a restart may bring a different boss; the lab can still swap one in', () =
   assert.ok(bosses.size >= 2, [...bosses].join());
   s.swapBoss('shadow');
   assert.equal(s.upcomingBoss, 'shadow');
+});
+
+test('each boss plays any of its three songs: all come up over many runs', () => {
+  const s = new OriginSim(1000, 1000, 5, QUIET);
+  s.resize(1000, 1000, 1);
+  const seen = new Set([s.songVariant]);
+  for (let i = 0; i < 40; i++) {
+    s.reset(500, 500);
+    seen.add(s.songVariant);
+  }
+  assert.deepEqual([...seen].sort(), [0, 1, 2]);
+});
+
+test('the third songs are catchy: a two-bar hook that comes back in the second half of the phrase, and a full melody', () => {
+  for (const name of ['glowtide', 'summit', 'lantern']) {
+    const song = SONG[name];
+    const bar = (b) => {
+      const out = [];
+      for (let step = 0; step < 16; step++) for (const h of song.pattern(b, step)) if (h.voice === 'lead') out.push(step + ':' + h.note);
+      return out.join();
+    };
+    assert.equal(bar(0), bar(4), name + ': the hook returns');
+    assert.ok(leadNotes(song) >= 8, name + ': ' + leadNotes(song) + ' melody notes');
+  }
+});
+
+test('song updates (owner 2026-12-09): Glowtide softer melody and crunchy drums, the Hush on a piano with softer drums, Lantern without the spacey bells', () => {
+  const vel = (song, voice) => {
+    let m = 0;
+    for (let bar = 0; bar < 8; bar++) for (let step = 0; step < 16; step++) for (const h of song.pattern(bar, step)) if (h.voice === voice) m = Math.max(m, h.vel);
+    return m;
+  };
+  assert.ok(vel(SONG.glowtide, 'lead') <= 0.5);
+  assert.ok(SONG.glowtide.crunch > 0);
+  assert.equal(SONG.hush.lead, 'piano');
+  assert.ok(SONG.hush.drumLevel < 1);
+  assert.ok(SONG.lantern.percRatio <= 1.5, 'woody, not metallic');
+  assert.ok(!('mireHolo' in SONG), 'the holos are gone');
+});
+
+test('names (owner 2026-12-09): nine named songs, three holos with a bracket, one holo per boss', () => {
+  assert.equal(SONGS.length, 9);
+  const bracketed = SONGS.filter((n) => SONG_TITLES[n].endsWith(")") && SONG_TITLES[n].includes(" ("));
+  assert.deepEqual([...bracketed].sort(), [...HOLOS].sort());
+  for (const boss of ['toxic', 'shielded', 'shadow']) assert.equal([0, 1, 2].filter((v) => HOLOS.includes(songForBoss(boss, v))).length, 1, boss);
+  assert.equal(SONG.glowtide.lead, 'warm');
 });

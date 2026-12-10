@@ -216,6 +216,35 @@ export function toxicCell(d: CellDesign): CellDesign {
   };
 }
 
+/** The gameplay update 2 enemies (owner 2026-12-09: each its own look, in the painted-liquid style). Built on an existing individual's make. */
+export type CreatureKind = 'spitter' | 'mimic' | 'thief';
+export function creatureCell(d: CellDesign, kind: CreatureKind): CellDesign {
+  const r = new Rng(mixSeed(d.seed, kind === 'spitter' ? 301 : kind === 'mimic' ? 302 : 303));
+  const spots = (n: number, lo: number, hi: number): Spot[] => Array.from({ length: n }, () => ({ a: r.float() * Math.PI * 2, d: r.range(0.25, 0.75), s: r.range(lo, hi) }));
+  if (kind === 'spitter') {
+    // A toxic cell (d is one) with a swollen, bright venom sac and a sharper, acid tint to its body.
+    return {
+      ...d, body: mix(d.body, P('leaf'), 0.3), nucleus: mix(P('lemon'), P('leaf'), 0.45), heart: mix(P('white'), P('lemon'), 0.4),
+      granule: mix(d.granule, P('lemon'), 0.4), skin: mix(d.skin, P('plum'), 0.25), nucleusSize: 0.4, spikes: 0,
+      lobes: [...d.lobes, { freq: 5, amp: 0.04, phase: r.float() * 6.28, speed: 2.2, breath: 1.6 }],
+    };
+  }
+  if (kind === 'mimic') {
+    // Black and yellow (owner 2026-12-09): food's yellow under a tar-black skin, with big black blotches.
+    return {
+      ...d, skin: P('ink'), body: P('yellow'), nucleus: P('ink'), heart: P('yellow'),
+      granule: P('ink'), partA: P('ink'), partB: P('yellow'), fold: mix(P('yellow'), P('ink'), 0.6),
+      spots: spots(10, 0.14, 0.24), spotColour: P('ink'), skinWidth: Math.max(d.skinWidth, 0.2), nucleusSize: 0.3, spikes: 0,
+    };
+  }
+  // Thief: black, with a faint sheen and two pale eyes for a heart.
+  return {
+    ...d, skin: mix(P('ink'), P('red'), 0.35), body: P('ink'), nucleus: mix(P('ink'), P('red'), 0.3), heart: P('red'),
+    granule: P('red'), partA: P('red'), partB: P('vermilion'), fold: mix(P('ink'), P('red'), 0.5),
+    spots: spots(4, 0.06, 0.1), spotColour: P('red'), skinWidth: Math.max(d.skinWidth, 0.14), nucleusSize: 0.26, spikes: 0,
+  };
+}
+
 /** One individual of a species: the same make, slightly shifted colours, its own moment in the liquid. */
 export function cellIndividual(d: CellDesign, seed: number): CellDesign {
   const r = new Rng(mixSeed(d.seed, seed, 77));

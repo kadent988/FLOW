@@ -17,6 +17,7 @@ import { alongTrack, boxAt, mainLayout, settingsLayout, sideLayout, unitsPer, ty
 import { formatSetting, nextStyle, settingAt, settingPosition, STYLE_NAMES, STYLE_OPTIONS, type NumberSettingKey, type SettingKey, type SettingsStore } from './Settings.js';
 import type { Portrait } from '../stages/origin/DiscoveryCard.js';
 import { LineageView } from './LineageView.js';
+import { CURSOR, CURSOR_OVER, onOverlay } from './Overlay.js';
 import { notesFor, type VersionNotes } from './WhatsNew.js';
 import { Strata } from './titles/Strata.js';
 import { STAGE_COLOURS, type TitleDesign, type TitleLayout, type TitleState } from './titles/TitleKit.js';
@@ -54,6 +55,8 @@ export interface MenuOptions {
   stages?: readonly StageCard[];
   /** Quit (FLOW.exe only): a mark beside the gear on the title screen. */
   quit?: () => void;
+  /** The plant room: a little plant mark beside the gear on the title screen. */
+  plant?: () => void;
   /** The gene lineage, newest first (entry 118). */
   lineage?: () => LineageEntry[];
   /** Draws a mutation's model for its card in the lineage. */
@@ -84,13 +87,6 @@ const APPEAR_SECONDS = 0.45;
 /** Seconds the picked stage's column takes to open across the screen. */
 const LAUNCH_SECONDS = 0.7;
 
-/** The mouse cursor (owner, entry 118: a little white circle), drawn by the system so it never trails. */
-const circle = (r: number, fill: number): string => {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="${r}" fill="#fff" fill-opacity="${fill}" stroke="#fff" stroke-width="1.6"/></svg>`;
-  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 16 16, default`;
-};
-const CURSOR = circle(5, 0.15);
-const CURSOR_OVER = circle(8, 0.35);
 
 /** Eases `v` toward `to` at `rate` per second. */
 const ease = (v: number, to: number, rate: number, dt: number): number => v + (to - v) * (1 - Math.exp(-rate * dt));
@@ -195,7 +191,13 @@ export class Menu {
     this.launch = null;
   }
 
-  openSettings(): void {
+  /** Open settings; `then` runs when the player leaves them (the plant room's pause menu returns to the room). */
+  openSettings(then?: () => void): void {
+    if (then) {
+      this.afterSettings = then;
+      this.setScreen('settings');
+      return;
+    }
     this.setScreen(this.isSide && this.screen === 'settings' ? 'main' : 'settings');
   }
 
@@ -217,7 +219,14 @@ export class Menu {
     return true;
   }
 
+  private afterSettings: (() => void) | null = null;
+
   private setScreen(s: Screen): void {
+    if (this.screen === 'settings' && s !== 'settings' && this.afterSettings) {
+      const then = this.afterSettings;
+      this.afterSettings = null;
+      queueMicrotask(then);
+    }
     if (s !== this.screen) this.content = 0;
     this.screen = s;
     this.dragging = -1;
@@ -254,6 +263,7 @@ export class Menu {
       out.push({ id: 'version', box: lay.version, click: () => this.openNotes() });
       out.push({ id: 'gear', box: lay.gear, click: () => (this.pending = () => this.setScreen('settings')) });
       if (this.options.quit) out.push({ id: 'quit', box: lay.quit, click: () => (this.pending = this.options.quit!) });
+      if (this.options.plant) out.push({ id: 'plant', box: lay.plant, click: () => (this.pending = this.options.plant!) });
       (this.options.stages ?? []).forEach((st, i) => {
         const box = lay.stages[i];
         if (!box) return;
@@ -285,7 +295,8 @@ export class Menu {
   }
 
   private onDown(e: PointerEvent): void {
-    if (!this.shown) return;
+    // A page over the menu (the plant room) has its own clicks.
+    if (!this.shown || onOverlay(e)) return;
     e.stopPropagation();
     this.options.input.follow(e); // the click counts where it happened, even before any move
 
@@ -297,7 +308,7 @@ export class Menu {
   }
 
   private onUp(e: PointerEvent): void {
-    if (!this.shown) return;
+    if (!this.shown || onOverlay(e)) return;
     e.stopPropagation();
     this.options.input.follow(e);
     if (e.button !== 0) return;
@@ -413,7 +424,7 @@ export class Menu {
       mx: this.options.input.x, my: this.options.input.y, leanX: this.leanX, leanY: this.leanY,
       stages, hover: (id) => (settingsOpen ? 0 : this.hv(id)), flash: (id) => this.fl(id),
       hovered: settingsOpen ? -1 : hovered, focus: this.focus,
-      version: this.options.version?.() ?? '', hasQuit: !!this.options.quit,
+      version: this.options.version?.() ?? '', hasQuit: !!this.options.quit, hasPlant: !!this.options.plant,
       launch, quiet: settingsOpen,
     };
     ctx.save();
@@ -425,7 +436,7 @@ export class Menu {
       const c = STAGE_COLOURS[launch.i]?.deep ?? [0, 0, 0];
       ctx.fillStyle = `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${Math.min(1, lt * 1.4).toFixed(3)})`;
       ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = `rgba(0, 0, 0, ${smooth((lt - 0.5) * 2).toFixed(3)})`;
+      ctx.fillStyle = `rgba(0, 0, 0, ${smooth(Math.max(0, (lt - 0.5) * 2)).toFixed(3)})`;
       ctx.fillRect(0, 0, w, h);
     }
     if (settingsOpen) {

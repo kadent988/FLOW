@@ -31,6 +31,8 @@ export interface TitleState {
   focus: number;
   version: string;
   hasQuit: boolean;
+  /** The plant room's mark shows. */
+  hasPlant: boolean;
   /** A picked stage opening (t 0..1), or null. */
   launch: { i: number; t: number } | null;
   /** Settings is open over the title: keep quiet. */
@@ -41,6 +43,8 @@ export interface TitleLayout {
   stages: Box[];
   gear: Box;
   quit: Box;
+  /** The plant room (owner 2026-12-09: a little plant icon in the main menu). */
+  plant: Box;
   version: Box;
 }
 
@@ -232,6 +236,46 @@ export function gear(ctx: CanvasRenderingContext2D, b: Box, k: number, time: num
   ctx.restore();
 }
 
+/** The plant room's mark: a sprout in a small pot, its leaves lifting a little when hovered. */
+export function plantMark(ctx: CanvasRenderingContext2D, b: Box, k: number, time: number, hv: number, c: Rgb = [255, 255, 255]): void {
+  const cx = b.x + b.w / 2;
+  const cy = b.y + b.h / 2;
+  const u = 9 * k + 2;
+  const sway = Math.sin(time * 0.8) * 0.05;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.strokeStyle = rgba(c, 0.4 + 0.55 * hv);
+  ctx.lineWidth = Math.max(1, 1.5 * k);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  // The pot: a small tapered cup.
+  ctx.beginPath();
+  ctx.moveTo(-u * 0.62, u * 0.35);
+  ctx.lineTo(-u * 0.45, u * 1.1);
+  ctx.lineTo(u * 0.45, u * 1.1);
+  ctx.lineTo(u * 0.62, u * 0.35);
+  ctx.closePath();
+  ctx.stroke();
+  // The stem and two leaves.
+  ctx.rotate(sway);
+  ctx.beginPath();
+  ctx.moveTo(0, u * 0.35);
+  ctx.quadraticCurveTo(u * 0.05, -u * 0.2, 0, -u * 0.55);
+  ctx.stroke();
+  const lift = hv * 0.25;
+  for (const sd of [-1, 1]) {
+    ctx.save();
+    ctx.translate(0, -u * 0.25 + (sd > 0 ? -u * 0.25 : 0));
+    ctx.rotate(sd * (0.9 - lift));
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(-u * 0.28, -u * 0.38, 0, -u * 0.8);
+    ctx.quadraticCurveTo(u * 0.28, -u * 0.38, 0, 0);
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 /** The quit mark (a power symbol). */
 export function quitMark(ctx: CanvasRenderingContext2D, b: Box, k: number, hv: number, c: Rgb = [255, 255, 255]): void {
   const cx = b.x + b.w / 2;
@@ -266,11 +310,12 @@ export function label(ctx: CanvasRenderingContext2D, text: string, x: number, y:
 }
 
 /** The common corner pieces: gear and quit bottom-left, version bottom-right. */
-export function cornerLayout(w: number, h: number, k: number): { gear: Box; quit: Box; version: Box } {
+export function cornerLayout(w: number, h: number, k: number, hasQuit = true): { gear: Box; quit: Box; plant: Box; version: Box } {
   const s = 44 * k;
   return {
     gear: { x: 26 * k, y: h - 26 * k - s, w: s, h: s },
     quit: { x: 26 * k + s + 10 * k, y: h - 26 * k - s, w: s, h: s },
+    plant: { x: 26 * k + (s + 10 * k) * (hasQuit ? 2 : 1), y: h - 26 * k - s, w: s, h: s },
     version: { x: w - 150 * k, y: h - 60 * k, w: 130 * k, h: 44 * k },
   };
 }
@@ -281,6 +326,7 @@ export function corners(s: TitleState, lay: TitleLayout, c: Rgb = [255, 255, 255
   if (s.quiet) return;
   gear(ctx, lay.gear, k, time, s.hover('gear'), c);
   if (s.hasQuit) quitMark(ctx, lay.quit, k, s.hover('quit'), c);
+  if (s.hasPlant) plantMark(ctx, lay.plant, k, time, s.hover('plant'), c);
   if (s.version) {
     const at = versionAt ?? { x: lay.version.x + lay.version.w - 4 * k, y: lay.version.y + lay.version.h / 2, align: 'right' as CanvasTextAlign };
     label(ctx, s.version, at.x, at.y, 12 * k + 3, c, 0.3 + 0.6 * s.hover('version'), { align: at.align, track: 2 * k });

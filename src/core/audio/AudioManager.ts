@@ -1,7 +1,7 @@
 import type { StageId } from '../../stages/Stage.js';
 import { SoftMusic } from './SoftMusic.js';
 import { PocketMusic } from './PocketMusic.js';
-import { SONG, type SongName } from './PocketSongs.js';
+import { SONG, type SongName, type Voice } from './PocketSongs.js';
 
 /** The generated music: the soft placeholder (HUNT, the menu) or one of ORIGIN's three boss songs. */
 export type MusicName = 'soft' | SongName;
@@ -71,6 +71,8 @@ export class AudioManager {
   songOverride: SongName | null = null;
   /** The lab can play every layer to hear a whole song; null = the group size decides. */
   layerOverride: number | null = null;
+  /** The lab's music dissector: parts (voices) muted in every boss song. */
+  readonly mutedParts = new Set<Voice>();
   /** The playing layered track (owner's files), if any, with one volume per layer. */
   private layered: { stage: StageId; sources: AudioBufferSourceNode[]; gains: GainNode[] } | null = null;
   private layerCount = 1;
@@ -154,7 +156,7 @@ export class AudioManager {
   private engineFor(name: MusicName): MusicEngine {
     let e = this.engines.get(name);
     if (!e) {
-      e = name === 'soft' ? new SoftMusic(this.ctx!, this.musicBus!) : new PocketMusic(this.ctx!, this.musicBus!, SONG[name]);
+      e = name === 'soft' ? new SoftMusic(this.ctx!, this.musicBus!) : new PocketMusic(this.ctx!, this.musicBus!, SONG[name], undefined, this.mutedParts);
       this.engines.set(name, e);
     }
     return e;

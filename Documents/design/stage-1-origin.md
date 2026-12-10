@@ -48,7 +48,7 @@ Rules `src/stages/origin/OriginSim.ts`, **numbers `OriginConfig.ts` (all numbers
 - Fresh start only; hold the left button to skip. A mouse-icon ring marks the hold step (the one owner-asked HUD exception).
 
 ### Mass growth
-- Mass = area, adds on fusion. **Replaced (2026-12-07):** progression is by scale tiers: each reorganize brings a new background, a slight zoom-out and new enemies (`ORIGIN_ROADMAP.md` milestone 4), instead of everything relative to your size with no zoom-out cap.
+- Mass = area, adds on fusion. **Replaced (2026-12-07):** progression is by scale tiers: each reorganize brings a new background, a slight zoom-out and new enemies (`_archive/ORIGIN_ROADMAP_round2.md` milestone 4; current rules in `MASS_AND_GROWTH.md`), instead of everything relative to your size with no zoom-out cap.
 - Zoom lags then eases back; outgrown things clump then fade; parallax slows. World-look layers per scale are now wanted (tiers). Rejected: heavier sound/motion on a big cell.
 
 ### Boss

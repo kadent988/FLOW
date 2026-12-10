@@ -1,6 +1,6 @@
 # Stage 6: ALONE
 
-Nowhere. **Rebuilt in 0.42.0 as random shapes trailed round the cursor, colour random at the start and changed by a click: see `ORIGIN_ROADMAP.md` section 8, which replaces the words and ink below.** The trail and its shapes. Endless, no pressure. Inspired by SpongeBob "SB-129": eerie but very open, not purely serene.
+Nowhere. **Rebuilt in 0.42.0 as random shapes trailed round the cursor, colour random at the start and changed by a click: see `_archive/ORIGIN_ROADMAP_round2.md` section 8, which replaces the words and ink below.** The trail and its shapes. Endless, no pressure. Inspired by SpongeBob "SB-129": eerie but very open, not purely serene.
 Code `src/stages/alone/` (numbers in `AloneSim.ts` `ALONE`). Built, not owner-tested.
 
 ## Confirmed

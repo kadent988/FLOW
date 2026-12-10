@@ -23,7 +23,7 @@ export const MAX_MARKS = 7;
 export const MARK_AT = 12;
 
 /** Body shapes (entry 106). */
-export const FORM = { none: 0, plus: 1, spiky: 2, leech: 3, spear: 4, bastion: 5, garden: 6, leviathan: 7, mirror: 8, pandemic: 9, blight: 10 } as const;
+export const FORM = { none: 0, plus: 1, spiky: 2, leech: 3, spear: 4, bastion: 5, garden: 6, leviathan: 7, mirror: 8, pandemic: 9, blight: 10, spitter: 11, mimic: 12, thief: 13 } as const;
 
 /**
  * How far a shaped body's rim reaches at `angle` (radians in the shape's own frame), as a multiple of
@@ -62,6 +62,30 @@ export function formRim(form: number, angle: number): number {
   }
   if (form === FORM.pandemic) return 1 + 0.17 * Math.pow(Math.max(0, Math.cos(angle * 7)), 3) + 0.1 * Math.pow(Math.max(0, Math.cos(angle * 11 + 2)), 4); // boils
   if (form === FORM.blight) return 0.94 + 0.38 * Math.pow(Math.max(0, Math.sin(angle * 6)), 12) * (0.6 + 0.4 * Math.sin(angle * 6 + 0.9)); // hooked thorns
+  // The gameplay update 2 enemies (owner 2026-12-09: their own models, in the liquid style). Angle 0 is ahead.
+  if (form === FORM.spitter) {
+    // A bulb with a flared nozzle ahead and a swollen sac behind.
+    const c = Math.cos(angle);
+    return 0.82 + 0.95 * Math.pow(Math.max(0, c), 22) + 0.38 * Math.pow(Math.max(0, -c), 2.5) + 0.2 * Math.pow(Math.abs(Math.sin(angle * 4)), 8) * (c < 0.3 ? 1 : 0);
+  }
+  if (form === FORM.mimic) {
+    // A squat body with a notch of a mouth ahead (its thin legs are drawn by the stage).
+    return 1 / Math.sqrt((Math.cos(angle) / 1.05) ** 2 + (Math.sin(angle) / 0.92) ** 2) - 0.3 * Math.pow(Math.max(0, Math.cos(angle)), 10);
+  }
+  if (form === FORM.thief) {
+    // Lean, with a hooked tail curling off to one side behind.
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    let d = angle - Math.PI + 0.35;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    // Two little claws ahead.
+    let l = angle - 0.5;
+    let rr = angle + 0.5;
+    l = Math.atan2(Math.sin(l), Math.cos(l));
+    rr = Math.atan2(Math.sin(rr), Math.cos(rr));
+    const claws = 0.55 * Math.exp(-((l / 0.11) ** 2)) + 0.55 * Math.exp(-((rr / 0.11) ** 2));
+    return 1 / Math.sqrt((c / 1.3) ** 2 + (s / 0.7) ** 2) + 1.15 * Math.exp(-((d / 0.14) ** 2)) + claws;
+  }
   return 1;
 }
 

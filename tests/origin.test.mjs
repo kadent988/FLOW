@@ -1796,3 +1796,193 @@ test('roadmap 0.21: a meal adds its mass; over the maximum a cell sheds duplicat
   s.step(1 / 60, MAIN);
   assert.ok(prey.dying && e.pulse > 1);
 });
+
+test('spitter (0.56.0): keeps its distance, shoots a glob that infects a healthy duplicate, never the main cell', () => {
+  const s = mutationSim(1);
+  const dup = extras(s)[0];
+  const x0 = dup.x;
+  const y0 = dup.y;
+  const plain = s.spawnEnemy('toxic', 5000, 5000, 8);
+  assert.equal(plain.spits, false, 'ordinary toxic cells do not spit');
+  const sp = s.spawnEnemy('toxic', dup.x + 250 * s.scale, dup.y, 8);
+  sp.spits = true;
+  sp.spitTimer = 0;
+  s.step(1 / 60, MAIN);
+  for (let i = 0; i < 20; i++) { dup.x = x0; dup.y = y0; s.step(1 / 60, MAIN); }
+  assert.ok(s.globs.length >= 8, 'it pours a spray of drops from range');
+  for (let i = 0; i < 180 && !isToxic(dup.mutation); i++) {
+    dup.x = x0; dup.y = y0; // held still, so the shot lands
+    s.step(1 / 60, MAIN);
+  }
+  assert.ok(isToxic(dup.mutation), 'the glob infects the duplicate');
+  for (let i = 0; i < 180; i++) { dup.x = x0; dup.y = y0; s.step(1 / 60, MAIN); }
+  assert.equal(s.globs.length, 0, 'and the droplets are used up or spent');
+});
+
+test('spitter (0.56.0): a glob that meets the main cell does nothing, and arrival waits for its reorganize', () => {
+  const s = mutationSim(0);
+  s.globs.push({ x: s.main.x - 40, y: s.main.y, vx: 200, vy: 0, life: 2 });
+  for (let i = 0; i < 60; i++) s.step(1 / 60, MAIN);
+  assert.equal(s.main.mutation, null);
+  assert.equal(s.globs.length, 0);
+  const early = makeSim({ enemyStartLevel: 0, hunterStartLevel: 99, spitterTier: 99 });
+  run(early, 5);
+  assert.ok(early.enemies.every((e) => !e.spits), 'no spitters before their reorganize');
+});
+
+/** A mimic of 8 units beside a duplicate of its own size or smaller, with the hunter-ignore rule off so it acts. */
+function mimicSetup() {
+  const s = mutationSim(1, { hunterIgnoreBelow: 0 });
+  const dup = extras(s)[0];
+  dup.x = 1500;
+  dup.y = 1500;
+  const m = s.spawnEnemy('hunter', 1500 + 400 * s.scale, 1500, 40, false);
+  m.mimic = true;
+  m.vx = 0;
+  m.vy = 0;
+  return { s, dup, m };
+}
+
+test('mimic (0.57.0): sits still as food, springs on a cell it can eat that comes close, then hunts', () => {
+  const { s, dup, m } = mimicSetup();
+  assert.ok(s.mimicHidden(m), 'passes as food');
+  for (let i = 0; i < 60; i++) {
+    dup.x = 1500; dup.y = 1500;
+    s.step(1 / 60, MAIN);
+  }
+  assert.ok(!m.sprung && Math.hypot(m.vx, m.vy) < 1, 'far from any cell it just sits');
+  dup.x = m.x - m.radius - 20 * s.scale;
+  dup.y = m.y;
+  s.step(1 / 60, MAIN);
+  assert.ok(m.sprung && !s.mimicHidden(m), 'it springs when a duplicate comes close');
+  assert.ok(s.events.some((e) => e.type === 'mimicSpring') || m.sprung);
+});
+
+test('mimic (0.57.0): Glow exposes it and keeps it from springing or biting; it is not counted as a hunter', () => {
+  const { s, dup, m } = mimicSetup();
+  s.setMutation(dup, mutationOfKind('glow'));
+  dup.x = m.x - 250 * s.scale; // its light reaches the mimic before it is near enough to be sprung on
+  dup.y = m.y;
+  s.step(1 / 60, MAIN);
+  s.step(1 / 60, MAIN);
+  assert.ok(m.lit > 0, 'the light reaches it');
+  for (let i = 0; i < 60; i++) {
+    dup.x = m.x - m.radius - 20 * s.scale;
+    dup.y = m.y;
+    s.step(1 / 60, MAIN);
+  }
+  assert.ok(m.lit > 0 && !m.sprung && !s.mimicHidden(m), 'lit, exposed and still');
+  assert.ok(dup.state !== 'dying', 'a lit mimic does not bite');
+  const quiet = makeSim({ enemyStartLevel: 0, hunterStartLevel: 0, mimicTier: 99 });
+  run(quiet, 5);
+  assert.ok(quiet.enemies.every((e) => !e.mimic), 'no mimics before their reorganize');
+});
+
+/** A thief of 5 units and a duplicate of its own size, with the main cell far to the left. */
+function thiefSetup() {
+  const s = mutationSim(1, { hunterIgnoreBelow: 0 });
+  const dup = extras(s)[0];
+  dup.x = 1500;
+  dup.y = 1500;
+  const t = s.spawnEnemy('prey', 1500 + 60 * s.scale, 1500, 5);
+  t.thief = true;
+  return { s, dup, t };
+}
+
+test('thief (0.57.0): grabs a duplicate it touches and drags it off, and the duplicate is lost if not freed', () => {
+  const { s, dup, t } = thiefSetup();
+  for (let i = 0; i < 150 && !t.loot; i++) {
+    dup.x = 1500; dup.y = 1500;
+    s.step(1 / 60, MAIN);
+  }
+  assert.equal(t.loot, dup, 'it takes the duplicate');
+  assert.ok(s.events.some((e) => e.type === 'steal') || dup.stolenBy === t);
+  const x1 = t.x;
+  for (let i = 0; i < 120; i++) s.step(1 / 60, MAIN);
+  assert.ok(Math.hypot(dup.x - t.x, dup.y - t.y) < dup.radius + t.radius * 2, 'the duplicate is dragged along with it');
+  assert.ok(Math.hypot(t.x - MAIN.x, t.y - MAIN.y) > Math.hypot(x1 - MAIN.x, x1 - MAIN.y), 'running from the main cell');
+  for (let i = 0; i < 60 * (s.config.thiefHold + 1) && dup.state !== 'dying'; i++) s.step(1 / 60, MAIN);
+  assert.equal(dup.state, 'dying', 'lost when the time runs out');
+});
+
+test('thief (0.57.0): killing the thief frees the duplicate; a Tendrils link keeps it from being taken', () => {
+  const a = thiefSetup();
+  for (let i = 0; i < 150 && !a.t.loot; i++) {
+    a.dup.x = 1500; a.dup.y = 1500;
+    a.s.step(1 / 60, MAIN);
+  }
+  assert.ok(a.t.loot);
+  a.t.dying = true;
+  a.s.step(1 / 60, MAIN);
+  assert.equal(a.dup.stolenBy, null);
+  assert.notEqual(a.dup.state, 'dying', 'freed');
+  const b = thiefSetup();
+  b.s.tethered.add(b.dup);
+  assert.equal(b.s.stealable(b.dup), false, 'a linked duplicate cannot be stolen');
+  const none = makeSim({ enemyStartLevel: 0, hunterStartLevel: 99, thiefTier: 99 });
+  run(none, 5);
+  assert.ok(none.enemies.every((e) => !e.thief), 'no thieves before their reorganize');
+});
+
+test('mimic (0.59.0): springing and moving shoves the food out of its body and behind it', () => {
+  const { s, dup, m } = mimicSetup();
+  nutrientAt(s, m.x + 2, m.y);
+  const n = s.nutrients[s.nutrients.length - 1];
+  dup.x = m.x - m.radius - 20 * s.scale;
+  dup.y = m.y;
+  s.step(1 / 60, MAIN);
+  assert.ok(m.sprung);
+  assert.equal(s.nutrients.length, 2, 'the food it hid under is left behind it');
+  const bait = s.nutrients[1];
+  assert.ok(Math.hypot(bait.x - m.x, bait.y - m.y) >= m.radius, 'out of its body');
+  assert.ok(bait.x > m.x, 'on the far side from the duplicate');
+  assert.ok(bait.fling && bait.fling.vx > 0, 'flung backwards');
+  n.x = m.x; n.y = m.y;
+  s.step(1 / 60, MAIN);
+  assert.ok(Math.hypot(n.x - m.x, n.y - m.y) > 1, 'food inside its body is pushed out');
+});
+
+test('hyper levels (0.60.0): kills by a duplicate with the hyper raise its level, and each level boosts its stats', () => {
+  const s = mutationSim(1);
+  const dup = extras(s)[0];
+  s.setMutation(dup, s.mutationFor(0, false));
+  dup.mutation = { ...dup.mutation, ability: 'quills', pair: ['spikes', 'spikes'], kind: 'spikes' };
+  assert.equal(s.hyperLevel('quills'), 0);
+  const base = s.hyperConfig(dup).quillCooldown;
+  assert.equal(base, s.config.quillCooldown, 'level 0 changes nothing');
+  const [k1, k2, k3] = s.config.hyperLevelKills;
+  for (let i = 0; i < k1; i++) s.creditKill(dup);
+  assert.equal(s.hyperLevel('quills'), 1);
+  assert.ok(s.events.some((e) => e.type === 'hyperLevel' && e.level === 1), 'a level-up event');
+  assert.ok(Math.abs(s.hyperConfig(dup).quillRange - s.config.quillRange * 1.25) < 1e-9, 'level 1: reach +25%');
+  for (let i = k1; i < k3; i++) s.creditKill(dup);
+  assert.equal(s.hyperLevel('quills'), 3, 'capped at 3');
+  for (let i = 0; i < 50; i++) s.creditKill(dup);
+  assert.equal(s.hyperLevel('quills'), 3);
+  assert.ok(s.hyperConfig(dup).quillCooldown < s.config.quillCooldown * 0.75, 'level 3: fires faster');
+  const plain = extras(s)[0];
+  plain.mutation = null;
+  assert.equal(s.hyperConfig(plain), s.config, 'a duplicate without a hyper-mutation is untouched');
+  void k2;
+});
+
+test('hyper levels: the later hypers (Burr, Ravager, Happy Frenzy, Pearl) take their boosts', () => {
+  const s = mutationSim(1);
+  const dup = extras(s)[0];
+  const [k1, , k3] = s.config.hyperLevelKills;
+  const as = (ability) => { dup.mutation = { ...s.mutationFor(0, false), ability, pair: ['spikes', 'spikes'], kind: 'spikes' }; s.hyperKills.clear(); };
+  as('burrs');
+  assert.equal(Math.round(s.hyperConfig(dup).burrSpores), 3);
+  s.hyperKills.set('burrs', k3);
+  assert.equal(Math.round(s.hyperConfig(dup).burrSpores), 6, 'level 3: six spores');
+  as('ravage');
+  s.hyperKills.set('ravage', k1);
+  assert.equal(Math.round(s.hyperConfig(dup).ravageEvery), 3);
+  as('picky');
+  s.hyperKills.set('picky', k3);
+  assert.ok(s.hyperConfig(dup).pickyRatio > 1.5);
+  as('hoard');
+  s.hyperKills.set('hoard', k1);
+  assert.ok(s.hyperConfig(dup).pearlLure > s.config.pearlLure);
+  assert.ok(k1 >= 30 && k3 >= 200, 'levels are slow to earn');
+});

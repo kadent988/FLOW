@@ -14,9 +14,9 @@ import { GLASS, INNER, SCENES, SPECKS, TINTS, VERTEX } from './MicroscopeShaders
 
 export const MICROSCOPE = {
   /** Seconds of the zoom. */
-  zoom: 9,
-  /** Seconds of black after the zoom. The last cell fills the screen with black a moment before it ends: about two seconds in all. */
-  black: 1.6,
+  zoom: 6, // was 9, then 7 (3.5 in 0.58.1 was too fast); owner 2026-12-09: a little quicker, and the whole thing a little shorter
+  /** Seconds of black after the zoom. The last cell fills the screen with black a moment before it ends: a second in all (was two). */
+  black: 0.8, // was 1.6, then 1
   /** How far out of focus everything is (share of the screen's height), and how much that hunts in and out. */
   blur: 0.017,
   hunt: 0.35,
@@ -121,7 +121,18 @@ export class Microscope {
       blur: MICROSCOPE.blur * (1 + MICROSCOPE.hunt * Math.sin(this.t * 2.1) + 1.6 * (1 - smooth(0, 0.1, p))),
     });
     ctx.imageSmoothingQuality = 'high';
+    // Owner 2026-12-09: black and white, not every colour. It starts blue and the blue darkens into black.
+    const k = smooth(0.1, 1, p);
+    ctx.save();
+    ctx.filter = 'grayscale(1)';
     ctx.drawImage(image, 0, 0, w, h);
+    ctx.restore();
+    const fade = 1 - 0.92 * k;
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = `rgb(${Math.round(110 * fade)}, ${Math.round(170 * fade)}, ${Math.round(255 * fade)})`;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
   }
 }
 
@@ -135,6 +146,23 @@ interface Frame {
   light: number;
   eye: number;
   blur: number;
+}
+
+/**
+ * Gets the intro ready while the title screen is up (owner 2026-12-09: choosing ORIGIN must go straight into the
+ * intro, not hitch while shaders build): builds the shaders, then draws one throwaway frame of every layer at the
+ * screen's size so the first real frame costs nothing.
+ */
+export function warmMicroscope(width: number, height: number): void {
+  const gpu = MicroscopeGpu.shared();
+  if (!gpu) return;
+  const wait = setInterval(() => {
+    if (gpu.preparing) return;
+    clearInterval(wait);
+    for (let first = 0; first < INNER.length; first++) {
+      gpu.draw(width, height, { time: 0, seed: 0, zoom: 0, first, sizes: [1, 0.3, 0.1], speed: 0, light: 1, eye: 0.5, blur: MICROSCOPE.blur });
+    }
+  }, 60);
 }
 
 /** The passes, on a WebGL canvas of their own (one for the whole session). */

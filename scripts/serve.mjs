@@ -23,6 +23,8 @@ const MIME = {
   '.ogg': 'audio/ogg',
 };
 
+const LIBRARIES = ['node_modules/pixi.js/dist/pixi.min.mjs', 'node_modules/three/build/three.module.js', 'node_modules/three/build/three.core.js'];
+
 const server = http.createServer(async (req, res) => {
   try {
     const urlPath = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
@@ -30,8 +32,8 @@ const server = http.createServer(async (req, res) => {
     const file = path.resolve(root, rel);
     // Block path traversal and anything outside the allowed folders.
     const allowed = ['index.html', 'dist', 'assets'];
-    // The one dependency the game loads (see the import map in index.html).
-    const library = rel === 'node_modules/pixi.js/dist/pixi.min.mjs';
+    // The libraries the game loads (see the import map in index.html): PixiJS, and three.js for the tree demo.
+    const library = LIBRARIES.includes(rel);
     const inRoot = file === root || file.startsWith(root + path.sep);
     const top = path.relative(root, file).split(path.sep)[0];
     if (!inRoot || (!library && !allowed.includes(top ?? ''))) {
