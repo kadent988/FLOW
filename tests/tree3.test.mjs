@@ -318,3 +318,25 @@ test('saplings: a new player has a willow tree at 0% and the classic terracotta 
   assert.equal(old.saplings[0].points, 40);
   assert.deepEqual(old.pots, [STARTER_POT]);
 });
+
+test('room music: three songs to start, the rest locked, saves cleaned', async () => {
+  const { ROOM_SONGS, STARTER_SONGS, cleanSongs } = await import('../dist/meta/tree/PlantChoices.js');
+  const { giveSong } = await import('../dist/meta/tree/TreeRecord.js');
+  const { SONG_TITLES } = await import('../dist/core/audio/PocketSongs.js');
+  assert.deepEqual(STARTER_SONGS.map((s) => SONG_TITLES[s]), ['Stronghold', 'Umbra', 'Sludgeworks']);
+  const r = newRecord(3);
+  assert.deepEqual(r.songs, [...STARTER_SONGS]);
+  assert.equal(r.song, 'bulwark');
+  for (const s of ROOM_SONGS) assert.ok(SONG_TITLES[s], s);
+  const more = giveSong(giveSong(r, 'hush'), 'hush');
+  assert.equal(more.songs.length, 4);
+  // A save: silence is kept, an unowned or unknown song falls back, unknown songs are dropped.
+  assert.equal(loadText(saveText({ ...r, song: null })).song, null);
+  assert.equal(loadText(saveText({ ...r, song: 'lantern' })).song, 'bulwark');
+  assert.deepEqual(cleanSongs(['hush', 'nope', 'hush']), [...STARTER_SONGS, 'hush']);
+  // An old save without music gets the starting three.
+  const old = JSON.parse(saveText(r));
+  delete old.songs;
+  delete old.song;
+  assert.deepEqual(loadText(JSON.stringify(old)).songs, [...STARTER_SONGS]);
+});

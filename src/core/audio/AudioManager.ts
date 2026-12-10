@@ -114,7 +114,7 @@ export class AudioManager {
     if (this.musicOn) {
       const layers = this.stage ? MUSIC_LAYERS[this.stage] : undefined;
       if (layers && this.stage) void this.playLayers(this.stage, layers);
-      else this.soft?.start();
+      else if (!this.silenced) this.soft?.start();
     }
   }
 
@@ -146,7 +146,7 @@ export class AudioManager {
     this.soft?.stop();
     this.soft = this.engineFor(name);
     this.soft.setLayers(this.layerCount);
-    if (wasPlaying || (this.musicOn && this.unlocked && !this.layered)) this.soft.start();
+    if (!this.silenced && (wasPlaying || (this.musicOn && this.unlocked && !this.layered))) this.soft.start();
   }
 
   get currentSong(): MusicName {
@@ -222,6 +222,15 @@ export class AudioManager {
     if (this.currentMusic) this.currentMusic.element.volume = 0.6 * v.music * v.master;
   }
 
+  /** The plant room's Silence (owner 2026-12-10): the music stops without changing the on/off setting. */
+  private silenced = false;
+  setSilenced(on: boolean): void {
+    if (on === this.silenced) return;
+    this.silenced = on;
+    if (on) this.soft?.stop();
+    else if (this.musicOn && this.unlocked && !this.layered) this.soft?.start();
+  }
+
   /** Switch the background music on or off. Returns whether it is now on. */
   toggleMusic(): boolean {
     this.musicOn = !this.musicOn;
@@ -231,7 +240,7 @@ export class AudioManager {
       // storage unavailable: the choice lasts for this visit only
     }
     if (this.musicOn) {
-      if (this.unlocked) this.soft?.start();
+      if (this.unlocked && !this.silenced) this.soft?.start();
     } else {
       this.soft?.stop();
       this.stopLayers();

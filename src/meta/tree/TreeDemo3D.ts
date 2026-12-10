@@ -13,6 +13,8 @@ import { buildArchitecture, PLANTS, SHAPES, type Limb, type Plant, type Shape } 
 import { addRun, chooseSapling, currentSapling, giveSapling, loadText, newRecord, progressOf, saveText, treeAt, withProgress, withSapling, type Sapling, type TreeRecord, type TreeView } from './TreeRecord.js';
 import { maturity } from './TreeGrowth.js';
 import { CURSOR, CURSOR_OVER, markOverlay } from '../../ui/Overlay.js';
+import { SONG_TITLES } from '../../core/audio/PocketSongs.js';
+import { ROOM_SONGS, type RoomSong } from './PlantChoices.js';
 
 /** What the game offers the plant room's pause menu. */
 export interface RoomHost {
@@ -20,6 +22,9 @@ export interface RoomHost {
   settings?: (back: () => void) => void;
   /** Quit the game (FLOW.exe only). */
   quit?: () => void;
+  /** Play a song in the room (null: silence); `leave` hands the music back to the game. */
+  music?: (song: RoomSong | null) => void;
+  leave?: () => void;
 }
 import type { Vec3 } from './TreeGrowth.js';
 import { BACKDROP_LOOKS, colourCove, contactShadow, environmentScene, leafGeometry, leafTextures, PALETTES3, PLANT_LOOKS, soilGroup, softSprite, stemTextures, STUDIO, studioCove, swaying, WIND, type Palette3, type PlantLook } from './TreeLook3D.js';
@@ -135,7 +140,7 @@ export class TreeDemo3D {
   private refillPots: () => void = () => undefined;
   private paintChooser: () => void = () => undefined;
   /** The selection open from the bottom-right icons (null: closed). */
-  private chooserTab: 'sapling' | 'pot' | 'style' | null = null;
+  private chooserTab: 'sapling' | 'pot' | 'style' | 'music' | null = null;
   private chooserEl?: HTMLElement;
   private pauseEl?: HTMLElement;
   private readonly host: RoomHost;
@@ -334,10 +339,12 @@ export class TreeDemo3D {
       this.frame = requestAnimationFrame(loop);
     };
     this.frame = requestAnimationFrame(loop);
+    this.host.music?.(this.record.song);
   }
 
   close(): void {
     markOverlay(this.root, false);
+    this.host.leave?.();
     this.save();
     cancelAnimationFrame(this.frame);
     window.removeEventListener('keydown', this.onKey, true);
@@ -420,7 +427,7 @@ export class TreeDemo3D {
     const icons = document.createElement('div');
     icons.style.cssText = 'display:flex;gap:14px;pointer-events:auto';
     wrap.append(box, icons);
-    const TABS = [['sapling', 'Saplings', ICON_SAPLING], ['pot', 'Pots', ICON_POT], ['style', 'Style', ICON_STYLE]] as const;
+    const TABS = [['sapling', 'Saplings', ICON_SAPLING], ['pot', 'Pots', ICON_POT], ['style', 'Style', ICON_STYLE], ...(this.host.music ? [['music', 'Music', ICON_MUSIC] as const] : [])] as const;
     const card = (o: { name: string; sub?: string; icon: string; on: boolean; locked: boolean; pick: () => void }): HTMLElement => {
       const c = document.createElement('button');
       const lit = o.on && !o.locked;
@@ -468,6 +475,13 @@ export class TreeDemo3D {
           this.setPot(i);
           this.refillPots();
         } })));
+      } else if (this.chooserTab === 'music') {
+        // Owner 2026-12-10: Stronghold, Umbra and Sludgeworks to start; the rest locked until unlocked.
+        cards.push(card({ name: 'Silence', icon: ICON_SILENCE, on: this.record.song === null, locked: false, pick: () => this.setSong(null) }));
+        for (const sg of ROOM_SONGS) {
+          const owned = this.record.songs.includes(sg);
+          cards.push(card({ name: SONG_TITLES[sg], sub: this.record.song === sg ? 'Playing' : '', icon: ICON_NOTE, on: this.record.song === sg, locked: !owned, pick: () => this.setSong(sg) }));
+        }
       } else {
         for (const b of BACKDROPS) {
           const l = BACKDROP_LOOKS[b];
@@ -484,7 +498,12 @@ export class TreeDemo3D {
     return wrap;
   }
 
-  private openTab(tab: 'sapling' | 'pot' | 'style' | null): void {
+  private setSong(song: RoomSong | null): void {
+    this.record = { ...this.record, song };
+    this.host.music?.(song);
+  }
+
+  private openTab(tab: 'sapling' | 'pot' | 'style' | 'music' | null): void {
     this.chooserTab = tab;
     this.paintChooser();
   }
@@ -1516,7 +1535,7 @@ function stemTubes(paths: readonly StemPath[]): THREE.BufferGeometry {
 function giveEverything(r: TreeRecord): TreeRecord {
   let out = r;
   for (const k of SAPLING_KINDS) out = giveSapling(out, k.key, 1 + Math.floor(Math.random() * 1e6));
-  return { ...out, pots: unlockPots(out.pots, ...POTS3.map((p) => potId(p.family, p.name))) };
+  return { ...out, pots: unlockPots(out.pots, ...POTS3.map((p) => potId(p.family, p.name))), songs: [...ROOM_SONGS] };
 }
 
 /** A plant's colourings with a few colours each for the swatch (the figs and cane have one, their own). */
@@ -1554,3 +1573,6 @@ const LOCK_ICON = svg('<rect x="10" y="15" width="14" height="11" rx="1.5"/><pat
 const ICON_SAPLING = svg('<path d="M17 27V15"/><path d="M17 17c-5 0-8-3-8-7 5 0 8 3 8 7zM17 14c4-1 7-4 7-8-5 0-7 4-7 8z"/><path d="M11 27h12"/>').replace('width="34" height="34"', 'width="26" height="26"');
 const ICON_POT = svg('<path d="M8 12h18l-2.5 15h-13z"/><path d="M7 9h20v3H7z"/>').replace('width="34" height="34"', 'width="26" height="26"');
 const ICON_STYLE = svg('<rect x="6" y="8" width="22" height="18" rx="1.5"/><circle cx="13" cy="14" r="2.5"/><path d="M6 23l7-6 5 4 4-3 6 5"/>').replace('width="34" height="34"', 'width="26" height="26"');
+const ICON_MUSIC = svg('<path d="M13 24V9l12-3v15"/><circle cx="10" cy="24" r="3"/><circle cx="22" cy="21" r="3"/>').replace('width="34" height="34"', 'width="26" height="26"');
+const ICON_NOTE = svg('<path d="M14 25V9l10-2v14"/><circle cx="11" cy="25" r="3"/><circle cx="21" cy="21" r="3"/>');
+const ICON_SILENCE = svg('<path d="M14 25V9l10-2v14"/><circle cx="11" cy="25" r="3"/><circle cx="21" cy="21" r="3"/><path d="M7 7l20 20"/>');

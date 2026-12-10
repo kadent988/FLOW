@@ -63,3 +63,18 @@ export function cleanPots(raw: unknown): string[] {
   const list = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string' && ok.test(x)) : [];
   return unlockPots([STARTER_POT], ...list);
 }
+
+// --- Music (owner 2026-12-10) -------------------------------------------------------------------------------
+
+/** The songs the plant room can play (PocketSongs names), the starting three first. */
+export const ROOM_SONGS = ['bulwark', 'umbra', 'mire', 'bloom', 'rampart', 'glowtide', 'summit', 'hush', 'lantern'] as const;
+export type RoomSong = (typeof ROOM_SONGS)[number];
+/** Owned from the start: Stronghold, Umbra and Sludgeworks. The rest unlock later (how is Open). */
+export const STARTER_SONGS: readonly RoomSong[] = ['bulwark', 'umbra', 'mire'];
+
+/** A saved song list cleaned: known songs, no repeats, always the starting three. */
+export function cleanSongs(raw: unknown): RoomSong[] {
+  const out: RoomSong[] = [...STARTER_SONGS];
+  if (Array.isArray(raw)) for (const s of raw) if ((ROOM_SONGS as readonly unknown[]).includes(s) && !out.includes(s as RoomSong)) out.push(s as RoomSong);
+  return out;
+}

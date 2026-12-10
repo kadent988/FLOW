@@ -1,4 +1,6 @@
 import { AudioManager } from './core/audio/AudioManager.js';
+import type { SongName } from './core/audio/PocketSongs.js';
+import { MAX_LAYERS } from './core/audio/MusicLayers.js';
 import { loadCameraSettings } from './core/camera/CameraSettings.js';
 import { installErrorHandling, reportError } from './core/errors/ErrorHandler.js';
 import { DEFAULT_MOVEMENT, loadMovement, loadParams, saveMovement } from './core/handling/Movement.js';
@@ -41,6 +43,8 @@ function start(): void {
 
   const renderer = new Renderer(canvas);
   const audio = new AudioManager();
+  /** The song the plant room is playing (undefined: not in the room, or silence there). */
+  let roomSong: SongName | undefined;
   const input = new MouseInput(canvas);
   // The page opens ORIGIN. Add ?stage=hunt to start in HUNT, ?stage=sandbox for the handling test bed,
   // ?stage=painter for the fish designer or ?stage=cells for the cell designer (procedural painter test modes),
@@ -263,7 +267,23 @@ function start(): void {
     // Owner 2026-12-09: the player's plant room (no settings panel; loaded only when opened).
     plant: () => void import('./meta/tree/TreeDemo3D.js').then((m) => new m.TreeDemo3D({
       // The room's pause menu: the title's own settings (the room comes back when they close), and Quit.
-      host: { settings: (back) => menu.openSettings(back), quit: isDesktop() ? () => fullscreen.quit() : undefined },
+      host: {
+        settings: (back) => menu.openSettings(back),
+        quit: isDesktop() ? () => fullscreen.quit() : undefined,
+        // The room's songs play whole (every layer); Silence stops the music; leaving gives the title its music back.
+        music: (song) => {
+          roomSong = song ?? undefined;
+          audio.setSilenced(song === null);
+          if (song) audio.setSong(song);
+          audio.setMusicLayers(MAX_LAYERS);
+        },
+        leave: () => {
+          roomSong = undefined;
+          audio.setSilenced(false);
+          audio.setSong('soft');
+          audio.setMusicLayers(1);
+        },
+      },
     }).open()),
     lineage: loadLineage,
     portrait: (ctx, id, x, y, r, age) => stage instanceof OriginStage && stage.drawPortrait(ctx, id, x, y, r, age),
@@ -403,7 +423,8 @@ function start(): void {
       arrange();
       if (menu.open) {
         // The menu alone: no game behind it. The title has the soft music.
-        if (title) audio.setSong('soft');
+        // The plant room picks its own song while it is open.
+        if (title) audio.setSong(roomSong ?? 'soft');
         view?.setActive(false);
         const px = renderer.pixelRatio;
         if (title && view && !gpuWarm) {

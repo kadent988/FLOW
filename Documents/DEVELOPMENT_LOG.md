@@ -3,8 +3,8 @@
 Keep under ~60 lines. New entries: 3-5 lines at the bottom. At the end of a phase move entries to `_archive/DEVELOPMENT_LOG_HISTORY.md` (entries 1-169 are there). What is not built yet: `FUTURE_PLANS.md`.
 
 ## Status
-- Version 0.79.0 on branch `gameplay-update-2` (`package.json`). Committed up to 0.52.0; 0.53.0-0.79.0 are not committed.
-- Tests: 564 pass. ORIGIN is feature-complete with no ending and no full playtest. HUNT built, untouched since 2026-12-02. ALONE prototype built. BREATHE, CIVILIZATION, EXPANSION not in `main`.
+- Version 0.80.0 on branch `gameplay-update-2` (`package.json`). Committed up to 0.79.0 (d16776f); 0.80.0 is not committed.
+- Tests: 565 pass. ORIGIN is feature-complete with no ending and no full playtest. HUNT built, untouched since 2026-12-02. ALONE prototype built. BREATHE, CIVILIZATION, EXPANSION not in `main`.
 - Gameplay update (owner 2026-12-08), built: Antibody and its pairs, support-pair abilities, enemy states, hyper looks, mass thresholds, big-main rules, main look from hypers. Left: `FUTURE_PLANS.md` section 7.
 
 ## Decisions in force
@@ -217,3 +217,10 @@ See `FUTURE_PLANS.md` section 9 (dead code, branches, slow PCs, tuning sliders).
 - Room (`TreeDemo3D`): chooser is three round icons bottom right, the selection opens above them (closed by default; click the icon again, the picture or Esc). Player Esc opens a pause veil (Resume, Settings, Main menu, Quit in the exe); testing still closes at once. `RoomHost` gives settings and quit; `Menu.openSettings(back)` runs `back` when settings close. The room skips rendering at zero size while set aside (it came back blank).
 - Floor: the plaster texture streaked at grazing angles; the cove is plain matte now (grain gives texture). Cyanotype floor [130,146,164], wall [54,70,94].
 - Tested: typecheck, tests, build:desktop. Seen in the browser: menu mark to room, icons and Style selection, Cyanotype, drag turns the camera, Esc pause, Settings and back to the room, no console errors. Not seen: Quit (exe only), the mouse in FLOW.exe with pointer capture.
+
+### 209. 2026-12-10 plant room music and ten more pots (0.80.0)
+- Owner: a music selection in the plant room; Stronghold, Umbra and Sludgeworks to start, the rest unlockable; ten more pots.
+- `PlantChoices.ts`: `ROOM_SONGS` (the nine boss songs), `STARTER_SONGS` (bulwark, umbra, mire), `cleanSongs`. Record: `song` (null = silence) and `songs`; `giveSong`; old saves get the starting three. Lab "Every sapling and pot" also gives every song.
+- Room: fourth icon, Music (Silence, then songs; locked ones dimmed with a lock and "Locked"). `RoomHost.music`/`leave`; `main.ts` plays the room song at every layer while the room is open and gives the title its soft music back on leaving. `AudioManager.setSilenced` stops the music without touching the on/off setting (song changes and unlock respect it). Plant testing (lab) has no Music tab.
+- Pots: ten appended to `POTS3` (Rose clay, Dark fired, Moss trough, Ochre, Midnight, Blush, Clay and white, Slate, Verdigris, Rattan), so saved pot numbers stay valid. All locked by default.
+- Tested: new music test (565 pass), typecheck, build:desktop. Seen in the browser: Music tab, Umbra playing at full layers, Silence holds after reopening, leaving restores the title music; all ten pots render without clipping. Not heard: the songs themselves in the room (the pane has no sound for me). Verdigris has only a few patina patches (may want more).

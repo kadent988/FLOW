@@ -286,6 +286,17 @@ export const POTS3: readonly Pot3[] = [
   pot('Woven', 'Seagrass coil', SHAPES.bowl, woven([182, 170, 120], [112, 100, 64], true), { lip: 0.024, depth: 0.03, bump: 2.4 }),
   pot('Wood', 'Oak barrel', SHAPES.barrel, wood([196, 150, 100], [118, 80, 50], true), { lip: 0.018, bump: 1.4 }),
   pot('Wood', 'Teak bowl', SHAPES.wide, wood([176, 112, 66], [104, 60, 34], false), { lip: 0.02, depth: 0.03, bump: 0.8 }),
+  // Ten more (owner 2026-12-10). Added at the end so saved pot numbers keep pointing at the same pot.
+  pot('Terracotta', 'Rose clay', SHAPES.bowl, clay([176, 104, 88], [222, 156, 136], 0.7), { lip: 0.022, depth: 0.03, bump: 1 }),
+  pot('Terracotta', 'Dark fired', SHAPES.straight, clay([112, 62, 46], [156, 96, 70], 0.3), { lip: 0.018, bump: 1 }),
+  pot('Concrete', 'Moss trough', SHAPES.trough, concrete([170, 174, 158], [124, 132, 112]), { lip: 0.03, depth: 0.03, bump: 1.6 }),
+  pot('Glazed', 'Ochre', SHAPES.egg, glaze([214, 168, 76], [176, 124, 48], [184, 150, 118], { crackle: 0.1 }), { lip: 0.018, bump: 0.6 }),
+  pot('Glazed', 'Midnight', SHAPES.wide, glaze([44, 58, 96], [26, 34, 62], [176, 140, 110], { speckle: 0.012 }), { lip: 0.016, depth: 0.03, bump: 0.5 }),
+  pot('Glazed', 'Blush', SHAPES.cup, glaze([236, 196, 188], [214, 164, 156], [196, 150, 124], { speckle: 0.006 }), { lip: 0.016, bump: 0.6 }),
+  pot('Painted', 'Clay and white', SHAPES.bulb, brushed([240, 236, 228], [184, 110, 80], [164, 96, 70]), { lip: 0.018, bump: 1.5 }),
+  pot('Stone', 'Slate', SHAPES.cylinder, granite([84, 88, 94]), { lip: 0.028, bump: 1 }),
+  pot('Metal', 'Verdigris', SHAPES.vase, metal([196, 150, 110], [96, 70, 52], [96, 156, 136]), { lip: 0.012, bump: 0.5 }),
+  pot('Woven', 'Rattan', SHAPES.longTom, woven([150, 104, 62], [90, 58, 32], false), { lip: 0.02, depth: 0.03, bump: 2.4 }),
 ];
 
 export const POT_FAMILIES: readonly string[] = [...new Set(POTS3.map((p) => p.family))];

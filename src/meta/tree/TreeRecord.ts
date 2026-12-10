@@ -11,7 +11,7 @@ import { maturity, pointsFor, pointsForProgress, type RunOutcome } from './TreeG
 import { leavesAt, type LeafView } from './TreeLeaves.js';
 import { cleanRosette, ROSETTE_DEFAULTS, rosetteAt, type RosetteLeaf, type RosetteSettings } from './Rosette.js';
 import { fernAt, flowerAt, type SmallPlantView } from './SmallPlants.js';
-import { BACKDROPS, cleanPots, kindOf, STARTER_POT, STARTER_SAPLING, type Backdrop } from './PlantChoices.js';
+import { BACKDROPS, cleanPots, cleanSongs, kindOf, ROOM_SONGS, STARTER_POT, STARTER_SAPLING, STARTER_SONGS, type Backdrop, type RoomSong } from './PlantChoices.js';
 
 /** One owned sapling: its kind (PlantChoices), its plant (type, seed, shape), colouring, form, and growth. */
 export interface Sapling {
@@ -33,6 +33,9 @@ export interface TreeRecord {
   pot: number;
   pots: string[];
   backdrop: Backdrop;
+  /** The song playing in the room (null: silence), and the songs owned. */
+  song: RoomSong | null;
+  songs: RoomSong[];
 }
 
 export const SAVE_VERSION = 2;
@@ -50,7 +53,7 @@ export function newSapling(kind: string, seed: number): Sapling {
 }
 
 export function newRecord(seed: number): TreeRecord {
-  return { saplings: [newSapling(STARTER_SAPLING, seed)], current: 0, runs: 0, bosses: 0, finds: 0, pot: 0, pots: [STARTER_POT], backdrop: 'studio' };
+  return { saplings: [newSapling(STARTER_SAPLING, seed)], current: 0, runs: 0, bosses: 0, finds: 0, pot: 0, pots: [STARTER_POT], backdrop: 'studio', song: STARTER_SONGS[0]!, songs: [...STARTER_SONGS] };
 }
 
 export function currentSapling(r: TreeRecord): Sapling {
@@ -149,6 +152,7 @@ export function loadText(text: string | null): TreeRecord | null {
     pot: Math.floor(num(o.pot, 0, 99, 0)),
     pots: cleanPots(o.pots),
     backdrop: BACKDROPS.includes(o.backdrop as Backdrop) ? (o.backdrop as Backdrop) : 'studio',
+    ...songsOf(o),
   };
 }
 
@@ -169,4 +173,17 @@ export function treeAt(r: TreeRecord, progress = progressOf(r), arch?: readonly 
   const small = p === 'fern' ? fernAt(s.rosette, s.settings.seed, progress) : p === 'flower' ? flowerAt(s.rosette, s.settings.seed, progress) : { leaves: [], petals: [], eyes: [], stems: [] };
   const limbs = arch ?? buildArchitecture(s.settings);
   return { limbs: limbsAt(limbs, progress), leaves: leavesAt(limbs, s.settings, progress, r.finds), rosette, small };
+}
+
+/** A save's music: owned songs cleaned; the song playing must be owned (an old save starts on the first). */
+function songsOf(o: Record<string, unknown>): { song: RoomSong | null; songs: RoomSong[] } {
+  const songs = cleanSongs(o.songs);
+  if (o.song === null) return { song: null, songs };
+  const song = songs.includes(o.song as RoomSong) ? (o.song as RoomSong) : songs[0]!;
+  return { song, songs };
+}
+
+/** The record with a song unlocked (once). */
+export function giveSong(r: TreeRecord, song: RoomSong): TreeRecord {
+  return r.songs.includes(song) || !ROOM_SONGS.includes(song) ? r : { ...r, songs: [...r.songs, song] };
 }

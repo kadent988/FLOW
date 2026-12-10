@@ -12,6 +12,16 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.80.0',
+    date: '2026-12-10',
+    title: 'Music in the plant room',
+    notes: [
+      'A fourth icon in the plant room, Music: play Stronghold, Umbra or Sludgeworks, or Silence. The other songs show locked and unlock later.',
+      'The room keeps your song between visits. Leaving the room gives the title screen its own music back.',
+      'Ten more pots: Rose clay, Dark fired, Moss trough, Ochre, Midnight, Blush, Clay and white, Slate, Verdigris and Rattan. They unlock later, like the other pots.',
+    ],
+  },
+  {
     version: '0.79.0',
     date: '2026-12-09',
     title: 'Plant room controls',
