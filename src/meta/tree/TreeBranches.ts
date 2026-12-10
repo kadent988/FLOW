@@ -19,8 +19,8 @@ export const SHAPES: readonly Shape[] = ['upright', 'round', 'spreading', 'weepi
  * Kinds of plant (owner 2026-12-09: "add different types of plants", with pictures of a fiddle-leaf fig and a
  * dieffenbachia). The tree has four shapes; the others have one form each. Proposals.
  */
-export type Plant = 'succulent' | 'fern' | 'flower' | 'tree' | 'fiddle' | 'rubber' | 'cane';
-export const PLANTS: readonly Plant[] = ['succulent', 'fern', 'flower', 'tree', 'fiddle', 'rubber', 'cane'];
+export type Plant = 'succulent' | 'fern' | 'flower' | 'tree' | 'fiddle' | 'rubber' | 'cane' | 'umbrella' | 'corn';
+export const PLANTS: readonly Plant[] = ['succulent', 'fern', 'flower', 'tree', 'fiddle', 'rubber', 'cane', 'umbrella', 'corn'];
 
 export interface TreeSettings {
   seed: number;
@@ -76,6 +76,11 @@ const RUBBER: Form = { trunk: 0.85, angle: 0.6, jitter: 0.18, upward: 0.5, droop
 /** Dumb cane: a clump of green canes from the soil, no branches. */
 const CANE: Form = { trunk: 0.62, angle: 0, jitter: 0, upward: 0.35, droop: 0.05, child: 0, along: () => 0, clear: 1, laterals: 0, wobble: 0.06, maxDepth: 0, trunkRadius: 0.022, trunkGrow: 0.5, roots: 5, rootSpread: 0.06, rootLean: 0.22 };
 
+/** Umbrella plant (proposal): a slim woody stem, several branches reaching up, leaves in rings at the tips. */
+const UMBRELLA: Form = { trunk: 0.9, angle: 0.55, jitter: 0.2, upward: 0.6, droop: 0.03, child: 0.55, along: (u) => 0.8 + 0.3 * u, clear: 0.3, laterals: 4, wobble: 0.1, maxDepth: 1, trunkRadius: 0.024, trunkGrow: 0.65, roots: 1, rootSpread: 0, rootLean: 0 };
+/** Corn plant (proposal): two or three tall canes, no branches, long arching leaves at the top. */
+const CORN: Form = { trunk: 0.8, angle: 0, jitter: 0, upward: 0.45, droop: 0.02, child: 0, along: () => 0, clear: 1, laterals: 0, wobble: 0.05, maxDepth: 0, trunkRadius: 0.026, trunkGrow: 0.55, roots: 3, rootSpread: 0.045, rootLean: 0.12 };
+
 /** Succulent: only a stub of stem under the rosette (its leaves are the rosette system, `Rosette.ts`). */
 const STUB: Form = { trunk: 0.025, angle: 0, jitter: 0, upward: 0.4, droop: 0, child: 0, along: () => 0, clear: 1, laterals: 0, wobble: 0.02, maxDepth: 0, trunkRadius: 0.011, trunkGrow: 0.5, roots: 1, rootSpread: 0, rootLean: 0 };
 
@@ -85,6 +90,8 @@ function formFor(s: TreeSettings): Form {
   if (s.plant === 'fern' || s.plant === 'flower') return { ...STUB, trunk: 0.002, trunkRadius: 0.001 };
   if (s.plant === 'fiddle') return FIDDLE;
   if (s.plant === 'rubber') return RUBBER;
+  if (s.plant === 'umbrella') return UMBRELLA;
+  if (s.plant === 'corn') return CORN;
   if (s.plant === 'cane') return { ...CANE, roots: Math.max(2, Math.round(CANE.roots * Math.sqrt(s.density))) };
   return { ...SHAPE[s.shape], ...TREE_FORM };
 }

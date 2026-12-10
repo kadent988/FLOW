@@ -30,7 +30,7 @@ import { carrierHealth, carrierRadius, carrierShell, paintedCarrier, paintedTrap
 import { blankCell, mixDesign, type CellDesign, type PourDesign } from '../../core/painting/CellDesign.js';
 import { tierBackdrop, type CreaturePainter } from './TierBackdrop.js';
 import { Opening } from './Opening.js';
-import { OPENING } from './OriginConfig.js';
+import { BOSS_NAMES, OPENING, type BossType } from './OriginConfig.js';
 import type { BackdropFrame, ZoneGrid } from './Backdrop.js';
 import { LOOK } from './LookConfig.js';
 import { Fx, type FxBatch } from './FxBatch.js';
@@ -93,9 +93,14 @@ interface Plume {
   life: number;
 }
 /** Plume numbers (proposals): how often a toxic cell leaks, how long a plume lasts, how strong it is at most. */
-/** Boss arrival darkening (0.9, owner: the screen darkens when it arrives): how dark at the peak, and while it lives. Proposals. */
+/** Boss arrival darkening (0.9, owner: the screen darkens when it arrives): how dark at the peak. Proposal. */
 const BOSS_ARRIVAL_GLOOM = 0.5;
-const BOSS_GLOOM = 0.14;
+/**
+ * Boss update (owner 2026-12-10): while a boss lives the background turns to its own wash (proposals). The
+ * Umbra's level is dark as well, so the change never rests on colour alone.
+ */
+const BOSS_WASH: Record<BossType, Rgb> = { toxic: [34, 52, 12], shielded: [20, 28, 44], shadow: [10, 6, 18] };
+const BOSS_WASH_AMOUNT = 0.6;
 const PLUME_EVERY = 0.45;
 const PLUME_LIFE = 3.2;
 const PLUME_ALPHA = 0.16;
@@ -174,6 +179,9 @@ export class OriginStage implements PlayableStage {
   private plumes: Plume[] = [];
   /** ORIGIN 0.9: the screen darkens as the boss arrives (arrival 1 -> 0), and stays a little darker while it lives. */
   private gloom = 0;
+  /** Boss update: how far the background has turned to the boss's wash (0..1, eased), and the health bar's shown fill. */
+  private bossBg = 0;
+  private shownHp = 1;
   /** The boss clock's heartbeat (ORIGIN 0.9): time to the next beat, and the last beat's pulse (1 -> 0). */
   private beatIn = 0;
   private beat = 0;
@@ -562,8 +570,9 @@ export class OriginStage implements PlayableStage {
     this.specks = this.specks.filter((p) => p.age < p.duration);
     this.stepPlumes(dt);
     this.arrival = Math.max(0, this.arrival - dt / 4);
-    const living = this.sim.boss && !this.sim.boss.dying ? BOSS_GLOOM : 0;
-    this.gloom += (living + BOSS_ARRIVAL_GLOOM * Math.sin(Math.PI * Math.min(1, this.arrival * 1.2)) - this.gloom) * (1 - Math.exp(-dt * 3));
+    const living = this.sim.boss && !this.sim.boss.dying ? 1 : 0;
+    this.bossBg += (living - this.bossBg) * (1 - Math.exp(-dt / 1.5));
+    this.gloom += (BOSS_ARRIVAL_GLOOM * Math.sin(Math.PI * Math.min(1, this.arrival * 1.2)) - this.gloom) * (1 - Math.exp(-dt * 3));
     this.stepBossClock(dt);
     this.flash = Math.max(0, this.flash - dt * 1.6);
     this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2.2);
@@ -750,12 +759,7 @@ export class OriginStage implements PlayableStage {
     const fx = this.fx;
     fx.begin(this.camX, this.camY);
     this.fxUnder(fx);
-    if (this.sim.arena) {
-      under.save();
-      this.toWorld(under, width, height);
-      this.drawArena(under);
-      under.restore();
-    }
+    this.drawBossWash(under, width, height);
     if (!(this.ending && this.ending.t > 0.45)) for (const c of this.sim.cells) if (c.state !== 'dying' && this.visible(c.x, c.y, c.radius * 3)) this.drawCellExtras(fx.over, c, Math.atan2(c.vy, c.vx));
     if (!this.ending) this.drawFinalFx(fx.over);
     // Carriers wear their mutation's parts too (owner, entry 106), so each kind reads at a glance.
@@ -768,7 +772,7 @@ export class OriginStage implements PlayableStage {
       }
     }
     this.fxOver(fx);
-    if (this.sim.bossType === 'shielded' && this.sim.shieldUp) {
+    if (this.sim.shieldUp) {
       over.save();
       this.toWorld(over, width, height);
       this.drawShield(over);
@@ -866,12 +870,9 @@ export class OriginStage implements PlayableStage {
     for (const b of this.mimicBits(food)) if (this.visible(b.x, b.y, b.r * 5)) bit(b.x, b.y, b.r, b.phase, b.id);
     for (const trap of this.sim.traps) {
       if (!this.visible(trap.x, trap.y, trap.radius * 1.5)) continue;
-      // The shadow boss's baits look like food (0.9).
-      if (trap.bait) bit(trap.x, trap.y, food * 1.1, 0, 9000 + trap.id);
-      else fxTrap(u, trap, this.time);
+      fxTrap(u, trap, this.time);
     }
     this.drawPlumes(u);
-    this.drawToxicClouds(u);
     for (const e of this.sim.enemies) if (e.kind === 'carrier' && this.visible(e.x, e.y, e.radius * 3)) fxCarrierShell(u, e, this.time, this.carrierDesign(e));
     for (const e of this.sim.enemies) if (e.kind === 'carrier' && !e.antidote && e.mutation?.kind === 'glow' && this.visible(e.x, e.y, e.radius * 4)) this.drawGlow(u, this.carrierAsCell(e));
     for (const c of this.sim.cells) {
@@ -1231,6 +1232,7 @@ export class OriginStage implements PlayableStage {
     const scale = this.uiScale;
     if (background) {
       this.drawBackground(ctx, width, height);
+      this.drawBossWash(ctx, width, height);
       if (!this.ending) this.drawZones(ctx, width, height);
     }
     ctx.save();
@@ -1244,13 +1246,9 @@ export class OriginStage implements PlayableStage {
 
     for (const trap of this.sim.traps) {
       if (!this.visible(trap.x, trap.y, trap.radius * 1.5)) continue;
-      // The shadow boss's baits look like food (0.9).
-      if (trap.bait) paintedNutrient(ctx, trap, this.sim.config.nutrientRadius * this.uiScale * 1.1, this.time, 9000 + trap.id, this.cells.individual('food', 9000 + trap.id));
-      else paintedTrap(ctx, trap, this.time);
+      paintedTrap(ctx, trap, this.time);
     }
     this.drawPlumes(pen);
-    this.drawToxicClouds(pen);
-    this.drawArena(ctx);
     ctx.restore();
   }
 
@@ -1291,75 +1289,14 @@ export class OriginStage implements PlayableStage {
     for (const id of this.plumeClock.keys()) if (!alive.has(id)) this.plumeClock.delete(id);
   }
 
-  /** The toxic boss's clouds: like the plumes, bigger and stronger (0.9). */
-  private drawToxicClouds(pen: Pen): void {
-    const life = this.sim.config.toxicCloudLife;
-    for (const k of this.sim.toxicClouds) {
-      const u = k.t / life;
-      const r = k.r * (1 + 0.6 * u);
-      if (this.visible(k.x, k.y, r)) pen.soft(k.x, k.y, r, [140, 185, 62], 0.5 * Math.min(1, u * 5) * (1 - u));
-    }
-  }
-
-  /**
-   * The toxic boss's arena (owner): no wall; its outer ring and everything beyond is a toxic haze
-   * (sickly green, and it churns, so it reads by motion and brightness, not colour alone).
-   */
-  private drawArena(ctx: CanvasRenderingContext2D): void {
-    const A = this.sim.arena;
-    if (!A) return;
-    const px = 1 / Math.max(1e-6, this.view);
-    ctx.save();
-    const pulse = 0.85 + 0.15 * Math.sin(this.time * 1.7);
-    // Beyond the ring: all toxic, a flat haze that dims the world.
-    ctx.beginPath();
-    ctx.arc(A.x, A.y, A.r, 0, Math.PI * 2);
-    ctx.rect(A.x - A.r * 8, A.y - A.r * 8, A.r * 16, A.r * 16);
-    ctx.fillStyle = `rgba(60, 85, 25, ${0.5 * pulse})`;
-    ctx.fill('evenodd');
-    // The ring, fading in from clean water to the haze.
-    const g = ctx.createRadialGradient(A.x, A.y, A.inner * 0.97, A.x, A.y, A.r);
-    g.addColorStop(0, 'rgba(120, 170, 50, 0)');
-    g.addColorStop(0.35, `rgba(130, 180, 55, ${0.22 * pulse})`);
-    g.addColorStop(1, `rgba(150, 200, 60, ${0.42 * pulse})`);
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(A.x, A.y, A.r, 0, Math.PI * 2);
-    ctx.arc(A.x, A.y, A.inner * 0.97, 0, Math.PI * 2, true);
-    ctx.fill();
-    // Slow drifting blotches in the ring.
-    for (let i = 0; i < 28; i++) {
-      const a = (i / 28) * Math.PI * 2 + this.time * 0.05 * (i % 2 ? 1 : -1);
-      const rr = A.inner + (A.r - A.inner) * (0.35 + 0.3 * Math.sin(this.time * 0.6 + i * 1.7));
-      const x = A.x + Math.cos(a) * rr;
-      const y = A.y + Math.sin(a) * rr;
-      if (!this.visible(x, y, A.r - A.inner)) continue;
-      const s = (A.r - A.inner) * (0.35 + 0.15 * Math.sin(i * 2.3 + this.time));
-      const b = ctx.createRadialGradient(x, y, 0, x, y, s);
-      b.addColorStop(0, `rgba(170, 215, 70, ${0.16 * pulse})`);
-      b.addColorStop(1, 'rgba(170, 215, 70, 0)');
-      ctx.fillStyle = b;
-      ctx.beginPath();
-      ctx.arc(x, y, s, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // A faint line where the toxic water begins.
-    ctx.lineWidth = 2 * px;
-    ctx.setLineDash([10 * px, 14 * px]);
-    ctx.strokeStyle = `rgba(200, 235, 140, ${0.3 * pulse})`;
-    ctx.beginPath();
-    ctx.arc(A.x, A.y, A.inner, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  }
-
   /** The shielded boss's shield: a glowing ring that flickers just before it lets its wave out (0.9). */
   private drawShield(ctx: CanvasRenderingContext2D): void {
     const b = this.sim.boss;
-    if (!b || b.dying || this.sim.bossType !== 'shielded' || !this.sim.shieldUp) return;
+    if (!b || !this.sim.shieldUp) return;
     const R = b.radius * this.sim.config.shieldReach;
     if (!this.visible(b.x, b.y, R * 1.2)) return;
-    const warn = this.sim.shieldTimer < 2 ? 0.5 + 0.5 * Math.sin(this.time * 22) : 1;
+    // It flickers just before the minion phase drops it.
+    const warn = this.sim.config.bossAttackTime - this.sim.bossPhaseTime < 2 ? 0.5 + 0.5 * Math.sin(this.time * 22) : 1;
     const pulse = 0.85 + 0.15 * Math.sin(this.time * 2.3);
     ctx.save();
     const g = ctx.createRadialGradient(b.x, b.y, R * 0.82, b.x, b.y, R * 1.08);
@@ -1532,37 +1469,127 @@ export class OriginStage implements PlayableStage {
   }
 
   /**
-   * ORIGIN 0.25: the boss's health, as a thin ring of notches around it. Each lost share of its
-   * mass takes a notch away, so the meter reads by shape (how much of the ring is left), not colour.
+   * Boss update (owner 2026-12-10): a very subtle white health bar at the bottom of the screen with the
+   * boss's name above it. It reads by length, not colour, and fades in and out with the boss's background.
    */
   private drawBossHealth(ctx: CanvasRenderingContext2D, width: number, height: number, scale: number): void {
     const s = this.sim;
-    const b = s.boss;
-    if (!s.bossFight || !b || b.dying || !s.bossFound) return;
-    const x = width / 2 + (b.x - this.camX) * this.view;
-    const y = height / 2 + (b.y - this.camY) * this.view;
-    const r = b.radius * this.view * 1.55 + 10 * scale; // clear of the shielded boss's bubble
-    if (x < -r || y < -r || x > width + r || y > height + r) return;
-    const notches = 16;
-    const left = s.bossHealth * notches;
-    const step = (Math.PI * 2) / notches;
-    const full = step * 0.68;
+    const k = this.bossBg;
+    if (k < 0.01 || !s.bossType) return;
+    this.shownHp += (s.bossHealth - this.shownHp) * Math.min(1, this.frameDt * 5);
+    const w = Math.min(width * 0.36, 520 * scale);
+    const x = (width - w) / 2;
+    const y = height - 30 * scale;
+    const h = Math.max(2, 3 * scale);
     ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineWidth = Math.max(1.5, 2.2 * scale);
-    for (let i = 0; i < notches; i++) {
-      // Clockwise from the top; a notch going away shrinks before it is gone.
-      const fill = Math.max(0, Math.min(1, left - i));
-      const a0 = -Math.PI / 2 + i * step + (step - full) / 2;
-      ctx.strokeStyle = 'rgba(235, 240, 245, 0.10)';
-      ctx.beginPath();
-      ctx.arc(x, y, r, a0, a0 + full);
-      ctx.stroke();
-      if (fill <= 0) continue;
-      ctx.strokeStyle = `rgba(240, 236, 228, ${0.55 + 0.1 * this.beat})`;
-      ctx.beginPath();
-      ctx.arc(x, y, r, a0, a0 + full * fill);
-      ctx.stroke();
+    ctx.globalAlpha = k;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.fillRect(x, y, w * Math.max(0, Math.min(1, this.shownHp)), h);
+    ctx.font = `${Math.round(12 * Math.max(0.8, scale))}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+    ctx.fillText(BOSS_NAMES[s.bossType].toUpperCase().split('').join('\u2009'), width / 2, y - 7 * scale);
+    ctx.restore();
+  }
+
+  /**
+   * The bosses' attacks (boss update), in screen space over the dark so they can always be read. Each
+   * reads by shape and motion, not colour alone: a closing ring where a glob will land, a band with a gap,
+   * eyes and a line before a lunge.
+   */
+  private drawBossHazards(ctx: CanvasRenderingContext2D, width: number, height: number, scale: number): void {
+    const s = this.sim;
+    if (s.bossHazards.length === 0) return;
+    const c = s.config;
+    const v = this.view;
+    const sx = (x: number) => width / 2 + (x - this.camX) * v;
+    const sy = (y: number) => height / 2 + (y - this.camY) * v;
+    const TAU = Math.PI * 2;
+    ctx.save();
+    for (const h of s.bossHazards) {
+      if (h.kind === 'spray') {
+        const x = sx(h.x);
+        const y = sy(h.y);
+        const r = h.r * v;
+        if (h.t < c.sprayFall) {
+          const u = h.t / c.sprayFall;
+          // Where it lands: a dashed ring closing to its size, its inside filling as it comes down.
+          ctx.setLineDash([6 * scale, 5 * scale]);
+          ctx.lineWidth = Math.max(1.5, 2 * scale);
+          ctx.strokeStyle = `rgba(205, 235, 130, ${0.3 + 0.45 * u})`;
+          ctx.beginPath();
+          ctx.arc(x, y, r * (1.6 - 0.6 * u), 0, TAU);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = `rgba(150, 200, 60, ${0.22 * u})`;
+          ctx.beginPath();
+          ctx.arc(x, y, r * u, 0, TAU);
+          ctx.fill();
+          // The glob: thrown up the screen from the Mire, then down onto the mark, bigger the higher it is.
+          const lift = Math.sin(Math.PI * u);
+          const gx = sx(h.fromX + (h.x - h.fromX) * u);
+          const gy = sy(h.fromY + (h.y - h.fromY) * u) - lift * 0.3 * Math.min(width, height);
+          ctx.fillStyle = 'rgba(165, 210, 70, 0.85)';
+          ctx.strokeStyle = 'rgba(40, 55, 15, 0.8)';
+          ctx.lineWidth = Math.max(1, 1.5 * scale);
+          ctx.beginPath();
+          ctx.arc(gx, gy, Math.max(3 * scale, r * (0.3 + 0.35 * lift)), 0, TAU);
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          // The splash: a burning patch with droplets, fading.
+          const u = Math.min(1, (h.t - c.sprayFall) / c.sprayLinger);
+          ctx.fillStyle = `rgba(150, 200, 60, ${0.5 * (1 - u)})`;
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, TAU);
+          ctx.fill();
+          for (let i = 0; i < 7; i++) {
+            const a = (i / 7) * TAU + h.x * 0.01;
+            const d = r * (1 + 0.5 * u);
+            ctx.beginPath();
+            ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, r * 0.12 * (1 - u), 0, TAU);
+            ctx.fill();
+          }
+        }
+      } else if (h.kind === 'wave') {
+        // The shockwave: a band all round the Bulwark, but for its gap.
+        const r = s.waveRadius(h) * v;
+        if (r <= 0) continue;
+        const gap = (c.waveGap * s.main.radius * v) / r / 2;
+        const fade = Math.max(0, 1 - r / (Math.hypot(width, height) * 1.2));
+        ctx.lineWidth = Math.max(2, c.waveWidth * s.main.radius * v);
+        ctx.strokeStyle = `rgba(225, 238, 255, ${0.55 * fade})`;
+        ctx.beginPath();
+        ctx.arc(sx(h.x), sy(h.y), r, h.gap + gap, h.gap - gap + TAU);
+        ctx.stroke();
+      } else {
+        // The Umbra marking you: its eyes open in the dark and a faint line runs to you, then it locks.
+        const b = s.boss;
+        if (!b || h.dx !== 0 || h.dy !== 0) continue;
+        const u = Math.min(1, h.t / c.lungeWarn);
+        const bx = sx(b.x);
+        const by = sy(b.y);
+        const a = Math.atan2(sy(h.y) - by, sx(h.x) - bx);
+        ctx.setLineDash([4 * scale, 8 * scale]);
+        ctx.lineWidth = Math.max(1, 1.5 * scale);
+        ctx.strokeStyle = `rgba(220, 215, 235, ${0.1 + 0.25 * u})`;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(sx(h.x), sy(h.y));
+        ctx.stroke();
+        ctx.setLineDash([]);
+        const eye = Math.max(2, 3.5 * scale) * (0.6 + 0.4 * u);
+        const apart = Math.max(6 * scale, b.radius * v * 0.25);
+        ctx.fillStyle = `rgba(240, 235, 255, ${(0.4 + 0.6 * u) * (0.75 + 0.25 * Math.sin(this.time * 30))})`;
+        for (const side of [-1, 1]) {
+          ctx.beginPath();
+          ctx.ellipse(bx + Math.cos(a) * b.radius * v * 0.5 - Math.sin(a) * apart * side, by + Math.sin(a) * b.radius * v * 0.5 + Math.cos(a) * apart * side, eye * 1.6, eye * 0.7, a, 0, TAU);
+          ctx.fill();
+        }
+      }
     }
     ctx.restore();
   }
@@ -1754,6 +1781,7 @@ export class OriginStage implements PlayableStage {
       ctx.fillRect(0, 0, width, height);
     }
     if (!this.ending) this.drawBossClock(ctx, width, height);
+    if (!this.ending) this.drawBossHazards(ctx, width, height, scale);
     if (!this.ending) this.drawBossHealth(ctx, width, height, scale);
     if (this.ending) {
       const m = this.sim.main;
@@ -2046,42 +2074,43 @@ export class OriginStage implements PlayableStage {
         a.playTone({ freq: 65, endFreq: 45, duration: 1.2, gain: 0.18, type: 'sawtooth' });
         break;
       }
-      case 'umbraPhase': {
-        // Quiet cues in the dark: a breath for the wave, a sweet note for the lures, a hiss before the lunge.
-        if (event.phase === 'wave') a.playTone({ freq: 90, endFreq: 70, duration: 0.8, gain: 0.07 });
-        else if (event.phase === 'lure') a.playTone({ freq: 660, endFreq: 700, duration: 1.2, gain: 0.03, type: 'triangle' });
-        else a.playTone({ freq: 200, endFreq: 140, duration: 0.6, gain: 0.05 });
+      case 'bossPhase': {
+        // A new phase: a low swell into an attack; a wet tearing as it starts splitting off minions.
+        const b = this.sim.boss;
+        this.shake = Math.max(this.shake, 0.4);
+        if (event.phase === 'attack') a.playTone({ freq: 70, endFreq: 95, duration: 0.9, gain: 0.12, type: 'sawtooth' });
+        else {
+          a.playTone({ freq: 240, endFreq: 90, duration: 0.7, gain: 0.09 });
+          // The Bulwark's shield bursts as it drops.
+          if (b && this.sim.bossType === 'shielded') this.addRing(b.x, b.y, 0.7, b.radius * this.sim.config.shieldReach, b.radius * 2.4, 0.8, 4 * scale, [190, 235, 255]);
+        }
         break;
       }
-      case 'arena': {
-        // The arena forms round you: a ring sweeping in to where the toxic water stops.
-        this.addRing(event.x, event.y, 1.6, event.r * 1.6, event.r, 0.7, 6 * scale, [190, 225, 120]);
-        a.playTone({ freq: 110, endFreq: 82, duration: 1.8, gain: 0.1, type: 'triangle' });
+      case 'bossAttack': {
+        if (this.sim.bossType === 'toxic') a.playTone({ freq: 320, endFreq: 130, duration: 0.3, gain: 0.07 });
+        else if (this.sim.bossType === 'shadow') a.playTone({ freq: 180, endFreq: 150, duration: 0.8, gain: 0.04 });
+        break;
+      }
+      case 'bossSplash': {
+        if (this.visible(event.x, event.y, 400)) a.playTone({ freq: 160, endFreq: 55, duration: 0.25, gain: 0.07 });
+        break;
+      }
+      case 'bossRegain': {
+        // You lost your group: its minions flow back into it.
+        const b = this.sim.boss;
+        if (b) this.addRing(b.x, b.y, 1.1, b.radius * 4, b.radius, 0.7, 5 * scale, [200, 190, 220]);
+        for (const [i, f] of [262, 233, 196].entries()) a.playTone({ freq: f, duration: 0.6, gain: 0.07, delay: i * 0.12, type: 'triangle' });
         break;
       }
       case 'bossSpawn': {
+        this.shownHp = 1;
         this.shake = 1;
         this.arrival = 1;
         a.playTone({ freq: 70, endFreq: 40, duration: 1.4, gain: 0.25, type: 'sawtooth' });
         break;
       }
-      case 'shieldDown': {
-        // The shield bursts: a bright ring flying outward, and a falling chime.
-        const b = this.sim.boss;
-        if (b) this.addRing(b.x, b.y, 0.7, b.radius * this.sim.config.shieldReach, b.radius * 2.4, 0.8, 4 * scale, [190, 235, 255]);
-        a.playTone({ freq: 880, endFreq: 330, duration: 0.9, gain: 0.09, type: 'triangle' });
-        break;
-      }
-      case 'shieldUp': {
-        a.playTone({ freq: 330, endFreq: 760, duration: 0.7, gain: 0.07, type: 'triangle' });
-        break;
-      }
       case 'bossDart': {
         a.playTone({ freq: 120, endFreq: 260, duration: 0.5, gain: 0.08 });
-        break;
-      }
-      case 'bossKill': {
-        if (this.visible(event.x, event.y, 400)) a.playTone({ freq: 90, endFreq: 60, duration: 0.2, gain: 0.06 });
         break;
       }
       case 'stomp': {
@@ -3301,6 +3330,14 @@ export class OriginStage implements PlayableStage {
       veilAmount: veil.amount,
       zones: this.ending ? null : this.zoneGrid(w, h),
     };
+  }
+
+  /** Boss update: the background turns to the boss's wash while it lives (over the background, under the cells). */
+  private drawBossWash(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+    const type = this.sim.bossType;
+    if (this.bossBg <= 0.001 || !type) return;
+    ctx.fillStyle = rgba(BOSS_WASH[type], BOSS_WASH_AMOUNT * this.bossBg);
+    ctx.fillRect(0, 0, width, height);
   }
 
   /**

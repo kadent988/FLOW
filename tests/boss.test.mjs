@@ -1,4 +1,4 @@
-// ORIGIN 0.9: the three boss types (owner 2026-12-04): toxic, shielded with many minions, shadow.
+// ORIGIN 0.9: the three boss types (owner 2026-12-04): the Mire (toxic), the Bulwark (shielded), the Umbra (shadow).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { OriginSim, isToxic } from '../dist/stages/origin/OriginSim.js';
@@ -25,31 +25,38 @@ test('the boss is one of the three types, picked at random each run', () => {
   assert.deepEqual([...seen].sort(), ['shadow', 'shielded', 'toxic']);
 });
 
-test('toxic boss: it infects the duplicates it touches instead of killing them, and leaves infecting clouds', () => {
-  const s = makeSim();
-  s.skipToBoss('toxic');
-  const b = s.boss;
-  const d = s.spawnExtra(b.x, b.y);
-  s['bossContacts'](b, [d]);
-  assert.notEqual(d.state, 'dying', 'not killed');
-  assert.ok(isToxic(d.mutation), 'infected');
-  run(s, 3);
-  assert.ok(s.toxicClouds.length >= 2, `${s.toxicClouds.length} clouds`);
-  // A healthy duplicate sitting in a cloud is infected before long.
-  const k = s.toxicClouds[0];
-  const e = s.spawnExtra(k.x, k.y);
-  let infected = false;
-  for (let i = 0; i < 60 * 6 && !infected; i++) {
-    e.x = k.x;
-    e.y = k.y;
-    s['stepToxicClouds'](1 / 60);
-    infected = isToxic(e.mutation);
+
+// ORIGIN 0.25 (roadmap milestone 5): with scale tiers the boss comes at the last tier, the same every run.
+const TIERED = { ...QUIET, tiers: true, bossTier: 6 }; // the default is off for now (owner 2026-12-07)
+function tieredSim(seed = 1) {
+  const s = new OriginSim(1000, 1000, seed, TIERED);
+  s.resize(1000, 1000, 1);
+  s.step(1 / 60, MAIN);
+  return s;
+}
+
+// Boss update (owner 2026-12-10): every boss repeats an attack phase and a minion phase.
+const TYPES = ['toxic', 'shielded', 'shadow'];
+/** Run only the boss's own rules (no movement, eating or minion swarming), collecting events. */
+function tick(s, seconds, events = []) {
+  for (let i = 0; i < Math.round(seconds * 60); i++) {
+    s['updateBoss'](1 / 60);
+    events.push(...s.drainEvents());
   }
-  assert.ok(infected, 'the cloud infects');
-});
+  return events;
+}
+/** A boss that has reached you and is not attacking (so only the phase rules act). */
+function fight(type, config = {}) {
+  const s = makeSim({ bossAttackTime: 1, bossAttackDelay: 1e9, ...config });
+  s.skipToBoss(type);
+  s.boss.orbiting = true;
+  return s;
+}
+const live = (s) => s.enemies.filter((e) => e.minion && !e.dying);
+const outWave = (s) => tick(s, 1.05 + s.config.bossWave * s.config.bossBudEvery + 0.2);
 
 test('toxic boss: its minions infect what they touch', () => {
-  const s = makeSim({ bossBudCooldown: 0 });
+  const s = makeSim();
   s.skipToBoss('toxic');
   s['bud'](s.boss);
   const m = s.enemies.find((e) => e.minion);
@@ -59,182 +66,165 @@ test('toxic boss: its minions infect what they touch', () => {
   assert.ok(isToxic(d.mutation));
 });
 
-test('shielded boss: behind its shield it cannot bud, shrink or be absorbed, and the shield reaches further', () => {
-  const s = makeSim({ bossBudCooldown: 0 });
+test('every boss: an attack phase, then a minion phase that splits it into minions; kill them all and it attacks again', () => {
+  for (const type of TYPES) {
+    const s = fight(type);
+    const home = s.boss.home;
+    const events = outWave(s);
+    assert.equal(s.bossPhase, 'minions', type);
+    assert.equal(live(s).length, s.config.bossWave, `${type}: a full wave`);
+    assert.ok(Math.abs(s.bossHp - (1 - 1 / s.config.bossCycles)) < 1e-9, `${type}: each minion costs it health (${s.bossHp})`);
+    assert.equal(s.bossHealth, s.bossHp, 'the health bar shows it');
+    assert.ok(s.boss.home < home, `${type}: it shrinks`);
+    for (const m of live(s)) m.dying = true;
+    tick(s, 0.1, events);
+    assert.equal(s.bossPhase, 'attack', type);
+    assert.deepEqual(events.filter((e) => e.type === 'bossPhase').map((e) => e.phase), ['minions', 'attack'], type);
+    if (type === 'toxic') assert.ok(s.enemies.every((e) => !e.minion || e.venom), 'the Mire spawns only toxic minions');
+  }
+});
+
+test('lose every duplicate in a minion phase and its live minions rejoin it, giving their health back', () => {
+  const s = fight('shielded');
+  outWave(s);
+  const [a, b] = live(s);
+  a.dying = b.dying = true; // you killed two
+  for (const c of s.cells) if (!c.isMain) c.state = 'dying';
+  const events = tick(s, 0.05);
+  const regain = events.find((e) => e.type === 'bossRegain');
+  assert.ok(regain && regain.n === s.config.bossWave - 2);
+  assert.ok(Math.abs(s.bossHp - (1 - 2 / (s.config.bossWave * s.config.bossCycles))) < 1e-9, `${s.bossHp}`);
+  assert.equal(live(s).length, 0);
+  assert.equal(s.bossPhase, 'attack');
+});
+
+test('each minion phase tops your group back up to the boss gift', () => {
+  const s = fight('toxic');
+  for (const c of s.cells) if (!c.isMain) c.state = 'dying';
+  tick(s, 1.05);
+  assert.equal(s.bossPhase, 'minions');
+  assert.equal(s.duplicateCount, s.config.bossGift);
+});
+
+test('beaten once its health is gone and its last minions die; the fight ends', () => {
+  for (const type of TYPES) {
+    const s = fight(type, { bossCycles: 1 });
+    outWave(s);
+    assert.ok(s.bossHp < 1e-6);
+    assert.equal(s.bossBeaten, false, 'not while minions are out');
+    for (const m of live(s)) m.dying = true;
+    const events = tick(s, 0.1);
+    assert.ok(events.some((e) => e.type === 'bossDefeated'), type);
+    assert.ok(s.bossBeaten && !s.bossFight && s.bossClock === 0);
+  }
+});
+
+test('minions are sized from the hunters\' mass range, like any enemy (tiers)', () => {
+  const s = tieredSim();
+  s.level = s.era = 2;
+  s.skipToBoss('shielded');
+  const [lo] = s.spawnRange('hunter', 1);
+  const [, hi] = s.spawnRange('hunter', 2);
+  for (let i = 0; i < 30; i++) {
+    s['bud'](s.boss);
+    const m = s.enemies[s.enemies.length - 1];
+    const mass = (m.units / s.mainScale) ** 2;
+    assert.ok(mass >= lo * 0.999 && mass <= hi * 1.001, `${mass} in ${lo}..${hi}`);
+  }
+});
+
+test('the Mire spits globs that land on you and round you: what is under one when it lands dies, what moved is safe', () => {
+  const s = makeSim();
+  s.skipToBoss('toxic');
+  const b = s.boss;
+  s['attackTimer'] = 0;
+  s['stepAttack'](b, 0.01);
+  const globs = s.bossHazards.filter((h) => h.kind === 'spray');
+  assert.equal(globs.length, s.config.sprayCount);
+  assert.ok(Math.hypot(globs[0].x - s.main.x, globs[0].y - s.main.y) < 1e-6, 'the first comes down on you');
+  for (const g of globs.slice(1)) g.x += 1e5; // only the first one here
+  const under = s.spawnExtra(globs[0].x + 1, globs[0].y);
+  const away = s.spawnExtra(globs[0].x + globs[0].r * 3, globs[0].y);
+  s['stepHazards'](b, s.config.sprayFall * 0.9);
+  assert.notEqual(under.state, 'dying', 'still in the air');
+  s['stepHazards'](b, s.config.sprayFall * 0.2);
+  assert.equal(under.state, 'dying');
+  assert.notEqual(away.state, 'dying');
+});
+
+test('the Bulwark stamps out a shockwave: it kills what it passes, but not through its gap', () => {
+  const s = makeSim();
   s.skipToBoss('shielded');
   const b = s.boss;
-  assert.equal(s.shieldUp, true);
-  const home = b.home;
-  s['bud'](b);
-  assert.equal(b.home, home, 'no shrinking behind the shield');
-  // Absorb conditions met, but the shield is up.
-  b.radius = s.main.radius * 0.5;
-  b.x = s.main.x;
-  b.y = s.main.y;
-  s['updateBoss'](1 / 60);
-  assert.equal(b.dying, false);
-  // A duplicate just outside the body but inside the shield dies.
-  b.radius = 60;
-  const d = s.spawnExtra(b.x + 60 * 1.2, b.y);
-  s['bossContacts'](b, [d]);
-  assert.equal(d.state, 'dying');
+  s['attackTimer'] = 0;
+  s['stepAttack'](b, 0.01);
+  const w = s.bossHazards.find((h) => h.kind === 'wave');
+  assert.ok(w);
+  const D = 400;
+  const inGap = s.spawnExtra(w.x + Math.cos(w.gap) * D, w.y + Math.sin(w.gap) * D);
+  const hit = s.spawnExtra(w.x + Math.cos(w.gap + Math.PI) * D, w.y + Math.sin(w.gap + Math.PI) * D);
+  const before = s.spawnExtra(w.x + Math.cos(w.gap + Math.PI) * D * 3, w.y + Math.sin(w.gap + Math.PI) * D * 3);
+  s['stepHazards'](b, D / (s.config.waveSpeed * s.scale) - w.t);
+  assert.equal(hit.state, 'dying');
+  assert.notEqual(inGap.state, 'dying', 'through the gap');
+  assert.notEqual(before.state, 'dying', 'not reached yet');
 });
 
-test('shielded boss: it lets out a big wave, then the shield is down for a while, then back up', () => {
-  const s = makeSim({ shieldUpTime: 2, shieldDownTime: 1.5, bossMinionMax: 4 });
-  s.skipToBoss('shielded');
-  const b = s.boss;
-  s.shieldTimer = 0.05;
-  const home = b.home;
-  s['updateBoss'](0.1);
-  assert.equal(s.shieldUp, false);
-  const wave = s.enemies.filter((e) => e.minion && !e.dying).length;
-  assert.equal(wave, s.config.shieldWave, 'a wave of minions (more than the usual cap of 4 is fine for it)');
-  assert.equal(b.home, home, 'the wave does not shrink it');
-  // Shield down: now budding shrinks it.
-  for (const e of s.enemies) if (e.minion) e.dying = true;
-  s['budCooldown'] = 0;
-  s['updateBoss'](1 / 60);
-  s['updateBoss'](1 / 60);
-  assert.ok(b.home < home, 'shrinks once its shield is down');
-  for (let i = 0; i < 120; i++) s['updateBoss'](1 / 60);
-  assert.equal(s.shieldUp, true, 'back up');
-});
-
-test('shadow boss: the level goes dark, it keeps out of sight and drops baits by your duplicates', () => {
-  const s = makeSim({ shadowBaitEvery: 1, shadowWave: 0, shadowWaveTime: 1, shadowLureTime: 1e9, bossGift: 0 }); // no lunge here: only hiding and lures
-  for (let i = 0; i < 5; i++) s.spawnExtra(500 + i * 12, 520);
+test('the Umbra marks you from the dark, then lunges through where you are', () => {
+  const s = makeSim({ bossGift: 0 });
   s.skipToBoss('shadow');
-  const b = s.boss;
-  b.x = s.main.x + 900;
-  b.y = s.main.y;
-  let baited = false;
-  for (let i = 0; i < 8 * 60; i++) {
+  const events = [];
+  let lockedAt = null;
+  for (let i = 0; i < 60 * 5; i++) {
     s.step(1 / 60, { ...MAIN, x: s.main.x, y: s.main.y });
-    baited ||= s.traps.some((t) => t.bait);
+    events.push(...s.drainEvents());
+    const l = s.bossHazards.find((h) => h.kind === 'lunge');
+    if (l && l.dx !== 0 && !lockedAt) lockedAt = Math.hypot(s.boss.vx, s.boss.vy);
   }
-  assert.ok(s.darkness > 0.9, `dark ${s.darkness.toFixed(2)}`);
-  assert.ok(baited, 'baits');
-  const view = Math.hypot(s.viewHalfW, s.viewHalfH) * s.scale;
-  assert.ok(Math.hypot(b.x - s.main.x, b.y - s.main.y) > view, 'out of sight while nothing strays');
+  assert.ok(events.some((e) => e.type === 'bossAttack'), 'it marked you');
+  assert.ok(events.some((e) => e.type === 'bossDart'), 'and lunged');
+  assert.ok(events.some((e) => e.type === 'hurt'), 'you stood still: it hit you');
 });
 
-test('shadow boss: it darts at a duplicate that strays and snatches it', () => {
-  const s = makeSim({ shadowWaveTime: 0.1, shadowLureTime: 0.1, shadowBaitEvery: 1e9 });
-  for (let i = 0; i < 4; i++) s.spawnExtra(500 + i * 12, 520);
-  s.skipToBoss('shadow');
-  const b = s.boss;
-  b.x = s.main.x - 1200; // on the stray's side (a lunge through the group breaks off)
-  b.y = s.main.y;
-  run(s, 2);
-  // One strays far from the group.
-  const stray = s.cells.find((c) => !c.isMain);
-  const before = s.duplicateCount;
-  let darted = false;
-  for (let i = 0; i < 60 * 6 && stray.state !== 'dying'; i++) {
-    stray.x = s.main.x - 400;
-    stray.y = s.main.y;
-    stray.vx = stray.vy = 0;
-    s.step(1 / 60, { ...MAIN, x: s.main.x, y: s.main.y });
-    darted ||= s.drainEvents().some((e) => e.type === 'bossDart');
+test('the bosses are the same difficulty: same size, speed, clock, waves and health', () => {
+  const r = {};
+  for (const type of TYPES) {
+    const s = makeSim();
+    s.skipToBoss(type);
+    r[type] = [s.boss.home, s.bossLimit, s.config.bossTypeSpeed[type]];
   }
-  assert.ok(darted, 'it darted');
-  assert.equal(stray.state, 'dying', 'snatched');
-  assert.ok(s.duplicateCount < before);
+  assert.deepEqual(r.toxic, r.shielded);
+  assert.deepEqual(r.shadow, r.shielded);
 });
 
-test('when the shadow boss is absorbed the light comes back and its baits go', () => {
-  const s = makeSim({ shadowBaitEvery: 0.5 });
-  for (let i = 0; i < 3; i++) s.spawnExtra(500 + i * 12, 520);
-  s.skipToBoss('shadow');
+test('the Umbra darkens the level while it lives; the light comes back once it is beaten', () => {
+  const s = fight('shadow', { bossCycles: 1 });
   run(s, 3);
-  const b = s.boss;
-  b.home = b.units = 1;
-  b.radius = s.main.radius * 0.5;
-  b.x = s.main.x;
-  b.y = s.main.y;
-  s['updateBoss'](1 / 60);
-  assert.ok(b.dying);
-  assert.equal(s.traps.filter((t) => t.bait).length, 0);
+  assert.ok(s.darkness > 0.8, `dark ${s.darkness.toFixed(2)}`);
+  outWave(s);
+  for (const m of live(s)) m.dying = true;
+  tick(s, 0.1);
+  assert.ok(s.bossBeaten);
   run(s, 8);
   assert.ok(s.darkness < 0.05);
 });
 
-test('swapBoss (lab, B key) replaces the boss and clears its minions, baits and clouds', () => {
+test('swapBoss (lab, B key) replaces the boss and clears its minions and attacks', () => {
   const s = makeSim();
   s.skipToBoss('toxic');
-  run(s, 3);
+  s['bud'](s.boss);
+  s['attackTimer'] = 0;
+  s['stepAttack'](s.boss, 0.01);
   const old = s.boss;
   s.swapBoss('shadow');
   assert.equal(s.bossType, 'shadow');
   assert.notEqual(s.boss, old);
   assert.ok(!s.enemies.includes(old));
   assert.equal(s.enemies.filter((e) => e.minion).length, 0);
-  assert.equal(s.toxicClouds.length, 0);
+  assert.equal(s.bossHazards.length, 0);
   assert.equal(s.enemies.filter((e) => e.kind === 'boss').length, 1);
 });
 
-test('every type can be beaten: the toxic boss buds when it infects, the shadow boss when it lunges', () => {
-  const t = makeSim();
-  t.skipToBoss('toxic');
-  const tb = t.boss;
-  const before = tb.home;
-  const d = t.spawnExtra(tb.x, tb.y);
-  run(t, 0.2);
-  assert.ok(isToxic(d.mutation), 'infected');
-  assert.ok(t.enemies.some((e) => e.minion) && tb.home < before, 'budded and shrank');
-});
-
-test('shadow boss: the group is safe from its touch, only strays are taken; baits strand, never infect', () => {
-  const s = makeSim({ bossGift: 0 });
-  s.skipToBoss('shadow');
-  const b = s.boss;
-  const near = s.spawnExtra(s.main.x + 20, s.main.y);
-  b.x = near.x; b.y = near.y;
-  run(s, 0.1);
-  assert.notEqual(near.state, 'dying', 'a duplicate inside the group survives the touch');
-  const bait = s.spawnTrap(s.main.x + 60, s.main.y + 60, 10);
-  bait.bait = true;
-  const lured = s.spawnExtra(bait.x, bait.y);
-  b.x = b.y = -5000;
-  run(s, 0.1);
-  assert.ok(!isToxic(lured.mutation), 'not infected');
-  assert.equal(lured.state, 'forage', 'left out there');
-  assert.ok(!s.traps.includes(bait), 'the bait is gone');
-});
-
-test('sizes by type: toxic the biggest, shielded in the middle, shadow slightly smaller (owner)', () => {
-  const r = {};
-  for (const type of ['toxic', 'shielded', 'shadow']) {
-    const s = makeSim();
-    s.skipToBoss(type);
-    r[type] = s.boss.home;
-  }
-  assert.ok(r.toxic > r.shielded && r.shielded > r.shadow, JSON.stringify(r));
-  assert.ok(r.shadow > r.shielded * 0.7, 'shadow only slightly smaller');
-});
-
-test('the toxic boss and its minions are really slow (owner)', () => {
-  const speeds = {};
-  for (const type of ['toxic', 'shielded']) {
-    const s = makeSim();
-    s.skipToBoss(type);
-    const b = s.boss;
-    b.x = s.main.x + 2500; b.y = s.main.y; b.vx = b.vy = 0;
-    let top = 0;
-    for (let i = 0; i < 300; i++) {
-      s.step(1 / 60, MAIN);
-      top = Math.max(top, Math.hypot(b.vx, b.vy));
-    }
-    speeds[type] = top;
-  }
-  assert.ok(speeds.toxic < speeds.shielded * 0.5, JSON.stringify(speeds));
-  const t = makeSim({ shieldUpTime: 1e9 });
-  t.skipToBoss('toxic');
-  const s = makeSim({ shieldUpTime: 1e9 });
-  s.skipToBoss('shielded');
-  assert.ok(t.config.bossMinionSpeed * t.config.bossTypeMinionSpeed.toxic < s.config.bossMinionSpeed * 0.5);
-});
 
 test('boss stage: the fight has a clock; while it runs no ordinary enemies or mutation things spawn', () => {
   const s = makeSim({ enemyStartLevel: 0, hunterStartLevel: 0, zonesOn: false });
@@ -245,7 +235,6 @@ test('boss stage: the fight has a clock; while it runs no ordinary enemies or mu
   run(s, 3);
   assert.ok(s.bossClock < s.bossLimit - 2.9);
   assert.equal(s.enemies.filter((e) => e.kind === 'prey' || (e.kind === 'hunter' && !e.minion)).length, 0, 'no ordinary enemies');
-  assert.equal(s.config.bossTimeLimit.toxic > s.config.bossTimeLimit.shielded, true, 'the slow, big toxic boss gets longer');
 });
 
 test('boss stage: out of time you lose your mutations and shrink a level; the group stays; it comes back later', () => {
@@ -321,75 +310,12 @@ test('a boss brings you five of your own duplicates: born from your DNA, nothing
   assert.ok(plain.cells.filter((c) => !c.isMain).every((c) => !c.mutation), 'no DNA: plain duplicates');
 });
 
-test('the Mire: an arena whose ring and everything beyond is toxic (no wall); it dooms duplicates even with a cure; it searches, then hunts', () => {
-  const s = makeSim({ bossGift: 0 });
-  s.skipToBoss('toxic');
-  const A = s.arena;
-  assert.ok(A && A.r > A.inner);
-  assert.ok(s.inArenaRing(A.x + A.r * 3, A.y), 'outside the arena is toxic too');
-  assert.ok(!s.inArenaRing(A.x + A.inner * 0.5, A.y), 'the middle is clean');
-  const out = s.spawnExtra(A.x + A.r * 2, A.y);
-  const d = s.spawnExtra(A.x + (A.inner + A.r) / 2, A.y);
-  run(s, 0.1);
-  assert.ok(isToxic(d.mutation) && d.doom > 0, 'infected and doomed');
-  s.setMutation(d, null); // a cure
-  run(s, s.config.arenaWither + 0.5);
-  assert.equal(d.state, 'dying', 'it withers anyway');
-  assert.equal(out.state, 'dying', 'and so does one outside the arena');
-  // It starts away from you, not knowing where you are.
-  const b = s.boss;
-  assert.ok(Math.hypot(b.x - s.main.x, b.y - s.main.y) > A.r * 0.5);
-  b.x = s.main.x + 200; b.y = s.main.y;
-  run(s, 0.5);
-  assert.equal(b.orbiting, true, 'it has found you');
-});
-
-test("the Mire's clock does not start until it finds you; then it keeps running even if you leave", () => {
-  const s = makeSim({ bossGift: 0, bossSearchSight: 0 });
-  s.skipToBoss('toxic');
-  const b = s.boss;
-  b.x = s.main.x + 1e4; // far off, searching
-  run(s, 3);
-  s.config.bossSearchSight = 0.9;
-  assert.equal(s.bossFound, false);
-  assert.equal(s.bossClock, s.bossLimit, 'not yet');
-  b.x = s.main.x + 150; b.y = s.main.y;
-  run(s, 1);
-  assert.equal(s.bossFound, true);
-  assert.ok(s.bossClock < s.bossLimit - 0.5, 'running');
-  b.x = s.main.x + 1e5; // far away: it still knows, and the clock runs on
-  const left = s.bossClock;
-  run(s, 1);
-  assert.ok(s.bossClock < left - 0.9);
-});
-
-test('the Umbra cycles: a small wave, then lures, then a sneak lunge, then again', () => {
-  const s = makeSim({ bossGift: 0, shadowWaveTime: 1, shadowLureTime: 1, shadowLungeWait: 1, shadowBaitEvery: 0.2 });
-  for (let i = 0; i < 4; i++) s.spawnExtra(500 + i * 12, 520);
-  s.skipToBoss('shadow');
-  const phases = [];
-  const events = [];
-  let maxBaits = 0;
-  for (let i = 0; i < 60 * 7; i++) {
-    s.step(1 / 60, { ...MAIN, x: s.main.x, y: s.main.y });
-    for (const e of s.drainEvents()) {
-      events.push(e);
-      if (e.type === 'umbraPhase') phases.push(e.phase);
-    }
-    if (s.umbraPhase === 'lure') maxBaits = Math.max(maxBaits, s.traps.filter((t) => t.bait).length);
-    if (s.umbraPhase === 'wave') assert.equal(s.traps.filter((t) => t.bait).length, 0, 'no lures outside the lure part');
-  }
-  assert.deepEqual(phases.slice(0, 4), ['wave', 'lure', 'lunge', 'wave']);
-  assert.ok(maxBaits > 0, 'lures');
-  assert.ok(events.filter((e) => e.type === 'minion').length >= s.config.shadowWave, 'a wave of minions');
-});
-
-test('the brute, once it has found you, cannot be escaped; the shadow boss keeps up with you too', () => {
-  for (const type of ['shielded', 'shadow']) {
+test('once a boss has found you it cannot be escaped (all three)', () => {
+  for (const type of TYPES) {
     const s = makeSim({ bossGift: 0 });
     s.skipToBoss(type);
     const b = s.boss;
-    if (type === 'shielded') { b.x = s.main.x + 300; b.y = s.main.y; }
+    if (type !== 'shadow') { b.x = s.main.x + 300; b.y = s.main.y; }
     run(s, 2);
     assert.equal(b.orbiting, true, type + ' found you');
     // Flee at top speed for 10 s.
@@ -406,27 +332,6 @@ test('the brute, once it has found you, cannot be escaped; the shadow boss keeps
   }
 });
 
-test('boss stage: beating it in time ends the fight and the clock', () => {
-  const s = makeSim();
-  s.skipToBoss('toxic');
-  const b = s.boss;
-  b.home = b.units = s.main.radius * 0.3;
-  b.radius = b.units * s.scale;
-  b.x = s.main.x; b.y = s.main.y;
-  run(s, 0.2);
-  assert.equal(b.dying, true);
-  assert.equal(s.bossFight, false);
-  assert.equal(s.bossClock, 0);
-});
-
-// ORIGIN 0.25 (roadmap milestone 5): with scale tiers the boss comes at the last tier, the same every run.
-const TIERED = { ...QUIET, tiers: true, bossTier: 6 }; // the default is off for now (owner 2026-12-07)
-function tieredSim(seed = 1) {
-  const s = new OriginSim(1000, 1000, seed, TIERED);
-  s.resize(1000, 1000, 1);
-  s.step(1 / 60, MAIN);
-  return s;
-}
 
 test('by default no boss comes, even at the last reorganize (owner 2026-12-07: bosses parked)', () => {
   const s = new OriginSim(1000, 1000, 1, { ...QUIET, tiers: true });
@@ -463,33 +368,19 @@ test('tiers: the boss is the same size relative to you every time (owner)', () =
   assert.ok(Math.abs(small - tieredSim().config.bossRelSize) < 0.02 * small, 'bossRelSize x your radius');
 });
 
-test('the health ring falls as the boss buds itself smaller', () => {
-  const s = tieredSim();
-  s.level = s.config.bossTier;
-  s.skipToBoss('shielded');
-  run(s, 0.1);
-  const full = s.bossHealth;
-  assert.ok(full > 0.9, `starts full (${full})`);
-  s.boss.home *= 0.6;
-  s.boss.units *= 0.6;
-  s.boss.radius *= 0.6;
-  assert.ok(s.bossHealth < full, `${s.bossHealth} < ${full}`);
-  s.boss.radius = s.main.radius / s.eatRatioFor(s.main) * 0.9;
-  assert.equal(s.bossHealth, 0, 'absorbable: empty');
-});
 
 test('beating the boss ends ORIGIN on the next reorganize, which only the player starts', () => {
   const s = tieredSim();
   s.level = s.config.bossTier;
+  s.config.bossCycles = 1;
+  s.config.bossAttackTime = 0.5;
   s.skipToBoss('shielded');
-  const b = s.boss;
-  s.shieldUp = false;
-  b.home = b.units = 0.01;
-  b.radius = 0.01;
-  b.x = s.main.x;
-  b.y = s.main.y;
-  run(s, 0.2);
+  s.boss.orbiting = true;
+  tick(s, 0.6 + s.config.bossWave * s.config.bossBudEvery + 0.2);
+  for (const m of live(s)) m.dying = true;
+  tick(s, 0.1);
   assert.ok(s.bossBeaten, 'beaten');
+  run(s, 0.2);
   assert.ok(s.groupReady, 'ready at once, even alone');
   run(s, 30);
   assert.equal(s.phase, 'playing', 'no automatic ending');

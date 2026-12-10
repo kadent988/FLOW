@@ -28,7 +28,7 @@
 ## Entry points
 - URL `?stage=`: `hunt`, `alone`, `lab`, `sandbox`, `painter`, `cells`.
 - Title: six stage columns (ORIGIN and ALONE open per entries 118, 123). Esc: side pause menu. `M`: music.
-- Lab: tabs Play, Info, Tools; middle click pauses. All dev controls live in `MutationLab.ts`.
+- Lab: tabs Play, Info, Tools; minus pauses. Middle click opens the pause menu everywhere. All dev controls live in `MutationLab.ts`.
 - Run logs: `runs/` next to the exe (repo `runs/` for `npm run desktop`); browser keeps 10 in storage.
 - `dist/build-info.json` is written by `scripts/build-info.mjs`.
 

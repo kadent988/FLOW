@@ -1,7 +1,7 @@
 # FLOW
 
 A 2D mouse-controlled game about the progression of life, civilization, and creation.
-Design and plan live in `Documents/` (start with `DEVELOPMENT_LOG.md` and `GAME_DESIGN.md`).
+Design and plan live in `Documents/` (start with `DEVELOPMENT_LOG.md` and `design/CORE.md`).
 
 Stack: TypeScript + HTML5 Canvas, with `pixi.js` (WebGL) as the one runtime dependency for ORIGIN. Dev dependencies: TypeScript, and Electron for the desktop program.
 
@@ -38,7 +38,7 @@ Choose **Lab** in the menu, or open `?stage=lab`. The panel on the right has thr
 
 These keys do nothing in the normal game. HUNT's test keys (`G` debug, `K` pointer, `P` old fish) work when it is opened from the Lab or with `?stage=hunt`.
 
-Enemies, mutations (carriers, toxic cells, traps, antidotes) and a boss (after 30 minutes of play or a full DNA; three types: the Mire, the Bulwark, the Umbra) are in; see `Documents/GAME_DESIGN.md`.
+Enemies, mutations (carriers, toxic cells, traps, antidotes) and a boss (after 30 minutes of play or a full DNA; three types: the Mire, the Bulwark, the Umbra) are in; see `Documents/design/stage-1-origin.md`.
 
 ## Handling sandbox (Phase 1)
 

@@ -1660,36 +1660,20 @@ test('antidote: killing one bursts into shards; eating them all cures toxic dupl
   assert.ok(s.drainEvents().some((e) => e.type === 'antidote'));
 });
 
-test('boss: kills what it touches and buds (shrinking), orbits, can be absorbed', () => {
-  const s = makeSim({ bossBudCooldown: 0 });
+test('boss: very large, kills what it touches, and finds the player', () => {
+  const s = makeSim();
   s.banked = 4999;
   s.step(1 / 60, MAIN);
   assert.equal(s.boss, null);
-  s.skipToBoss('toxic'); // the rules all three types share (0.9); the shielded one cannot bud behind its shield
+  s.skipToBoss('toxic'); // the rules all three types share; the phases are in boss.test.mjs
   const b = s.boss;
   assert.ok(b && b.kind === 'boss');
   assert.ok(b.radius > s.main.radius * 3, 'very large');
   const prey = s.spawnEnemy('prey', b.x, b.y, 10);
-  const hp = b.hp;
-  const home = b.home;
   s['bossContacts'](b, []);
-  assert.ok(prey.dying && b.hp > hp, 'kills and gains health');
-  assert.equal(s.enemies.filter((e) => e.minion).length, 1, 'it duplicates when it eats');
-  assert.ok(b.home < home, 'and shrinks');
-  // Killing all its minions makes it bud again.
-  s['updateBoss'](1 / 60);
-  for (const e of s.enemies) if (e.minion) e.dying = true;
-  s['updateBoss'](1 / 60);
-  assert.equal(s.enemies.filter((e) => e.minion && !e.dying).length, 1, 'budded after its minions were killed');
+  assert.ok(prey.dying, 'kills what it touches');
   for (let i = 0; i < 60 * 60 && !b.orbiting; i++) s.step(1 / 60, { ...MAIN, x: s.main.x, y: s.main.y });
   assert.ok(b.orbiting, 'found the player');
-  // Shrunk small enough, the main cell absorbs it.
-  b.home = b.units = 1;
-  b.radius = s.main.radius * 0.5;
-  b.x = s.main.x;
-  b.y = s.main.y;
-  s['updateBoss'](1 / 60);
-  assert.ok(b.dying && s.drainEvents().some((e) => e.type === 'bossDefeated'));
 });
 
 test('duplicates are smaller than the main cell by default', () => {

@@ -524,6 +524,14 @@ export const PLANT_LOOKS: Record<Plant, PlantLook> = {
     name: 'Rubber plant', leaf: 'oval', stem: 'smooth', crown: 0.12, shade: 0.55, curl: 0.08, roughness: 0.4, leafBump: 1.5, stemBump: 1.5, leafLength: 1.8,
     palette: { name: 'Rubber', leaves: [[190, 190, 196], [222, 222, 228], [246, 244, 244]], young: [380, 250, 230], bud: [190, 90, 80], bark: [128, 112, 92], old: [320, 270, 120], catkin: [255, 255, 255] },
   },
+  umbrella: {
+    name: 'Umbrella plant', leaf: 'oval', stem: 'smooth', crown: 0.15, shade: 0.6, curl: 0.1, roughness: 0.38, leafBump: 1.3, stemBump: 1.4, leafLength: 1.9,
+    palette: { name: 'Umbrella', leaves: [[120, 168, 110], [168, 206, 140], [220, 240, 180]], young: [250, 270, 170], bud: [140, 150, 90], bark: [140, 124, 96], old: [300, 260, 120], catkin: [255, 255, 255] },
+  },
+  corn: {
+    name: 'Corn plant', leaf: 'lance', stem: 'bark', crown: 0.12, shade: 0.55, curl: 0.22, roughness: 0.45, leafBump: 1.1, stemBump: 2.5, leafLength: 3.2,
+    palette: { name: 'Corn', leaves: [[70, 120, 70], [150, 196, 110], [236, 236, 150]], young: [230, 250, 160], bud: [140, 140, 80], bark: [150, 130, 100], old: [240, 210, 110], catkin: [255, 255, 255] },
+  },
   cane: {
     name: 'Dumb cane', leaf: 'variegated', stem: 'cane', crown: 0.1, shade: 0.5, curl: 0.16, roughness: 0.45, leafBump: 1.2, stemBump: 1.2, leafLength: 2.1,
     palette: { name: 'Cane', leaves: [[200, 206, 196], [226, 230, 222], [248, 252, 238]], young: [300, 310, 230], bud: [160, 190, 120], bark: [150, 186, 110], old: [320, 280, 140], catkin: [255, 255, 255] },

@@ -12,8 +12,8 @@ Written 2026-12-09 from a design discussion with the owner. Labels follow the pr
 1. **Gameplay update 2: enemy states and new enemies** (the open part of section 7: new enemies, hyper levels, enemy states).
 2. **Music update.** Redo the toxic song (done 0.62.0-0.62.1); write new songs so each boss has two (done 0.63.0: Acid Bloom, The Rampart, The Hush; a third each in 0.65.0: Glowtide, Summit, Lantern); write three boss-fight songs.
 3. **Meta progress update:** the replay and progress layer (sections 2-4).
-4. **Animation, Look and Ability update.** Polish the mutations, hyper-mutations and finals: how they move, how they look, what they do. Paused; read-only audit already done in `design/UPDATE1_AUDIT.md`.
-5. **Gameplay update 3: bosses** (the boss fight, boss minions and visuals, every boss beatable from every main).
+4. **Animation, Look and Ability update.** Polish the mutations, hyper-mutations and finals: how they move, how they look, what they do. Paused; audit (archived, `_archive/UPDATE1_AUDIT.md`): 16 of 17 ability events share one ring, ten support-pair hypers have no hand-built parts, continuous abilities give no signal.
+5. **Gameplay update 3: bosses** (the boss fight, boss minions and visuals, every boss beatable from every main). Boss update 0.83.0 (branch `boss-update`): phases, attacks, staging; needs playtest; bosses still parked (`bossTier` 99).
 
 **Proposed**
 - Include a balance pass in the Animation, Look and Ability update, using run logs, since 38 hypers will not all be equal.
@@ -110,7 +110,7 @@ Written 2026-12-09 from a design discussion with the owner. Labels follow the pr
 
 ## 7. Gameplay updates 2 and 3: what is left (ORIGIN)
 
-Design is in `design/GAMEPLAY_UPDATE.md` (confirmed rules, routes table). Built so far (0.47.0-0.55.1): Antibody and its pairs, all support-pair abilities, states Gathered, Held, Wounded, Exposed, Infected, hyper looks and bigger hypers, mass thresholds, big-main rules, main cell look from its hypers. Left:
+Design: `MUTATIONS.md`. Built so far (0.47.0-0.55.1): Antibody and its pairs, all support-pair abilities, states Gathered, Held, Wounded, Exposed, Infected, hyper looks and bigger hypers, mass thresholds, big-main rules, main cell look from its hypers. Left:
 
 **Confirmed (owner 2026-12-08)**
 - **Hyper-mutations level up to 3** (leaves do not). Owner 2026-12-09: each level is a stat boost chosen per hyper; shown by a ring on the DNA tree. BUILT in 0.60.0-0.61.0 (kills 40/120/300 are my proposal; all hypers have boosts; the lineage lists them). Left: levels are not shown on carriers.
@@ -151,5 +151,5 @@ Design is in `design/GAMEPLAY_UPDATE.md` (confirmed rules, routes table). Built 
 1. Gameplay update 2: enemy states and new enemies (mimic, spitter, thief), hyper levels (section 7). Owner answers the open questions in section 7 first (toxin answer, where plague, parasite and frenzy fit among the states).
 2. Music update.
 3. Meta progress update. Owner answers the open questions in sections 2 and 4 first (endless mode, first run versus replays, tree timing, ALONE's contribution); prototype the tree once the 3D approach is chosen (with the globe spike).
-4. Animation, Look and Ability update with a balance pass (audit in `design/UPDATE1_AUDIT.md`).
+4. Animation, Look and Ability update with a balance pass (see section 1).
 5. Gameplay update 3: bosses.

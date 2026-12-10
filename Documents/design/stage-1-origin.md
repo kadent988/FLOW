@@ -1,7 +1,7 @@
 # Stage 1: ORIGIN
 
 Microscopic. A cell, then a group. Target ~10 min. Pressure low, rising.
-Rules `src/stages/origin/OriginSim.ts`, **numbers `OriginConfig.ts` (all numbers are proposals unless marked)**. Related: [mutation table](../MUTATION_TABLE.md), [mass and growth](../MASS_AND_GROWTH.md). Owner signed off the first loop (2026-12-02), before most of what follows.
+Rules `src/stages/origin/OriginSim.ts`, **numbers `OriginConfig.ts` (all numbers are proposals unless marked)**. Related: [mutations](../MUTATIONS.md), [mass and growth](../MASS_AND_GROWTH.md). Owner signed off the first loop (2026-12-02), before most of what follows.
 
 ## Confirmed
 ### Loop
@@ -34,29 +34,24 @@ Rules `src/stages/origin/OriginSim.ts`, **numbers `OriginConfig.ts` (all numbers
 - Antidote carriers burst into hostile shards; eat all to cure toxins and remove one toxic gene.
 - Mutations are passive on duplicates (no new controls before a final hybrid) and should change how the group plays, not just stats.
 
-### Mutation tree (rules confirmed; names, abilities, numbers proposed; not playtested)
-- Mains: spikes, shell, cleanser, plague; one per run. Only main carriers spawn until a main is written, then other mains wither.
-- Supports: glow, tendrils, spores, leech; toxic parasite, frenzy.
-- A reorganize writes one leaf (the kind most fused duplicates carried); 4 leaves; pairs bond into hyper-mutations, those into a final.
-- Finals in order: Pandemic (plague main), Blight (any parasite/frenzy), Leviathan (4× main), Mirror (AB+AB), else by category Spear/Bastion/Garden. Each changes the group and gives an ability.
-- Main+main and main+support pairs have abilities; support pairs add effects only. Happy Parasite, Happy Frenzy, Hive, Rabid, Ravager.
-- Plague is special: written at any time, it turns every leaf to plague.
-- No reorganizing after the final; both mouse buttons use its ability. Main cell grows on screen per reorganize, looks differ per final, Leviathan huge. No DNA bubbles; a corner icon tree shows the DNA.
+### Mutation tree
+See [MUTATIONS.md](../MUTATIONS.md). No DNA bubbles; a corner icon tree shows the DNA.
 
 ### Opening
 - Microscope rush (about 9 s, out of focus, then black), then in a fog of war, no text, still camera, calm world: food → prey (first duplicate) → hunter eats it → you eat the hunter → new duplicate → carrier your duplicate strips (you turn blue) → hold to reorganize, fog clears.
 - Fresh start only; hold the left button to skip. A mouse-icon ring marks the hold step (the one owner-asked HUD exception).
 
 ### Mass growth
-- Mass = area, adds on fusion. **Replaced (2026-12-07):** progression is by scale tiers: each reorganize brings a new background, a slight zoom-out and new enemies (`_archive/ORIGIN_ROADMAP_round2.md` milestone 4; current rules in `MASS_AND_GROWTH.md`), instead of everything relative to your size with no zoom-out cap.
-- Zoom lags then eases back; outgrown things clump then fade; parallax slows. World-look layers per scale are now wanted (tiers). Rejected: heavier sound/motion on a big cell.
+Scale tiers by mass thresholds: [MASS_AND_GROWTH.md](../MASS_AND_GROWTH.md). Zoom lags then eases back; outgrown things clump then fade.
 
 ### Boss
-- One of three per run, known from the start (its song plays all run): **Mire** (toxic, biggest, very slow, as are its minions), **Bulwark** (shielded brute, many minions), **Umbra** (shadow, smallest, dark level, lures, separates duplicates).
-- Arrives after 30 min or when the final hybrid forms (this replaced "full DNA"); screen darkens; brings 5 of your own duplicates; only food spawns during it.
-- Always sees you; Bulwark and Umbra cannot be escaped. Mire: arena with no wall, toxic ring and beyond; clock starts once it finds you. Umbra cycles wave → lures → sneak lunge, never lunges at the group.
-- All shrink per bud and are absorbed once small. Time limit; losing costs the DNA, all mutations and infections, the meter, a level and size (group stays); the boss returns later.
-- Minions chase, hurt you and kill duplicates; duplicates swarm and kill them.
+- One of three per run, known from the start (its song plays all run): **Mire** (toxic), **Bulwark** (shielded brute), **Umbra** (shadow, dark level). Boss update (owner 2026-12-10): all three the same difficulty (same size, speed, clock, health).
+- Arrives after 30 min or when the final hybrid forms (this replaced "full DNA"); starts just off screen; brings 5 of your own duplicates; only food spawns during it.
+- Staging (owner 2026-12-10): the background turns to the boss's own wash; a very subtle white health bar at the bottom of the screen with the boss's name above it.
+- Phases (owner 2026-12-10), repeating: **attack** (dodge its attack on screen) then **minions** (it splits minions off itself, which is what lowers its health). Kill every minion: attack again. Lose every duplicate during a minion phase: its live minions rejoin it and it regains their health. No health and no minions left: beaten.
+- Attacks (owner): Mire spits toxin up that falls on and around you (landing marked); Umbra marks you from the dark and lunges through where you are; Bulwark (proposal) stamps out shockwaves with one gap, its shield up while it attacks. Mire minions are toxic.
+- Minions are sized from the hunters' mass range, like any enemy (owner). They chase, hurt you and kill duplicates; duplicates swarm and kill them.
+- Proposals: each minion phase tops the group up to 5; attacks are cleared when a minion phase starts; 3 minion phases of 6 empty its health; the clock (180 s) and losing (DNA, mutations, meter, a level; group stays; it returns later) are unchanged. Removed: Mire arena and search, toxic clouds, Umbra lures and wave cycle, Bulwark shield timer, absorbing the boss.
 
 ### Payoff, look, music
 - Fusion effect grows with duplicates fused; kills burst into motes your cells soak up.

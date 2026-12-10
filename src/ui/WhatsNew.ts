@@ -12,6 +12,37 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.83.0',
+    date: '2026-12-10',
+    title: 'Boss update',
+    notes: [
+      'Every boss now fights in phases: an attack to dodge, then it splits minions off itself. Kill them all and it attacks again; lose all your duplicates and they rejoin it.',
+      'The Mire spits toxin up that falls on and around you, landing where the rings close. Its minions are toxic.',
+      'The Bulwark stamps out shockwaves: get through the gap. The Umbra watches from the dark, then lunges through where you are.',
+      'When a boss comes the background changes, and its name and a thin health bar show at the bottom of the screen.',
+      'The three bosses are now the same difficulty, and their minions are sized like other enemies.',
+    ],
+  },
+  {
+    version: '0.82.0',
+    date: '2026-12-10',
+    title: 'Two new plants',
+    notes: [
+      'Umbrella plant: a slim woody stem with branches reaching up and small leaves in clusters.',
+      'Corn plant: a few tall canes with long, arching strap leaves at the top.',
+      'Both unlock later, like the other saplings.',
+    ],
+  },
+  {
+    version: '0.81.0',
+    date: '2026-12-10',
+    title: 'Middle click pauses',
+    notes: [
+      'Middle click opens the pause menu, like Escape, and closes it again.',
+      'In the lab, minus (−) now frees the mouse for the panels; the top of the screen shows it.',
+    ],
+  },
+  {
     version: '0.80.0',
     date: '2026-12-10',
     title: 'Music in the plant room',

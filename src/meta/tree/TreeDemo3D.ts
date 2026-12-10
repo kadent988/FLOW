@@ -1566,6 +1566,8 @@ const PLANT_ICONS: Record<Plant, string> = {
   tree: svg('<path d="M17 30V18M17 22l-4-3M17 20l4-3"/><path d="M9 15c-3-6 3-11 8-10 5-1 11 4 8 10-2 3-14 3-16 0z"/>'),
   fiddle: svg('<path d="M17 30V16"/><path d="M17 17c-7-1-9-8-6-12 3 2 5 1 6 0 1 1 3 2 6 0 3 4 1 11-6 12z"/><path d="M17 23c-4 0-7-2-7-5"/>'),
   rubber: svg('<path d="M17 30V8"/><path d="M17 14c-6-1-9-4-9-8 5 0 8 3 9 8zM17 21c6-1 9-4 9-8-5 0-8 3-9 8zM17 26c-5 0-8-2-8-5 4 0 7 2 8 5z"/>'),
+  umbrella: svg('<path d="M17 30V14M17 18l-5-5M17 17l5-5"/><path d="M12 13l-4-2M12 13l-3 2M12 13l-1-4M22 12l4-2M22 12l3 2M22 12l1-4M17 14l-2-4M17 14l2-4M17 14l0-5"/>'),
+  corn: svg('<path d="M15 30V12M20 30V16"/><path d="M15 12c-3 0-6 2-8 5M15 12c3-1 6 0 8 3M15 12c0-3 1-5 3-7M20 16c3 0 5 2 7 4M20 16c-2 1-4 3-5 6"/>'),
   cane: svg('<path d="M15 30V10M19 30V14"/><path d="M15 12c-4-1-8 0-9 3M15 10c3-3 7-4 10-3M19 16c4-1 7 0 8 3M19 15c-3-2-6-2-8 0"/>'),
 };
 const LOCK_ICON = svg('<rect x="10" y="15" width="14" height="11" rx="1.5"/><path d="M13 15v-3a4 4 0 0 1 8 0v3"/>');

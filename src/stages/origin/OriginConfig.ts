@@ -7,7 +7,7 @@ export const BOSS_NAMES: Record<BossType, string> = { toxic: 'the Mire', shielde
  * ORIGIN tuning values. Distances and speeds are in "screen units" (1/1000 of the shorter screen
  * side), so the stage plays the same on different screens. Times are in seconds.
  *
- * Many of these implement design PROPOSALS or fill OPEN QUESTIONS from GAME_DESIGN.md; they are
+ * Many of these implement design PROPOSALS or fill OPEN QUESTIONS from the design docs; they are
  * first guesses to be playtested, not confirmed design. See the dev log.
  */
 import { DEFAULT_RANGES, type MutationRanges } from './Mutations.js';
@@ -402,18 +402,13 @@ export interface OriginConfig {
   antidoteShardSpeed: number;
   /**
    * The boss (owner, round 5): appears once bossPoints are banked. Very large (bossSize x the base
-   * enemy size), hunts the main cell at bossSpeed, kills everything it touches (+bossHpPerKill hp,
-   * grows bossGrowPerKill up to bossMaxGrowth). Once it reaches you it orbits at bossOrbitGap
-   * from your edge and buds minions (bossMinionSize x your size) every bossMinionInterval s,
-   * up to bossMinionMax, which chase and hurt you.
+   * enemy size), hunts the main cell at bossSpeed and kills everything it touches. Once it reaches you
+   * it orbits at the screen's edge and runs its phases (bossAttackTime and on).
    */
   bossPoints: number;
   bossSize: number;
   bossSpeed: number;
   bossHp: number;
-  bossHpPerKill: number;
-  bossGrowPerKill: number;
-  bossMaxGrowth: number;
   /**
    * Orbit (owner, round 7): once it is on screen it has found you, and it circles at the screen's edge
    * (bossOrbitEdge x the shorter half side; 1 = its centre on the edge) at bossOrbitSpeed. It is
@@ -430,14 +425,10 @@ export interface OriginConfig {
   bossFollowCarry: number;
   bossFollowMatch: number;
   bossLoseAt: number;
-  /** Shortest time between two buds (s); each bud shrinks the boss to bossShrinkPerBud of its size. */
-  bossBudCooldown: number;
-  bossShrinkPerBud: number;
   /** Stomping (owner): the hunting boss lurches bossStompRate times a second; its speed dips to bossStompLow between lurches. */
   bossStompRate: number;
   bossStompLow: number;
-  bossMinionMax: number;
-  /** Minion size range, as a fraction of your size (random each). */
+  /** Minion size range with tiers off, as a fraction of your size (random each); with tiers on minions use the hunters' mass range (owner 2026-12-10). */
   bossMinionSize: [number, number];
   /**
    * Swarming minions (owner, round 9): duplicates within minionSwarmRange of a minion surround it and
@@ -450,14 +441,13 @@ export interface OriginConfig {
   bossMinionSpeed: number;
   /**
    * The boss as an event (ORIGIN 0.9, owner 2026-12-04): each run's boss is one of three types that
-   * behave differently, all beaten the same way (it shrinks with each bud; absorb it once small). Which
+   * behave differently, all beaten the same way (boss update: kill the minions it splits off itself). Which
    * one is random from bossTypes. Numbers are proposals.
    */
   bossTypes: BossType[];
   /**
-   * Per type (owner 2026-12-04: toxic the biggest, shielded in the middle, shadow slightly smaller; the
-   * toxic boss and its minions really slow): size x bossSize, speed x all its movement speeds, and its
-   * minions' speed x bossMinionSpeed. The numbers are proposals.
+   * Per type: size x bossSize and speed x all its movement speeds. Boss update (owner 2026-12-10: the
+   * bosses the same difficulty): all 1 now; they were toxic 1.3 / 0.4 (big and slow), shadow 0.8.
    */
   bossTypeSize: Record<BossType, number>;
   /**
@@ -484,57 +474,55 @@ export interface OriginConfig {
   bossTier: number;
   bossRelSize: number;
   bossGift: number;
-  /**
-   * The toxic boss's arena (owner 2026-12-04): you are shut in a circle (radius arenaSize x the screen's
-   * half diagonal) whose outer arenaBand is toxic: a duplicate that enters is infected and withers after
-   * arenaWither s, whatever cures it. The boss searches the arena and hunts you once you are within
-   * bossSearchSight x the screen's half diagonal.
-   */
-  arenaSize: number;
-  arenaBand: number;
-  arenaWither: number;
-  bossSearchSight: number;
   /** How much of your own velocity the brute carries once it has found you (1 = you cannot escape it). */
   bruteCarry: number;
   bossTypeSpeed: Record<BossType, number>;
-  bossTypeMinionSpeed: Record<BossType, number>;
-  /** Toxic boss: drops a toxic cloud every toxicCloudEvery s (radius toxicCloudSize x its radius, lasting toxicCloudLife s); a duplicate inside is infected at toxicCloudInfect a second. Its minions infect what they touch, and so does the boss (instead of killing). */
-  toxicCloudEvery: number;
-  toxicCloudLife: number;
-  toxicCloudSize: number;
-  toxicCloudInfect: number;
-  /** Shielded boss: the shield (reach shieldReach x its radius) kills on touch and stops it budding (so it cannot shrink or be absorbed). Every shieldUpTime s it lets out a wave of shieldWave minions (up to shieldMinionMax) and the shield is down for shieldDownTime s. */
-  shieldUpTime: number;
-  shieldDownTime: number;
-  shieldWave: number;
-  shieldMinionMax: number;
+  /** The Bulwark's shield (up through its attack phases) reaches shieldReach x its radius and kills on touch, as its body does. */
   shieldReach: number;
   /**
    * Shadow boss: the level goes dark (you see shadowSight x half the shorter screen side round your
-   * cells). It keeps out of sight (shadowHide x the screen's half diagonal), drops baits (traps that
-   * look like food) near your duplicates every shadowBaitEvery s (at most shadowBaitMax, shadowBaitRange
-   * units from one), and darts in (shadowDartSpeed units/s, for at most shadowDartTime s) to snatch a
-   * duplicate that strays (wandering, or more than shadowStray units from the main cell), then rests
-   * shadowRest s out of sight.
+   * cells). It keeps out of sight (shadowHide x the screen's half diagonal) and lunges at shadowDartSpeed
+   * units/s.
    */
   shadowSight: number;
   shadowHide: number;
-  shadowBaitEvery: number;
-  shadowBaitMax: number;
-  shadowBaitRange: number;
-  shadowStray: number;
   shadowDartSpeed: number;
-  shadowDartTime: number;
-  shadowRest: number;
   /**
-   * The Umbra's cycle (owner 2026-12-04): a small wave of shadowWave minions (shadowWaveTime s), then
-   * lures (shadowLureTime s), then a sneak lunge at a duplicate that strayed (waiting up to
-   * shadowLungeWait s for one), and again. Wave minions do not shrink it; a lunge does.
+   * Boss update (owner 2026-12-10): every boss repeats an attack phase (bossAttackTime s, its first attack
+   * after bossAttackDelay s) and a minion phase. In a minion phase it splits off bossWave minions, one every
+   * bossBudEvery s; each takes 1 / (bossWave x bossCycles) of its health, so with no regains it is beaten
+   * after bossCycles minion phases. It shrinks with its health, to bossShrinkTo of its size at none.
+   * Kill every minion and it attacks again; lose every duplicate and the live minions rejoin it (their
+   * health with them). Each minion phase tops your group up to bossGift. Numbers are proposals.
    */
-  shadowWave: number;
-  shadowWaveTime: number;
-  shadowLureTime: number;
-  shadowLungeWait: number;
+  bossAttackTime: number;
+  bossAttackDelay: number;
+  bossWave: number;
+  bossCycles: number;
+  bossBudEvery: number;
+  bossShrinkTo: number;
+  /**
+   * The bosses' attacks, sizes in main-cell radii. The Mire: every sprayEvery s it spits sprayCount globs
+   * up that land sprayFall s later (radius spraySize), one on you and the rest within spraySpread of you,
+   * and burn sprayLinger s. The Bulwark: a shockwave every waveEvery s (waveSpeed units/s, waveWidth thick)
+   * with a gap waveGap wide near you. The Umbra: a lunge every lungeEvery s, its mark following you for
+   * lungeWarn s, then locked (at most lungeMax s more); while it attacks it lurks in the dark on screen, at lungeLurk x
+   * the screen's shorter half side, and dashes that far past the mark.
+   */
+  sprayEvery: number;
+  sprayCount: number;
+  sprayFall: number;
+  spraySize: number;
+  spraySpread: number;
+  sprayLinger: number;
+  waveEvery: number;
+  waveSpeed: number;
+  waveWidth: number;
+  waveGap: number;
+  lungeEvery: number;
+  lungeWarn: number;
+  lungeMax: number;
+  lungeLurk: number;
   /**
    * Two kinds of hunter (owner, 2026-12-02), same look: chasers are small, chase, and divide very
    * rarely; breeders are large and very slow but divide much more often. breederChance of hunters are
@@ -1118,9 +1106,6 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   bossSize: 16, // was 11; owner: even bigger
   bossSpeed: 170, // was 230; owner: somewhat slow
   bossHp: 100,
-  bossHpPerKill: 1,
-  bossGrowPerKill: 0.01,
-  bossMaxGrowth: 1.5,
   bossOrbitEdge: 1,
   bossOrbitSpeed: 120, // was 70 (did not complete circles); a full circle in about 25 s on a 1600x900 screen
   bossFollowGain: 1.4,
@@ -1129,53 +1114,47 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   bossFollowCarry: 0.85,
   bossFollowMatch: 1.15,
   bossLoseAt: 3.2,
-  bossBudCooldown: 1.2,
-  bossShrinkPerBud: 0.92,
   bossStompRate: 0.8,
   bossStompLow: 0.15,
-  bossMinionMax: 10,
   bossMinionSize: [0.7, 1.6], // owner: different sizes, larger in general (below ~0.87 you can eat them)
   bossMinionSpeed: 330,
   minionSwarmRange: 320,
   minionHpPerSize: 2.5,
   minionHarm: 0.3,
   bossTypes: ['toxic', 'shielded', 'shadow'],
-  bossTypeSize: { toxic: 1.3, shielded: 1, shadow: 0.8 },
-  bossTimeLimit: { toxic: 150, shielded: 120, shadow: 120 },
+  bossTypeSize: { toxic: 1, shielded: 1, shadow: 1 }, // boss update: the same for all (was 1.3 / 1 / 0.8)
+  bossTimeLimit: { toxic: 180, shielded: 180, shadow: 180 }, // boss update: the same for all, longer for the phases (was 150 / 120 / 120)
   bossFailLoseGroup: false,
   bossAfter: 1800, // used only with tiers off
   bossTier: 99, // owner 2026-12-07: no boss on the last reorganize for now (bosses parked); was 6
   bossRelSize: 8, // proposal: 8x your radius
   bossGift: 5,
-  arenaSize: 2.2,
-  arenaBand: 0.18,
-  arenaWither: 4,
-  bossSearchSight: 0.9,
   bruteCarry: 1,
-  bossTypeSpeed: { toxic: 0.4, shielded: 1, shadow: 1 },
-  bossTypeMinionSpeed: { toxic: 0.4, shielded: 1, shadow: 1 },
-  toxicCloudEvery: 0.8,
-  toxicCloudLife: 7,
-  toxicCloudSize: 0.5,
-  toxicCloudInfect: 0.9,
-  shieldUpTime: 14,
-  shieldDownTime: 6,
-  shieldWave: 6,
-  shieldMinionMax: 18,
+  bossTypeSpeed: { toxic: 1, shielded: 1, shadow: 1 }, // boss update: the same for all (the Mire was 0.4, its minions too)
   shieldReach: 1.3,
   shadowSight: 0.42,
   shadowHide: 1.25,
-  shadowBaitEvery: 5,
-  shadowBaitMax: 4,
-  shadowBaitRange: 180,
-  shadowStray: 240,
   shadowDartSpeed: 1400, // owner: you cannot outrun it (top speed 1060)
-  shadowDartTime: 2.6,
-  shadowRest: 3.5,
-  shadowWave: 3,
-  shadowWaveTime: 6,
-  shadowLureTime: 8,
-  shadowLungeWait: 4,
+  bossAttackTime: 12,
+  bossAttackDelay: 1.2,
+  bossWave: 6,
+  bossCycles: 3,
+  bossBudEvery: 0.4,
+  bossShrinkTo: 0.35,
+  sprayEvery: 1.8,
+  sprayCount: 3,
+  sprayFall: 1.3,
+  spraySize: 2.4,
+  spraySpread: 9,
+  sprayLinger: 0.8,
+  waveEvery: 2.2,
+  waveSpeed: 380,
+  waveWidth: 1.4,
+  waveGap: 9,
+  lungeEvery: 2.6,
+  lungeWarn: 0.9,
+  lungeMax: 1.5,
+  lungeLurk: 0.8,
   breederChance: 0.35,
   breederSizeMul: 1.25, // was 1.6; owner 2026-12-07: big enemies are giants, so a breeder stays hunter-sized (proposal)
   breederSpeedMul: 0.4,

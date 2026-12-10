@@ -46,6 +46,10 @@ export const LEAF_FORMS: Record<Plant, LeafForm> = {
   tree: LEAVES,
   fiddle: { spacing: 0.062, bud: 0.02, unfold: 0.06, keepDepth: 1, life: 0.75, fall: 0.06, size: 0.19, tuft: 2, tilt: 0.6, tiltSpread: 0.45, startTrunk: 0.25, startBranch: 0.25, maxCatkins: 0 },
   rubber: { spacing: 0.048, bud: 0.02, unfold: 0.06, keepDepth: 1, life: 0.75, fall: 0.06, size: 0.16, tuft: 2, tilt: 0.75, tiltSpread: 0.4, startTrunk: 0.22, startBranch: 0.2, maxCatkins: 0 },
+  // Umbrella plant: small leaves in tufts of several (proposal).
+  umbrella: { spacing: 0.04, bud: 0.02, unfold: 0.05, keepDepth: 1, life: 0.65, fall: 0.06, size: 0.1, tuft: 6, tilt: 1.1, tiltSpread: 0.5, startTrunk: 0.45, startBranch: 0.4, maxCatkins: 0 },
+  // Corn plant: long strap leaves only near the tops of the canes (proposal).
+  corn: { spacing: 0.035, bud: 0.02, unfold: 0.05, keepDepth: 1, life: 0.55, fall: 0.06, size: 0.2, tuft: 4, tilt: 0.9, tiltSpread: 0.5, startTrunk: 0.6, startBranch: 0.6, maxCatkins: 0 },
   cane: { spacing: 0.05, bud: 0.02, unfold: 0.05, keepDepth: 1, life: 0.6, fall: 0.06, size: 0.15, tuft: 3, tilt: 0.55, tiltSpread: 0.45, startTrunk: 0.35, startBranch: 0.35, maxCatkins: 0 },
 };
 

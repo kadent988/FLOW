@@ -513,7 +513,7 @@ function pairKey(a: MutationKind, b: MutationKind): string {
 
 /**
  * What a hyper-mutation duplicate can do: each combines its parents' abilities (owner, ORIGIN roadmap
- * 0.20, `design/HYPER_PAIRS.md`; numbers are proposals).
+ * 0.20, `Documents/MUTATIONS.md`; numbers are proposals).
  */
 export type HyperAbility =
   | 'quills' | 'wall' | 'sanctuary'

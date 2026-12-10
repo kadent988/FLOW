@@ -237,8 +237,7 @@ export class MutationLab {
     this.buildTools(this.pages.Tools);
     this.keys.set('tab', () => (this.el.style.display = this.el.style.display === 'none' ? 'flex' : 'none'));
     this.pausedNote.className = 'flow-lab-paused';
-    this.pausedNote.innerHTML = '<b>Paused</b> · the mouse is free for the panel<br><span style="opacity:.7">Middle click, or click the game, to play</span>';
-    this.pausedNote.hidden = true;
+    this.showPaused(false);
     document.body.append(this.el, this.pausedNote);
     window.addEventListener('keydown', this.onKey);
     this.timer = window.setInterval(() => this.refresh(), REFRESH_MS);
@@ -269,7 +268,9 @@ export class MutationLab {
   }
 
   showPaused(on: boolean): void {
-    this.pausedNote.hidden = !on;
+    this.pausedNote.innerHTML = on
+      ? '<b>Paused</b> · the mouse is free for the panel<br><span style="opacity:.7">Press − or click the game to play</span>'
+      : '<span style="opacity:.7">Press − to pause</span>';
   }
 
   /** Out of sight while the title screen is up; `middle`: where the game's picture has its middle. */
@@ -727,7 +728,7 @@ export class MutationLab {
     const count = new Map<string, number>();
     for (const e of sim.enemies) if (!e.dying) count.set(e.minion ? 'minion' : e.kind, (count.get(e.minion ? 'minion' : e.kind) ?? 0) + 1);
     const z = sim.zoneAt(sim.main.x, sim.main.y);
-    const boss = sim.boss && !sim.boss.dying && sim.bossType ? `${BOSS_NAMES[sim.bossType]}${sim.bossFight ? `, ${Math.ceil(sim.bossClock)} s left` : ''}` : 'none';
+    const boss = sim.boss && !sim.boss.dying && sim.bossType ? `${BOSS_NAMES[sim.bossType]}${sim.bossFight ? `, ${sim.bossPhase}, ${Math.round(sim.bossHp * 100)}%, ${Math.ceil(sim.bossClock)} s left` : ''}` : 'none';
     const fed = sim.engaged;
     part('World', table([
       ['Enemies', [...count].map(([k, n]) => `${n} ${k}`).join(', ') || 'none'],

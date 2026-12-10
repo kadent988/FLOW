@@ -29,12 +29,14 @@ export const COLOURING_NAMES: Record<Plant, readonly string[]> = {
   fiddle: ['Fiddle fig'],
   rubber: ['Rubber plant'],
   cane: ['Dumb cane'],
+  umbrella: ['Umbrella plant'],
+  corn: ['Corn plant'],
 };
 
 /** Succulent forms per colouring (proposal: a mix, so the three forms all appear). */
 const SUCCULENT_FORM: readonly SucculentForm[] = ['rosette', 'rosette', 'star', 'rosette', 'tower', 'star'];
 
-const ORDER: readonly Plant[] = ['tree', 'succulent', 'fern', 'flower', 'fiddle', 'rubber', 'cane'];
+const ORDER: readonly Plant[] = ['tree', 'succulent', 'fern', 'flower', 'fiddle', 'rubber', 'cane', 'umbrella', 'corn'];
 
 export const SAPLING_KINDS: readonly SaplingKind[] = ORDER.flatMap((plant) => COLOURING_NAMES[plant].map((c, colouring): SaplingKind => {
   const name = plant === 'tree' ? `${c} tree` : plant === 'fern' ? `${c} fern` : c;

@@ -218,13 +218,28 @@ function start(): void {
   };
   let swallow = false;
   window.addEventListener('pointerdown', (e) => {
-    if (!lab || menu.open || overlayOpen()) return;
-    if (e.button !== 1 && !(labPaused && e.target === canvas)) return;
+    if (overlayOpen()) return;
+    // Middle click pauses the game like Escape (and resumes from the pause menu); never on the title.
+    if (e.button === 1) {
+      e.stopPropagation();
+      swallow = true;
+      e.preventDefault(); // no autoscroll on a middle click
+      if (title) return;
+      if (!menu.open) showMenu();
+      else hideMenu();
+      return;
+    }
+    if (!lab || menu.open || !(labPaused && e.target === canvas)) return;
     e.stopPropagation();
     swallow = true;
-    e.preventDefault(); // no autoscroll on a middle click
-    pauseLab(e.button === 1 ? !labPaused : false);
+    pauseLab(false);
   }, { capture: true });
+  // The lab pauses (mouse free for its panels) on minus.
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== '-' || e.repeat || !lab || menu.open || overlayOpen()) return;
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    pauseLab(!labPaused);
+  });
   window.addEventListener('pointerup', (e) => {
     if (swallow) e.stopPropagation();
     swallow = false;

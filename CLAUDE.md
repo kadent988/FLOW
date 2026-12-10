@@ -43,5 +43,5 @@ TypeScript + Canvas 2D, `pixi.js` for ORIGIN's GPU drawing, `three` for the tree
 | A stage's design | `design/stage-N-<name>.md` |
 | Shared design, handling, transitions | `design/CORE.md` |
 | Code layout, conventions, lab, URLs | `CODEMAP.md` |
-| Mutations / mass and growth | `MUTATION_TABLE.md` / `MASS_AND_GROWTH.md` |
+| Mutations / mass and growth | `MUTATIONS.md` / `MASS_AND_GROWTH.md` |
 | History (only if asked) | `_archive/` |
