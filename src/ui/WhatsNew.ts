@@ -12,6 +12,18 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.87.0',
+    date: '2026-12-10',
+    title: 'The Mire\'s swamp',
+    notes: [
+      'The Mire\'s toxic ring is now drawn around the Mire itself, and the space inside it is five times wider. Its band is back to its old width.',
+      'Once the Mire has built itself it stays where it is, so you can swim right up to it.',
+      'Past the ring\'s rim is thick sludge: you are much slower there, and slow to get going and to turn.',
+      'The Mire spits out spitters along with its minions.',
+      'The Mire is 2.4 times the usual boss size (it was 3). Boss minions now range from 50 to 350 mass.',
+    ],
+  },
+  {
     version: '0.86.0',
     date: '2026-12-10',
     title: 'The Mire rises',

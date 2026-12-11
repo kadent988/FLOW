@@ -465,7 +465,7 @@ export class OriginStage implements PlayableStage {
     this.sim.viewY = this.camY;
     // Keep the handling feeling the same on screen: distances and speeds grow as the world gets bigger on screen.
     // A big main cell swims a little slower (owner 2026-12-08).
-    this.handling.scale = (this.uiScale / Math.max(this.zoom, 0.05)) * this.sim.bigSlowdown;
+    this.handling.scale = (this.uiScale / Math.max(this.zoom, 0.05)) * this.sim.bigSlowdown * this.sim.sludgeSpeed;
     // Camera effects: a slight pull-out at speed, a faint breathing when the group is ready to fuse.
     const sn = Math.min(1, this.handling.state.speedNorm);
     const wantSpeedZoom = this.ending ? 1 : 1 - 0.045 * sn * sn + (this.sim.groupReady ? 0.006 * Math.sin(this.time * 2.4) : 0);
@@ -498,7 +498,8 @@ export class OriginStage implements PlayableStage {
     this.steerX = steer.x;
     this.steerY = steer.y;
     this.sim.config.followCarry = MOVEMENTS[this.handling.style].groupCarry;
-    this.handling.update(dt, steer.x, steer.y, steer.ride);
+    // In the Mire's sludge you are heavy too: slower to get going and to turn (owner).
+    this.handling.update(dt * (0.5 + 0.5 * this.sim.sludgeSpeed), steer.x, steer.y, steer.ride);
     if (!this.opening?.running && !this.ending) {
       const hs = this.handling.state;
       const cur = this.sim.currentAt(hs.x, hs.y);
@@ -1585,7 +1586,7 @@ export class OriginStage implements PlayableStage {
       // Everything past the rim is poisoned (owner): the band thickens into a choking murk, and past it the
       // world is drowned in toxin.
       const g = ctx.createRadialGradient(x, y, inner, x, y, outer);
-      g.addColorStop(0, `rgba(130, 180, 30, ${0.55 * on})`);
+      g.addColorStop(0, `rgba(95, 135, 20, ${0.6 * on})`);
       g.addColorStop(0.4, `rgba(80, 120, 20, ${0.72 * on})`);
       g.addColorStop(1, `rgba(35, 55, 8, ${0.88 * on})`);
       ctx.fillStyle = g;
@@ -1620,8 +1621,8 @@ export class OriginStage implements PlayableStage {
       ctx.lineWidth = Math.max(2, 3 * scale);
       ctx.strokeStyle = `rgba(210, 250, 120, ${(0.55 + 0.25 * Math.sin(t * 5)) * on})`;
       ctx.beginPath();
-      for (let i = 0; i <= 120; i++) {
-        const a = (i / 120) * TAU;
+      for (let i = 0; i <= 720; i++) {
+        const a = (i / 720) * TAU;
         const rr = inner * (1 + 0.012 * Math.sin(a * 23 + t * 4) + 0.008 * Math.sin(a * 41 - t * 6));
         if (i === 0) ctx.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
         else ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);

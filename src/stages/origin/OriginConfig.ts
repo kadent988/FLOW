@@ -543,6 +543,10 @@ export interface OriginConfig {
   mireIntro: number;
   /** The last mireForm s of its intro: it builds itself out of toxin at its seat. */
   mireForm: number;
+  /** Your speed past the ring's rim, as a share (the sludge; the stage also makes you slower to respond). */
+  sludgeSpeed: number;
+  /** Every this many minions, the Mire also spits out a spitter. */
+  mireSpitEvery: number;
   mireSeat: number;
   mireDrift: number;
   mireTurn: number;
@@ -1171,14 +1175,14 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   bossLoseAt: 3.2,
   bossStompRate: 0.8,
   bossStompLow: 0.15,
-  bossMinionMass: [30, 480], // proposal: from a quarter of your size to about three times it
+  bossMinionMass: [50, 350], // owner 2026-12-10
   bossMinionSize: [0.7, 1.6], // owner: different sizes, larger in general (below ~0.87 you can eat them)
   bossMinionSpeed: 330,
   minionSwarmRange: 320,
   minionHpPerSize: 2.5,
   minionHarm: 0.3,
   bossTypes: ['toxic', 'shielded', 'shadow'],
-  bossTypeSize: { toxic: 3, shielded: 1, shadow: 1 }, // owner: the Mire much bigger (was 1.8) // boss update 3: the Mire very large (owner); was the same for all
+  bossTypeSize: { toxic: 2.4, shielded: 1, shadow: 1 }, // owner: 2.4 (was 1.8, then 3) // boss update 3: the Mire very large (owner); was the same for all
   bossTimeLimit: { toxic: 180, shielded: 180, shadow: 180 }, // boss update: the same for all, longer for the phases (was 150 / 120 / 120)
   bossFailLoseGroup: false,
   bossAfter: 1800, // used only with tiers off
@@ -1206,11 +1210,13 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   attackSwitch: 6,
   mireIntro: 12, // owner: 10-15 s
   mireForm: 6,
+  sludgeSpeed: 0.4,
+  mireSpitEvery: 3,
   mireSeat: 0.62,
   mireDrift: 40,
   mireTurn: 0.05,
-  ringAt: 0.88, // its inner rim just inside the screen's top and bottom
-  ringBand: 1.75, // owner: 5x wider (was 0.35); it does not fit on the screen
+  ringAt: 4.4, // owner: the inside 5x wider (was 0.88); round the Mire
+  ringBand: 0.35,
   ringWither: 5, // owner: 5 seconds
   clumpSize: 5,
   mireClump: 4.5,

@@ -54,6 +54,7 @@ function fight(type, config = {}) {
 }
 /** Skip the boss's intro: it has reached you and the fight is on. */
 function skipIntro(s) {
+  if (s.bossType === 'toxic') { s.boss.x = s.main.x + 300; s.boss.y = s.main.y; } // it has surfaced beside you
   s.boss.orbiting = true;
   s.bossFound = true;
   s['setBossPhase'](s.boss, 'attack');
@@ -133,7 +134,7 @@ test('minions come in a wide mass range, small and large, grown with the tiers l
   const g = (t) => Math.pow(s.config.tierGrowth.hunter, Math.min(t, s.config.sizeLevelCap));
   const lo = s.config.bossMinionMass[0] * g(s.tier);
   const hi = s.config.bossMinionMass[1] * g(s.tier);
-  assert.ok(hi / lo >= 10, 'a wide range');
+  assert.deepEqual(s.config.bossMinionMass, [50, 350]); // owner
   for (let i = 0; i < 30; i++) {
     s['bud'](s.boss);
     const m = s.enemies[s.enemies.length - 1];
@@ -323,8 +324,19 @@ test('a boss brings you five of your own duplicates: born from your DNA, nothing
   assert.ok(plain.cells.filter((c) => !c.isMain).every((c) => !c.mutation), 'no DNA: plain duplicates');
 });
 
-test('once a boss has found you it cannot be escaped (all three)', () => {
-  for (const type of TYPES) {
+test('the Mire stays put once it has built itself; past its ring the sludge slows you', () => {
+  const s = fight('toxic', { bossAttackTime: 100 });
+  const at = { x: s.boss.x, y: s.boss.y };
+  run(s, 3);
+  assert.ok(Math.hypot(s.boss.x - at.x, s.boss.y - at.y) < s.boss.radius * 0.5, 'it stays');
+  assert.equal(s.sludgeSpeed, 1, 'inside the ring: free');
+  const R = s.mireRing;
+  run(s, 2, () => ({ ...MAIN, x: R.x + R.inner * 1.1, y: R.y }));
+  assert.ok(s.sludgeSpeed < 0.5, 'in the sludge');
+});
+
+test('once a boss has found you it cannot be escaped (the Bulwark and the Umbra; the Mire holds its ground)', () => {
+  for (const type of ['shielded', 'shadow']) {
     const s = makeSim({ bossGift: 0 });
     s.skipToBoss(type);
     const b = s.boss;
@@ -633,4 +645,12 @@ test('the Mire splits whenever a minion phase ends, even when you lose your grou
   const events = tick(s, 0.05);
   assert.ok(events.some((e) => e.type === 'bossRegain') && events.some((e) => e.type === 'bossSplit'));
   assert.equal(s.bossBodies.length, 2);
+});
+
+test('the Mire spits out spitters with its minions, at no cost to its health', () => {
+  const s = fight('toxic');
+  outWave(s);
+  const spitters = s.enemies.filter((e) => e.spits && !e.dying);
+  assert.equal(spitters.length, Math.floor(s.config.bossWave / s.config.mireSpitEvery));
+  assert.ok(Math.abs(s.bossHp - (1 - 1 / s.config.bossCycles)) < 1e-9);
 });

@@ -568,6 +568,8 @@ export class OriginSim {
   private ringTouched = false;
   /** The Mire has surfaced and is building itself (its intro), at its seat. */
   private mireUp = false;
+  /** How deep in the Mire's sludge you are (0..1, eased): past its ring's rim you are slow and heavy (owner). */
+  sludge = 0;
   /** Where the Mire's bodies sit round you (angle, turning slowly). */
   private mireAngle = 0;
   /** Each reorganize's world shrink factor, so a lost level can grow the world back by the last one. */
@@ -2764,6 +2766,9 @@ export class OriginSim {
     }
     this.bossPhaseTime += dt;
     this.stepRing(dt);
+    const R = this.mireRing;
+    const deep = R && this.bossPhase === 'attack' && Math.hypot(this.main.x - R.x, this.main.y - R.y) > R.inner ? 1 : 0;
+    this.sludge += (deep - this.sludge) * (1 - Math.exp(-dt / 0.4));
     if (this.bossPhase === 'attack') {
       this.stepAttack(b, dt);
       if (this.bossPhaseTime >= c.bossAttackTime) this.setBossPhase(b, 'minions');
@@ -2805,6 +2810,12 @@ export class OriginSim {
     this.mireRing = null;
     this.ringTouched = false;
     this.mireUp = false;
+    this.sludge = 0;
+  }
+
+  /** The main cell's speed in the Mire's sludge, as a share of its usual (1 outside it). */
+  get sludgeSpeed(): number {
+    return 1 - (1 - this.config.sludgeSpeed) * this.sludge;
   }
 
   /** How far the Mire has built itself (0..1); 1 outside its intro. */
@@ -2843,8 +2854,8 @@ export class OriginSim {
       x.orbiting = true;
       x.hp = x.maxHp = b.maxHp;
       const a = this.rng() * Math.PI * 2;
-      x.kickX = Math.cos(a) * 400 * this.scale;
-      x.kickY = Math.sin(a) * 400 * this.scale;
+      x.kickX = Math.cos(a) * b.radius * 6; // it slides about two of its radii off
+      x.kickY = Math.sin(a) * b.radius * 6;
       this.bossParts.push(x);
     }
     for (const b of this.bossBodies) this.sizeBoss(b);
@@ -2890,9 +2901,9 @@ export class OriginSim {
     this.phaseBudded = 0;
     this.attackTimer = c.bossAttackDelay;
     if (phase === 'attack' && this.bossType === 'toxic') {
-      const m = this.main;
+      // Round the Mire itself (it stays put): an arena you can swim about in, sludge past its rim.
       const r = (Math.min(this.viewHalfW, this.viewHalfH) * this.scale * c.ringAt) / Math.max(0.2, this.viewZoom);
-      this.mireRing = { x: m.x, y: m.y, r: r * (1 + c.ringBand), inner: r, t: 0 };
+      this.mireRing = { x: b.x, y: b.y, r: r * (1 + c.ringBand), inner: r, t: 0 };
       this.ringTouched = false;
     }
     if (phase === 'minions') {
@@ -2974,6 +2985,16 @@ export class OriginSim {
     x.kickY = Math.sin(out) * 300 * this.scale;
     b.pulse = 1;
     this.events.push({ type: 'minion', x: x.x, y: x.y });
+    // The Mire also spits out spitters (owner): every mireSpitEvery-th minion brings one; they cost it nothing.
+    if (this.bossType === 'toxic' && this.phaseBudded % c.mireSpitEvery === 0) {
+      const sp = this.spawnEnemy('toxic', b.x + Math.cos(out + 0.6) * b.radius, b.y + Math.sin(out + 0.6) * b.radius, this.tiersOn ? this.spawnUnits('toxic', 1) : units * 0.6);
+      sp.stage = b.stage;
+      sp.spits = true;
+      sp.spitTimer = c.spitCooldown;
+      sp.kickX = Math.cos(out + 0.6) * 300 * this.scale;
+      sp.kickY = Math.sin(out + 0.6) * 300 * this.scale;
+      this.events.push({ type: 'spit', x: sp.x, y: sp.y });
+    }
   }
 
   /**
@@ -3245,6 +3266,17 @@ export class OriginSim {
     const m = this.main;
     if (this.bossPhase === 'intro' && !this.mireUp) {
       b.vx = b.vy = 0;
+      return;
+    }
+    if (this.bossPhase !== 'intro') {
+      // Once it has built itself it stays where it is (owner): you can swim up to it.
+      const k = Math.exp(-2 * dt);
+      b.vx *= k;
+      b.vy *= k;
+      b.x += (b.vx + b.kickX) * dt;
+      b.y += (b.vy + b.kickY) * dt;
+      b.kickX *= Math.exp(-3 * dt);
+      b.kickY *= Math.exp(-3 * dt);
       return;
     }
     this.mireAngle += c.mireTurn * dt;
