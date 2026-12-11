@@ -506,6 +506,8 @@ export class OriginStage implements PlayableStage {
       const push = this.sim.config.currentPushMain * dt;
       hs.x += cur.vx * push;
       hs.y += cur.vy * push;
+      // Nothing swims through an enemy it cannot eat (owner).
+      this.sim.keepOut(hs);
       // Bastion closed (entry 116): you slow down inside the shell.
       if (this.sim.bastionClosed) {
         hs.x -= hs.vx * dt * 0.6;
@@ -1799,8 +1801,36 @@ export class OriginStage implements PlayableStage {
             ctx.stroke();
           }
         } else {
-          // The splash: a burning patch with droplets, fading.
-          const u = Math.min(1, (h.t - fall) / c.sprayLinger);
+          // The splash: a burning patch with droplets, fading. The Mire's spills last, bubbling, and fade
+          // only at the end.
+          const last = h.linger ?? c.sprayLinger;
+          if (h.linger !== undefined) {
+            const age = h.t - fall;
+            const fade = Math.min(1, age / 0.3) * Math.min(1, (last - age) / 2);
+            const pool = ctx.createRadialGradient(x, y, 0, x, y, r * 1.1);
+            pool.addColorStop(0, `rgba(120, 175, 35, ${0.55 * fade})`);
+            pool.addColorStop(0.8, `rgba(150, 205, 55, ${0.5 * fade})`);
+            pool.addColorStop(1, 'rgba(150, 205, 55, 0)');
+            ctx.fillStyle = pool;
+            ctx.beginPath();
+            ctx.arc(x, y, r * 1.1, 0, TAU);
+            ctx.fill();
+            ctx.strokeStyle = `rgba(210, 245, 120, ${0.55 * fade})`;
+            ctx.lineWidth = Math.max(1, 1.5 * scale);
+            ctx.beginPath();
+            ctx.arc(x, y, r * (0.98 + 0.03 * Math.sin(this.time * 3 + h.x)), 0, TAU);
+            ctx.stroke();
+            for (let i = 0; i < 3; i++) {
+              const p = (this.time * 0.8 + i / 3 + (h.x % 1)) % 1;
+              const a = i * 2.1 + h.y * 0.01;
+              ctx.beginPath();
+              ctx.arc(x + Math.cos(a) * r * 0.5, y + Math.sin(a) * r * 0.5, r * 0.1 * (0.4 + p), 0, TAU);
+              ctx.strokeStyle = `rgba(220, 250, 140, ${0.6 * (1 - p) * fade})`;
+              ctx.stroke();
+            }
+            continue;
+          }
+          const u = Math.min(1, (h.t - fall) / last);
           ctx.fillStyle = `rgba(150, 200, 60, ${0.5 * (1 - u)})`;
           ctx.beginPath();
           ctx.arc(x, y, r, 0, TAU);

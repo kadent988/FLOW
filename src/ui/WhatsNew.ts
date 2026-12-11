@@ -12,6 +12,17 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.88.0',
+    date: '2026-12-10',
+    title: 'Solid enemies, toxic spills',
+    notes: [
+      'You can no longer swim through the middle of an enemy you cannot eat, bosses included. Your duplicates can\'t either.',
+      'The Mire no longer drops toxin on you. It throws globs scattered all around its ring, and each leaves a toxic spill on the ground for 15 to 20 seconds.',
+      'The Mire\'s bubbles are fewer, but faster.',
+      'Fixed: the Mire really splits now (its halves used to kill each other). The new half buds right beside it, and they stay together in the centre of the ring.',
+    ],
+  },
+  {
     version: '0.87.1',
     date: '2026-12-10',
     title: 'Boss pacing',

@@ -3,8 +3,8 @@
 Keep under ~40 lines. New entry: 2–4 lines at the bottom. Full entries 1–209: `_archive/DEVELOPMENT_LOG_HISTORY.md`. What is not built: `FUTURE_PLANS.md`.
 
 ## Status
-- Version 0.87.1, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
-- Tests 571 pass. ORIGIN feature-complete, no ending, no full playtest. HUNT built (untouched since 2026-12-02). ALONE prototype. BREATHE, CIVILIZATION, EXPANSION not in `main`. Plant room (meta progress) built.
+- Version 0.88.0, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
+- Tests 573 pass. ORIGIN feature-complete, no ending, no full playtest. HUNT built (untouched since 2026-12-02). ALONE prototype. BREATHE, CIVILIZATION, EXPANSION not in `main`. Plant room (meta progress) built.
 
 ## Decisions in force
 - Design: `design/`; mutations `MUTATIONS.md`; mass `MASS_AND_GROWTH.md`; process `CLAUDE.md`.
@@ -60,3 +60,9 @@ Boss update (feel, difficulty, sound); feel, sound, look at full size; most hype
 ### 216. 2026-12-10 boss pacing (0.87.1)
 - ringAt 2.64 (3x the first 0.88); the ring is made once and kept all fight (sludge and touch in every phase).
 - Longer phases: bossAttackTime 20, bossBudEvery 1, attackSwitch 10. Quicker attacks: every *Every x0.7. Tests only; not playtested.
+
+### 217. 2026-12-10 solid enemies, Mire spills, split fix (0.88.0)
+- sim.keepOut: main (stage, after handling) and duplicates (each step) are pushed out of coreBlock (0.7) of any non-prey enemy they cannot eat; their speed into it is dropped.
+- Mire spray: sprayThrow globs thrown from its bodies to random points in the ring; spills (linger 15-20 s) kill on touch and survive the minion phase clear. Bubbles 3 at 300.
+- Bug: bossContacts killed the other boss body, so splits vanished at once; fixed. Halves bud 1.4 radii apart and settle side by side round the ring centre.
+- Checked in the lab browser (two halves, thrown spills); not playtested.

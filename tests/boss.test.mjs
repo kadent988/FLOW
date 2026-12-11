@@ -143,24 +143,30 @@ test('minions come in a wide mass range, small and large, grown with the tiers l
   }
 });
 
-test('the Mire sprays a clump of globs down from above onto you: what is under one when it lands dies, what moved is safe', () => {
-  const s = makeSim();
-  s.skipToBoss('toxic');
+test('the Mire throws toxin scattered about its ring; each lands as a spill that lasts 15-20 s and kills what swims in', () => {
+  const s = fight('toxic', { bossAttackTime: 100 });
   const b = s.boss;
+  const R = s.mireRing;
+  s.bossHazards = [];
   s['attackTimer'] = 0;
   s['stepAttack'](b, 0.01);
   const globs = s.bossHazards.filter((h) => h.kind === 'spray');
-  assert.equal(globs.length, s.config.clumpSize);
-  assert.ok(globs.every((g) => g.fromX === g.x && g.fromY < g.y), 'from straight above');
-  assert.ok(Math.hypot(globs[0].x - s.main.x, globs[0].y - s.main.y) < 1e-6, 'the first comes down on you');
-  for (const g of globs.slice(1)) g.x += 1e5; // only the first one here
-  const under = s.spawnExtra(globs[0].x + 1, globs[0].y);
-  const away = s.spawnExtra(globs[0].x + globs[0].r * 3, globs[0].y);
-  s['stepHazards'](b, s.config.sprayFall * 0.9);
-  assert.notEqual(under.state, 'dying', 'still in the air');
-  s['stepHazards'](b, s.config.sprayFall * 0.2);
-  assert.equal(under.state, 'dying');
-  assert.notEqual(away.state, 'dying');
+  assert.equal(globs.length, s.config.sprayThrow);
+  assert.ok(globs.every((g) => Math.hypot(g.x - R.x, g.y - R.y) <= R.inner + 1e-6), 'within the ring');
+  assert.ok(globs.every((g) => g.fromX === b.x && g.fromY === b.y), 'thrown from the Mire');
+  assert.ok(globs.every((g) => g.linger >= 15 && g.linger <= 20));
+  const g = globs[0];
+  for (const o of globs.slice(1)) o.x += 1e6;
+  g.t = 0;
+  const fall = g.fall;
+  s['stepHazards'](b, fall + 0.01);
+  s['stepHazards'](b, 10);
+  assert.ok(s.bossHazards.includes(g), 'still there 10 s on');
+  const late = s.spawnExtra(g.x, g.y);
+  s['stepHazards'](b, 0.01);
+  assert.equal(late.state, 'dying', 'swam into it');
+  s['stepHazards'](b, 11);
+  assert.ok(!s.bossHazards.includes(g), 'gone by 21 s');
 });
 
 test('the Bulwark stamps out a shockwave: it kills what it passes, but not through its gap', () => {
@@ -612,7 +618,7 @@ test('survive a Mire minion phase and it splits in two, its attacks harder; the 
   s['attackTimer'] = 0;
   s.bossHazards = [];
   s['stepAttack'](s.boss, 0.01);
-  assert.equal(s.bossHazards.length, 2 * (s.config.clumpSize + 1), 'two clumps, a splash more each');
+  assert.equal(s.bossHazards.filter((h) => h.kind === 'spray').length, s.config.sprayThrow + 3, 'more thrown each split');
   // It still loses: its minions come from both bodies, and beating it ends every body.
   s.bossHp = 0.0;
   s['setBossPhase'](s.boss, 'minions');
@@ -665,4 +671,29 @@ test('the Mire\'s ring stays the whole fight, minion phases too, in the same pla
   tick(s, 0.1);
   assert.equal(s.bossPhase, 'attack');
   assert.equal(s.mireRing, R);
+});
+
+test('nothing swims through the core of an enemy it cannot eat', () => {
+  const s = makeSim();
+  const e = s.spawnEnemy('hunter', s.main.x + 100, s.main.y, s.main.radius / s.scale * 3);
+  const p = { x: e.x, y: e.y + 1, vx: 0, vy: -500 };
+  s.keepOut(p);
+  assert.ok(Math.hypot(p.x - e.x, p.y - e.y) >= e.radius * s.config.coreBlock - 1e-6);
+  assert.ok(p.vy >= 0, 'its speed into it is gone');
+  const small = s.spawnEnemy('prey', s.main.x - 100, s.main.y, 1);
+  const q = { x: small.x, y: small.y, vx: 0, vy: 0 };
+  s.keepOut(q);
+  assert.equal(q.x, small.x, 'what you can eat, you can swim into');
+});
+
+test('a split Mire keeps both halves, side by side in its ring\'s centre', () => {
+  const s = fight('toxic');
+  s['splitMire']();
+  run(s, 6);
+  const [a, b] = s.bossBodies;
+  assert.ok(a && b && !a.dying && !b.dying, 'neither eats the other');
+  const R = s.mireRing;
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  assert.ok(Math.hypot(mid.x - R.x, mid.y - R.y) < a.radius, 'in the centre');
+  assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < a.radius * 3, 'next to each other');
 });

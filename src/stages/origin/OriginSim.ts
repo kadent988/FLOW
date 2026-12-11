@@ -191,7 +191,7 @@ export type BossAttack = 'spray' | 'bubbles' | 'wave' | 'charge' | 'lunge' | 'sn
  * one is the Umbra's snare (no glob, it closes from the dark).
  */
 export type BossHazard =
-  | { kind: 'spray'; x: number; y: number; fromX: number; fromY: number; r: number; t: number; fall?: number; dark?: boolean }
+  | { kind: 'spray'; x: number; y: number; fromX: number; fromY: number; r: number; t: number; fall?: number; dark?: boolean; linger?: number }
   | { kind: 'wave'; x: number; y: number; gap: number; t: number }
   | { kind: 'lunge'; x: number; y: number; dx: number; dy: number; t: number }
   /** The Mire's toxic bubble drifting across the screen (harmless while it forms). */
@@ -1812,6 +1812,7 @@ export class OriginSim {
       if (!this.bossFight) this.spawnMutationThings(dt, near);
       this.updateBoss(dt);
     }
+    for (const cell of this.cells) if (!cell.isMain && cell.state !== 'dying') this.keepOut(cell, cell);
 
     const players = this.cells.filter((p) => p.state !== 'dying');
     this.slowers = [];
@@ -2853,9 +2854,10 @@ export class OriginSim {
       x.stage = b.stage;
       x.orbiting = true;
       x.hp = x.maxHp = b.maxHp;
+      // The new half buds off right next to it (owner); then they settle together in the ring's centre.
       const a = this.rng() * Math.PI * 2;
-      x.kickX = Math.cos(a) * b.radius * 6; // it slides about two of its radii off
-      x.kickY = Math.sin(a) * b.radius * 6;
+      x.x = b.x + Math.cos(a) * b.radius * 1.4;
+      x.y = b.y + Math.sin(a) * b.radius * 1.4;
       this.bossParts.push(x);
     }
     for (const b of this.bossBodies) this.sizeBoss(b);
@@ -2908,7 +2910,8 @@ export class OriginSim {
     }
     if (phase === 'minions') {
       // The ring stays the whole fight (owner).
-      this.bossHazards = []; // the attack is over: nothing left on screen kills the new duplicates
+      // The attack is over: nothing in the air kills the new duplicates; the Mire's spills stay on the ground (owner).
+      this.bossHazards = this.bossHazards.filter((h) => h.kind === 'spray' && h.linger !== undefined && h.t >= (h.fall ?? c.sprayFall));
       this.giftDuplicates(c.bossGift - this.duplicateCount);
       this.phaseHadGroup = this.duplicateCount > 0;
     }
@@ -3010,21 +3013,26 @@ export class OriginSim {
     const toYou = Math.atan2(m.y - b.y, m.x - b.x);
     const hard = this.bossType === 'toxic' ? this.mireSplits : 0; // each split makes its attacks harder (owner)
     if (kind === 'spray') {
-      // Large sprays from above (owner): a clump of splash zones on you, more clumps round you as it splits.
+      // It throws a scatter of toxin about its ring (owner), not at you; each leaves a spill that lasts.
       this.attackTimer = c.sprayEvery * Math.pow(c.mireHarder, hard);
-      const top = (this.viewHalfH * this.scale * 2.2) / Math.max(0.2, this.viewZoom);
-      for (let k = 0; k <= hard; k++) {
-        const a = this.rng() * Math.PI * 2;
-        const off = k === 0 ? 0 : c.spraySpread * m.radius * (0.6 + 0.4 * this.rng());
-        const cx = m.x + Math.cos(a) * off;
-        const cy = m.y + Math.sin(a) * off;
-        for (let i = 0; i < c.clumpSize + hard; i++) {
-          const q = i === 0 ? 0 : c.mireClump * m.radius * Math.sqrt(this.rng());
+      const R = this.mireRing;
+      const cx = R ? R.x : b.x;
+      const cy = R ? R.y : b.y;
+      const reach = R ? R.inner : this.mireSeat * 3;
+      const bodies = this.bossBodies;
+      for (let i = 0; i < c.sprayThrow + 3 * hard; i++) {
+        let x = cx;
+        let y = cy;
+        for (let tries = 0; tries < 8; tries++) {
+          const q = reach * Math.sqrt(this.rng());
           const qa = this.rng() * Math.PI * 2;
-          const x = cx + Math.cos(qa) * q;
-          const y = cy + Math.sin(qa) * q;
-          this.bossHazards.push({ kind: 'spray', x, y, fromX: x, fromY: y - top, r: c.spraySize * m.radius * (0.7 + 0.6 * this.rng()), t: i === 0 ? 0 : -0.25 * this.rng() });
+          x = cx + Math.cos(qa) * q;
+          y = cy + Math.sin(qa) * q;
+          if (!bodies.some((o) => Math.hypot(o.x - x, o.y - y) < o.radius * 1.2)) break;
         }
+        const from = bodies[i % Math.max(1, bodies.length)] ?? b;
+        const [lo, hi] = c.spillTime;
+        this.bossHazards.push({ kind: 'spray', x, y, fromX: from.x, fromY: from.y, r: c.spraySize * m.radius * (0.8 + 0.6 * this.rng()), t: -0.4 * this.rng(), fall: c.sprayFall * 1.3, linger: lo + (hi - lo) * this.rng() });
       }
     } else if (kind === 'bubbles') {
       // Toxic bubbles drifting across the screen from one side (owner): anything inside one is hurt.
@@ -3109,7 +3117,7 @@ export class OriginSim {
         if (h.t < fall) return true;
         if (h.t - dt < fall) this.events.push({ type: 'bossSplash', x: h.x, y: h.y, dark: h.dark });
         for (const p of live) if (Math.hypot(p.x - h.x, p.y - h.y) < h.r + p.radius * 0.5) this.hazardHit(p);
-        return h.t < fall + (h.dark ? c.sprayLinger * 0.4 : c.sprayLinger);
+        return h.t < fall + (h.dark ? c.sprayLinger * 0.4 : (h.linger ?? c.sprayLinger));
       }
       if (h.kind === 'bubble') {
         if (h.t < 0) return true;
@@ -3269,10 +3277,27 @@ export class OriginSim {
       return;
     }
     if (this.bossPhase !== 'intro') {
-      // Once it has built itself it stays where it is (owner): you can swim up to it.
+      // Once it has built itself it stays in its ring's centre (owner): you can swim up to it. Split, its
+      // bodies sit side by side round the centre.
+      const R = this.mireRing;
+      if (R) {
+        const bodies = this.bossBodies;
+        const n = bodies.length;
+        const i = Math.max(0, bodies.indexOf(b));
+        const spread = n > 1 ? (b.radius * 1.05) / Math.sin(Math.PI / n) : 0;
+        const a = (i / Math.max(1, n)) * Math.PI * 2;
+        const dx = R.x + Math.cos(a) * spread - b.x;
+        const dy = R.y + Math.sin(a) * spread - b.y;
+        const d = Math.hypot(dx, dy);
+        const sp = Math.min(c.mireDrift * 3 * this.scale, d * 1.5);
+        if (d > 1e-6) {
+          b.vx += ((dx / d) * sp - b.vx) * (1 - Math.exp(-2 * dt));
+          b.vy += ((dy / d) * sp - b.vy) * (1 - Math.exp(-2 * dt));
+        }
+      }
       const k = Math.exp(-2 * dt);
-      b.vx *= k;
-      b.vy *= k;
+      b.vx *= R ? 1 : k;
+      b.vy *= R ? 1 : k;
       b.x += (b.vx + b.kickX) * dt;
       b.y += (b.vy + b.kickY) * dt;
       b.kickX *= Math.exp(-3 * dt);
@@ -3348,7 +3373,7 @@ export class OriginSim {
     if (this.bossPhase === 'intro' && this.bossType === 'toxic') return; // still building itself
     const reach = this.shieldUp ? b.radius * c.shieldReach : b.radius;
     for (const o of this.enemies) {
-      if (o === b || o.dying || o.minion) continue;
+      if (o === b || o.dying || o.minion || o.kind === 'boss') continue; // a split Mire's halves do not eat each other
       if (Math.hypot(o.x - b.x, o.y - b.y) > b.radius + o.radius * 0.5) continue;
       o.dying = true;
       o.deathTime = 0;
@@ -3506,6 +3531,32 @@ export class OriginSim {
   }
 
   /** How much bigger than an enemy a cell must be to eat it: spikes let it take on enemies closer to its size. */
+  /**
+   * Nothing swims through an enemy it cannot eat (owner 2026-12-10): it is pushed out of its core (coreBlock
+   * of its radius, so touching it still counts), and loses the speed it had into it. The stage uses this for
+   * the main cell; the step for duplicates.
+   */
+  keepOut(p: { x: number; y: number; vx: number; vy: number }, cell: Cell = this.main): void {
+    const core = this.config.coreBlock;
+    for (const e of this.enemies) {
+      if (e.dying || e.kind === 'prey' || cell.radius >= e.radius * this.eatRatioFor(cell)) continue;
+      const dx = p.x - e.x;
+      const dy = p.y - e.y;
+      const d = Math.hypot(dx, dy);
+      const min = e.radius * core;
+      if (d >= min) continue;
+      const nx = d > 1e-6 ? dx / d : 1;
+      const ny = d > 1e-6 ? dy / d : 0;
+      p.x = e.x + nx * min;
+      p.y = e.y + ny * min;
+      const into = p.vx * nx + p.vy * ny;
+      if (into < 0) {
+        p.vx -= into * nx;
+        p.vy -= into * ny;
+      }
+    }
+  }
+
   eatRatioFor(cell: Cell): number {
     const c = this.config;
     if (cell.isMain) {

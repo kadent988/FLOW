@@ -547,6 +547,11 @@ export interface OriginConfig {
   sludgeSpeed: number;
   /** Every this many minions, the Mire also spits out a spitter. */
   mireSpitEvery: number;
+  /** The Mire throws sprayThrow globs (3 more per split) about its ring; each leaves a spill for spillTime s. */
+  sprayThrow: number;
+  spillTime: [number, number];
+  /** How deep into an enemy you cannot eat you can go: its core, as a share of its radius (nothing passes through). */
+  coreBlock: number;
   mireSeat: number;
   mireDrift: number;
   mireTurn: number;
@@ -1212,6 +1217,9 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   mireForm: 6,
   sludgeSpeed: 0.4,
   mireSpitEvery: 3,
+  sprayThrow: 6,
+  spillTime: [15, 20], // owner
+  coreBlock: 0.7,
   mireSeat: 0.62,
   mireDrift: 40,
   mireTurn: 0.05,
@@ -1221,9 +1229,9 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   clumpSize: 5,
   mireClump: 4.5,
   bubbleEvery: 2.2, // owner: quicker attacks (all about 0.7x)
-  bubbleCount: 5,
+  bubbleCount: 3, // owner: fewer, quicker (was 5 at 160)
   bubbleSize: 3,
-  bubbleSpeed: 160,
+  bubbleSpeed: 300,
   bubbleForm: 0.6,
   mireHarder: 0.8,
   chargeEvery: 2.1,
