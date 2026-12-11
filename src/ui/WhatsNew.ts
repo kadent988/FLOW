@@ -12,6 +12,18 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.97.0',
+    date: '2026-12-11',
+    title: 'Plant room: real bark, soil and clay',
+    notes: [
+      'Bark is now made from photographed bark: furrows run along every branch, mature bark on the trunk and smooth young skin on the shoots, at a size that suits each branch.',
+      'The trunk carries real ridges, branches swell where they join and sit darker in the forks, and branches no longer grow through each other or into the trunk.',
+      'Soil is photographed potting mix, damp and dry in patches, with real lumps, crumbs gathered in drifts and a few coir fibres.',
+      'Terracotta, concrete, stone and painted pots have the grain of the real material, and pots stand on a foot ring.',
+      'Leaves are a deeper green at the stalk, their edges ripple faintly, and each is a little more or less matte.',
+    ],
+  },
+  {
     version: '0.96.0',
     date: '2026-12-11',
     title: 'Plant room: ferns, succulents, pots and soil refined',

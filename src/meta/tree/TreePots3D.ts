@@ -9,6 +9,7 @@
  * a little lighter, the foot a little darker.
  */
 import * as THREE from 'three';
+import { addLayer, DIALS, repeatsRound, SETS, type SetId } from './MaterialLibrary.js';
 import { hash, mix, mulc, softDot, vnoise, wrapFbm, wrapNoise } from './TreeLook3D.js';
 
 type RGB = readonly [number, number, number];
@@ -340,8 +341,15 @@ export function potMesh(p: Pot3): PotBuilt {
   // like the urn, had its inner wall and soil poking out through the neck).
   const inner = (y: number, r: number): number => Math.min(r, outerRadiusAt(p.outer, y) - p.lip * 0.8);
   // Over the rim: a rounded top with real thickness, then down the inner wall to below the soil.
+  // A foot ring under a flat-bottomed pot: the base is recessed, the pot stands on a narrow ring.
+  const flat = p.outer[0]![0] === 0 && p.outer[1]![1] === p.outer[0]![1];
+  const fy = p.outer[0]![1];
+  const fr = p.outer[1]![0];
+  const under: [number, number][] = flat
+    ? [[0, fy + 0.006], [fr * 0.74, fy + 0.006], [fr * 0.8, fy + 0.0015], [fr * 0.86, fy], ...p.outer.slice(1).map(([r, y]) => [r, y] as [number, number])]
+    : p.outer.map(([r, y]) => [r, y] as [number, number]);
   const raw: [number, number][] = [
-    ...p.outer.map(([r, y]) => [r, y] as [number, number]),
+    ...under,
     // A rounded rim (a soft half-round, not a flat cap), its crest a little nearer the outside.
     ...[0.2, 0.4, 0.6, 0.8].map((t): [number, number] => [rimR - p.lip * t, Math.sin(Math.PI * Math.pow(t, 0.85)) * Math.min(0.008, p.lip * 0.32)]),
   ];
@@ -353,7 +361,7 @@ export function potMesh(p: Pot3): PotBuilt {
   const lens = [0];
   for (let i = 1; i < raw.length; i++) lens.push(lens[i - 1]! + Math.hypot(raw[i]![0] - raw[i - 1]![0], raw[i]![1] - raw[i - 1]![1]));
   const total = lens[lens.length - 1]!;
-  const outsideEnd = lens[p.outer.length - 1]! / total;
+  const outsideEnd = lens[under.length - 1]! / total;
   const N = 120;
   const pts: THREE.Vector2[] = [];
   for (let k = 0; k <= N; k++) {
@@ -367,7 +375,15 @@ export function potMesh(p: Pot3): PotBuilt {
 
   const cached = potMaterials.get(p);
   const mat = cached ?? paintPot(p, pts, N, outsideEnd, footY);
+  if (!cached) {
+    // The photographed surface under the painted one, for the families it suits (glaze, metal, weave and wood
+    // keep their own: a photo's roughness would dull a glaze).
+    const set = LAYER_SETS[p.family];
+    if (set) addLayer(mat, { a: set, dials: DIALS.pot, coords: 'uv', repeat: potRepeat(p) });
+  }
   potMaterials.set(p, mat);
+  // Whole repeats round the pot, the same world scale up it (the lathe's v runs over the whole profile).
+  potRepeat(p).value.set(repeatsRound(Math.PI * 2 * rimR, DIALS.pot.tile.value), total / DIALS.pot.tile.value);
   return finishPot(p, pts, mat, soilY, inner(soilY, inR), footY, rimR, outsideEnd, inner, inR);
 }
 
@@ -392,6 +408,14 @@ export function outerRadiusAt(outer: Profile, y: number): number {
     }
   }
   return best;
+}
+
+const LAYER_SETS: Record<string, SetId> = { Terracotta: SETS.terracotta, Concrete: SETS.concrete, Stone: SETS.stone, Painted: SETS.ceramic };
+const repeats = new Map<Pot3, { value: THREE.Vector2 }>();
+function potRepeat(p: Pot3): { value: THREE.Vector2 } {
+  let r = repeats.get(p);
+  if (!r) repeats.set(p, (r = { value: new THREE.Vector2(1, 1) }));
+  return r;
 }
 
 /** Painted once per pot (1536 x 768, soft dots, so it stays smooth up close) and kept. */

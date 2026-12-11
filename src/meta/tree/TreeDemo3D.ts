@@ -25,6 +25,7 @@ export interface RoomHost {
   leave?: () => void;
 }
 import type { Vec3 } from './TreeGrowth.js';
+import { addLayer, DIALS, heightField, onHeightsLoaded, PARTICLES, repeatsRound, SETS, type LayerDials } from './MaterialLibrary.js';
 import { BACKDROP_LOOKS, colourCove, contactShadow, environmentScene, leafGeometry, leafTextures, PALETTES3, PLANT_LOOKS, soilGroup, softSprite, stemTextures, STUDIO, studioCove, swaying, WIND, type Palette3, type PlantLook } from './TreeLook3D.js';
 import { POT_FAMILIES, POTS3, potMesh } from './TreePots3D.js';
 import { leanTowards, settle, SUCCULENT_FORMS, succulentStem, type LeafMotion, type RosetteLeaf, type RosetteSettings, type SucculentForm, FORM_SHAPES } from './Rosette.js';
@@ -78,6 +79,7 @@ export class TreeDemo3D {
   private readonly contact: THREE.Mesh;
   private readonly wood: THREE.Mesh;
   private readonly woodMat: THREE.MeshStandardMaterial;
+  private readonly stopHeights: () => void;
   private readonly leaves: THREE.InstancedMesh;
   private readonly leafMat: THREE.MeshStandardMaterial;
   private readonly leafAttr: THREE.InstancedBufferAttribute;
@@ -216,6 +218,13 @@ export class TreeDemo3D {
     this.wood = new THREE.Mesh(new THREE.BufferGeometry(), this.woodMat);
     this.wood.customDepthMaterial = wood.depth;
     this.wood.castShadow = this.wood.receiveShadow = true;
+    // The photographed bark under the stems' own colour: mature bark on old wood, young skin on shoots.
+    addLayer(this.woodMat, { a: SETS.barkMature, b: SETS.barkYoung, dials: DIALS.bark, coords: 'attr', plain: 'diffuse * vColor.rgb' });
+    // Height maps arrive after the room opens: rebuild the stems and soil with their relief.
+    this.stopHeights = onHeightsLoaded(() => {
+      this.dirty = true;
+      this.buildPot();
+    });
 
     // Leaves and buds: one instanced mesh; the shader unfolds, curls and flutters them.
     this.leafAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAX_LEAVES * 4), 4);
@@ -361,6 +370,7 @@ export class TreeDemo3D {
     this.host.leave?.();
     this.save();
     cancelAnimationFrame(this.frame);
+    this.stopHeights();
     window.removeEventListener('keydown', this.onKey, true);
     window.removeEventListener('keyup', this.onKey, true);
     this.root.remove();
@@ -790,6 +800,53 @@ export class TreeDemo3D {
       for (const input of p.querySelectorAll('input')) (input as Shown).show?.();
     })]);
 
+    // Owner 2026-12-11: compare the photographed materials and their procedural layers, one effect at a time.
+    heading('Materials (lab)');
+    const specimen = (plant: Plant, colour: number, pot: number): void => {
+      this.setPlant(plant);
+      this.setColour(colour);
+      this.setPot(pot);
+      this.record = withProgress(this.record, 1);
+      this.shown = 1;
+      this.dirty = true;
+    };
+    row([
+      button('Tree · terracotta', () => specimen('tree', 2, 0)),
+      button('Fern · glazed', () => specimen('fern', 1, 6)),
+      button('Succulent · terracotta', () => specimen('succulent', 0, 32)),
+    ]);
+    const rebuildLook = (): void => {
+      this.applyPlant();
+      this.buildPot();
+      this.dirty = true;
+    };
+    const layer = (name: string, d: LayerDials, relief: number): void => {
+      const box = document.createElement('div');
+      p.append(box);
+      heading(name, box);
+      const dial = (label: string, u: { value: number }, lo: number, hi: number, rebuild: boolean, fmt = (v: number): string => v.toFixed(2)): void => {
+        slider(label, lo, hi, () => u.value, (v) => {
+          u.value = v;
+          if (rebuild) rebuildLook();
+        }, fmt, box);
+      };
+      dial('Photo blend', d.blend, 0, 1, true);
+      dial('Tile size', d.tile, 0.02, 0.4, true, (v) => v.toFixed(3));
+      dial('Normal strength', d.normal, 0, 3, false);
+      dial('Roughness', d.roughness, 0, 2, false);
+      dial('Photo colour', d.colour, 0, 1, false);
+      dial('Colour variation', d.variation, 0, 1.5, false);
+      dial('Procedural noise', d.noise, 0, 1.5, false);
+      if (relief > 0) dial('Displacement', d.displace, 0, relief, true, (v) => (v * 1000).toFixed(1));
+    };
+    layer('Bark', DIALS.bark, 0.012);
+    layer('Soil', DIALS.soil, 0.012);
+    layer('Pot (terracotta, concrete, stone, painted)', DIALS.pot, 0);
+    slider('Soil particles', 0, 2, () => PARTICLES.density, (v) => {
+      PARTICLES.density = v;
+      this.buildPot();
+    }, (v) => `${Math.round(v * 100)}%`);
+
     heading('Save');
     row([
       button('Save', () => {
@@ -948,7 +1005,8 @@ export class TreeDemo3D {
     }
     this.woodMat.map = stem.map;
     this.woodMat.bumpMap = stem.bump;
-    this.woodMat.bumpScale = look.stemBump;
+    // The painted bark's bump gives way to the photographed bark's normal as it blends in.
+    this.woodMat.bumpScale = look.stemBump * (1 - DIALS.bark.blend.value);
     this.woodMat.color.copy(col(this.palette().bark));
     this.woodMat.needsUpdate = true;
     WIND.uCrown.value = look.crown;
@@ -1107,6 +1165,8 @@ export class TreeDemo3D {
     const idx: number[] = [];
     const ao: number[] = [];
     const colour: number[] = [];
+    const lyrUv: number[] = [];
+    const lyrMask: number[] = [];
     const t = new THREE.Vector3();
     const n = new THREE.Vector3();
     const b = new THREE.Vector3();
@@ -1118,10 +1178,29 @@ export class TreeDemo3D {
     const shoot = col([104, 138, 66]);
     const gm = [shoot.r / Math.max(0.02, barkC.r), shoot.g / Math.max(0.02, barkC.g), shoot.b / Math.max(0.02, barkC.b)] as const;
     const youthOf = (birth: number): number => 1 - Math.min(1, Math.max(0, (progress - birth) / 0.45));
+    // Where children leave each limb (distance along it), so the parent swells and darkens a little there: one
+    // grown wood, not tubes stuck together (owner 2026-12-11).
+    const kids = new Map<number, { at: number; share: number; r: number }[]>();
+    for (const lv of v.limbs) {
+      const parent = lv.limb.parent >= 0 ? this.arch[lv.limb.parent] : undefined;
+      if (!parent) continue;
+      const parentR = parent.radius * (1 - lv.limb.attach * 0.8);
+      const list = kids.get(parent.id) ?? [];
+      list.push({ at: lv.limb.attach * parent.length, share: Math.min(1, lv.limb.radius / Math.max(1e-5, parentR)), r: lv.limb.radius });
+      kids.set(parent.id, list);
+    }
+    // The photographed bark: whole repeats round each limb (no seam), the same world scale along it, so a twig
+    // shows fine young skin and a trunk the mature bark at its own size; its ridges pushed into the trunk.
+    const tile = DIALS.bark.tile.value;
+    const ridges = heightField(SETS.barkMature);
+    const relief = DIALS.bark.displace.value * DIALS.bark.blend.value;
     for (const lv of v.limbs) {
       const pts = lv.points;
-      const sides = lv.limb.depth === 0 ? 16 : lv.limb.depth === 1 ? 10 : lv.limb.depth === 2 ? 7 : 5;
+      const sides = lv.limb.depth === 0 ? 24 : lv.limb.depth === 1 ? 12 : lv.limb.depth === 2 ? 7 : 5;
       const base = pos.length / 3;
+      const reps = repeatsRound(Math.PI * 2 * lv.limb.radius, tile);
+      const mature = woody ? Math.min(1, Math.max(0, (lv.limb.radius - 0.003) / 0.009)) : 0;
+      const joins = kids.get(lv.limb.id) ?? [];
       let along = 0;
       for (let i = 0; i < pts.length; i++) {
         const a = pts[Math.max(0, i - 1)]!;
@@ -1148,6 +1227,11 @@ export class TreeDemo3D {
         if (lv.limb.depth === 0 && woody) r *= 1 + 0.6 * Math.max(0, 1 - along / 0.06);
         // A branch swells into a collar where it leaves its parent, so the joint reads as grown, not stuck on.
         if (lv.limb.depth > 0 && woody) r *= 1 + 0.35 * Math.max(0, 1 - along / (lv.radii[0]! * 5));
+        // ...and its parent swells to meet it, most for a big branch (the branch bark ridge).
+        let joint = 0;
+        for (const j of joins) joint += j.share * Math.exp(-(((along - j.at) / (j.r * 3 + 0.004)) ** 2));
+        if (woody) r *= 1 + 0.16 * Math.min(1.5, joint);
+        const baseDark = lv.limb.depth > 0 ? Math.max(0, 1 - along / (lv.radii[0]! * 4)) : 0;
         // How far this ring is from a round tube: buttresses at the foot, an uneven section, ridges on old wood.
         const foot = lv.limb.depth === 0 && woody ? Math.max(0, 1 - along / 0.09) ** 2 : 0;
         const old = woody ? Math.max(0, 1 - lv.limb.depth / 2) * (1 - youthOf(lv.limb.birth)) : 0;
@@ -1155,7 +1239,9 @@ export class TreeDemo3D {
         const limbTone = 0.9 + (((lv.limb.id * 0.6180339) % 1) * 0.18);
         // Deep inside the plant the stem is shaded; a tree's young shoots are greener.
         const at = inCrown(p);
-        const shade = Math.pow(at.depth, 0.7) * look.shade;
+        // Junctions sit darker (the crotch of a fork, the base of a branch).
+        const shade = Math.min(1, Math.pow(at.depth, 0.7) * look.shade + (woody ? Math.min(1, joint) * 0.22 + baseDark * 0.15 : 0));
+        const ageMask = mature * (1 - youthOf(lv.limb.birth));
         // Young wood is a green shoot that browns into bark as it ages (a seedling's stem is green all over).
         const youth = youthOf(lv.limb.birth);
         const green = woody ? Math.min(1, Math.max(youth * youth * 0.95, Math.min(1, Math.max(0, (lv.limb.depth - 1.5) / 2.5)) * 0.3 + (lv.grown < 1 ? (i / Math.max(1, pts.length - 1)) * 0.45 : 0))) : 0;
@@ -1168,7 +1254,12 @@ export class TreeDemo3D {
           const nz = n.z * cx + b.z * sx;
           const seed = lv.limb.id * 1.7;
           const lump = 1 + foot * 0.45 * Math.max(0, Math.cos(ang * 3 + seed)) ** 2 + old * (0.07 * Math.sin(ang * 2 + seed + along * 9) + 0.035 * Math.cos(ang * 9 + seed * 3 + along * 4));
-          const rr = r * lump;
+          const lu = (k / sides) * reps;
+          const lv2 = along / tile;
+          const ridge = ridges && relief > 0 ? (ridges.at(lu, 1 - lv2) - 0.5) * relief * ageMask * Math.min(1, r / 0.012) : 0;
+          const rr = r * lump + ridge;
+          lyrUv.push(lu, lv2);
+          lyrMask.push(ageMask);
           pos.push(p[0] + nx * rr, p[1] + ny * rr, p[2] + nz * rr);
           nor.push(nx, ny, nz);
           uv.push(k / sides, along * 3);
@@ -1192,6 +1283,8 @@ export class TreeDemo3D {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setAttribute('aAO', new THREE.Float32BufferAttribute(ao, 1));
     g.setAttribute('color', new THREE.Float32BufferAttribute(colour, 3));
+    g.setAttribute('aLayerUv', new THREE.Float32BufferAttribute(lyrUv, 2));
+    g.setAttribute('aLayerMask', new THREE.Float32BufferAttribute(lyrMask, 1));
     g.setIndex(idx);
     g.computeBoundingSphere();
     this.wood.geometry.dispose();

@@ -147,3 +147,13 @@ Boss update (feel, difficulty, sound); feel, sound, look at full size; most hype
 - Materials: bark furrows of varying width (two frequencies mixed by noise, stronger warp); per-limb tone and paler tops on old wood; per-leaf hue/lightness shift; contact shadow sized to the foot with a tighter edge.
 - npm test 583 pass; browser: fern, succulent, basket, glazed, Summer tree looked at; no console errors. Triangles unchanged except woven pots (+~10%); pane was hidden so frame times not measured. Look not playtested by the owner.
 
+### 231. 2026-12-11 plant room: photographed PBR materials layered under the procedural look (0.97.0)
+- Branch tree-structure. Owner brief "High-Quality Procedural Plant Materials and Geometry"; owner approved downloading 11 Poly Haven CC0 sets (1K jpg: diff, nor GL, rough, disp, ao; 37.3 MB) into assets/materials/<id>/ (LICENSE.txt there); packed into the exe with assets/.
+- MaterialLibrary.ts: pbrSet (load once, cache, wrap, sRGB colour), heightField (disp read back at 256 for geometry; onHeightsLoaded rebuilds), DIALS per layer (bark, soil, pot: blend, tile, normal, roughness, photo colour, variation, noise, displacement; uniforms, live), PARTICLES.density; addLayer chains onto a material's own onBeforeCompile: colour detail relative to the set's mean (top mip), roughness, normal via a derivative cotangent frame; two sets mixed by an attribute or noise.
+- Bark: bark_willow (mature) / sakura_bark (young) mixed by limb radius and age; aLayerUv has whole repeats round each limb (no seam) and world scale along it; trunk ridges displaced from the height map (24 sides trunk, 12 limbs); parent swells and darkens at each child's join, child base darker. Painted bark bump fades as the photo blends in.
+- TreeBranches: Clearance (spatial hash of depth<=2 segments); a new limb is turned up to +-0.9 rad, else dropped, when it would pass through structural wood (0-15% fewer limbs; builds 0.5-4.5 ms).
+- Soil: one shared material with farm_soil/brown_mud_dry by noise, relief from the height map (not at the wall), crumbs placed in drifts, coir fibres. Pots: layer for terracotta (clay_plaster), concrete, stone (lichen_rock), painted (grey_plaster); glazed, metal, woven, wood keep their own; foot ring under flat-bottomed pots.
+- Leaves: margin ripple, stalk-to-tip colour, per-leaf roughness. Not done: leaf thickness (doubles leaf cost and breaks the two-face shading).
+- Lab: Materials section (specimen buttons, all dials, particle density). Not a side-by-side scene: plants share materials (fern and succulent share one), so clones would recolour each other.
+- npm test 585 pass (2 new); browser: tree, fern/glazed, succulent/terracotta, no console errors. Pane hidden for timing. Look not playtested by the owner.
+

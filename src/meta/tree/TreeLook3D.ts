@@ -14,6 +14,7 @@ import type { Backdrop } from './PlantChoices.js';
 import type { Plant } from './TreeBranches.js';
 import type { Blade } from './Species.js';
 import { SUCCULENT_FX } from './SucculentLook3D.js';
+import { addLayer, DIALS, heightField, PARTICLES, SETS } from './MaterialLibrary.js';
 
 type RGB = readonly [number, number, number];
 
@@ -93,6 +94,10 @@ vec3 transformed = vec3(position);
   transformed.x = side * w * cos(a);
   transformed.z = position.z + w * sin(a);
   transformed.z -= position.y * position.y * uCurl * unfold * (0.45 + 1.1 * h1);
+  // The margin is never quite straight: a faint ripple along each edge, its own per leaf.
+  transformed.z += sin(position.y * 23.0 + aLeaf.y * 3.0) * 0.012 * abs(position.x) * unfold;
+  vLeafAlong = position.y;
+  vLeafOwn = fract(aLeaf.y * 2.718);
   // A slight twist along the blade, one way or the other.
   transformed.z += h2 * 0.5 * transformed.x * position.y * unfold;
   // The tip sweeps a little towards the fuller side.
@@ -117,7 +122,7 @@ function patch(material: THREE.Material, kind: 'wood' | 'leaf'): void {
   const standard = material instanceof THREE.MeshStandardMaterial;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, WIND, { uKeyDir: SUCCULENT_FX.uKeyDir, uKeyCol: SUCCULENT_FX.uKeyCol });
-    const attrs = kind === 'leaf' ? 'attribute vec4 aLeaf;\nattribute vec4 aCrown;' : 'attribute float aAO;';
+    const attrs = kind === 'leaf' ? 'attribute vec4 aLeaf;\nattribute vec4 aCrown;\nvarying float vLeafAlong;\nvarying float vLeafOwn;' : 'attribute float aAO;';
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${WIND_GLSL}\n${attrs}\nvarying float vAO;`)
       .replace('#include <project_vertex>', PROJECT_WITH_WIND(kind === 'leaf'));
@@ -130,7 +135,7 @@ function patch(material: THREE.Material, kind: 'wood' | 'leaf'): void {
       shader.vertexShader = shader.vertexShader.replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\nvAO = aAO;');
     }
     if (!standard) return;
-    let f = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vAO;\nuniform vec3 uRim;\nuniform float uCrown;\nuniform vec3 uKeyDir;\nuniform vec3 uKeyCol;');
+    let f = shader.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vAO;\nuniform vec3 uRim;\nuniform float uCrown;\nuniform vec3 uKeyDir;\nuniform vec3 uKeyCol;${kind === 'leaf' ? '\nvarying float vLeafAlong;\nvarying float vLeafOwn;' : ''}`);
     if (kind === 'leaf') {
       f = f
         .replace(
@@ -138,8 +143,12 @@ function patch(material: THREE.Material, kind: 'wood' | 'leaf'): void {
           `#include <color_fragment>
           // Deep inside the plant: darker and a little cooler. The underside of a big leaf is paler and duller.
           diffuseColor.rgb *= mix(vec3(1.0), vec3(0.32, 0.42, 0.4), vAO);
+          // Deeper green at the stalk, a little fresher towards the tip.
+          diffuseColor.rgb *= mix(vec3(0.86, 0.9, 0.86), vec3(1.05, 1.05, 0.98), smoothstep(0.0, 1.0, vLeafAlong));
           if (!gl_FrontFacing && uCrown < 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.0, 1.1, 0.9) + 0.02, 0.4);`,
         )
+        // Each leaf a little more or less matte (age, dust, wax).
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (0.82 + 0.36 * vLeafOwn), 0.05, 1.0);')
         // A tree crown: both faces lit as the crown is lit. A big leaf: each face its own way.
         .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (uCrown > 0.5) normal = normalize(vNormal);')
         .replace(
@@ -596,6 +605,9 @@ export const PLANT_LOOKS: Record<Plant, PlantLook> = {
 type Painted = { map: THREE.CanvasTexture; bump: THREE.CanvasTexture };
 /** The soil's and moss's textures, painted once. */
 const SOIL_TEX: { soil?: Painted; moss?: Painted } = {};
+/** The soil's material, made once (its photographed layer is one shader program for every pot). */
+let soilMaterial: THREE.MeshStandardMaterial | undefined;
+const soilRepeat = { value: new THREE.Vector2(1, 1) };
 
 /** `wall`: the pot's inner wall radius at an angle and a height above the soil line, so the edge meets it all round. */
 export function soilGroup(radius: number, seed: number, wall?: (angle: number, y: number) => number): THREE.Group {
@@ -609,6 +621,8 @@ export function soilGroup(radius: number, seed: number, wall?: (angle: number, y
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
   const ox = seed * 3.7;
+  const tile = DIALS.soil.tile.value;
+  const field = heightField(SETS.soilDamp);
   // Height of the soil at (x, z) (world units, above the soil line).
   const heightAt = (x: number, z: number): number => {
     const e = Math.min(1, Math.hypot(x, z) / radius);
@@ -616,7 +630,9 @@ export function soilGroup(radius: number, seed: number, wall?: (angle: number, y
     const crumbs = (vnoise(x * 70, z * 70 + ox) - 0.5) * 0.004 + (vnoise(x * 190 + ox, z * 190) - 0.5) * 0.0018;
     const wall = Math.pow(e, 6) * 0.012;
     const base = Math.exp(-((e / 0.18) ** 2)) * 0.006;
-    return 0.004 + (mounds + crumbs) * (1 - Math.pow(e, 8)) + wall + base;
+    // The photographed soil's own lumps, pushed into the surface (not at the wall, where it meets the pot).
+    const relief = field ? (field.at(x / tile, 1 - z / tile) - 0.5) * DIALS.soil.displace.value * DIALS.soil.blend.value : 0;
+    return 0.004 + (mounds + crumbs + relief) * (1 - Math.pow(e, 8)) + wall + base;
   };
   // A polar grid, finer near the middle where the plant is looked at most.
   const RINGS = 48;
@@ -681,7 +697,15 @@ export function soilGroup(radius: number, seed: number, wall?: (angle: number, y
     return { c: col, z: 0.3 + n * 0.3 + grit * 0.2 + bark * 0.15 + clod * 0.25 - gap * 0.2 };
   });
   soilTex.map.repeat.set(1, 1);
-  const soil = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: soilTex.map, bumpMap: soilTex.bump, bumpScale: 3, roughness: 0.97, vertexColors: true, shadowSide: THREE.DoubleSide }));
+  if (!soilMaterial) {
+    soilMaterial = new THREE.MeshStandardMaterial({ map: soilTex.map, bumpMap: soilTex.bump, bumpScale: 3, roughness: 0.97, vertexColors: true, shadowSide: THREE.DoubleSide });
+    // Dry, crumbly soil and damp, darker soil in patches; the painted grit stays under it.
+    addLayer(soilMaterial, { a: SETS.soilDry, b: SETS.soilDamp, dials: DIALS.soil, coords: 'uv', repeat: soilRepeat });
+  }
+  soilMaterial.bumpScale = 3 * (1 - DIALS.soil.blend.value * 0.7);
+  // uv runs 2.2 per world unit across the soil.
+  soilRepeat.value.setScalar(1 / (2.2 * tile));
+  const soil = new THREE.Mesh(g, soilMaterial);
   soil.castShadow = true;
   soil.receiveShadow = true;
   group.add(soil);
@@ -751,7 +775,7 @@ export function soilGroup(radius: number, seed: number, wall?: (angle: number, y
   // Crumbs of soil and a little white perlite: small lumps that give the surface its grain up close.
   const crumbShape = lumpy(new THREE.IcosahedronGeometry(1, 1), 0.45, 23 + seed);
   const crumbMat = new THREE.MeshStandardMaterial({ roughness: 0.95 });
-  const CRUMBS = 1100;
+  const CRUMBS = Math.round(1100 * PARTICLES.density);
   const crumbs = new THREE.InstancedMesh(crumbShape, crumbMat, CRUMBS);
   crumbs.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CRUMBS * 3), 3);
   const cc = new THREE.Color();
@@ -760,8 +784,14 @@ export function soilGroup(radius: number, seed: number, wall?: (angle: number, y
     const perlite = i % 17 === 0;
     // Now and then a flake of bark from the potting mix: flat, longer, reddish brown.
     const chip = !perlite && i % 13 === 0;
-    const a = rnd() * Math.PI * 2;
-    const rr = Math.sqrt(rnd()) * radius * 0.96;
+    // In drifts, not evenly: a spot is kept where a slow noise is high enough (a few tries, then anywhere).
+    let a = 0;
+    let rr = 0;
+    for (let tries = 0; tries < 4; tries++) {
+      a = rnd() * Math.PI * 2;
+      rr = Math.sqrt(rnd()) * radius * 0.96;
+      if (vnoise(Math.cos(a) * rr * 14 + ox, Math.sin(a) * rr * 14) > rnd() * 0.85) break;
+    }
     const x = Math.cos(a) * rr;
     const z = Math.sin(a) * rr;
     const s = perlite ? 0.0012 + rnd() * 0.0014 : 0.0012 + rnd() * rnd() * 0.0045;
@@ -780,6 +810,31 @@ export function soilGroup(radius: number, seed: number, wall?: (angle: number, y
   }
   crumbs.castShadow = crumbs.receiveShadow = true;
   group.add(crumbs);
+
+  // Coir fibres: thin strands lying on the surface, partly buried.
+  const FIBRES = Math.round(90 * PARTICLES.density);
+  if (FIBRES > 0) {
+    const strand = new THREE.CylinderGeometry(1, 1, 1, 3, 4, true);
+    strand.rotateZ(Math.PI / 2);
+    const fibres = new THREE.InstancedMesh(strand, crumbMat, FIBRES);
+    fibres.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(FIBRES * 3), 3);
+    for (let i = 0; i < FIBRES; i++) {
+      const a = rnd() * Math.PI * 2;
+      const rr = Math.sqrt(rnd()) * radius * 0.9;
+      const x = Math.cos(a) * rr;
+      const z = Math.sin(a) * rr;
+      const len = 0.006 + rnd() * 0.014;
+      q.setFromEuler(new THREE.Euler(0, rnd() * 6.3, (rnd() - 0.5) * 0.3));
+      m.compose(new THREE.Vector3(x, heightAt(x, z) - 0.0002, z), q, new THREE.Vector3(len, 0.00025, 0.00025));
+      fibres.setMatrixAt(i, m);
+      const v = 0.75 + rnd() * 0.5;
+      cc.setRGB(0.42 * v, 0.27 * v, 0.14 * v, THREE.SRGBColorSpace);
+      fibres.instanceColor.setXYZ(i, cc.r, cc.g, cc.b);
+    }
+    fibres.castShadow = false;
+    fibres.receiveShadow = true;
+    group.add(fibres);
+  }
   return group;
 }
 

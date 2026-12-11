@@ -391,3 +391,29 @@ test('scaffold tree (Summer): a leader, three or four main limbs from one stretc
     assert.ok(limbs.length <= BRANCHES.maxLimbs);
   }
 });
+
+test('material library: seamless wrap sampling and whole repeats round a stem', async () => {
+  const { sampleWrapped, repeatsRound } = await import('../dist/meta/tree/MaterialLibrary.js');
+  const h = [0, 1, 1, 0];
+  assert.ok(Math.abs(sampleWrapped(h, 2, 0.1, 0.3) - sampleWrapped(h, 2, 1.1, -0.7)) < 1e-9, 'wraps both ways');
+  assert.ok(Math.abs(sampleWrapped(h, 2, 0.25, 0.25) - 0) < 1e-9);
+  assert.equal(repeatsRound(0.001, 0.09), 1);
+  assert.equal(repeatsRound(0.2, 0.09), 2);
+});
+
+test('branches keep clear of structural wood: no limb of depth <= 2 runs through another', async () => {
+  const { speciesOf } = await import('../dist/meta/tree/Species.js');
+  const { Clearance } = await import('../dist/meta/tree/TreeBranches.js');
+  for (const key of ['tree-0', 'tree-1', 'tree-2', 'tree-4']) {
+    const sp = speciesOf(key);
+    for (const seed of [5, 77]) {
+      const limbs = buildArchitecture({ ...SET, seed, shape: sp.branch.shape }, sp);
+      // Rebuilt in order, every limb passes the same test it was grown under.
+      const room = new Clearance();
+      for (const l of limbs) {
+        if (l.parent >= 0) assert.ok(!room.blocked(l.path, l.radius, limbs[l.parent]), `${key} seed ${seed} limb ${l.id}`);
+        room.add(l);
+      }
+    }
+  }
+});

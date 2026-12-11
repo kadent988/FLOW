@@ -169,6 +169,69 @@ export function reachTime(u: number): number {
   return 1 - Math.sqrt(1 - Math.max(0, Math.min(1, u)));
 }
 
+/** Distance from a point to a segment. */
+function toSegment(q: Vec3, a: Vec3, b: Vec3): number {
+  const ab: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const aq: Vec3 = [q[0] - a[0], q[1] - a[1], q[2] - a[2]];
+  const t = Math.max(0, Math.min(1, (aq[0] * ab[0] + aq[1] * ab[1] + aq[2] * ab[2]) / Math.max(1e-12, ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2])));
+  return Math.hypot(aq[0] - ab[0] * t, aq[1] - ab[1] * t, aq[2] - ab[2] * t);
+}
+
+/**
+ * The structural wood grown so far (trunk, limbs, side shoots: depth 0..2), bucketed in space, so a new branch
+ * never passes through it (owner 2026-12-11: branches crossed and went into the trunk). Fine twigs may still
+ * brush each other, as real ones do.
+ */
+export class Clearance {
+  private readonly cells = new Map<string, { a: Vec3; b: Vec3; r0: number; r1: number; id: number }[]>();
+  constructor(private readonly size = 0.04) {}
+  private key(q: Vec3): string {
+    return `${Math.floor(q[0] / this.size)},${Math.floor(q[1] / this.size)},${Math.floor(q[2] / this.size)}`;
+  }
+  add(l: Limb): void {
+    if (l.depth > 2) return;
+    const n = l.path.length - 1;
+    for (let i = 0; i < n; i++) {
+      const a = l.path[i]!;
+      const b = l.path[i + 1]!;
+      const seg = { a, b, r0: l.radius * (1 - (i / n) * 0.8), r1: l.radius * (1 - ((i + 1) / n) * 0.8), id: l.id };
+      const keys = new Set([this.key(a), this.key(b), this.key([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2])]);
+      for (const k of keys) {
+        const list = this.cells.get(k);
+        if (list) list.push(seg);
+        else this.cells.set(k, [seg]);
+      }
+    }
+  }
+  /** Does this path (a new limb of `radius` from `parent`) run into grown wood, away from its own base? */
+  blocked(path: Vec3[], radius: number, parent: Limb): boolean {
+    const base = path[0]!;
+    // Near its base a branch is inside its parent by design; check it once it has left the parent behind.
+    const leave = parent.radius * 2.2 + radius * 2 + 0.006;
+    for (let i = 1; i < path.length; i++) {
+      const q = path[i]!;
+      const from = Math.hypot(q[0] - base[0], q[1] - base[1], q[2] - base[2]);
+      if (from < leave) continue;
+      const cx = Math.floor(q[0] / this.size);
+      const cy = Math.floor(q[1] / this.size);
+      const cz = Math.floor(q[2] / this.size);
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dz = -1; dz <= 1; dz++) {
+            for (const g of this.cells.get(`${cx + dx},${cy + dy},${cz + dz}`) ?? []) {
+              // The parent only counts well past the join (a shallow branch runs alongside it for a while).
+              if (g.id === parent.id && from < parent.radius * 6 + 0.01) continue;
+              const need = (Math.max(g.r0, g.r1) + radius) * 1.15 + 0.003;
+              if (toSegment(q, g.a, g.b) < need) return true;
+            }
+          }
+        }
+      }
+    }
+    return false;
+  }
+}
+
 /** The whole tree the settings will grow into. */
 export function buildArchitecture(s: TreeSettings, sp?: SpeciesDef): Limb[] {
   const p = formFor(s, sp);
@@ -207,6 +270,23 @@ export function buildArchitecture(s: TreeSettings, sp?: SpeciesDef): Limb[] {
     return { p: add(a, mul([b[0] - a[0], b[1] - a[1], b[2] - a[2]], k)), d: unit([b[0] - a[0], b[1] - a[1], b[2] - a[2]]) };
   };
 
+  const room = new Clearance();
+  const keep = (l: Limb): void => {
+    limbs.push(l);
+    room.add(l);
+  };
+  /** A path for a new limb that keeps clear of grown wood: as aimed, else turned a little either way, else none. */
+  const clearPath = (parent: Limb, radius: number, dir: Vec3, trace: (d: Vec3) => Vec3[]): Vec3[] | null => {
+    for (const turnBy of [0, 0.45, -0.45, 0.9, -0.9]) {
+      const c = Math.cos(turnBy);
+      const sn = Math.sin(turnBy);
+      const d: Vec3 = [dir[0] * c - dir[2] * sn, dir[1], dir[0] * sn + dir[2] * c];
+      const path = trace(d);
+      if (!room.blocked(path, radius, parent)) return path;
+    }
+    return null;
+  };
+
   // A designed structure (owner 2026-12-11: trees must stop looking assembled): a trunk that carries on as
   // the leader, a few main limbs from one short stretch of it, then side shoots on their outer, upper sides.
   const scaffold = (): void => {
@@ -220,11 +300,14 @@ export function buildArchitecture(s: TreeSettings, sp?: SpeciesDef): Limb[] {
     };
     const push = (parent: Limb, attach: number, dir: Vec3, length: number, up: number): void => {
       const { p: base } = tangentAt(parent.path, attach);
+      const radius = pipe(parent, attach, length);
+      const path = clearPath(parent, radius, dir, (d) => pathFrom(base, d, length, parent.depth + 1, up));
+      if (!path) return;
       const birth = parent.birth + parent.grow * reachTime(attach) + BRANCHES.lag[0] + rnd() * (BRANCHES.lag[1] - BRANCHES.lag[0]);
-      limbs.push({ id: limbs.length, parent: parent.id, depth: parent.depth + 1, attach, birth, grow: 0.12 + 0.3 * Math.sqrt(length / T), length, radius: pipe(parent, attach, length), path: pathFrom(base, dir, length, parent.depth + 1, up) });
+      keep({ id: limbs.length, parent: parent.id, depth: parent.depth + 1, attach, birth, grow: 0.12 + 0.3 * Math.sqrt(length / T), length, radius, path });
     };
     const T = p.trunk * (0.92 + rnd() * 0.16);
-    limbs.push({ id: 0, parent: -1, depth: 0, attach: 0, birth: 0, grow: p.trunkGrow, length: T, radius: p.trunkRadius, path: pathFrom([0, 0, 0], outwards([0, 1, 0], 0.05 + rnd() * 0.07, lightA), T, 0) });
+    keep({ id: 0, parent: -1, depth: 0, attach: 0, birth: 0, grow: p.trunkGrow, length: T, radius: p.trunkRadius, path: pathFrom([0, 0, 0], outwards([0, 1, 0], 0.05 + rnd() * 0.07, lightA), T, 0) });
     const trunk = limbs[0]!;
     // Main limbs: three or four, unevenly spaced up the fork and round the trunk, the upper ones steeper.
     const mains = 3 + (rnd() < 0.55 ? 1 : 0);
@@ -273,7 +356,7 @@ export function buildArchitecture(s: TreeSettings, sp?: SpeciesDef): Limb[] {
       const lean = tiltFrom([0, 1, 0], r === 0 ? rnd() * 0.12 : p.rootLean * (0.5 + rnd() * 0.8), around);
       const length = r === 0 ? trunkLen : trunkLen * (0.5 + rnd() * 0.45);
       const radius = p.trunkRadius * (r === 0 ? 1 : 0.8 + rnd() * 0.2);
-      limbs.push({ id: limbs.length, parent: -1, depth: 0, attach: 0, birth: r * 0.13 + rnd() * 0.05 * Math.min(1, r), grow: p.trunkGrow * Math.sqrt(length / trunkLen), length, radius, path: pathFrom(base, lean, length, 0) });
+      keep({ id: limbs.length, parent: -1, depth: 0, attach: 0, birth: r * 0.13 + rnd() * 0.05 * Math.min(1, r), grow: p.trunkGrow * Math.sqrt(length / trunkLen), length, radius, path: pathFrom(base, lean, length, 0) });
     }
 
     // Children, breadth first (so a cap keeps the tree balanced).
@@ -304,7 +387,8 @@ export function buildArchitecture(s: TreeSettings, sp?: SpeciesDef): Limb[] {
         const radius = Math.max(BRANCHES.tipRadius * 1.5, Math.min(parentR * 0.75, parentR * 0.95 * Math.sqrt(length / parent.length)));
         const birth = parent.birth + parent.grow * reachTime(attach) + BRANCHES.lag[0] + rnd() * (BRANCHES.lag[1] - BRANCHES.lag[0]);
         const grow = 0.12 + 0.3 * Math.sqrt(length / trunkLen);
-        limbs.push({ id: limbs.length, parent: parent.id, depth: parent.depth + 1, attach, birth, grow, length, radius, path: pathFrom(base, dir, length, parent.depth + 1) });
+        const path = clearPath(parent, radius, dir, (d2) => pathFrom(base, d2, length, parent.depth + 1));
+        if (path) keep({ id: limbs.length, parent: parent.id, depth: parent.depth + 1, attach, birth, grow, length, radius, path });
       }
     }
   }
