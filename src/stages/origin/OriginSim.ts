@@ -359,6 +359,8 @@ export type SimEvent =
   /** The Mire: you touched its toxic ring (every duplicate is doomed), it split in two, a bubble burst. */
   | { type: 'ringTouch'; x: number; y: number }
   | { type: 'bossSplit'; x: number; y: number }
+  /** The Mire starts building itself out of the toxin (its intro). */
+  | { type: 'mireForm'; x: number; y: number }
   | { type: 'bubblePop'; x: number; y: number; r: number }
   /** The Umbra's lunge leaves the dark. */
   | { type: 'bossDart'; x: number; y: number }
@@ -564,6 +566,8 @@ export class OriginSim {
   /** The Mire's toxic ring in an attack phase (world: centre, outer and inner radius, age), and whether you touched this one. */
   mireRing: { x: number; y: number; r: number; inner: number; t: number } | null = null;
   private ringTouched = false;
+  /** The Mire has surfaced and is building itself (its intro), at its seat. */
+  private mireUp = false;
   /** Where the Mire's bodies sit round you (angle, turning slowly). */
   private mireAngle = 0;
   /** Each reorganize's world shrink factor, so a lost level can grow the world back by the last one. */
@@ -2729,9 +2733,22 @@ export class OriginSim {
     // Its intro: the fight (and its clock) starts once it has reached you.
     if (this.bossPhase === 'intro') {
       this.bossPhaseTime += dt;
+      // The Mire: the water boils, then it builds itself out of the toxin at its seat beside you (owner).
+      if (this.bossType === 'toxic') {
+        if (!this.mireUp && this.bossPhaseTime >= c.mireIntro - c.mireForm) {
+          this.mireUp = true;
+          this.surfaceMire(b);
+          this.events.push({ type: 'mireForm', x: b.x, y: b.y });
+        }
+        if (this.mireUp) {
+          const k = this.mireBuild;
+          b.units = Math.max(0.03, k * k * (3 - 2 * k)) * b.home;
+        }
+      }
       const close = this.bossType === 'shadow' ? Math.hypot(b.x - this.main.x, b.y - this.main.y) < this.umbraLurk * 1.15 : this.bossType === 'toxic' ? this.bossPhaseTime >= c.mireIntro : b.orbiting;
       if (close || this.bossPhaseTime > c.bossIntroMax) {
-        if (this.bossType === 'toxic') this.surfaceMire(b);
+        if (this.bossType === 'toxic' && !this.mireUp) this.surfaceMire(b);
+        if (this.bossType === 'toxic') b.units = b.home;
         b.orbiting = true;
         this.bossFound = true;
         this.events.push({ type: 'bossFound', x: b.x, y: b.y });
@@ -2766,7 +2783,7 @@ export class OriginSim {
     if (!out || this.enemies.some((e) => e.minion && !e.dying)) return;
     if (this.bossHp <= 1e-6) this.defeatBoss(b);
     else {
-      // You survived its minion phase: the Mire splits itself in two, and its attacks get harder (owner).
+      // Its minion phase is over: the Mire splits itself in two, and its attacks get harder (owner).
       if (this.bossType === 'toxic') this.splitMire();
       this.setBossPhase(b, 'attack');
     }
@@ -2787,6 +2804,15 @@ export class OriginSim {
     this.mireSplits = 0;
     this.mireRing = null;
     this.ringTouched = false;
+    this.mireUp = false;
+  }
+
+  /** How far the Mire has built itself (0..1); 1 outside its intro. */
+  get mireBuild(): number {
+    if (this.bossType !== 'toxic' || this.bossPhase !== 'intro') return 1;
+    if (!this.mireUp) return 0;
+    const c = this.config;
+    return Math.max(0, Math.min(1, (this.bossPhaseTime - (c.mireIntro - c.mireForm)) / c.mireForm));
   }
 
   /** The Mire rises out of the boiling water on your screen, off to one side of you (owner). */
@@ -2802,7 +2828,10 @@ export class OriginSim {
 
   /** How far from you the Mire's bodies sit (mireSeat x the screen's shorter half side). */
   private get mireSeat(): number {
-    return (Math.min(this.viewHalfW, this.viewHalfH) * this.scale * this.config.mireSeat) / Math.max(0.2, this.viewZoom);
+    // Never so close that its huge body is on you.
+    const b = this.boss;
+    const at = (Math.min(this.viewHalfW, this.viewHalfH) * this.scale * this.config.mireSeat) / Math.max(0.2, this.viewZoom);
+    return Math.max(at, b ? b.home * this.scale * 1.25 + this.main.radius * 4 : 0);
   }
 
   /** Every body of the Mire splits in two (each half the mass); the halves push apart. */
@@ -2888,6 +2917,7 @@ export class OriginSim {
     }
     this.sizeBoss(b);
     this.events.push({ type: 'bossRegain', x: b.x, y: b.y, n });
+    if (this.bossType === 'toxic') this.splitMire(); // every time a minion phase ends (owner)
     this.setBossPhase(b, 'attack');
   }
 
@@ -2932,7 +2962,10 @@ export class OriginSim {
     this.sizeBoss(b);
     const out = Math.atan2(m.y - b.y, m.x - b.x) + (this.rng() - 0.5) * 1.6;
     const [lo, hi] = c.bossMinionSize;
-    const units = this.tiersOn ? this.spawnUnits('hunter') : (m.radius / this.scale) * (lo + (hi - lo) * Math.pow(this.rng(), 0.8));
+    // A wide mass range (owner): some small enough to eat, some well over your size; grows with the tiers like a hunter's.
+    const g = Math.pow(c.tierGrowth.hunter, Math.max(0, Math.min(this.tier, c.sizeLevelCap)));
+    const [mlo, mhi] = c.bossMinionMass;
+    const units = this.tiersOn ? Math.sqrt((mlo + (mhi - mlo) * this.rng()) * g * this.mainScale ** 2) : (m.radius / this.scale) * (lo + (hi - lo) * Math.pow(this.rng(), 0.8));
     const x = this.spawnEnemy('hunter', b.x + Math.cos(out) * b.radius, b.y + Math.sin(out) * b.radius, units, false);
     x.minion = true;
     x.venom = this.bossType === 'toxic'; // the Mire's minions are toxic (owner)
@@ -3210,7 +3243,7 @@ export class OriginSim {
   private moveMire(b: Enemy, dt: number): void {
     const c = this.config;
     const m = this.main;
-    if (this.bossPhase === 'intro') {
+    if (this.bossPhase === 'intro' && !this.mireUp) {
       b.vx = b.vy = 0;
       return;
     }
@@ -3280,6 +3313,7 @@ export class OriginSim {
   /** The boss's body (and the Bulwark's shield in an attack phase) kills what it touches. */
   private bossContacts(b: Enemy, players: Cell[]): void {
     const c = this.config;
+    if (this.bossPhase === 'intro' && this.bossType === 'toxic') return; // still building itself
     const reach = this.shieldUp ? b.radius * c.shieldReach : b.radius;
     for (const o of this.enemies) {
       if (o === b || o.dying || o.minion) continue;

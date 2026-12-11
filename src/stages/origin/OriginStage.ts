@@ -1521,6 +1521,45 @@ export class OriginStage implements PlayableStage {
         ctx.arc(x, y, r, 0, TAU);
         ctx.stroke();
       }
+      // It builds itself (owner): toxin streams in from all round, spiralling into a swelling, churning mass.
+      const build = s.mireBuild;
+      const b = s.boss;
+      if (build > 0 && b) {
+        const bx = sx(b.x);
+        const by = sy(b.y);
+        const full = b.home * s.scale * v;
+        const far = Math.hypot(width, height) * 0.7;
+        const n = 70;
+        for (let i = 0; i < n; i++) {
+          const seed = ((i * 4931) % 1000) / 1000;
+          const p = (t * (0.35 + 0.3 * seed) + seed) % 1;
+          const a0 = (i / n) * TAU + seed * 3;
+          const a = a0 + p * p * 2.4; // curls in as it nears
+          const d = full * 0.3 + (far - full * 0.3) * (1 - p) ** 1.5;
+          const r = (3 + 10 * seed) * scale * (0.5 + p) * (0.6 + 0.4 * build);
+          ctx.fillStyle = `rgba(160, 210, 60, ${0.75 * Math.min(1, p * 4) * (0.5 + 0.5 * build)})`;
+          ctx.beginPath();
+          ctx.arc(bx + Math.cos(a) * d, by + Math.sin(a) * d, r, 0, TAU);
+          ctx.fill();
+        }
+        // The churning core: a murky swirl, swelling as it builds, under its growing body.
+        const core = full * (0.4 + 0.8 * build);
+        const g = ctx.createRadialGradient(bx, by, 0, bx, by, core * 1.4);
+        g.addColorStop(0, `rgba(150, 200, 50, ${0.55 * build})`);
+        g.addColorStop(0.6, `rgba(70, 110, 20, ${0.4 * build})`);
+        g.addColorStop(1, 'rgba(40, 60, 10, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(bx, by, core * 1.4, 0, TAU);
+        ctx.fill();
+        ctx.lineWidth = Math.max(2, 4 * scale);
+        for (let k = 0; k < 3; k++) {
+          ctx.strokeStyle = `rgba(205, 245, 110, ${0.45 * build})`;
+          ctx.beginPath();
+          ctx.arc(bx, by, core * (0.6 + 0.3 * k), t * (1.5 + k) + k * 2, t * (1.5 + k) + k * 2 + 2.2);
+          ctx.stroke();
+        }
+      }
       // A few big ones breaking the surface: a pop ring.
       for (let i = 0; i < 5; i++) {
         const seed = ((i + 1) * 3571) % 1000 / 1000;
@@ -1543,14 +1582,41 @@ export class OriginStage implements PlayableStage {
       const y = sy(R.y);
       const inner = R.inner * v;
       const outer = R.r * v;
+      // Everything past the rim is poisoned (owner): the band thickens into a choking murk, and past it the
+      // world is drowned in toxin.
       const g = ctx.createRadialGradient(x, y, inner, x, y, outer);
-      g.addColorStop(0, `rgba(120, 170, 30, ${0.5 * on})`);
-      g.addColorStop(1, `rgba(40, 60, 10, ${0.75 * on})`);
+      g.addColorStop(0, `rgba(130, 180, 30, ${0.55 * on})`);
+      g.addColorStop(0.4, `rgba(80, 120, 20, ${0.72 * on})`);
+      g.addColorStop(1, `rgba(35, 55, 8, ${0.88 * on})`);
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(x, y, outer, 0, TAU);
       ctx.arc(x, y, inner, 0, TAU, true);
       ctx.fill();
+      ctx.fillStyle = `rgba(35, 55, 8, ${0.88 * on})`;
+      ctx.beginPath();
+      ctx.rect(0, 0, width, height);
+      ctx.arc(x, y, outer, 0, TAU, true);
+      ctx.fill('evenodd');
+      // Toxic sludge and bubbles boiling all through it.
+      for (let i = 0; i < 160; i++) {
+        const seed = ((i * 7907) % 1000) / 1000;
+        const a = (i / 160) * TAU * 7 + seed;
+        const d = inner * (1.05 + 2.2 * ((i * 0.618034) % 1));
+        const px = x + Math.cos(a) * d;
+        const py = y + Math.sin(a) * d;
+        if (px < -60 || py < -60 || px > width + 60 || py > height + 60) continue;
+        const p = (t * (0.4 + 0.5 * seed) + seed) % 1;
+        ctx.fillStyle = `rgba(150, 200, 50, ${0.18 * on})`;
+        ctx.beginPath();
+        ctx.arc(px, py, (14 + 30 * seed) * scale, 0, TAU);
+        ctx.fill();
+        ctx.strokeStyle = `rgba(205, 245, 110, ${0.5 * (1 - p) * on})`;
+        ctx.lineWidth = Math.max(1, 1.5 * scale);
+        ctx.beginPath();
+        ctx.arc(px + Math.sin(i) * 20 * scale, py - p * 30 * scale, (3 + 10 * p) * scale, 0, TAU);
+        ctx.stroke();
+      }
       ctx.lineWidth = Math.max(2, 3 * scale);
       ctx.strokeStyle = `rgba(210, 250, 120, ${(0.55 + 0.25 * Math.sin(t * 5)) * on})`;
       ctx.beginPath();
@@ -2332,6 +2398,12 @@ export class OriginStage implements PlayableStage {
         this.addRing(event.x, event.y, 1.2, this.sim.main.radius, this.sim.main.radius * 12, 0.8, 6 * scale, [180, 230, 80]);
         a.playTone({ freq: 220, endFreq: 70, duration: 1.2, gain: 0.12, type: 'sawtooth' });
         this.shake = Math.max(this.shake, 0.6);
+        break;
+      }
+      case 'mireForm': {
+        // The Mire starts to gather: a deep rising groan.
+        a.playTone({ freq: 40, endFreq: 110, duration: 6, gain: 0.16, type: 'sawtooth' });
+        a.playTone({ freq: 60, endFreq: 165, duration: 6, gain: 0.06, type: 'triangle' });
         break;
       }
       case 'bossSplit': {

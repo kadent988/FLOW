@@ -3,8 +3,8 @@
 Keep under ~40 lines. New entry: 2–4 lines at the bottom. Full entries 1–209: `_archive/DEVELOPMENT_LOG_HISTORY.md`. What is not built: `FUTURE_PLANS.md`.
 
 ## Status
-- Version 0.85.0, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
-- Tests 566 pass. ORIGIN feature-complete, no ending, no full playtest. HUNT built (untouched since 2026-12-02). ALONE prototype. BREATHE, CIVILIZATION, EXPANSION not in `main`. Plant room (meta progress) built.
+- Version 0.86.0, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
+- Tests 568 pass. ORIGIN feature-complete, no ending, no full playtest. HUNT built (untouched since 2026-12-02). ALONE prototype. BREATHE, CIVILIZATION, EXPANSION not in `main`. Plant room (meta progress) built.
 
 ## Decisions in force
 - Design: `design/`; mutations `MUTATIONS.md`; mass `MASS_AND_GROWTH.md`; process `CLAUDE.md`.
@@ -44,3 +44,9 @@ Boss update (feel, difficulty, sound); feel, sound, look at full size; most hype
 - Huge (bossTypeSize 1.8), moveMire sits round you. Toxic ring (mireRing) each attack phase: touch = all duplicates toxic + Cell.doom (withers in ringWither 5 s).
 - Attacks: spray clumps from straight above (clumpSize, mireClump), bubbles (new hazard) replace the torrent. splitMire after each survived minion phase (bossParts share mass, bud from all bodies); attacks scale with mireSplits.
 - bossZoom 0.62. Checked in the lab browser (boil, ring, bubbles, clumps); split and feel not seen on screen; not playtested.
+
+### 214. 2026-12-10 the Mire rises (0.86.0)
+- mireIntro 12 with mireForm 6: it surfaces at its seat and grows from ~nothing (mireBuild, smoothstep), no contacts meanwhile; toxin streams and a churning core drawn round it; mireForm groan.
+- bossTypeSize toxic 3; mireSeat keeps its body off you. ringBand 1.75 (5x); past the outer edge the screen is filled with toxic murk and bubbles.
+- splitMire also on regather. Minions: bossMinionMass [30, 480] x hunter tierGrowth, even spread (was the hunter range).
+- Checked in the lab browser (building, size, ring); not playtested.

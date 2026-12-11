@@ -12,6 +12,18 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.86.0',
+    date: '2026-12-10',
+    title: 'The Mire rises',
+    notes: [
+      'The Mire\'s entrance now lasts about 12 seconds. The water boils, then toxin streams in from every side and the Mire builds itself out of it beside you.',
+      'It is much bigger.',
+      'Its toxic ring is five times wider and runs off the edge of the screen. Past it the whole world is drowned in toxic sludge.',
+      'It now splits in two every time a minion phase ends, even when you lose your group.',
+      'Boss minions come in a much wider range of sizes: some small enough to eat, some about three times your size.',
+    ],
+  },
+  {
     version: '0.85.0',
     date: '2026-12-10',
     title: 'The Mire, remade',

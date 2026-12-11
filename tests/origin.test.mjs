@@ -1665,7 +1665,7 @@ test('boss: very large, kills what it touches, and finds the player', () => {
   s.banked = 4999;
   s.step(1 / 60, MAIN);
   assert.equal(s.boss, null);
-  s.skipToBoss('toxic'); // the rules all three types share; the phases are in boss.test.mjs
+  s.skipToBoss('shielded'); // the rules all three types share (the Mire touches nothing while it builds itself); the phases are in boss.test.mjs
   const b = s.boss;
   assert.ok(b && b.kind === 'boss');
   assert.ok(b.radius > s.main.radius * 3, 'very large');

@@ -430,6 +430,8 @@ export interface OriginConfig {
   bossStompLow: number;
   /** Minion size range with tiers off, as a fraction of your size (random each); with tiers on minions use the hunters' mass range (owner 2026-12-10). */
   bossMinionSize: [number, number];
+  /** With tiers: a minion's mass range (you start about 150), even spread, grown by the hunters' tierGrowth (owner 2026-12-10: wider). */
+  bossMinionMass: [number, number];
   /**
    * Swarming minions (owner, round 9): duplicates within minionSwarmRange of a minion surround it and
    * wear it down together (carrierDamage each a second). A minion's health is minionHpPerSize x
@@ -539,6 +541,8 @@ export interface OriginConfig {
    * come mireHarder x as often. Proposals.
    */
   mireIntro: number;
+  /** The last mireForm s of its intro: it builds itself out of toxin at its seat. */
+  mireForm: number;
   mireSeat: number;
   mireDrift: number;
   mireTurn: number;
@@ -1167,13 +1171,14 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   bossLoseAt: 3.2,
   bossStompRate: 0.8,
   bossStompLow: 0.15,
+  bossMinionMass: [30, 480], // proposal: from a quarter of your size to about three times it
   bossMinionSize: [0.7, 1.6], // owner: different sizes, larger in general (below ~0.87 you can eat them)
   bossMinionSpeed: 330,
   minionSwarmRange: 320,
   minionHpPerSize: 2.5,
   minionHarm: 0.3,
   bossTypes: ['toxic', 'shielded', 'shadow'],
-  bossTypeSize: { toxic: 1.8, shielded: 1, shadow: 1 }, // boss update 3: the Mire very large (owner); was the same for all
+  bossTypeSize: { toxic: 3, shielded: 1, shadow: 1 }, // owner: the Mire much bigger (was 1.8) // boss update 3: the Mire very large (owner); was the same for all
   bossTimeLimit: { toxic: 180, shielded: 180, shadow: 180 }, // boss update: the same for all, longer for the phases (was 150 / 120 / 120)
   bossFailLoseGroup: false,
   bossAfter: 1800, // used only with tiers off
@@ -1199,12 +1204,13 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   huntFrom: 4,
   sneakSpeed: 0.7,
   attackSwitch: 6,
-  mireIntro: 4.5,
+  mireIntro: 12, // owner: 10-15 s
+  mireForm: 6,
   mireSeat: 0.62,
   mireDrift: 40,
   mireTurn: 0.05,
   ringAt: 0.88, // its inner rim just inside the screen's top and bottom
-  ringBand: 0.35,
+  ringBand: 1.75, // owner: 5x wider (was 0.35); it does not fit on the screen
   ringWither: 5, // owner: 5 seconds
   clumpSize: 5,
   mireClump: 4.5,

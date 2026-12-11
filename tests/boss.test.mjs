@@ -126,12 +126,14 @@ test('beaten once its health is gone and its last minions die; the fight ends', 
   }
 });
 
-test('minions are sized from the hunters\' mass range, like any enemy (tiers)', () => {
+test('minions come in a wide mass range, small and large, grown with the tiers like hunters (tiers)', () => {
   const s = tieredSim();
   s.level = s.era = 2;
   s.skipToBoss('shielded');
-  const [lo] = s.spawnRange('hunter', 1);
-  const [, hi] = s.spawnRange('hunter', 2);
+  const g = (t) => Math.pow(s.config.tierGrowth.hunter, Math.min(t, s.config.sizeLevelCap));
+  const lo = s.config.bossMinionMass[0] * g(s.tier);
+  const hi = s.config.bossMinionMass[1] * g(s.tier);
+  assert.ok(hi / lo >= 10, 'a wide range');
   for (let i = 0; i < 30; i++) {
     s['bud'](s.boss);
     const m = s.enemies[s.enemies.length - 1];
@@ -498,7 +500,8 @@ test('each boss has an intro: no clock and no attacks until it reaches you, then
     if (type === 'toxic') {
       assert.ok(Math.abs(s.bossPhaseTime) < 1e-9 && events.filter((e) => e.type === 'bossFound').length === 1);
       const d = Math.hypot(s.boss.x - s.main.x, s.boss.y - s.main.y);
-      assert.ok(d < Math.hypot(s.viewHalfW, s.viewHalfH) * s.scale, 'the Mire surfaces on your screen after its boil');
+      assert.ok(d < s.boss.radius * 1.5 + s.main.radius * 6, 'the Mire has built itself beside you');
+      assert.ok(Math.abs(s.boss.units - s.boss.home) < 1e-9, 'whole');
     }
   }
 });
@@ -606,4 +609,28 @@ test('survive a Mire minion phase and it splits in two, its attacks harder; the 
   tick(s, 0.1);
   assert.ok(s.bossBeaten);
   assert.ok(s.enemies.filter((e) => e.kind === 'boss').every((e) => e.dying));
+});
+
+test('the Mire builds itself out of toxin during its 10-15 s intro, touching nothing as it does', () => {
+  const s = makeSim({ bossGift: 0 });
+  s.skipToBoss('toxic');
+  assert.ok(s.config.mireIntro >= 10 && s.config.mireIntro <= 15);
+  const sizes = [];
+  const events = [];
+  for (let i = 0; i < 60 * 15 && s.bossPhase === 'intro'; i++) {
+    s.step(1 / 60, { ...MAIN, x: s.main.x, y: s.main.y });
+    events.push(...s.drainEvents());
+    if (s.mireBuild > 0) sizes.push(s.boss.units);
+  }
+  assert.ok(events.some((e) => e.type === 'mireForm'));
+  assert.ok(sizes.length > 60 && sizes[0] < sizes[sizes.length - 1] * 0.2, 'it grows from almost nothing');
+});
+
+test('the Mire splits whenever a minion phase ends, even when you lose your group', () => {
+  const s = fight('toxic');
+  outWave(s);
+  for (const c of s.cells) if (!c.isMain) c.state = 'dying';
+  const events = tick(s, 0.05);
+  assert.ok(events.some((e) => e.type === 'bossRegain') && events.some((e) => e.type === 'bossSplit'));
+  assert.equal(s.bossBodies.length, 2);
 });
