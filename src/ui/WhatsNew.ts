@@ -12,6 +12,18 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.89.0',
+    date: '2026-12-10',
+    title: 'The Mire, polished',
+    notes: [
+      'The toxic ring is redrawn. Its band is thick, churning sludge full of rising and popping bubbles, with tongues of ooze reaching in over a glistening rim. A green haze inside the rim brightens as you near it.',
+      'The Mire sits in its own dark, soaked swamp, with ripples spreading out from it.',
+      'Its globs are glossy and wobbling, with drip trails. Each one\'s shadow gathers on the ground where it will land. On landing it throws droplets and spreads into a bubbling, glistening puddle that dries darker before it goes.',
+      'Its bubbles have an oily, rainbow-tinted skin, toxin swirling inside and a fizz trailing behind. When they burst, their skin flies apart in droplets.',
+      'New sounds: the Mire heaving and hurling, wet splats, gurgling bubbles, pops, a tearing split, a hiss when the ring poisons your group, a squelch in and out of the sludge, and a bubbling roar as it builds itself. Its sounds now come from where they happen, left or right.',
+    ],
+  },
+  {
     version: '0.88.1',
     date: '2026-12-10',
     title: 'Mire tweaks',

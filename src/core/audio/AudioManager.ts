@@ -61,6 +61,7 @@ export class AudioManager {
   /** Volume settings (log entry 105): the music bus and the sound-effect bus, under the master. */
   private musicBus: GainNode | null = null;
   private sfxLevel: GainNode | null = null;
+  private noise: AudioBuffer | null = null;
   private volume = { master: 1, music: 1, sounds: 1 };
   /** The music engine playing now, and every one made so far (made when first needed). */
   private soft: MusicEngine | null = null;
@@ -292,7 +293,7 @@ export class AudioManager {
    * Play a short synthesized tone (placeholder sound effects until real ones exist).
    * Does nothing until audio has been unlocked by a click.
    */
-  playTone(options: { freq: number; endFreq?: number; duration: number; gain?: number; type?: OscillatorType; delay?: number; echo?: boolean }): void {
+  playTone(options: { freq: number; endFreq?: number; duration: number; gain?: number; type?: OscillatorType; delay?: number; echo?: boolean; pan?: number }): void {
     if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
     const ctx = this.ctx;
     const start = ctx.currentTime + (options.delay ?? 0);
@@ -308,13 +309,56 @@ export class AudioManager {
     // A softer attack (no click) than before.
     gain.gain.exponentialRampToValueAtTime(peak, start + Math.min(0.045, options.duration / 3));
     gain.gain.exponentialRampToValueAtTime(0.0001, end);
-    osc.connect(gain).connect(this.sfx ?? this.master);
+    osc.connect(gain).connect(this.panned(options.pan));
     if (options.echo) {
       const echo = this.echoBus();
       if (echo) gain.connect(echo);
     }
     osc.start(start);
     osc.stop(end + 0.02);
+  }
+
+  /**
+   * A burst of filtered noise (wet, breathy and gritty sounds: splats, hisses, rumbles), its filter swept
+   * from `from` to `to` Hz. Does nothing until audio has been unlocked.
+   */
+  playNoise(options: { duration: number; gain?: number; from: number; to?: number; filter?: BiquadFilterType; q?: number; delay?: number; pan?: number; attack?: number }): void {
+    if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+    const ctx = this.ctx;
+    const start = ctx.currentTime + (options.delay ?? 0);
+    const end = start + options.duration;
+    if (!this.noise) {
+      // Two seconds of white noise, made once and played from a random point each time.
+      this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+      const d = this.noise.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = options.filter ?? 'lowpass';
+    filter.Q.value = options.q ?? 1;
+    filter.frequency.setValueAtTime(options.from, start);
+    if (options.to) filter.frequency.exponentialRampToValueAtTime(options.to, end);
+    const gain = ctx.createGain();
+    const peak = options.gain ?? 0.1;
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(peak, start + Math.min(options.attack ?? 0.01, options.duration / 2));
+    gain.gain.exponentialRampToValueAtTime(0.0001, end);
+    src.connect(filter).connect(gain).connect(this.panned(options.pan));
+    src.start(start, Math.random() * 1.5);
+    src.stop(end + 0.02);
+  }
+
+  /** The sound bus, through a stereo pan (-1 left .. 1 right) when one is given. */
+  private panned(pan?: number): AudioNode {
+    const bus = this.sfx ?? (this.master as AudioNode);
+    if (!pan || !this.ctx || typeof this.ctx.createStereoPanner !== 'function') return bus;
+    const p = this.ctx.createStereoPanner();
+    p.pan.value = Math.max(-1, Math.min(1, pan));
+    p.connect(bus);
+    return p;
   }
 
   /** Load a sound effect file so it can be played by name. */

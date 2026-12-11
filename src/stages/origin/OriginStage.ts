@@ -32,6 +32,7 @@ import { bossBackdrop, tierBackdrop, type CreaturePainter } from './TierBackdrop
 import { Opening } from './Opening.js';
 import { BOSS_NAMES, OPENING, type BossType } from './OriginConfig.js';
 import { CYAN_INKS, type BackdropFrame, type ZoneGrid } from './Backdrop.js';
+import { Droplets, drawGlob, drawGlobShadow, drawMireStain, drawSpill, drawToxicBubble, drawToxicRing } from './MireFx.js';
 import { LOOK } from './LookConfig.js';
 import { Fx, type FxBatch } from './FxBatch.js';
 import { fxCarrierShell, fxTrap } from './FxShapes.js';
@@ -192,6 +193,10 @@ export class OriginStage implements PlayableStage {
   private shownHp = 1;
   /** The health bar and name (0..1): the Mire's only show once it has surfaced (owner). */
   private barShow = 0;
+  /** The Mire's flung droplets, when its splash sounds last played, and whether you were in its sludge. */
+  private readonly mireDrops = new Droplets();
+  private splatAt = -1;
+  private inSludge = false;
   /** The boss clock's heartbeat (ORIGIN 0.9): time to the next beat, and the last beat's pulse (1 -> 0). */
   private beatIn = 0;
   private beat = 0;
@@ -538,6 +543,13 @@ export class OriginStage implements PlayableStage {
     const events = this.sim.drainEvents();
     this.stepListener?.(dt, events);
     for (const event of events) this.onEvent(event, scale);
+    // Into the Mire's sludge, and out again: a thick squelch.
+    const sludged = this.sim.sludge > 0.5;
+    if (sludged !== this.inSludge) {
+      this.inSludge = sludged;
+      this.audio.playNoise({ duration: sludged ? 0.5 : 0.3, gain: 0.08, from: sludged ? 900 : 300, to: sludged ? 150 : 900, filter: 'lowpass', q: 5 });
+      if (sludged) this.audio.playTone({ freq: 120, endFreq: 70, duration: 0.4, gain: 0.07, type: 'triangle' });
+    }
     this.updateStreaks(dt);
     if (this.opening) this.updateOpening(dt, events, scale);
     // After the boss, the hold prompt comes back (a few seconds on) to say the last reorganize is yours.
@@ -775,6 +787,7 @@ export class OriginStage implements PlayableStage {
     fx.begin(this.camX, this.camY);
     this.fxUnder(fx);
     this.drawBossWash(under, width, height);
+    this.drawMireGround(under, width, height);
     if (!(this.ending && this.ending.t > 0.45)) for (const c of this.sim.cells) if (c.state !== 'dying' && this.visible(c.x, c.y, c.radius * 3)) this.drawCellExtras(fx.over, c, Math.atan2(c.vy, c.vx));
     if (!this.ending) this.drawFinalFx(fx.over);
     // Carriers wear their mutation's parts too (owner, entry 106), so each kind reads at a glance.
@@ -1248,6 +1261,7 @@ export class OriginStage implements PlayableStage {
     if (background) {
       this.drawBackground(ctx, width, height);
       this.drawBossWash(ctx, width, height);
+      this.drawMireGround(ctx, width, height);
       if (!this.ending && this.bossBg <= 0.5) this.drawZones(ctx, width, height);
     }
     ctx.save();
@@ -1577,70 +1591,6 @@ export class OriginStage implements PlayableStage {
         ctx.stroke();
       }
     }
-    const R = s.mireRing;
-    if (R) {
-      // The toxic ring: a murky band past your screen's edge with a bright, boiling inner rim.
-      const on = Math.min(1, R.t / 1.2);
-      const x = sx(R.x);
-      const y = sy(R.y);
-      const inner = R.inner * v;
-      const outer = R.r * v;
-      // Everything past the rim is poisoned (owner): the band thickens into a choking murk, and past it the
-      // world is drowned in toxin.
-      const g = ctx.createRadialGradient(x, y, inner, x, y, outer);
-      g.addColorStop(0, `rgba(95, 135, 20, ${0.6 * on})`);
-      g.addColorStop(0.4, `rgba(80, 120, 20, ${0.72 * on})`);
-      g.addColorStop(1, `rgba(35, 55, 8, ${0.88 * on})`);
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(x, y, outer, 0, TAU);
-      ctx.arc(x, y, inner, 0, TAU, true);
-      ctx.fill();
-      ctx.fillStyle = `rgba(35, 55, 8, ${0.88 * on})`;
-      ctx.beginPath();
-      ctx.rect(0, 0, width, height);
-      ctx.arc(x, y, outer, 0, TAU, true);
-      ctx.fill('evenodd');
-      // Toxic sludge and bubbles boiling all through it.
-      for (let i = 0; i < 160; i++) {
-        const seed = ((i * 7907) % 1000) / 1000;
-        const a = (i / 160) * TAU * 7 + seed;
-        const d = inner * (1.05 + 2.2 * ((i * 0.618034) % 1));
-        const px = x + Math.cos(a) * d;
-        const py = y + Math.sin(a) * d;
-        if (px < -60 || py < -60 || px > width + 60 || py > height + 60) continue;
-        const p = (t * (0.4 + 0.5 * seed) + seed) % 1;
-        ctx.fillStyle = `rgba(150, 200, 50, ${0.18 * on})`;
-        ctx.beginPath();
-        ctx.arc(px, py, (14 + 30 * seed) * scale, 0, TAU);
-        ctx.fill();
-        ctx.strokeStyle = `rgba(205, 245, 110, ${0.5 * (1 - p) * on})`;
-        ctx.lineWidth = Math.max(1, 1.5 * scale);
-        ctx.beginPath();
-        ctx.arc(px + Math.sin(i) * 20 * scale, py - p * 30 * scale, (3 + 10 * p) * scale, 0, TAU);
-        ctx.stroke();
-      }
-      ctx.lineWidth = Math.max(2, 3 * scale);
-      ctx.strokeStyle = `rgba(210, 250, 120, ${(0.55 + 0.25 * Math.sin(t * 5)) * on})`;
-      ctx.beginPath();
-      for (let i = 0; i <= 720; i++) {
-        const a = (i / 720) * TAU;
-        const rr = inner * (1 + 0.012 * Math.sin(a * 23 + t * 4) + 0.008 * Math.sin(a * 41 - t * 6));
-        if (i === 0) ctx.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
-        else ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
-      }
-      ctx.stroke();
-      for (let i = 0; i < 40; i++) {
-        const a = (i / 40) * TAU + Math.sin(i * 12.9) * 0.1;
-        const p = (t * 0.7 + i * 0.37) % 1;
-        const d = inner + (outer - inner) * (0.1 + 0.8 * ((i * 0.618) % 1));
-        ctx.strokeStyle = `rgba(200, 240, 110, ${0.5 * (1 - p) * on})`;
-        ctx.lineWidth = Math.max(1, 1.5 * scale);
-        ctx.beginPath();
-        ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, (4 + 14 * p) * scale, 0, TAU);
-        ctx.stroke();
-      }
-    }
     // Doomed duplicates: a ring shrinking onto each, gone when it withers.
     for (const cell of s.cells) {
       if (cell.doom < 0 || cell.state === 'dying') continue;
@@ -1652,6 +1602,46 @@ export class OriginStage implements PlayableStage {
       ctx.stroke();
     }
     ctx.restore();
+  }
+
+  /**
+   * The Mire's ground (under the cells): its toxic ring and the drowned world past it, the soaked swamp
+   * under each of its bodies, where its globs will land, and the spills they leave.
+   */
+  private drawMireGround(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+    const s = this.sim;
+    if (this.ending || s.bossType !== 'toxic' || !s.boss || s.boss.dying) return;
+    const c = s.config;
+    const v = this.view;
+    const sx = (x: number): number => width / 2 + (x - this.camX) * v;
+    const sy = (y: number): number => height / 2 + (y - this.camY) * v;
+    const t = this.time;
+    const scale = this.uiScale;
+    ctx.save();
+    const R = s.mireRing;
+    if (R) {
+      const d = Math.hypot(s.main.x - R.x, s.main.y - R.y);
+      const near = Math.max(0, Math.min(1, 1 - (R.inner - d) / (R.inner * 0.2)));
+      drawToxicRing(ctx, sx(R.x), sy(R.y), R.inner * v, R.r * v, t, Math.min(1, R.t / 1.2), near, scale, width, height);
+    }
+    if (s.bossPhase !== 'intro') for (const b of s.bossBodies) if (this.visible(b.x, b.y, b.radius * 2)) drawMireStain(ctx, sx(b.x), sy(b.y), b.radius * v, t, b.id * 1.7);
+    for (const h of s.bossHazards) {
+      if (h.kind !== 'spray' || h.dark || h.linger === undefined || h.t < 0 || !this.visible(h.x, h.y, h.r * 2)) continue;
+      const fall = h.fall ?? c.sprayFall;
+      const seed = (h.x * 0.013 + h.y * 0.007) % 100;
+      if (h.t < fall) drawGlobShadow(ctx, sx(h.x), sy(h.y), h.r * v, h.t / fall, seed, t, scale);
+      else drawSpill(ctx, sx(h.x), sy(h.y), h.r * v, seed, t, h.t - fall, h.linger, scale);
+    }
+    ctx.restore();
+  }
+
+  /** A sound at a world point: its stereo pan and how loud it is (fading off screen). */
+  private heard(x: number, y: number): { pan: number; vol: number } {
+    const dx = (x - this.camX) * this.view;
+    const dy = (y - this.camY) * this.view;
+    const half = Math.max(1, this.width / 2);
+    const d = Math.hypot(dx, dy) / Math.hypot(half, this.height / 2);
+    return { pan: Math.max(-0.8, Math.min(0.8, dx / half)) * 0.8, vol: Math.max(0.15, Math.min(1, 1.6 - d)) };
   }
 
   private drawBossHealth(ctx: CanvasRenderingContext2D, width: number, height: number, scale: number): void {
@@ -1700,32 +1690,17 @@ export class OriginStage implements PlayableStage {
       if (u > 0) this.drawEyes(ctx, bx, by, Math.atan2(height / 2 - by, width / 2 - bx), u * 0.8, b0.radius * v, scale);
     }
     this.drawMireScreen(ctx, width, height, scale);
+    this.mireDrops.step(this.frameDt);
+    this.mireDrops.draw(ctx, sx, sy, v);
     if (s.bossHazards.length === 0) return;
     ctx.save();
     for (const h of s.bossHazards) {
       if (h.kind === 'bubble') {
-        // A toxic bubble: a wobbling skin with a sheen, murky inside; faint while it forms.
-        if (h.t < 0) continue;
-        const x = sx(h.x);
-        const y = sy(h.y);
-        const r = h.r * v * (1 + 0.05 * Math.sin(h.t * 6 + h.r));
+        if (h.t < 0 || !this.visible(h.x, h.y, h.r * 3)) continue;
         const on = Math.min(1, h.t / c.bubbleForm);
-        const live = h.t > c.bubbleForm ? 1 : 0.35;
-        const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r);
-        g.addColorStop(0, `rgba(190, 235, 90, ${0.05 * on})`);
-        g.addColorStop(0.75, `rgba(120, 175, 40, ${0.22 * on * live})`);
-        g.addColorStop(1, `rgba(170, 225, 70, ${0.45 * on * live})`);
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(x, y, r * on, 0, TAU);
-        ctx.fill();
-        ctx.lineWidth = Math.max(1.5, 2.5 * scale);
-        ctx.strokeStyle = `rgba(215, 250, 140, ${0.75 * on * live})`;
-        ctx.stroke();
-        ctx.strokeStyle = `rgba(255, 255, 255, ${0.45 * on})`;
-        ctx.beginPath();
-        ctx.arc(x, y, r * 0.72 * on, Math.PI * 1.1, Math.PI * 1.45);
-        ctx.stroke();
+        const live = h.t > c.bubbleForm ? 1 : 0;
+        const sp = Math.max(1e-6, Math.hypot(h.vx, h.vy));
+        drawToxicBubble(ctx, sx(h.x), sy(h.y), h.r * v * (0.3 + 0.7 * on), h.r * 0.017, this.time, live, h.vx / sp, h.vy / sp, scale);
         continue;
       }
       if (h.kind === 'spray' && h.dark) {
@@ -1760,6 +1735,29 @@ export class OriginStage implements PlayableStage {
           ctx.strokeStyle = `rgba(220, 200, 255, ${0.6 * (1 - u)})`;
           ctx.stroke();
         }
+      } else if (h.kind === 'spray' && h.linger !== undefined) {
+        // A thrown glob of the Mire's: arcing up off it and down onto its mark, a drip trail behind it
+        // (its shadow and its spill are on the ground layer, drawMireGround).
+        const fall = h.fall ?? c.sprayFall;
+        if (h.t < 0 || h.t >= fall) continue;
+        const at = (u: number): [number, number, number] => {
+          const lift = Math.sin(Math.PI * u);
+          const x = sx(h.fromX + (h.x - h.fromX) * u);
+          const y = sy(h.fromY + (h.y - h.fromY) * u);
+          const arc = Math.min(Math.hypot(h.x - h.fromX, h.y - h.fromY) * v * 0.45, Math.min(width, height) * 0.4);
+          return [x, y - lift * arc, lift];
+        };
+        const u = h.t / fall;
+        const r = h.r * v;
+        for (let k = 4; k >= 1; k--) {
+          const [tx, ty] = at(Math.max(0, u - k * 0.035));
+          ctx.fillStyle = `rgba(150, 205, 50, ${0.5 * (1 - k / 5)})`;
+          ctx.beginPath();
+          ctx.arc(tx, ty, Math.max(1, r * (0.3 - 0.05 * k)), 0, TAU);
+          ctx.fill();
+        }
+        const [gx, gy, lift] = at(u);
+        drawGlob(ctx, gx, gy, Math.max(2.5 * scale, r * (0.45 + 0.3 * lift)), h.x * 0.01, this.time, scale);
       } else if (h.kind === 'spray') {
         if (h.t < 0) continue; // a torrent glob still waiting its turn
         const x = sx(h.x);
@@ -2409,8 +2407,17 @@ export class OriginStage implements PlayableStage {
       }
       case 'bossAttack': {
         const k = event.kind;
-        if (k === 'spray') a.playTone({ freq: 320, endFreq: 130, duration: 0.3, gain: 0.07 });
-        else if (k === 'bubbles') a.playTone({ freq: 140, endFreq: 70, duration: 1.1, gain: 0.09, type: 'triangle' });
+        if (k === 'spray') {
+          // The Mire heaves and hurls: a wet gulp, a low grunt, and the whoosh of the throw.
+          const { pan } = this.heard(event.x, event.y);
+          a.playNoise({ duration: 0.22, gain: 0.07, from: 260, to: 120, filter: 'lowpass', q: 6, pan });
+          a.playTone({ freq: 95, endFreq: 52, duration: 0.35, gain: 0.1, type: 'triangle', pan });
+          a.playNoise({ duration: 0.45, gain: 0.05, from: 400, to: 2200, filter: 'bandpass', q: 0.8, delay: 0.12, attack: 0.15, pan });
+        } else if (k === 'bubbles') {
+          // It blows: a deep gurgle, then bubbles welling up.
+          a.playNoise({ duration: 1.2, gain: 0.08, from: 140, to: 320, filter: 'lowpass', q: 8, attack: 0.2 });
+          for (let i = 0; i < 7; i++) a.playTone({ freq: 260 + 90 * i + Math.random() * 60, endFreq: 520 + 120 * i, duration: 0.09, gain: 0.03, delay: 0.15 + i * 0.1 + Math.random() * 0.05, pan: Math.random() * 1.2 - 0.6 });
+        }
         else if (k === 'charge') a.playTone({ freq: 55, endFreq: 90, duration: 0.9, gain: 0.14, type: 'sawtooth' });
         else if (k === 'snare') a.playTone({ freq: 900, endFreq: 700, duration: 0.5, gain: 0.025, type: 'triangle' });
         else if (k === 'lunge') a.playTone({ freq: 180, endFreq: 150, duration: 0.8, gain: 0.04 });
@@ -2421,13 +2428,26 @@ export class OriginStage implements PlayableStage {
         // The Mire's intro throws harmless sludge about: a splat and a quick ring, so it reads as chaos.
         if (event.harmless) this.addRing(event.x, event.y, 0.5, 6 * scale, 60 * scale, 0.5, 3 * scale, [150, 200, 60]);
         if (event.dark) a.playTone({ freq: 120, endFreq: 60, duration: 0.15, gain: 0.08 });
-        else a.playTone({ freq: 160, endFreq: 55, duration: 0.25, gain: event.harmless ? 0.05 : 0.07 });
+        else if (this.sim.bossType === 'toxic' && !event.harmless) {
+          // A glob lands: droplets fly, a splat ring, and a wet slap (a few at most at once, so a clump is one splat).
+          const size = this.sim.main.radius * 2.2;
+          this.mireDrops.splash(event.x, event.y, size, 5, [168, 222, 70]);
+          this.addRing(event.x, event.y, 0.35, size * 0.3, size * 1.4, 0.45, 2.5 * scale, [200, 245, 110]);
+          if (this.time - this.splatAt > 0.07) {
+            this.splatAt = this.time;
+            const { pan, vol } = this.heard(event.x, event.y);
+            a.playNoise({ duration: 0.16, gain: 0.09 * vol, from: 1400, to: 260, filter: 'bandpass', q: 1.4, pan });
+            a.playTone({ freq: 170 + Math.random() * 40, endFreq: 60, duration: 0.14, gain: 0.07 * vol, pan });
+          }
+        } else a.playTone({ freq: 160, endFreq: 55, duration: 0.25, gain: event.harmless ? 0.05 : 0.07 });
         break;
       }
       case 'ringTouch': {
         // You swam into the Mire's ring: everything you have turns.
         this.addRing(event.x, event.y, 1.2, this.sim.main.radius, this.sim.main.radius * 12, 0.8, 6 * scale, [180, 230, 80]);
         a.playTone({ freq: 220, endFreq: 70, duration: 1.2, gain: 0.12, type: 'sawtooth' });
+        a.playNoise({ duration: 1.4, gain: 0.08, from: 4000, to: 600, filter: 'highpass', attack: 0.05 });
+        this.mireDrops.splash(event.x, event.y, this.sim.main.radius * 3, 18, [180, 232, 80]);
         this.shake = Math.max(this.shake, 0.6);
         break;
       }
@@ -2435,6 +2455,8 @@ export class OriginStage implements PlayableStage {
         // The Mire starts to gather: a deep rising groan.
         a.playTone({ freq: 40, endFreq: 110, duration: 6, gain: 0.16, type: 'sawtooth' });
         a.playTone({ freq: 60, endFreq: 165, duration: 6, gain: 0.06, type: 'triangle' });
+        a.playNoise({ duration: 6, gain: 0.07, from: 90, to: 600, filter: 'lowpass', q: 4, attack: 2 });
+        for (let i = 0; i < 14; i++) a.playTone({ freq: 180 + Math.random() * 300, endFreq: 500 + Math.random() * 400, duration: 0.08, gain: 0.025, delay: 0.3 + i * 0.4 + Math.random() * 0.2, pan: Math.random() * 1.4 - 0.7 });
         break;
       }
       case 'bossSplit': {
@@ -2442,13 +2464,21 @@ export class OriginStage implements PlayableStage {
         const b = this.sim.boss;
         if (b) this.addRing(b.x, b.y, 1.2, b.radius, b.radius * 4, 0.9, 8 * scale, [170, 220, 70]);
         for (const [i, f] of [98, 82, 65].entries()) a.playTone({ freq: f, endFreq: f * 0.6, duration: 0.7, gain: 0.14, delay: i * 0.15, type: 'sawtooth' });
+        // A wet tearing, and its insides spatter out.
+        a.playNoise({ duration: 0.9, gain: 0.1, from: 180, to: 1400, filter: 'bandpass', q: 3, attack: 0.25 });
+        a.playNoise({ duration: 0.3, gain: 0.08, from: 1200, to: 200, filter: 'lowpass', delay: 0.7 });
+        if (b) this.mireDrops.splash(b.x, b.y, b.radius * 0.6, 30, [160, 215, 60]);
         this.shake = Math.max(this.shake, 1);
         break;
       }
       case 'bubblePop': {
         if (!this.visible(event.x, event.y, event.r)) break;
-        this.addRing(event.x, event.y, 0.4, event.r, event.r * 1.6, 0.5, 3 * scale, [200, 240, 110]);
-        a.playTone({ freq: 600, endFreq: 1200, duration: 0.08, gain: 0.025 });
+        // The bubble bursts: its skin flies apart in droplets, with a wet pop.
+        this.addRing(event.x, event.y, 0.3, event.r, event.r * 1.5, 0.6, 3 * scale, [215, 250, 130]);
+        this.mireDrops.splash(event.x, event.y, event.r * 0.5, 12, [200, 242, 110]);
+        const heard = this.heard(event.x, event.y);
+        a.playNoise({ duration: 0.07, gain: 0.05 * heard.vol, from: 3000, to: 900, filter: 'bandpass', q: 2, pan: heard.pan });
+        a.playTone({ freq: 700, endFreq: 1500, duration: 0.07, gain: 0.03 * heard.vol, pan: heard.pan });
         break;
       }
       case 'bossRegain': {

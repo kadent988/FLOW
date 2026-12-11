@@ -3,7 +3,7 @@
 Keep under ~40 lines. New entry: 2–4 lines at the bottom. Full entries 1–209: `_archive/DEVELOPMENT_LOG_HISTORY.md`. What is not built: `FUTURE_PLANS.md`.
 
 ## Status
-- Version 0.88.1, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
+- Version 0.89.0, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
 - Tests 574 pass. ORIGIN feature-complete, no ending, no full playtest. HUNT built (untouched since 2026-12-02). ALONE prototype. BREATHE, CIVILIZATION, EXPANSION not in `main`. Plant room (meta progress) built.
 
 ## Decisions in force
@@ -69,3 +69,9 @@ Boss update (feel, difficulty, sound); feel, sound, look at full size; most hype
 
 ### 218. 2026-12-10 Mire tweaks (0.88.1)
 - Each throw is a clump of clumpSize (5) splashes at 0.55 size; sprayThrow 3 (+1 per split). mireMaxBodies 4. Tests only; not playtested.
+
+### 219. 2026-12-10 the Mire polished (0.89.0)
+- New MireFx.ts (drawing only): drawToxicRing (drowned world, churning band, ooze tongues, membrane rim + shimmer, inner haze by nearness), drawMireStain, drawGlobShadow, drawGlob, drawSpill (splat-out, bubbles, dries), drawToxicBubble (film sheen, swirl, fizz), Droplets.
+- Stage: drawMireGround on the under layer (ring, stains, shadows, spills); globs arc with trails and bubbles in the over layer; droplets on splash, pop, ring touch, split.
+- AudioManager: playNoise (filtered noise) and a stereo pan for playTone; Mire sounds layered and placed (heard()); a sludge squelch in and out.
+- Checked in the lab browser (ring, spills, globs, bubbles, split); sound not heard; not playtested.
