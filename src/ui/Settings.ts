@@ -27,10 +27,13 @@ export interface Settings {
   /** Keybinds (owner 2026-12-11): the key that opens the pause menu (Escape always does too) and the music key, as KeyboardEvent.key in lower case. */
   pauseKey: string;
   musicKey: string;
+  /** The lab's pause key (frees the mouse for its panels). */
+  labPauseKey: string;
 }
 
-export type KeySettingKey = 'pauseKey' | 'musicKey';
-export const KEY_SETTINGS: readonly KeySettingKey[] = ['pauseKey', 'musicKey'];
+export type KeySettingKey = 'pauseKey' | 'musicKey' | 'labPauseKey';
+export const KEY_SETTINGS: readonly KeySettingKey[] = ['pauseKey', 'musicKey', 'labPauseKey'];
+export const isKeySetting = (k: string): k is KeySettingKey => (KEY_SETTINGS as readonly string[]).includes(k);
 
 /** The name a key shows on screen. */
 export function keyName(key: string): string {
@@ -69,6 +72,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   style: 'background', // owner 2026-12-08: Background is the default look
   pauseKey: 'escape',
   musicKey: 'm',
+  labPauseKey: '-',
 };
 
 /** Range and step of each number setting. */
@@ -103,7 +107,7 @@ export function settingPosition(key: NumberSettingKey, value: number): number {
 /** How a setting reads on screen. */
 export function formatSetting(key: SettingKey, value: number | boolean | string): string {
   if (key === 'style') return STYLE_NAMES[value as VisualStyle] ?? STYLE_NAMES.normal;
-  if (key === 'pauseKey' || key === 'musicKey') return keyName(value as string);
+  if (isKeySetting(key)) return keyName(value as string);
   if (key === 'fullscreen' || key === 'showFps') return value ? 'On' : 'Off';
   const v = value as number;
   if (key === 'mouseSpeed') return `${v.toFixed(2)}×`;
@@ -163,7 +167,7 @@ export class SettingsStore {
 
   /** Change one setting (numbers are clamped and snapped), save, and tell the listeners if it changed. */
   set<K extends SettingKey>(key: K, value: Settings[K]): void {
-    const next = key === 'pauseKey' || key === 'musicKey' ? (validKey(value) ? value.toLowerCase() : DEFAULT_SETTINGS[key]) : key === 'style' ? ((STYLE_OPTIONS as readonly unknown[]).includes(value) ? value : 'normal') : key === 'fullscreen' || key === 'showFps' ? Boolean(value) : clampSetting(key as NumberSettingKey, value as number);
+    const next = isKeySetting(key) ? (validKey(value) ? value.toLowerCase() : DEFAULT_SETTINGS[key]) : key === 'style' ? ((STYLE_OPTIONS as readonly unknown[]).includes(value) ? value : 'normal') : key === 'fullscreen' || key === 'showFps' ? Boolean(value) : clampSetting(key as NumberSettingKey, value as number);
     if (this.current[key] === next) return;
     this.current = { ...this.current, [key]: next };
     try {

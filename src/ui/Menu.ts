@@ -14,7 +14,7 @@ import type { MouseInput } from '../core/input/MouseInput.js';
 import type { LineageEntry } from '../stages/origin/Lineage.js';
 import { MenuBackdrop } from './MenuBackdrop.js';
 import { alongTrack, boxAt, mainLayout, settingsLayout, sideLayout, unitsPer, type Box } from './MenuLayout.js';
-import { formatSetting, keyName, nextStyle, settingAt, settingPosition, STYLE_NAMES, STYLE_OPTIONS, type NumberSettingKey, type SettingKey, type SettingsStore } from './Settings.js';
+import { formatSetting, isKeySetting, KEY_SETTINGS, keyName, nextStyle, type KeySettingKey, settingAt, settingPosition, STYLE_NAMES, STYLE_OPTIONS, type NumberSettingKey, type SettingKey, type SettingsStore } from './Settings.js';
 import type { Portrait } from '../stages/origin/DiscoveryCard.js';
 import { LineageView } from './LineageView.js';
 import { CURSOR, CURSOR_OVER, onOverlay } from './Overlay.js';
@@ -66,7 +66,7 @@ export interface MenuOptions {
 }
 
 interface SettingRow {
-  key: SettingKey | 'back';
+  key: SettingKey | 'back' | 'keysHeading';
   label: string;
 }
 
@@ -79,8 +79,10 @@ const SETTING_ROWS: readonly SettingRow[] = [
   { key: 'fullscreen', label: 'Fullscreen' },
   { key: 'showFps', label: 'Show FPS' },
   { key: 'style', label: 'Style' },
-  { key: 'pauseKey', label: 'Pause key' },
-  { key: 'musicKey', label: 'Music key' },
+  { key: 'keysHeading', label: 'Keybinds' }, // owner 2026-12-11: keybinds as their own section
+  { key: 'pauseKey', label: 'Pause' },
+  { key: 'musicKey', label: 'Music on / off' },
+  { key: 'labPauseKey', label: 'Lab pause' },
   { key: 'back', label: 'Back' },
 ];
 /** The first five rows are sliders. */
@@ -122,7 +124,7 @@ export class Menu {
   private pending: (() => void) | null = null;
   private dragging = -1;
   /** A keybind row waiting for its new key (owner 2026-12-11). */
-  private binding: 'pauseKey' | 'musicKey' | null = null;
+  private binding: KeySettingKey | null = null;
   private time = 0;
   private lastSize = { w: 1, h: 1 };
   private hoveredId = '';
@@ -285,12 +287,13 @@ export class Menu {
 
   private settingTargets(out: Target[], lay: ReturnType<typeof settingsLayout>): void {
     SETTING_ROWS.forEach((row, i) => {
+      if (row.key === 'keysHeading') return;
       out.push({ id: `set${i}`, box: lay.rows[i]!, click: () => {
         if (row.key === 'back') this.pending = () => this.setScreen('main');
         else if (row.key === 'fullscreen') this.options.settings.set('fullscreen', !this.options.settings.values.fullscreen);
         else if (row.key === 'showFps') this.options.settings.set('showFps', !this.options.settings.values.showFps);
         else if (row.key === 'style') this.options.settings.set('style', nextStyle(this.options.settings.values.style));
-        else if (row.key === 'pauseKey' || row.key === 'musicKey') this.binding = this.binding === row.key ? null : row.key;
+        else if (isKeySetting(row.key)) this.binding = this.binding === row.key ? null : row.key;
       } });
     });
   }
@@ -348,8 +351,8 @@ export class Menu {
       e.stopImmediatePropagation();
       if (e.repeat || ['shift', 'control', 'alt', 'meta'].includes(e.key.toLowerCase())) return;
       const key = e.key.toLowerCase();
-      const other = this.binding === 'pauseKey' ? 'musicKey' : 'pauseKey';
-      if (key !== 'escape' && key !== this.options.settings.values[other]) this.options.settings.set(this.binding, key);
+      const taken = KEY_SETTINGS.some((o) => o !== this.binding && this.options.settings.values[o] === key);
+      if (key !== 'escape' && !taken) this.options.settings.set(this.binding, key);
       this.binding = null;
       return;
     }
@@ -689,6 +692,18 @@ export class Menu {
       const id = `set${i}`;
       const hv = this.hv(id);
       const cy = row.y + row.h / 2;
+      if (def.key === 'keysHeading') {
+        // The keybinds section: a small heading over a thin rule.
+        ctx.font = `300 ${Math.round(13 * k)}px ${FONT}`;
+        ctx.textAlign = 'left';
+        spacing(ctx, 6 * k);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.fillText(def.label.toUpperCase(), row.x + 18 * k, cy + 8 * k);
+        spacing(ctx, 0);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+        ctx.fillRect(row.x + 18 * k, cy + 22 * k, row.w - 36 * k, Math.max(1, k));
+        return;
+      }
       if (def.key === 'back') {
         // On the side menu the page closes from its own item, or Escape; the title screen needs Back.
         if (!this.isSide) this.drawWord(ctx, def.label, cx, cy + 14 * k, k, hv, this.fl(id));
@@ -725,7 +740,7 @@ export class Menu {
           spacing(ctx, 0);
           x += tw + 22 * k;
         }
-      } else if (def.key === 'pauseKey' || def.key === 'musicKey') {
+      } else if (isKeySetting(def.key)) {
         // A key cap; while it waits for a key it says so and breathes.
         const waiting = this.binding === def.key;
         const text = waiting ? 'PRESS A KEY' : keyName(v[def.key]).toUpperCase();

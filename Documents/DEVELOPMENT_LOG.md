@@ -3,7 +3,7 @@
 Keep under ~40 lines. New entry: 2–4 lines at the bottom. Full entries 1–209: `_archive/DEVELOPMENT_LOG_HISTORY.md`. What is not built: `FUTURE_PLANS.md`.
 
 ## Status
-- Version 0.93.0, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
+- Version 0.93.2, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
 - Tests 574 pass. ORIGIN feature-complete, no ending, no full playtest. HUNT built (untouched since 2026-12-02). ALONE prototype. BREATHE, CIVILIZATION, EXPANSION not in `main`. Plant room (meta progress) built.
 
 ## Decisions in force
@@ -106,3 +106,13 @@ Boss update (feel, difficulty, sound); feel, sound, look at full size; most hype
 - main.ts and editions/origin.ts use isKey for music and pause (Escape always pauses too, since the browser frees the mouse on it).
 - AudioManager.nowPlaying (song title, 'Ambient' for the soft music, null when off); the pause menu draws bars and the title above the version.
 - Browser: rows drawn, N rebind saved and toggled music, now-playing shown. Done on boss-update (not its own branch).
+
+### 225. 2026-12-11 keybinds section (0.93.1)
+- Settings rows: a 'Keybinds' heading row (no target) over Pause, Music on / off, Lab pause; labPauseKey ('-') added; no two binds share a key.
+- main.ts lab pause uses isKey; MutationLab's pause hint names the bound key.
+- Browser: section fits at 800x600; P bound as lab pause paused the lab and the hint read 'Press P'.
+
+### 226. 2026-12-11 plant room pause menu (0.93.2)
+- TreeDemo3D.setPaused rebuilt as ORIGIN's side column (DOM): FLOW / PAUSED, left items, edge line, sliding white dot; the room unblurred beside it; a click beside the column resumes.
+- Middle click (capture listener on the room's root) toggles it; closes a chooser first. Not in plant testing.
+- ALONE: middle click already opened the pause menu (main.ts handler); checked in the browser with a synthetic middle click, no change made.

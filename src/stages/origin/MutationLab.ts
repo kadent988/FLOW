@@ -8,6 +8,7 @@
  *   Tools  picture, dev view, sliders, movement, music, discoveries, runs, jumps to other stages
  * Duplicates are born out of the main cell as in a real division (sim.labBirth), never placed at a fixed size.
  */
+import { keyName, SettingsStore } from '../../ui/Settings.js';
 import { allFinds, forgetDiscovered, saveDiscovered } from './Discovery.js';
 import { addEffects, ALL_HYPER_PAIRS, capEffects, complexOf, describeEffect, describeMutation, FINALS, MAIN_KINDS, noEffects, SUPPORT_KINDS, mutationName, mutationOfKind, TOXIC_KINDS, type Mutation, type MutationKind, type MutationStat } from './Mutations.js';
 import type { OriginStage } from './OriginStage.js';
@@ -268,9 +269,11 @@ export class MutationLab {
   }
 
   showPaused(on: boolean): void {
+    // The lab pause key from the keybinds setting (it may have been changed while paused).
+    const key = keyName(new SettingsStore().values.labPauseKey);
     this.pausedNote.innerHTML = on
-      ? '<b>Paused</b> · the mouse is free for the panel<br><span style="opacity:.7">Press − or click the game to play</span>'
-      : '<span style="opacity:.7">Press − to pause</span>';
+      ? `<b>Paused</b> · the mouse is free for the panel<br><span style="opacity:.7">Press ${key} or click the game to play</span>`
+      : `<span style="opacity:.7">Press ${key} to pause</span>`;
   }
 
   /** Out of sight while the title screen is up; `middle`: where the game's picture has its middle. */

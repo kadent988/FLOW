@@ -325,8 +325,18 @@ export class TreeDemo3D {
     }, { passive: false });
   }
 
+  /** Middle click pauses and resumes, like Escape (owner 2026-12-11). */
+  private readonly onMiddle = (e: PointerEvent): void => {
+    if (e.button !== 1 || this.testing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (this.chooserTab) this.openTab(null);
+    this.setPaused(!this.pauseEl);
+  };
+
   open(): void {
     document.body.append(this.root);
+    this.root.addEventListener('pointerdown', this.onMiddle, true);
     // The game and its menu leave the mouse to the room while it is open.
     markOverlay(this.root, true);
     window.addEventListener('keydown', this.onKey, true);
@@ -510,31 +520,55 @@ export class TreeDemo3D {
 
   // --- The pause menu (the player's room) ------------------------------------------------------------
 
-  /** Esc in the room (owner 2026-12-09): its own menu, Settings, Main menu, Quit, over the softened room. */
+  /**
+   * Esc or middle click in the room (owner 2026-12-09; look matched to ORIGIN's pause menu 2026-12-11): a
+   * column at the left edge, FLOW and PAUSED over the items, a thin edge line and a small white cell that
+   * slides to the item under the mouse; the room stays in view beside it.
+   */
   private setPaused(on: boolean): void {
     this.pauseEl?.remove();
     this.pauseEl = undefined;
     if (!on) return;
+    const font = '"Segoe UI Light","Segoe UI",system-ui,sans-serif';
     const veil = document.createElement('div');
-    veil.style.cssText = 'position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;background:rgba(6,10,14,.55);backdrop-filter:blur(6px);font:300 20px "Segoe UI Light","Segoe UI",system-ui,sans-serif;letter-spacing:.45em;color:#eef3f4';
+    veil.style.cssText = 'position:absolute;inset:0;background:linear-gradient(90deg,rgba(4,8,14,.35),rgba(4,8,14,.1))';
+    const panel = document.createElement('div');
+    panel.style.cssText = `position:absolute;left:0;top:0;bottom:0;width:max(250px,22vw);max-width:40vw;background:rgba(6,11,18,.86);border-right:1px solid rgba(255,255,255,.14);font:300 15px ${font};color:#fff;box-sizing:border-box;padding:0 0 0 3.4vw;display:flex;flex-direction:column;justify-content:center`;
+    const title = document.createElement('div');
+    title.innerHTML = `<div style="font-size:22px;letter-spacing:.45em;opacity:.85">FLOW</div><div style="font-size:11px;letter-spacing:.3em;opacity:.45;margin:4px 0 34px">PAUSED</div>`;
+    const list = document.createElement('div');
+    list.style.cssText = 'position:relative';
+    const mark = document.createElement('div');
+    mark.style.cssText = 'position:absolute;left:-22px;width:9px;height:9px;border-radius:50%;background:#fff;box-shadow:0 0 10px rgba(255,255,255,.6);opacity:0;transition:top .18s ease,opacity .2s';
+    list.append(mark);
     const item = (label: string, run: () => void): HTMLButtonElement => {
       const b = document.createElement('button');
       b.textContent = label.toUpperCase();
-      b.style.cssText = 'font:inherit;letter-spacing:inherit;color:inherit;background:none;border:none;padding:4px 0 4px .45em;opacity:.6;transition:opacity .15s';
-      b.addEventListener('pointerenter', () => (b.style.opacity = '1'));
-      b.addEventListener('pointerleave', () => (b.style.opacity = '.6'));
+      b.style.cssText = 'display:block;font:inherit;font-size:14px;letter-spacing:.22em;color:#fff;background:none;border:none;padding:0;height:40px;opacity:.55;transition:opacity .15s,letter-spacing .2s;cursor:inherit;text-align:left';
+      b.addEventListener('pointerenter', () => {
+        b.style.opacity = '1';
+        b.style.letterSpacing = '.27em';
+        mark.style.top = `${b.offsetTop + 20 - 4.5}px`;
+        mark.style.opacity = '.95';
+      });
+      b.addEventListener('pointerleave', () => {
+        b.style.opacity = '.55';
+        b.style.letterSpacing = '.22em';
+        mark.style.opacity = '0';
+      });
       b.addEventListener('click', run);
       return b;
     };
-    const items = [item('Resume', () => this.setPaused(false))];
-    if (this.host.settings) items.push(item('Settings', () => this.openSettings()));
-    items.push(item('Main menu', () => this.close()));
-    if (this.host.quit) items.push(item('Quit', () => {
+    list.append(item('Resume', () => this.setPaused(false)));
+    if (this.host.settings) list.append(item('Settings', () => this.openSettings()));
+    list.append(item('Main menu', () => this.close()));
+    if (this.host.quit) list.append(item('Quit', () => {
       this.save();
       this.host.quit!();
     }));
-    veil.append(...items);
-    // A click on the veil itself (not an item) resumes.
+    panel.append(title, list);
+    veil.append(panel);
+    // A click beside the column resumes.
     veil.addEventListener('click', (e) => {
       if (e.target === veil) this.setPaused(false);
     });

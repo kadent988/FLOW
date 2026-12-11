@@ -236,7 +236,7 @@ function start(): void {
   }, { capture: true });
   // The lab pauses (mouse free for its panels) on minus.
   window.addEventListener('keydown', (e) => {
-    if (e.key !== '-' || e.repeat || !lab || menu.open || overlayOpen()) return;
+    if (!isKey(e, settings.values.labPauseKey) || e.repeat || !lab || menu.open || overlayOpen()) return; // the lab pause key (keybinds)
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     pauseLab(!labPaused);
   });

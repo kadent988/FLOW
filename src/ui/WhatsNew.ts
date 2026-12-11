@@ -12,6 +12,24 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.93.2',
+    date: '2026-12-11',
+    title: 'Plant room pause menu',
+    notes: [
+      'The plant room pause menu now looks like the game one: a column on the left with FLOW and PAUSED, and a small white dot that slides to the item under the mouse. Your plant stays in view beside it.',
+      'Middle click opens and closes the pause menu in the plant room.',
+    ],
+  },
+  {
+    version: '0.93.1',
+    date: '2026-12-11',
+    title: 'Keybinds section',
+    notes: [
+      'Keybinds now have their own section in Settings: Pause, Music on / off and Lab pause.',
+      'The lab pause key can be changed, and the lab hint at the top shows the key you picked.',
+    ],
+  },
+  {
     version: '0.93.0',
     date: '2026-12-11',
     title: 'Keybinds and now playing',
