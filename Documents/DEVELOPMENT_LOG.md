@@ -3,7 +3,7 @@
 Keep under ~40 lines. New entry: 2–4 lines at the bottom. Full entries 1–209: `_archive/DEVELOPMENT_LOG_HISTORY.md`. What is not built: `FUTURE_PLANS.md`.
 
 ## Status
-- Version 0.91.1, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
+- Version 0.92.0, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
 - Tests 574 pass. ORIGIN feature-complete, no ending, no full playtest. HUNT built (untouched since 2026-12-02). ALONE prototype. BREATHE, CIVILIZATION, EXPANSION not in `main`. Plant room (meta progress) built.
 
 ## Decisions in force
@@ -92,3 +92,10 @@ Boss update (feel, difficulty, sound); feel, sound, look at full size; most hype
 - Umbra attacks wait for its intro; umbraWarn 0.55, umbraDartSpeed 2200.
 - drawUmbra: soft world-fixed fog banks in two layers plus a vignette; the eye trail only while darting, faint and 0.12 s long; a red edge glow while it marks you from off screen.
 - Browser check: off screen in the attack phase, crossing on lunges; the intro passes across. Feel not playtested.
+
+### 223. 2026-12-11 the Umbra polished (0.92.0)
+- Lunges lead you (umbraLead 0.7 of your motion over the dash) and home in at umbraHoming 2.2 rad/s until past you (dash); new test.
+- Fog: paintMist draws three world-fixed layers of stretched violet mist into the quarter-res fog canvas (shadow only); the earlier over-fog banks and vignette removed.
+- Body: no outline, only a dark gradient when within 0.6 lurk of you. Eyes: slanted slits, base glow 0.16-0.3 breathing with the mist; flare when marking; trail fainter still.
+- Sounds: layered mark (inhale, detuned rise, lock ping), doppler dart, cloth shift, whispers and heartbeat every 5-11 s, crackling giant blast.
+- Browser: mist and barely visible eyes checked; no console errors. Sounds and difficulty not checked; not playtested.

@@ -12,6 +12,17 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.92.0',
+    date: '2026-12-11',
+    title: 'The Umbra, polished',
+    notes: [
+      'New fog: soft violet mist in three layers. It drifts, breathes and slides past as you move.',
+      'The Umbra is much harder to see. It has no outline, only a darker shape when it is close. Its red eyes are thin, slanted slits you can barely make out through the mist, and they flare as it marks you.',
+      'Harder lunges. It aims where you are going, and it bends toward you as it comes, so moving in a straight line no longer gets you clear. Change direction late, or turn back.',
+      'New sounds: a swelling inhale and a glass ping when it locks on (your cue to move). A tearing whoosh that sweeps across your ears as it lunges. Cloth-like rushes as it flits, far whispers and a slow heartbeat in the dark, and a bigger, crackling blast when a giant explodes.',
+    ],
+  },
+  {
     version: '0.91.1',
     date: '2026-12-10',
     title: 'The Umbra strikes from off screen',

@@ -567,6 +567,9 @@ export interface OriginConfig {
   umbraIntro: number;
   /** Where it lurks: umbraOff x half the screen's diagonal from you (off screen); in a minion phase umbraEdge x that. */
   umbraOff: number;
+  /** Its lunges lead you by umbraLead x your motion over the dash, and bend toward you at umbraHoming rad/s. */
+  umbraLead: number;
+  umbraHoming: number;
   umbraEdge: number;
   umbraShift: number;
   umbraShiftSpeed: number;
@@ -1261,6 +1264,8 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   mireWaveGap: 12,
   umbraIntro: 9,
   umbraOff: 1.12,
+  umbraLead: 0.7,
+  umbraHoming: 2.2,
   umbraEdge: 0.82,
   umbraShift: 1.1,
   umbraShiftSpeed: 1800,

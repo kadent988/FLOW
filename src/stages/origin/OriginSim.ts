@@ -3192,6 +3192,21 @@ export class OriginSim {
   private dash(b: Enemy, speed: number, past: number, dt: number): boolean {
     const lunge = this.bossHazards.find((h) => h.kind === 'lunge');
     if (!lunge || (lunge.dx === 0 && lunge.dy === 0)) return false;
+    const m = this.main;
+    const ahead = (m.x - b.x) * lunge.dx + (m.y - b.y) * lunge.dy;
+    if (this.bossType === 'shadow' && ahead > b.radius) {
+      // It bends toward you as it comes (umbraHoming rad/s), until it is past you: a straight line is not enough.
+      const want = Math.atan2(m.y - b.y, m.x - b.x);
+      const now = Math.atan2(lunge.dy, lunge.dx);
+      let turn = want - now;
+      turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      const a = now + Math.max(-1, Math.min(1, turn / (this.config.umbraHoming * dt))) * this.config.umbraHoming * dt;
+      lunge.dx = Math.cos(a);
+      lunge.dy = Math.sin(a);
+      // Measure "past" from where you are, so it carries on through and off screen after you.
+      lunge.x = b.x + lunge.dx * ahead;
+      lunge.y = b.y + lunge.dy * ahead;
+    }
     b.vx = lunge.dx * speed;
     b.vy = lunge.dy * speed;
     b.x += b.vx * dt;
@@ -3257,6 +3272,12 @@ export class OriginSim {
         return true;
       }
       if (h.dx === 0 && h.dy === 0) {
+        if (this.bossType === 'shadow') {
+          // The Umbra aims where you are going, not where you are (owner: harder to sidestep).
+          const lead = (Math.hypot(m.x - b.x, m.y - b.y) / (c.umbraDartSpeed * this.scale)) * c.umbraLead;
+          h.x = m.x + m.vx * lead;
+          h.y = m.y + m.vy * lead;
+        }
         const d = Math.max(1e-6, Math.hypot(h.x - b.x, h.y - b.y));
         h.dx = (h.x - b.x) / d;
         h.dy = (h.y - b.y) / d;
@@ -3474,7 +3495,7 @@ export class OriginSim {
   }
 
   /** While it attacks the Umbra lurks on the screen, in the dark (lungeLurk x the shorter half side), so its eyes show. */
-  private get umbraLurk(): number {
+  get umbraLurk(): number {
     // Just off the screen (owner): it lunges across it and off again.
     return this.viewDiag() * this.config.umbraOff;
   }

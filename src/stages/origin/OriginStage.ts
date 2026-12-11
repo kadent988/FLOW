@@ -201,6 +201,7 @@ export class OriginStage implements PlayableStage {
   private umbraTrail: { x: number; y: number; t: number }[] = [];
   private readonly giantTicks = new Map<number, number>();
   private shiftSoundAt = -1;
+  private whisperAt = 0;
   /** The boss clock's heartbeat (ORIGIN 0.9): time to the next beat, and the last beat's pulse (1 -> 0). */
   private beatIn = 0;
   private beat = 0;
@@ -547,6 +548,16 @@ export class OriginStage implements PlayableStage {
     const events = this.sim.drainEvents();
     this.stepListener?.(dt, events);
     for (const event of events) this.onEvent(event, scale);
+    // The Umbra in the dark, now and then: a far whisper from where it lurks, and a slow heartbeat.
+    const ub = this.sim.boss;
+    if (ub && !ub.dying && this.sim.bossType === 'shadow' && this.time >= this.whisperAt) {
+      this.whisperAt = this.time + 5 + Math.random() * 6;
+      const { pan } = this.heard(ub.x, ub.y);
+      const f = 900 + Math.random() * 900;
+      this.audio.playNoise({ duration: 1.2, gain: 0.018, from: f, to: f * 1.6, filter: 'bandpass', q: 9, attack: 0.5, pan });
+      this.audio.playNoise({ duration: 0.9, gain: 0.012, from: f * 2.1, to: f * 1.4, filter: 'bandpass', q: 9, attack: 0.4, delay: 0.5, pan });
+      for (const [i, g] of [0.07, 0.05].entries()) this.audio.playTone({ freq: 48, endFreq: 40, duration: 0.18, gain: g, type: 'sine', delay: 1.4 + i * 0.28 });
+    }
     // The Umbra's giants tick, quicker as their fuses run down.
     for (const e of this.sim.enemies) {
       if (e.fuse < 0 || e.dying || !this.visible(e.x, e.y, e.radius * 4)) {
@@ -1927,36 +1938,6 @@ export class OriginStage implements PlayableStage {
     const t = this.time;
     const dark = s.darkness;
     ctx.save();
-    // Fog: soft banks of mist, two layers drifting at different speeds and fixed to the world (so they
-    // slide past as you move), faintly violet, and a dark vignette closing in from the edges.
-    for (let layer = 0; layer < 2; layer++) {
-      const drift = 0.5 + 0.5 * layer;
-      const cell = (layer ? 520 : 380) * scale;
-      const ox = -this.camX * v * drift + t * (layer ? 9 : 5) * scale;
-      const oy = -this.camY * v * drift + t * (layer ? -4 : 3) * scale;
-      const x0 = Math.floor(-ox / cell) - 1;
-      const y0 = Math.floor(-oy / cell) - 1;
-      for (let gx = x0; gx <= x0 + Math.ceil(width / cell) + 2; gx++) {
-        for (let gy = y0; gy <= y0 + Math.ceil(height / cell) + 2; gy++) {
-          const h = hash01(gx * 92821 + gy * 68917 + layer * 31);
-          if (h < 0.35) continue;
-          const x = ox + (gx + hash01(gx * 13 + gy * 7 + layer)) * cell;
-          const y = oy + (gy + hash01(gx * 5 + gy * 17 + layer)) * cell;
-          const r = cell * (0.7 + 0.6 * h) * (1 + 0.08 * Math.sin(t * 0.4 + h * 20));
-          const a = (layer ? 0.1 : 0.16) * dark * (0.6 + 0.4 * Math.sin(t * 0.25 + h * 40));
-          const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-          g.addColorStop(0, layer ? `rgba(40, 28, 64, ${a})` : `rgba(6, 3, 14, ${a * 1.6})`);
-          g.addColorStop(1, 'rgba(6, 3, 14, 0)');
-          ctx.fillStyle = g;
-          ctx.fillRect(x - r, y - r, r * 2, r * 2);
-        }
-      }
-    }
-    const vig = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.3, width / 2, height / 2, Math.hypot(width, height) * 0.55);
-    vig.addColorStop(0, 'rgba(2, 0, 6, 0)');
-    vig.addColorStop(1, `rgba(2, 0, 6, ${0.6 * dark})`);
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, width, height);
     const b = s.boss;
     if (b && !b.dying) {
       const bx = sx(b.x);
@@ -1968,15 +1949,16 @@ export class OriginStage implements PlayableStage {
       // Its streak: where it was, the last fraction of a second.
       this.umbraTrail.push({ x: b.x, y: b.y, t });
       this.umbraTrail = this.umbraTrail.filter((p) => t - p.t < 0.12);
-      // A faint ripple where it is, a little clearer when it moves fast.
-      const sp = Math.hypot(b.vx, b.vy) / Math.max(1e-6, s.scale);
-      const seen = Math.min(0.35, 0.05 + sp / 9000 + 0.2 * marking);
-      ctx.strokeStyle = `rgba(120, 90, 170, ${seen})`;
-      ctx.lineWidth = Math.max(1, 1.5 * scale);
-      blobPath(ctx, bx, by, r, b.id, t * 2, 0.12, 28);
-      ctx.stroke();
-      ctx.fillStyle = `rgba(2, 0, 6, ${seen * 1.2})`;
-      ctx.fill();
+      // Its body: no outline at all, only a darker shape in the fog, and only once it is near you.
+      const near = Math.max(0, 1 - Math.hypot(b.x - s.main.x, b.y - s.main.y) / (s.umbraLurk * 0.6));
+      if (near > 0) {
+        const g = ctx.createRadialGradient(bx, by, r * 0.2, bx, by, r * 1.3);
+        g.addColorStop(0, `rgba(1, 0, 4, ${0.5 * near})`);
+        g.addColorStop(1, 'rgba(1, 0, 4, 0)');
+        ctx.fillStyle = g;
+        blobPath(ctx, bx, by, r * 1.3, b.id, t * 2, 0.15, 28);
+        ctx.fill();
+      }
       // The eyes leave red streaks when it moves fast.
       const face = Math.atan2(s.main.y - b.y, s.main.x - b.x);
       const apart = Math.max(5 * scale, r * 0.28);
@@ -1991,13 +1973,14 @@ export class OriginStage implements PlayableStage {
             if (k === 0) ctx.moveTo(px, py);
             else ctx.lineTo(px, py);
           }
-          ctx.strokeStyle = 'rgba(255, 40, 30, 0.12)';
-          ctx.lineWidth = Math.max(1, 1.2 * scale);
+          ctx.strokeStyle = 'rgba(255, 40, 30, 0.07)';
+          ctx.lineWidth = Math.max(1, 1 * scale);
           ctx.stroke();
         }
       }
       // The eyes: a red glow through the fog, brighter as it marks you.
-      const glow = lit ? 0.25 + 0.25 * dark + 0.5 * marking + (darting ? 0.4 : 0) : 0;
+      const mist = 0.55 + 0.45 * Math.sin(t * 0.8 + b.id) * Math.sin(t * 0.37 + 2);
+      const glow = lit ? 0.16 + 0.14 * mist + 0.5 * marking + (darting ? 0.3 : 0) : 0;
       // Off screen as it marks you: a red glint at the edge of the screen where it will come from.
       if (marking > 0 && (bx < 0 || by < 0 || bx > width || by > height)) {
         const cx = width / 2;
@@ -2015,16 +1998,17 @@ export class OriginStage implements PlayableStage {
       for (const side of [-1, 1]) {
         const ex = bx + Math.cos(face) * r * 0.45 - Math.sin(face) * apart * side;
         const ey = by + Math.sin(face) * r * 0.45 + Math.cos(face) * apart * side;
-        const halo = (10 + 18 * marking) * scale;
+        const halo = (14 + 22 * marking) * scale;
         const g = ctx.createRadialGradient(ex, ey, 0, ex, ey, halo);
-        g.addColorStop(0, `rgba(255, 50, 35, ${0.45 * glow})`);
+        g.addColorStop(0, `rgba(255, 40, 30, ${0.35 * glow})`);
         g.addColorStop(1, 'rgba(255, 30, 20, 0)');
         ctx.fillStyle = g;
         ctx.fillRect(ex - halo, ey - halo, halo * 2, halo * 2);
         const blink = (t * 0.37 + b.id) % 4 < 0.08 ? 0.15 : 1; // now and then it blinks
-        ctx.fillStyle = `rgba(255, 70, 55, ${Math.min(1, glow * 1.4) * blink})`;
+        ctx.fillStyle = `rgba(255, 60, 45, ${Math.min(1, glow * 1.5) * blink})`;
         ctx.beginPath();
-        ctx.ellipse(ex, ey, Math.max(2.5, 4.6 * scale) * (1 + 0.4 * marking), Math.max(1.2, 1.9 * scale) * blink, face + Math.PI / 2, 0, Math.PI * 2);
+        // Narrow slits, slanted in toward each other.
+        ctx.ellipse(ex, ey, Math.max(2.5, 4.2 * scale) * (1 + 0.3 * marking), Math.max(0.8, 1.2 * scale) * (1 + marking) * blink, face + Math.PI / 2 - 0.35 * side, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -2257,7 +2241,7 @@ export class OriginStage implements PlayableStage {
     if (!this.ending) this.dnaTree.draw(ctx, height, scale, this.sim.dna, (m) => this.sim.hyperLevel(m.ability));
     if (!this.ending) this.drawSpotlight(ctx, width, height, scale);
     // ORIGIN 0.9: the shadow boss's dark level, and the darkening that marks any boss's arrival.
-    if (this.sim.darkness > 0.01 && !this.ending) this.drawFog(ctx, width, height, { fog: this.sim.darkness, sight: this.sim.config.shadowSight }, 0.45);
+    if (this.sim.darkness > 0.01 && !this.ending) this.drawFog(ctx, width, height, { fog: this.sim.darkness, sight: this.sim.config.shadowSight }, 0.45, this.sim.bossType === 'shadow');
     if (this.gloom > 0.005 && !this.ending) {
       ctx.fillStyle = `rgba(2, 3, 10, ${this.gloom})`;
       ctx.fillRect(0, 0, width, height);
@@ -2589,10 +2573,16 @@ export class OriginStage implements PlayableStage {
         else if (k === 'charge') a.playTone({ freq: 55, endFreq: 90, duration: 0.9, gain: 0.14, type: 'sawtooth' });
         else if (k === 'lunge' || k === 'flurry') {
           if (this.sim.bossType === 'shadow') {
-            // The Umbra marks you: a sharp breath in out of the dark, close and quick.
+            // The Umbra marks you: a swelling inhale from where it is, two detuned tones rising into a
+            // glassy ping as it locks (the ping is your cue to move).
             const { pan } = this.heard(event.x, event.y);
-            a.playNoise({ duration: 0.3, gain: 0.06, from: 1800, to: 6000, filter: 'highpass', attack: 0.25, pan });
-            a.playTone({ freq: 420, endFreq: 840, duration: 0.3, gain: 0.025, pan });
+            const w = this.sim.lungeWarn;
+            a.playNoise({ duration: w + 0.05, gain: 0.07, from: 1200, to: 5200, filter: 'bandpass', q: 3, attack: w * 0.9, pan });
+            a.playNoise({ duration: w + 0.05, gain: 0.04, from: 180, to: 420, filter: 'lowpass', q: 6, attack: w * 0.8, pan });
+            a.playTone({ freq: 310, endFreq: 620, duration: w, gain: 0.02, pan });
+            a.playTone({ freq: 317, endFreq: 640, duration: w, gain: 0.02, pan });
+            a.playTone({ freq: 1760, endFreq: 1700, duration: 0.18, gain: 0.03, type: 'triangle', delay: w - 0.04, pan });
+            a.playTone({ freq: 2637, endFreq: 2600, duration: 0.12, gain: 0.012, type: 'sine', delay: w - 0.04, pan });
           } else a.playTone({ freq: 180, endFreq: 150, duration: 0.8, gain: 0.04 });
         }
         break;
@@ -2692,10 +2682,14 @@ export class OriginStage implements PlayableStage {
       }
       case 'bossDart': {
         if (this.sim.bossType === 'shadow') {
-          // The Umbra lunges: a sharp rip of air and a low thud.
+          // The Umbra lunges: a tearing whoosh that sweeps from its side across to the other (a doppler
+          // pass), a hiss on top and a sub thump under it.
           const { pan } = this.heard(event.x, event.y);
-          a.playNoise({ duration: 0.25, gain: 0.1, from: 600, to: 3500, filter: 'bandpass', q: 1.2, pan });
-          a.playTone({ freq: 90, endFreq: 40, duration: 0.25, gain: 0.12, type: 'triangle', pan });
+          a.playNoise({ duration: 0.22, gain: 0.11, from: 500, to: 2800, filter: 'bandpass', q: 1.4, attack: 0.08, pan });
+          a.playNoise({ duration: 0.35, gain: 0.09, from: 2800, to: 400, filter: 'bandpass', q: 1.4, delay: 0.16, pan: -pan * 0.8 });
+          a.playNoise({ duration: 0.3, gain: 0.03, from: 6000, filter: 'highpass', attack: 0.15, delay: 0.05 });
+          a.playTone({ freq: 95, endFreq: 32, duration: 0.4, gain: 0.14, type: 'sine', delay: 0.14 });
+          a.playTone({ freq: 190, endFreq: 70, duration: 0.2, gain: 0.04, type: 'triangle', delay: 0.14 });
           break;
         }
         a.playTone({ freq: 120, endFreq: 260, duration: 0.5, gain: 0.08 });
@@ -2706,7 +2700,9 @@ export class OriginStage implements PlayableStage {
         if (this.time - this.shiftSoundAt < 0.4) break;
         this.shiftSoundAt = this.time;
         const { pan } = this.heard(event.x, event.y);
-        a.playNoise({ duration: 0.35, gain: 0.03, from: 300, to: 1400, filter: 'bandpass', q: 2, attack: 0.15, pan });
+        // Like cloth through air: a soft swell that falls away, with a breathy top.
+        a.playNoise({ duration: 0.45, gain: 0.028, from: 900, to: 260, filter: 'lowpass', q: 1.5, attack: 0.12, pan });
+        a.playNoise({ duration: 0.3, gain: 0.008, from: 3500, to: 2000, filter: 'bandpass', q: 4, attack: 0.1, pan });
         break;
       }
       case 'giantBlast': {
@@ -2716,8 +2712,11 @@ export class OriginStage implements PlayableStage {
         this.mireDrops.splash(event.x, event.y, event.r * 0.3, 26, [60, 20, 70]);
         this.shake = Math.max(this.shake, 1.2);
         const { pan, vol } = this.heard(event.x, event.y);
-        a.playNoise({ duration: 1.1, gain: 0.18 * vol, from: 900, to: 60, filter: 'lowpass', q: 1, pan });
-        a.playTone({ freq: 70, endFreq: 28, duration: 0.9, gain: 0.2 * vol, type: 'triangle', pan });
+        a.playNoise({ duration: 1.4, gain: 0.18 * vol, from: 1400, to: 50, filter: 'lowpass', q: 1, pan });
+        a.playNoise({ duration: 0.12, gain: 0.1 * vol, from: 3000, filter: 'highpass', pan });
+        for (let i = 0; i < 6; i++) a.playNoise({ duration: 0.05, gain: 0.04 * vol, from: 2000 + 2000 * Math.random(), filter: 'bandpass', q: 3, delay: 0.08 + i * 0.07 + Math.random() * 0.05, pan: pan + Math.random() * 0.4 - 0.2 });
+        a.playTone({ freq: 70, endFreq: 26, duration: 1.1, gain: 0.22 * vol, type: 'sine', pan });
+        a.playTone({ freq: 140, endFreq: 50, duration: 0.5, gain: 0.06 * vol, type: 'triangle', pan });
         break;
       }
       case 'stomp': {
@@ -3057,7 +3056,46 @@ export class OriginStage implements PlayableStage {
    * the screen.
    */
   /** Fog of war: dark everywhere but round your cells (the opening, and the shadow boss's dark level). */
-  private drawFog(ctx: CanvasRenderingContext2D, w: number, h: number, o: { fog: number; sight: number }, dupSight = OPENING.dupSight): void {
+  /**
+   * The Umbra's fog (owner: polished): banks of violet-grey mist at three depths, fixed to the world so they
+   * slide past as you move, drifting and breathing, stretched into wisps; drawn into the fog canvas (scale q).
+   */
+  private paintMist(fc: CanvasRenderingContext2D, fw: number, fh: number, q: number): void {
+    const t = this.time;
+    const v = this.view * q;
+    const sc = this.uiScale * q;
+    for (let layer = 0; layer < 3; layer++) {
+      const drift = 0.45 + 0.3 * layer;
+      const cell = (300 + 160 * layer) * sc;
+      const ox = -this.camX * v * drift + t * (6 + 5 * layer) * sc;
+      const oy = -this.camY * v * drift + t * (layer % 2 ? -3 : 2) * sc;
+      const x0 = Math.floor(-ox / cell) - 1;
+      const y0 = Math.floor(-oy / cell) - 1;
+      for (let gx = x0; gx <= x0 + Math.ceil(fw / cell) + 2; gx++) {
+        for (let gy = y0; gy <= y0 + Math.ceil(fh / cell) + 2; gy++) {
+          const h = hash01(gx * 92821 + gy * 68917 + layer * 31);
+          if (h < 0.3) continue;
+          const x = ox + (gx + hash01(gx * 13 + gy * 7 + layer)) * cell;
+          const y = oy + (gy + hash01(gx * 5 + gy * 17 + layer)) * cell;
+          const r = cell * (0.6 + 0.7 * h) * (1 + 0.1 * Math.sin(t * 0.3 + h * 20));
+          const a = (0.05 + 0.035 * layer) * (0.5 + 0.5 * Math.sin(t * 0.2 + h * 40));
+          fc.save();
+          fc.translate(x, y);
+          fc.rotate(h * 0.8 - 0.4 + 0.05 * Math.sin(t * 0.1 + h * 9));
+          fc.scale(1.9, 0.75);
+          const g = fc.createRadialGradient(0, 0, 0, 0, 0, r);
+          g.addColorStop(0, `rgba(${70 + 20 * layer}, ${58 + 14 * layer}, ${100 + 20 * layer}, ${a})`);
+          g.addColorStop(0.6, `rgba(50, 40, 80, ${a * 0.45})`);
+          g.addColorStop(1, 'rgba(40, 30, 70, 0)');
+          fc.fillStyle = g;
+          fc.fillRect(-r, -r, r * 2, r * 2);
+          fc.restore();
+        }
+      }
+    }
+  }
+
+  private drawFog(ctx: CanvasRenderingContext2D, w: number, h: number, o: { fog: number; sight: number }, dupSight = OPENING.dupSight, mist = false): void {
     const q = 0.25;
     const fw = Math.max(1, Math.round(w * q));
     const fh = Math.max(1, Math.round(h * q));
@@ -3085,8 +3123,9 @@ export class OriginStage implements PlayableStage {
     }
     fc.globalCompositeOperation = 'source-over';
     fc.clearRect(0, 0, fw, fh);
-    fc.fillStyle = 'rgb(4, 7, 16)';
+    fc.fillStyle = mist ? 'rgb(3, 2, 9)' : 'rgb(4, 7, 16)';
     fc.fillRect(0, 0, fw, fh);
+    if (mist) this.paintMist(fc, fw, fh, q);
     fc.globalCompositeOperation = 'destination-out';
     for (const l of lights) hole(fc, l.x, l.y, l.r, 1);
     fc.globalCompositeOperation = 'source-over';

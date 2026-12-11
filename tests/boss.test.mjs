@@ -771,3 +771,20 @@ test('the Umbra\'s minions are stronger; its last wave is three giants that blow
   assert.equal(near.state, 'dying', 'caught in the blast');
   assert.ok(!events.some((e) => e.type === 'giantBlast' && Math.hypot(e.x - kept.x, e.y - kept.y) < 1));
 });
+
+test('the Umbra\'s lunge leads you and bends toward you: sidestepping in a straight line is not enough', () => {
+  const s = fight('shadow', { bossAttackDelay: 0 });
+  const b = s.boss;
+  b.x = s.main.x - 600;
+  b.y = s.main.y;
+  s.main.vx = 0;
+  s.main.vy = 400;
+  const h = { kind: 'lunge', x: s.main.x, y: s.main.y, dx: 0, dy: 0, t: s.lungeWarn };
+  s.bossHazards.push(h);
+  s['stepHazards'](b, 0.001);
+  assert.ok(h.dy > 0.05, 'aims ahead of you');
+  const first = Math.atan2(h.dy, h.dx);
+  s.main.y += 150; // you keep going sideways
+  s['dash'](b, 2000, 100, 0.05);
+  assert.ok(Math.atan2(h.dy, h.dx) > first, 'bends after you');
+});

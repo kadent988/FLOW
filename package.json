@@ -1,6 +1,6 @@
 {
   "name": "flow",
-  "version": "0.91.1",
+  "version": "0.92.0",
   "private": true,
   "description": "FLOW — a 2D mouse-controlled game about the progression of life, civilization, and creation.",
   "type": "module",
