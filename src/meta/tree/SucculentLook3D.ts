@@ -142,9 +142,7 @@ function surface(u: number, t: number): [number, number, number] {
  * upper face (the shader scales it to the leaf's size). Attribute aLeafUV = (u along, across -1..1,
  * which face: +1 upper .. -1 under).
  */
-export function fleshyLeafGeometry(): THREE.BufferGeometry {
-  const NU = 36;
-  const NT = 36;
+export function fleshyLeafGeometry(NU = 36, NT = 36): THREE.BufferGeometry {
   const pos: number[] = [];
   const nor: number[] = [];
   const leafUV: number[] = [];
@@ -409,8 +407,9 @@ export class SucculentMesh {
   private readonly Y = new THREE.Vector3();
   private readonly Z = new THREE.Vector3();
 
-  constructor(material: THREE.Material, depth: THREE.Material, readonly max = 80) {
-    const g = fleshyLeafGeometry();
+  /** `detail`: rings along and around the leaf (tiny leaflets and petals need far fewer than a succulent's flesh). */
+  constructor(material: THREE.Material, depth: THREE.Material, readonly max = 80, detail: readonly [number, number] = [36, 36]) {
+    const g = fleshyLeafGeometry(detail[0], detail[1]);
     this.dims = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4);
     this.a = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4);
     this.b = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4);

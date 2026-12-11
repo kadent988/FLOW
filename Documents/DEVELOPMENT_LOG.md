@@ -121,3 +121,12 @@ Boss update (feel, difficulty, sound); feel, sound, look at full size; most hype
 - Owner: the 0.93.2 copy did not match. The room's DOM menu is gone: RoomHost.pause(still, resume, leave) hides the room and main.ts shows the game's own side menu over a still of it (popup also while room is set).
 - In the room the menu hides Lineage, Lab and Restart; Resume, Esc and middle click bring the room back; Main menu closes it to the title.
 - Browser: same menu as ORIGIN, Resume and Main menu work, no console errors.
+
+### 228. 2026-12-11 plant room botany: species, silhouettes, pots, room (0.94.0)
+- Branch plant-room-botany. New Species.ts: a table keyed by sapling kind (archetype + overrides for branching, leaves, fern, flowering, rosette); speciesFor(sapling) uses plant + colouring; new saplings and v<3 saves (SAVE_VERSION 3) take the species' tree shape and rosette.
+- Trees: laterals skipped (gaps), uneven lengths, fewer outer laterals, trunk bend; leaves only on the outer share of kept shoots, hang, roll, vary in size/width/asymmetry; growing tips of three graded leaves; two seed leaves on a seedling (gone by 0.4); young wood green. Crown lighting 0.72 -> 0.38.
+- Six tree species: weeping willow, upright oval, open round, bonsai-like jade (round blade, pads), autumn, spreading blossom. Ferns: maidenhair, Boston, stiff silver, shield. Flowers: cosmos, anemone, cupped poppy, low violet, buttercup bowls (petal count/width/cup, stem height, basal leaf shape).
+- Leaves: new blades willow/elliptic/round; geometry with neck, midrib crease, arch, tip drip, own normals; shader asymmetry and width per leaf; backlit translucency from the key light. Fern/flower leaves on their own light 14x12 instanced mesh (up to 1400).
+- Pots: terracotta throwing ridges replaced by faint swells and dents; hand-made wobble of the lathe (per family); rounded rim; three new terracotta pots (Rolled rim, Bellied, Bonsai dish) at the end of POTS3. Soil: damp darker ring at the stem, finer crumbs, rare grey perlite, quieter stones.
+- Room: warm stone/sage studio, window patch with leaf dapple on the cove wall, warm floor pool; PCF shadows radius 5.
+- Tests: record test updated (old saves weep), two species tests; npm test 582 pass. Browser: all species looked at; 3-4 ms/frame for one plant, ~7 ms for seven potted willows at 1600x1000. Look not playtested by the owner.

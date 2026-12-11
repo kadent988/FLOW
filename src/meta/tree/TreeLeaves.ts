@@ -12,6 +12,7 @@
 import { mulberry32 } from '../../core/painting/Random.js';
 import { along, extent, reachTime, tiltFrom, type Limb, type Plant, type TreeSettings } from './TreeBranches.js';
 import type { Vec3 } from './TreeGrowth.js';
+import type { SpeciesDef } from './Species.js';
 
 export interface LeafForm {
   /** One node per this much limb length at leaf density 1. */
@@ -32,10 +33,20 @@ export interface LeafForm {
   startTrunk: number;
   startBranch: number;
   maxCatkins: number;
+  /** Share of each kept shoot, from its tip, that carries leaves (1 all along). */
+  outer?: number;
+  /** How much leaves hang under their weight (0..1), turn about themselves (radians), vary in size and width. */
+  droop?: number;
+  roll?: number;
+  sizeVar?: number;
+  widthVar?: number;
 }
 
-/** The tree's leaves (also the default). */
-export const LEAVES: LeafForm = { spacing: 0.034, bud: 0.015, unfold: 0.04, keepDepth: 2, life: 0.28, fall: 0.05, size: 0.066, tuft: 5, tilt: 0.85, tiltSpread: 0.5, startTrunk: 0.08, startBranch: 0.12, maxCatkins: 60 };
+/** The tree's leaves (also the default): gathered towards the shoot tips, so the branches show between them. */
+export const LEAVES: LeafForm = { spacing: 0.045, bud: 0.015, unfold: 0.04, keepDepth: 2, life: 0.28, fall: 0.05, size: 0.066, tuft: 5, tilt: 0.85, tiltSpread: 0.5, startTrunk: 0.08, startBranch: 0.12, maxCatkins: 60, outer: 0.5, droop: 0.3, roll: 0.5, sizeVar: 0.7, widthVar: 0.35 };
+
+/** A tree seedling's two seed leaves (proposal): broad and round, gone once the true leaves have taken over. */
+export const SEED_LEAVES = { size: 0.5, wide: 0.9, gone: 0.32, fade: 0.08 };
 
 /** Each plant's leaves. Big-leaved plants have few, large leaves that last; the oldest low ones still drop. */
 export const LEAF_FORMS: Record<Plant, LeafForm> = {
@@ -72,6 +83,9 @@ export interface LeafView {
   age: number;
   phase: number;
   kind: LeafKind;
+  /** One half fuller and the tip swept to that side (-1..1); width as a change from the blade's own (0 as drawn). */
+  asym?: number;
+  wide?: number;
 }
 
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -80,27 +94,58 @@ const unit = (a: Vec3): Vec3 => {
   return [a[0] / l, a[1] / l, a[2] / l];
 };
 
-/** The blade's face: square to its direction, as near to straight up as it can be. */
-function faceUp(dir: Vec3): Vec3 {
+/** The blade's face: square to its direction, as near to straight up as it can be, turned `roll` about it. */
+function faceUp(dir: Vec3, roll = 0): Vec3 {
   const side = cross(dir, [0, 1, 0]);
   if (Math.hypot(...side) < 1e-4) return [1, 0, 0];
-  return unit(cross(side, dir));
+  const up = unit(cross(side, dir));
+  if (roll === 0) return up;
+  const sd = cross(dir, up);
+  return unit([up[0] * Math.cos(roll) + sd[0] * Math.sin(roll), up[1] * Math.cos(roll) + sd[1] * Math.sin(roll), up[2] * Math.cos(roll) + sd[2] * Math.sin(roll)]);
 }
 
-export function leavesAt(limbs: readonly Limb[], s: TreeSettings, progress: number, finds = 0): LeafView[] {
+/** A leaf's direction bent down by its weight (more for bigger hanging leaves). */
+const hang = (dir: Vec3, k: number): Vec3 => unit([dir[0], dir[1] - k, dir[2]]);
+
+/** A plant's leaf form with its species' leaf rules on top. */
+export function leafFormFor(plant: Plant, sp?: SpeciesDef): LeafForm {
+  const base = LEAF_FORMS[plant] ?? LEAVES;
+  const rules = plant === 'tree' ? sp?.leaves : undefined;
+  return rules ? { ...base, ...(Object.fromEntries(Object.entries(rules).filter(([, v]) => v !== undefined)) as Partial<LeafForm>) } : base;
+}
+
+export function leavesAt(limbs: readonly Limb[], s: TreeSettings, progress: number, finds = 0, sp?: SpeciesDef): LeafView[] {
   const out: LeafView[] = [];
   if (s.plant === 'succulent' || s.plant === 'fern' || s.plant === 'flower') return out;
   const GOLDEN = Math.PI * (3 - Math.sqrt(5));
   const catkinSpots: { p: Vec3; d: Vec3; key: number }[] = [];
-  const F = LEAF_FORMS[s.plant] ?? LEAVES;
+  const F = leafFormFor(s.plant, sp);
   const spacing = F.spacing / Math.max(0.2, s.leafDensity);
+  const sizeVar = F.sizeVar ?? 0.5;
+  const widthVar = F.widthVar ?? 0;
+  const roll = F.roll ?? 0;
+  const droop = F.droop ?? 0;
+  // A tree seedling's seed leaves, low on the stem, until the true leaves take over.
+  const first = limbs[0];
+  if (s.plant === 'tree' && first && progress > first.birth && progress < SEED_LEAVES.gone + SEED_LEAVES.fade) {
+    const { p, d } = along(first, 0.035);
+    const r = mulberry32(s.seed * 3 + 1);
+    const a0 = r() * Math.PI;
+    const old = Math.max(0, (progress - SEED_LEAVES.gone) / SEED_LEAVES.fade);
+    const open = Math.min(1, progress / 0.04);
+    for (const k of [0, 1]) {
+      const dir = hang(tiltFrom(d, 1.15 - 0.5 * (1 - open), a0 + k * Math.PI), 0.15 + old * 0.5);
+      out.push({ p, dir, up: faceUp(dir), size: F.size * SEED_LEAVES.size * (0.5 + 0.5 * open) * (1 - old * 0.3), unfold: open, tint: 0.8, age: old, phase: k * 3, kind: 'leaf', asym: (r() - 0.5) * 0.3, wide: SEED_LEAVES.wide });
+    }
+  }
   for (const l of limbs) {
     if (progress <= l.birth) continue;
     const t = (progress - l.birth) / l.grow;
     const grown = extent(t);
     const keep = l.depth >= F.keepDepth;
     const nodes = Math.max(1, Math.floor(l.length / spacing));
-    const start = l.depth === 0 ? F.startTrunk : F.startBranch;
+    // Kept shoots carry leaves only on their outer part (so the inner branches show); old wood drops its own.
+    const start = l.depth === 0 ? F.startTrunk : Math.max(F.startBranch, keep ? 1 - (F.outer ?? 1) : 0);
     for (let n = 0; n < nodes; n++) {
       const u = start + (1 - start) * ((n + 0.5) / nodes) * 0.94;
       if (u > grown) break;
@@ -108,7 +153,8 @@ export function leavesAt(limbs: readonly Limb[], s: TreeSettings, progress: numb
       const formed = l.birth + l.grow * reachTime(u);
       const since = progress - formed;
       let unfold = Math.max(0, Math.min(1, (since - F.bud) / F.unfold));
-      let size = F.size * (0.75 + r() * 0.5) * (0.3 + 0.7 * unfold);
+      // Sizes vary; leaves near a shoot's tip are a little smaller (younger).
+      let size = F.size * (1 + (r() - 0.5) * sizeVar) * (1.08 - 0.2 * u) * (0.3 + 0.7 * unfold);
       let age = 0;
       if (!keep) {
         // Older wood drops its leaves: they yellow, shrink and go.
@@ -120,10 +166,11 @@ export function leavesAt(limbs: readonly Limb[], s: TreeSettings, progress: numb
         }
       }
       const { p, d } = along(l, u);
-      const dir = tiltFrom(d, F.tilt + r() * F.tiltSpread, (l.id * 2.7 + n) * GOLDEN);
+      const opened = tiltFrom(d, F.tilt + r() * F.tiltSpread, (l.id * 2.7 + n) * GOLDEN + (r() - 0.5) * 0.6);
+      const dir = hang(opened, droop * unfold * (0.5 + r() * 0.7) + age * 0.4);
       const kind: LeafKind = unfold <= 0 ? 'bud' : 'leaf';
       if (kind === 'bud') size = F.size * 0.28;
-      out.push({ p, dir, up: faceUp(dir), size, unfold, tint: r(), age, phase: r() * Math.PI * 2, kind });
+      out.push({ p, dir, up: faceUp(dir, (r() - 0.5) * 2 * roll), size, unfold, tint: r(), age, phase: r() * Math.PI * 2, kind, asym: (r() - 0.5) * 2, wide: (r() - 0.5) * widthVar });
       if (keep && unfold >= 1) catkinSpots.push({ p, d: dir, key: r() });
     }
     // The tip: young leaves round the growing bud, then a tuft when the limb is done (kept on the outer shoots).
@@ -131,11 +178,16 @@ export function leavesAt(limbs: readonly Limb[], s: TreeSettings, progress: numb
       const { p, d } = along(l, grown);
       const r = mulberry32(s.seed * 104729 + l.id * 17);
       const growing = grown < 1;
-      const n = growing ? 2 : F.tuft;
+      // A growing tip: three young leaves in a spiral, each younger, smaller and more folded than the last,
+      // round the bud. A finished shoot: a tuft, its count varied.
+      const n = growing ? 3 : Math.max(2, F.tuft + Math.round((r() - 0.5) * 2.4));
       for (let k = 0; k < n; k++) {
-        const dir = tiltFrom(d, growing ? 0.35 + r() * 0.25 : 0.55 + r() * 0.45, (k / n) * Math.PI * 2 + r());
-        const open = growing ? Math.min(1, 0.25 + t * 1.5) : 1;
-        out.push({ p, dir, up: faceUp(dir), size: F.size * (growing ? 0.55 : 0.85 + r() * 0.3) * (0.4 + 0.6 * open), unfold: open, tint: 0.85 + r() * 0.15, age: 0, phase: r() * Math.PI * 2, kind: 'leaf' });
+        const youth = growing ? k / n : 0;
+        const tilt = growing ? 0.75 - youth * 0.55 + r() * 0.2 : 0.55 + r() * 0.45;
+        const open = growing ? Math.min(1, (0.3 + t * 1.5) * (1 - youth * 0.7)) : 1;
+        const dir = hang(tiltFrom(d, tilt, k * GOLDEN * 1.2 + r()), growing ? 0 : droop * 0.6 * (0.5 + r() * 0.7));
+        const size = F.size * (growing ? 0.62 - youth * 0.38 : (0.8 + r() * 0.35) * (1 - (k / n) * 0.25)) * (0.4 + 0.6 * open);
+        out.push({ p, dir, up: faceUp(dir, (r() - 0.5) * 2 * roll), size, unfold: open, tint: 0.85 + r() * 0.15, age: 0, phase: r() * Math.PI * 2, kind: 'leaf', asym: (r() - 0.5) * 2, wide: (r() - 0.5) * widthVar });
       }
       if (growing) out.push({ p, dir: d, up: faceUp(d), size: F.size * 0.3, unfold: 0, tint: 1, age: 0, phase: 0, kind: 'bud' });
     }

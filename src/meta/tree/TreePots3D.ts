@@ -32,6 +32,8 @@ export interface Pot3 {
   lip: number;
   depth: number;
   bump: number;
+  /** How far the hand-made silhouette strays from a perfect turn (share of the radius; 0 machine-true). */
+  wobble: number;
   /** a: round the pot 0..1; h: up the outside 0 foot .. 1 rim; inside: on the inner wall. */
   surface: (a: number, h: number, inside: boolean) => Surface;
 }
@@ -56,6 +58,11 @@ const SHAPES = {
   urn: [[0, -0.28], [0.08, -0.28], [0.11, -0.272], [0.1, -0.24], [0.17, -0.17], [0.195, -0.1], [0.17, -0.03], [0.196, 0]],
   barrel: [[0, -0.26], [0.17, -0.26], [0.19, -0.25], [0.212, -0.13], [0.205, -0.01], [0.2, 0]],
   wide: [[0, -0.16], [0.12, -0.16], [0.2, -0.13], [0.245, -0.06], [0.25, -0.01], [0.246, 0]],
+  // Terracotta designs (owner 2026-12-11: several distinct pots, not all ribbed). A thick rolled bead of a rim on
+  // a plain taper; a soft-bellied pot that draws in under a short neck; a low, wide bonsai dish.
+  rolled: [[0, -0.235], [0.12, -0.235], [0.142, -0.226], [0.176, -0.05], [0.186, -0.044], [0.206, -0.038], [0.219, -0.026], [0.222, -0.012], [0.216, -0.002], [0.208, 0]],
+  bellied: [[0, -0.25], [0.1, -0.25], [0.13, -0.242], [0.178, -0.2], [0.203, -0.13], [0.204, -0.07], [0.19, -0.03], [0.186, -0.012], [0.192, 0]],
+  dish: [[0, -0.115], [0.19, -0.115], [0.212, -0.108], [0.248, -0.03], [0.26, -0.012], [0.262, -0.004], [0.258, 0]],
 } satisfies Record<string, Profile>;
 
 // --- Materials ------------------------------------------------------------------------------------------
@@ -83,10 +90,14 @@ function clay(base: RGB, light: RGB, bloom: number): Pot3['surface'] {
       c = mulc(c, 1 - Math.max(0, 1 - h / 0.12) * 0.18);
       if (h > 0.96) c = mix(c, light, 0.25);
     }
-    // Throwing lines: faint, wandering, not a regular stripe.
-    const rings = Math.sin(h * 120 + wrapNoise(a, h, 3) * 6 + wrapNoise(a, h * 4, 9) * 2) * 0.5 + 0.5;
-    c = mulc(c, 0.985 + rings * 0.03);
-    return { c: inside ? mulc(c, 0.7) : c, z: 0.4 + rings * 0.1 + m * 0.25 + grit * 0.15 - pale * 0.05, r: 0.9 + grit * 0.05 };
+    // Throwing lines: only a few broad, wandering swells that come and go round the pot (owner 2026-12-11: the
+    // regular fine ridges looked machine-made).
+    const swell = wrapNoise(a, h * 2, 2.5);
+    const rings = (Math.sin(h * 34 + wrapNoise(a, h, 3) * 7) * 0.5 + 0.5) * Math.max(0, swell - 0.45) * 1.8;
+    c = mulc(c, 0.99 + rings * 0.02);
+    // Matte, a little rougher where the grit is, with soft dents from the potter's fingers.
+    const dent = Math.max(0, wrapNoise(a + 0.7, h * 4, 7) - 0.6) * 2.5;
+    return { c: inside ? mulc(c, 0.7) : mulc(c, 1 - dent * 0.04), z: 0.45 + rings * 0.05 + m * 0.18 + grit * 0.12 - pale * 0.05 - dent * 0.12, r: 0.92 + grit * 0.05 };
   };
 }
 
@@ -259,12 +270,15 @@ const cobaltWave = (a: number, h: number): RGB | null => {
 };
 const inkDrip = (a: number, h: number): RGB | null => (h > 0.74 - wrapNoise(a, 0.3, 8) * 0.3 ? mix([92, 54, 34], [146, 90, 52], wrapNoise(a, h * 10, 14)) : null);
 
-const pot = (family: string, name: string, outer: Profile, surface: Pot3['surface'], o: { lip?: number; depth?: number; bump?: number } = {}): Pot3 => ({
-  family, name, outer, surface, lip: o.lip ?? 0.02, depth: o.depth ?? 0.035, bump: o.bump ?? 1.2,
+/** Hand-made families stray a little from true; metal, wood and weave are made true. */
+const WOBBLE: Record<string, number> = { Terracotta: 0.012, Concrete: 0.005, Glazed: 0.008, Painted: 0.009, Stone: 0.006 };
+
+const pot = (family: string, name: string, outer: Profile, surface: Pot3['surface'], o: { lip?: number; depth?: number; bump?: number; wobble?: number } = {}): Pot3 => ({
+  family, name, outer, surface, lip: o.lip ?? 0.02, depth: o.depth ?? 0.035, bump: o.bump ?? 1.2, wobble: o.wobble ?? WOBBLE[family] ?? 0,
 });
 
 export const POTS3: readonly Pot3[] = [
-  pot('Terracotta', 'Classic', SHAPES.flowerpot, clay([160, 90, 62], [210, 140, 104], 1), { bump: 1 }),
+  pot('Terracotta', 'Classic', SHAPES.flowerpot, clay([160, 90, 62], [210, 140, 104], 1), { bump: 0.8 }),
   pot('Terracotta', 'Long tom', SHAPES.longTom, clay([148, 80, 56], [200, 124, 88], 0.6), { bump: 1 }),
   pot('Terracotta', 'Pale pan', SHAPES.pan, clay([196, 136, 98], [234, 184, 140], 0.8), { bump: 1 }),
   pot('Concrete', 'Egg', SHAPES.egg, concrete([226, 220, 208], [168, 164, 156]), { lip: 0.022, bump: 1.6 }),
@@ -297,6 +311,10 @@ export const POTS3: readonly Pot3[] = [
   pot('Stone', 'Slate', SHAPES.cylinder, granite([84, 88, 94]), { lip: 0.028, bump: 1 }),
   pot('Metal', 'Verdigris', SHAPES.vase, metal([196, 150, 110], [96, 70, 52], [96, 156, 136]), { lip: 0.012, bump: 0.5 }),
   pot('Woven', 'Rattan', SHAPES.longTom, woven([150, 104, 62], [90, 58, 32], false), { lip: 0.02, depth: 0.03, bump: 2.4 }),
+  // Three more terracotta designs (2026-12-11), at the end so saved pot numbers keep their pots.
+  pot('Terracotta', 'Rolled rim', SHAPES.rolled, clay([168, 98, 70], [216, 150, 112], 0.8), { lip: 0.026, bump: 0.8 }),
+  pot('Terracotta', 'Bellied', SHAPES.bellied, clay([152, 92, 68], [204, 142, 108], 0.5), { lip: 0.016, bump: 0.8 }),
+  pot('Terracotta', 'Bonsai dish', SHAPES.dish, clay([138, 84, 64], [184, 126, 96], 0.4), { lip: 0.014, depth: 0.024, bump: 0.8 }),
 ];
 
 export const POT_FAMILIES: readonly string[] = [...new Set(POTS3.map((p) => p.family))];
@@ -315,9 +333,8 @@ export function potMesh(p: Pot3): { mesh: THREE.Mesh; soilY: number; soilR: numb
   // Over the rim: a rounded top with real thickness, then down the inner wall to below the soil.
   const raw: [number, number][] = [
     ...p.outer.map(([r, y]) => [r, y] as [number, number]),
-    [rimR - p.lip * 0.15, 0.004],
-    [rimR - p.lip * 0.5, 0.0065],
-    [rimR - p.lip * 0.85, 0.004],
+    // A rounded rim (a soft half-round, not a flat cap), its crest a little nearer the outside.
+    ...[0.2, 0.4, 0.6, 0.8].map((t): [number, number] => [rimR - p.lip * t, Math.sin(Math.PI * Math.pow(t, 0.85)) * Math.min(0.008, p.lip * 0.32)]),
   ];
   const wallBottom = soilY - 0.012;
   for (let k = 0; k <= 6; k++) {
@@ -462,7 +479,25 @@ function paintPot(p: Pot3, pts: THREE.Vector2[], N: number, outsideEnd: number, 
 }
 
 function finishPot(p: Pot3, pts: THREE.Vector2[], mat: THREE.Material, soilY: number, inR: number, footY: number, rimR: number): { mesh: THREE.Mesh; soilY: number; soilR: number; footY: number; rimR: number } {
-  const mesh = new THREE.Mesh(new THREE.LatheGeometry(pts, 144), mat);
+  const geo = new THREE.LatheGeometry(pts, 144);
+  if (p.wobble > 0) {
+    // Hand-made: the wall strays a little from true, slowly round the pot and up it (a soft oval, a lean, a
+    // swell), the same for the outside and inside so the wall keeps its thickness. Normals stay the lathe's
+    // (the change is far too small to light differently, and recomputing them would show the seam).
+    const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+    const seed = POTS3.indexOf(p) * 1.37;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      const y = pos.getY(i);
+      const a = Math.atan2(z, x) / (Math.PI * 2) + 0.5;
+      const n = wrapNoise(a + seed, y * 4 + seed, 2.2) - 0.5 + 0.25 * Math.cos(a * Math.PI * 4 + seed + y * 6);
+      const k = 1 + n * p.wobble;
+      pos.setX(i, x * k);
+      pos.setZ(i, z * k);
+    }
+  }
+  const mesh = new THREE.Mesh(geo, mat);
   // Both sides of the wall block the light (by default only back faces do, so a closed pot looked hollow to
   // the light and the soil's crumbs cast shadows out through it).
   mat.shadowSide = THREE.DoubleSide;

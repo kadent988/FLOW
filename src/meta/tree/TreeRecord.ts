@@ -11,6 +11,7 @@ import { maturity, pointsFor, pointsForProgress, type RunOutcome } from './TreeG
 import { leavesAt, type LeafView } from './TreeLeaves.js';
 import { cleanRosette, ROSETTE_DEFAULTS, rosetteAt, type RosetteLeaf, type RosetteSettings } from './Rosette.js';
 import { fernAt, flowerAt, type SmallPlantView } from './SmallPlants.js';
+import { speciesFor, speciesOf } from './Species.js';
 import { BACKDROPS, cleanPots, cleanSongs, kindOf, ROOM_SONGS, STARTER_POT, STARTER_SAPLING, STARTER_SONGS, type Backdrop, type RoomSong } from './PlantChoices.js';
 
 /** One owned sapling: its kind (PlantChoices), its plant (type, seed, shape), colouring, form, and growth. */
@@ -38,16 +39,18 @@ export interface TreeRecord {
   songs: RoomSong[];
 }
 
-export const SAVE_VERSION = 2;
+/** 3: saplings take their species' shape and rosette (older saves are moved over on load). */
+export const SAVE_VERSION = 3;
 
-/** A new sapling of a kind, at 0% growth. */
+/** A new sapling of a kind, at 0% growth, in its species' shape and proportions. */
 export function newSapling(kind: string, seed: number): Sapling {
   const k = kindOf(kind) ?? kindOf(STARTER_SAPLING)!;
+  const sp = speciesOf(k.key);
   return {
     kind: k.key,
-    settings: { seed, plant: k.plant, density: 1, shape: 'round', leafDensity: 1 },
+    settings: { seed, plant: k.plant, density: 1, shape: sp.branch?.shape ?? 'round', leafDensity: 1 },
     colouring: k.colouring,
-    rosette: { ...ROSETTE_DEFAULTS, form: k.form ?? ROSETTE_DEFAULTS.form },
+    rosette: { ...ROSETTE_DEFAULTS, ...sp.rosette, form: sp.form ?? k.form ?? ROSETTE_DEFAULTS.form },
     points: 0,
   };
 }
@@ -99,6 +102,12 @@ export function saveText(r: TreeRecord): string {
 
 const num = (v: unknown, lo: number, hi: number, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d);
 
+/** A sapling from before species (save version < 3): its shape and rosette become its species' own. */
+function toSpecies(s: Sapling): Sapling {
+  const fresh = newSapling(s.kind, s.settings.seed);
+  return { ...s, settings: { ...s.settings, shape: fresh.settings.shape }, rosette: fresh.rosette };
+}
+
 function cleanSapling(raw: unknown): Sapling | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const o = raw as Record<string, unknown>;
@@ -143,6 +152,7 @@ export function loadText(text: string | null): TreeRecord | null {
     saplings = one ? [one] : [];
   }
   if (saplings.length === 0) return null;
+  if (typeof o.v !== 'number' || o.v < 3) saplings = saplings.map(toSpecies);
   return {
     saplings,
     current: Math.floor(num(o.current, 0, saplings.length - 1, 0)),
@@ -169,10 +179,11 @@ export interface TreeView {
 export function treeAt(r: TreeRecord, progress = progressOf(r), arch?: readonly Limb[]): TreeView {
   const s = currentSapling(r);
   const p = s.settings.plant;
+  const sp = speciesFor(s);
   const rosette = p === 'succulent' ? rosetteAt(s.rosette, s.settings.seed, progress) : [];
-  const small = p === 'fern' ? fernAt(s.rosette, s.settings.seed, progress) : p === 'flower' ? flowerAt(s.rosette, s.settings.seed, progress) : { leaves: [], petals: [], eyes: [], stems: [] };
-  const limbs = arch ?? buildArchitecture(s.settings);
-  return { limbs: limbsAt(limbs, progress), leaves: leavesAt(limbs, s.settings, progress, r.finds), rosette, small };
+  const small = p === 'fern' ? fernAt(s.rosette, s.settings.seed, progress, sp) : p === 'flower' ? flowerAt(s.rosette, s.settings.seed, progress, sp) : { leaves: [], petals: [], eyes: [], stems: [] };
+  const limbs = arch ?? buildArchitecture(s.settings, sp);
+  return { limbs: limbsAt(limbs, progress), leaves: leavesAt(limbs, s.settings, progress, r.finds, sp), rosette, small };
 }
 
 /** A save's music: owned songs cleaned; the song playing must be owned (an old save starts on the first). */

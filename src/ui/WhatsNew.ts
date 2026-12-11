@@ -12,6 +12,20 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.94.0',
+    date: '2026-12-11',
+    title: 'Plant room: botanical species',
+    notes: [
+      'Every sapling is now its own species with its own shape: the willow weeps, the jade grows like a little bonsai, the spring tree is a narrow oval, the blossom tree spreads wide.',
+      'Trees show their branches: leaves gather towards the ends of the shoots and hang a little, each one a slightly different size and shape.',
+      'Ferns and flowers differ too: a draping maidenhair, a full Boston fern, an upright silver fern; cosmos, anemones, cupped poppies, low violets and buttercups.',
+      'Seedlings start with two seed leaves and a green stem that turns to bark as it grows.',
+      'Leaves glow softly when the light is behind them.',
+      'Terracotta pots look hand-made, without the regular ridges, and there are three new ones: Rolled rim, Bellied and a Bonsai dish.',
+      'A warmer room with soft window light and leaf shadows on the wall, and softer shadows.',
+    ],
+  },
+  {
     version: '0.93.3',
     date: '2026-12-11',
     title: 'Plant room uses the game pause menu',

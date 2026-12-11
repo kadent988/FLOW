@@ -11,6 +11,7 @@
  */
 import { mulberry32 } from '../../core/painting/Random.js';
 import type { Vec3 } from './TreeGrowth.js';
+import type { SpeciesDef } from './Species.js';
 
 export type Shape = 'upright' | 'round' | 'spreading' | 'weeping';
 export const SHAPES: readonly Shape[] = ['upright', 'round', 'spreading', 'weeping'];
@@ -48,6 +49,10 @@ interface ShapeParams {
   /** Laterals per unit length at density 1. */
   laterals: number;
   wobble: number;
+  /** Chance a lateral is not grown (gaps in the crown), how uneven lateral lengths are, the trunk's sideways bend. */
+  skip?: number;
+  uneven?: number;
+  trunkBend?: number;
 }
 
 const SHAPE: Record<Shape, ShapeParams> = {
@@ -84,7 +89,7 @@ const CORN: Form = { trunk: 0.8, angle: 0, jitter: 0, upward: 0.45, droop: 0.02,
 /** Succulent: only a stub of stem under the rosette (its leaves are the rosette system, `Rosette.ts`). */
 const STUB: Form = { trunk: 0.025, angle: 0, jitter: 0, upward: 0.4, droop: 0, child: 0, along: () => 0, clear: 1, laterals: 0, wobble: 0.02, maxDepth: 0, trunkRadius: 0.011, trunkGrow: 0.5, roots: 1, rootSpread: 0, rootLean: 0 };
 
-function formFor(s: TreeSettings): Form {
+function formFor(s: TreeSettings, sp?: SpeciesDef): Form {
   if (s.plant === 'succulent') return STUB;
   // Fern and flowering plant: their stems are their own (SmallPlants.ts); only a speck of the shared stem.
   if (s.plant === 'fern' || s.plant === 'flower') return { ...STUB, trunk: 0.002, trunkRadius: 0.001 };
@@ -93,7 +98,12 @@ function formFor(s: TreeSettings): Form {
   if (s.plant === 'umbrella') return UMBRELLA;
   if (s.plant === 'corn') return CORN;
   if (s.plant === 'cane') return { ...CANE, roots: Math.max(2, Math.round(CANE.roots * Math.sqrt(s.density))) };
-  return { ...SHAPE[s.shape], ...TREE_FORM };
+  // A tree: its shape (a new sapling starts with its species' shape; the lab's buttons change it) and its
+  // species' structure on top.
+  const b = sp?.branch ?? {};
+  const out: Form = { ...SHAPE[s.shape], ...TREE_FORM, skip: 0.22, uneven: 0.6, trunkBend: 0.3 };
+  for (const k of ['skip', 'uneven', 'laterals', 'child', 'angle', 'upward', 'droop', 'trunk', 'trunkBend'] as const) if (b[k] !== undefined) out[k] = b[k];
+  return out;
 }
 
 export const BRANCHES = {
@@ -160,8 +170,8 @@ export function reachTime(u: number): number {
 }
 
 /** The whole tree the settings will grow into. */
-export function buildArchitecture(s: TreeSettings): Limb[] {
-  const p = formFor(s);
+export function buildArchitecture(s: TreeSettings, sp?: SpeciesDef): Limb[] {
+  const p = formFor(s, sp);
   const rnd = mulberry32(s.seed);
   const limbs: Limb[] = [];
   const GOLDEN = Math.PI * (3 - Math.sqrt(5));
@@ -172,8 +182,12 @@ export function buildArchitecture(s: TreeSettings): Limb[] {
     const pts: Vec3[] = [start];
     let d = dir;
     let at = start;
+    // A stem from the soil sways gently one way, then back (a young trunk is never a ruler line).
+    const bendA = rnd() * Math.PI * 2;
+    const bend: Vec3 = depth === 0 ? [Math.cos(bendA) * (p.trunkBend ?? 0), 0, Math.sin(bendA) * (p.trunkBend ?? 0)] : [0, 0, 0];
     for (let i = 0; i < n; i++) {
       const u = i / n;
+      if (depth === 0) d = unit(add(d, mul(bend, Math.cos(u * Math.PI * 1.6) * 0.09)));
       // Towards the light, sagging with weight further out, and a little wander.
       const sag = p.droop * (depth >= 2 ? 1 : depth * 0.6) * u * 1.4;
       const wander: Vec3 = [(rnd() - 0.5) * p.wobble * 2, (rnd() - 0.5) * p.wobble, (rnd() - 0.5) * p.wobble * 2];
@@ -211,17 +225,23 @@ export function buildArchitecture(s: TreeSettings): Limb[] {
   for (let q = 0; q < limbs.length; q++) {
     const parent = limbs[q]!;
     if (parent.depth >= p.maxDepth) continue;
-    const per = p.laterals * s.density * (parent.depth === 0 ? 1 : 1.25);
+    // Fewer laterals further out, so the outer crown stays open (twigs, not a thicket).
+    const per = p.laterals * s.density * ([1, 1.1, 0.85, 0.7, 0.6][parent.depth] ?? 0.6);
     const least = parent.depth === 0 && s.plant === 'tree' ? 3 : 0;
     const count = Math.max(least, Math.round(parent.length * per * (0.85 + rnd() * 0.3)));
     const from = parent.depth === 0 ? p.clear : 0.12;
     for (let i = 0; i < count && limbs.length < BRANCHES.maxLimbs; i++) {
       const attach = from + (0.97 - from) * ((i + 0.3 + rnd() * 0.5) / count);
       turn += GOLDEN + (rnd() - 0.5) * 0.5;
+      // Gaps: some buds never break (never the trunk's first three, so a young tree still branches).
+      if (rnd() < (p.skip ?? 0) && !(parent.depth === 0 && i < 3)) continue;
+      // Uneven: lengths vary, and now and then one limb outgrows its neighbours.
+      const uneven = p.uneven ?? 0;
+      const vary = 1 + (rnd() - 0.5) * uneven * 0.9 + (rnd() < uneven * 0.15 ? 0.35 : 0);
       const { p: base, d } = tangentAt(parent.path, attach);
       const angle = p.angle + (rnd() - 0.5) * 2 * p.jitter;
       const dir = tiltFrom(d, angle, turn);
-      const length = parent.length * p.child * p.along(attach) * (0.72 + rnd() * 0.5) * (parent.depth === 0 ? 1 : 0.92);
+      const length = parent.length * p.child * p.along(attach) * (0.72 + rnd() * 0.5) * vary * (parent.depth === 0 ? 1 : 0.92);
       if (length < 0.03) continue;
       // Thickness follows the limb's share of its parent (a pipe-model feel), never as thick as the parent there.
       const parentR = parent.radius * (1 - attach * 0.8);

@@ -32,6 +32,7 @@ import { applySucculentPalette, FERN_PALETTES, FLOWER_LEAVES, FLOWER_PALETTES, S
 import { rosetteInstances, type LeafInstance, type StemPath } from './SmallPlants.js';
 import { BACKDROPS, kindOf, potId, SAPLING_KINDS, unlockPots, type Backdrop } from './PlantChoices.js';
 import { POST, PostFX, type PostKey } from './PostFX3D.js';
+import { speciesFor, type SpeciesDef } from './Species.js';
 
 /** The player's plant room, and the lab's plant testing (kept apart, so testing never changes the player's plant). */
 const SAVE_KEY = 'flow.tree3d.v1';
@@ -91,6 +92,7 @@ export class TreeDemo3D {
   private readonly hemi: THREE.HemisphereLight;
   /** The succulent: its leaves (one instanced mesh), their springs, and the plant's lean towards the light. */
   private readonly succ: SucculentMesh;
+  private readonly fronds: SucculentMesh;
   private readonly succMat: THREE.MeshPhysicalMaterial;
   private readonly succStem = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }));
   private readonly post: PostFX;
@@ -162,12 +164,13 @@ export class TreeDemo3D {
     this.record = saved ?? newRecord(1 + Math.floor(Math.random() * 1e6));
     this.loadFx();
     this.shown = progressOf(this.record);
-    this.arch = buildArchitecture(this.sap.settings);
+    this.arch = buildArchitecture(this.sap.settings, this.species());
 
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // PCF with a wide radius: soft-edged shadows, as under a big window (PCFSoftShadowMap is gone from three).
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     const wall = col(STUDIO.wall);
@@ -190,6 +193,8 @@ export class TreeDemo3D {
     this.key.shadow.mapSize.set(2048, 2048);
     this.key.shadow.bias = -0.0002;
     this.key.shadow.normalBias = 0.0025;
+    this.key.shadow.radius = 5;
+    this.key.shadow.blurSamples = 12;
     // A tight depth range round the plant (the default 0.5..500 is too coarse and drew a false ring on the floor).
     this.key.shadow.camera.near = 1.5;
     this.key.shadow.camera.far = 8;
@@ -227,7 +232,7 @@ export class TreeDemo3D {
     const cat = swaying('leaf', { roughness: 1 });
     const cg = new THREE.CapsuleGeometry(0.11, 0.7, 4, 8);
     cg.translate(0, 0.46, 0);
-    cg.setAttribute('aLeaf', new THREE.InstancedBufferAttribute(new Float32Array(MAX_CATKINS * 4).fill(1), 4));
+    cg.setAttribute('aLeaf', new THREE.InstancedBufferAttribute(new Float32Array(MAX_CATKINS * 4).map((_, i) => (i % 4 === 0 ? 1 : 0)), 4));
     cg.setAttribute('aCrown', new THREE.InstancedBufferAttribute(new Float32Array(MAX_CATKINS * 4).map((_, i) => (i % 4 === 1 ? 1 : 0)), 4));
     this.catkins = new THREE.InstancedMesh(cg, cat.material, MAX_CATKINS);
     this.catkins.customDepthMaterial = cat.depth;
@@ -248,6 +253,8 @@ export class TreeDemo3D {
     const succ = succulentMaterials();
     this.succMat = succ.material;
     this.succ = new SucculentMesh(succ.material, succ.depth, 480);
+    // Fern leaflets and the flowering plant's leaves: many and small, so a lighter mesh with room for a full fern.
+    this.fronds = new SucculentMesh(succ.material, succ.depth, 1400, [14, 12]);
 
     const pet = succulentMaterials();
     this.petalMat = pet.material;
@@ -257,7 +264,7 @@ export class TreeDemo3D {
     this.eyes.castShadow = this.eyes.receiveShadow = true;
     this.smallStems.castShadow = this.smallStems.receiveShadow = true;
     this.succStem.castShadow = this.succStem.receiveShadow = true;
-    this.tree.add(this.wood, this.leaves, this.catkins, this.succ.mesh, this.succStem, this.petals.mesh, this.eyes, this.smallStems);
+    this.tree.add(this.wood, this.leaves, this.catkins, this.succ.mesh, this.fronds.mesh, this.succStem, this.petals.mesh, this.eyes, this.smallStems);
     this.world.add(this.potGroup, this.tree);
     this.scene.add(this.world, this.fallMesh);
 
@@ -367,8 +374,15 @@ export class TreeDemo3D {
     this.saveFx();
   }
 
+  /** The plant's look, with its species' blade and leaf length. */
   private look(): PlantLook {
-    return PLANT_LOOKS[this.sap.settings.plant] ?? PLANT_LOOKS.tree;
+    const base = PLANT_LOOKS[this.sap.settings.plant] ?? PLANT_LOOKS.tree;
+    const sp = this.species();
+    return { ...base, leaf: sp.blade ?? base.leaf, leafLength: sp.leafLength ?? base.leafLength };
+  }
+
+  private species(): SpeciesDef {
+    return speciesFor(this.sap);
   }
 
   /**
@@ -393,8 +407,13 @@ export class TreeDemo3D {
     return this.sap.colouring;
   }
 
+  /** A new colouring is a new species: the lab takes on its shape and rosette too. */
   private setColour(i: number): void {
     this.record = withSapling(this.record, { colouring: i });
+    const sp = this.species();
+    if (sp.branch?.shape) this.record = withSapling(this.record, { settings: { ...this.sap.settings, shape: sp.branch.shape } });
+    if (sp.rosette || sp.form) this.record = withSapling(this.record, { rosette: { ...this.sap.rosette, ...sp.rosette, form: sp.form ?? this.sap.rosette.form } });
+    this.arch = buildArchitecture(this.sap.settings, sp);
     this.dirty = true;
     this.applyPlant();
   }
@@ -785,7 +804,7 @@ export class TreeDemo3D {
         }
         this.record = r;
         this.shown = progressOf(r);
-        this.arch = buildArchitecture(currentSapling(r).settings);
+        this.arch = buildArchitecture(currentSapling(r).settings, speciesFor(currentSapling(r)));
         this.auto = false;
         this.applyPlant();
         this.buildPot();
@@ -819,7 +838,7 @@ export class TreeDemo3D {
   /** Put an owned sapling on display: it shows at its own growth, and runs now grow it. */
   private showSapling(i: number): void {
     this.record = chooseSapling(this.record, i);
-    this.arch = buildArchitecture(this.sap.settings);
+    this.arch = buildArchitecture(this.sap.settings, this.species());
     this.shown = progressOf(this.record);
     this.fallers = [];
     this.motion.clear();
@@ -830,7 +849,7 @@ export class TreeDemo3D {
 
   private setSettings(change: Partial<Sapling['settings']>): void {
     this.record = withSapling(this.record, { settings: { ...this.sap.settings, ...change } });
-    this.arch = buildArchitecture(this.sap.settings);
+    this.arch = buildArchitecture(this.sap.settings, this.species());
     this.dirty = true;
   }
 
@@ -1047,7 +1066,8 @@ export class TreeDemo3D {
   }
 
   private rebuild(): void {
-    this.view = treeAt(this.record, this.drawn(), this.arch);
+    const progress = this.drawn();
+    this.view = treeAt(this.record, progress, this.arch);
     this.buildSucculentStem();
     this.buildSmallPlant();
     this.dirty = false;
@@ -1092,6 +1112,10 @@ export class TreeDemo3D {
     const prevT = new THREE.Vector3();
     const tmp = new THREE.Vector3();
     const woody = look.stem !== 'cane';
+    // A green shoot's colour as a multiplier of this plant's bark (vertex colours tint the bark).
+    const barkC = col(this.palette().bark);
+    const shoot = col([104, 138, 66]);
+    const gm = [shoot.r / Math.max(0.02, barkC.r), shoot.g / Math.max(0.02, barkC.g), shoot.b / Math.max(0.02, barkC.b)] as const;
     for (const lv of v.limbs) {
       const pts = lv.points;
       const sides = lv.limb.depth === 0 ? 16 : lv.limb.depth === 1 ? 10 : lv.limb.depth === 2 ? 7 : 5;
@@ -1124,7 +1148,9 @@ export class TreeDemo3D {
         // Deep inside the plant the stem is shaded; a tree's young shoots are greener.
         const at = inCrown(p);
         const shade = Math.pow(at.depth, 0.7) * look.shade;
-        const green = woody ? Math.min(1, Math.max(0, (lv.limb.depth - 1.5) / 2.5)) * 0.55 + (lv.grown < 1 ? (i / Math.max(1, pts.length - 1)) * 0.35 : 0) : 0;
+        // Young wood is a green shoot that browns into bark as it ages (a seedling's stem is green all over).
+        const youth = 1 - Math.min(1, Math.max(0, (progress - lv.limb.birth) / 0.45));
+        const green = woody ? Math.min(1, Math.max(youth * youth * 0.95, Math.min(1, Math.max(0, (lv.limb.depth - 1.5) / 2.5)) * 0.3 + (lv.grown < 1 ? (i / Math.max(1, pts.length - 1)) * 0.45 : 0))) : 0;
         for (let k = 0; k <= sides; k++) {
           const ang = (k / sides) * Math.PI * 2;
           const cx = Math.cos(ang);
@@ -1136,7 +1162,7 @@ export class TreeDemo3D {
           nor.push(nx, ny, nz);
           uv.push(k / sides, along * 3);
           ao.push(shade);
-          colour.push(1 - green * 0.25, 1 - green * 0.02, 1 - green * 0.45);
+          colour.push(1 + (gm[0] - 1) * green, 1 + (gm[1] - 1) * green, 1 + (gm[2] - 1) * green);
         }
       }
       for (let i = 0; i < pts.length - 1; i++) {
@@ -1203,10 +1229,13 @@ export class TreeDemo3D {
         c.lerp(old, l.age * 0.9);
       }
       const at = inCrown(l.p);
-      if (l.kind === 'leaf' && look.crown > 0.5) c.lerp(top, Math.max(0, at.y) * 0.22);
+      // The top of a crown catches the sky a little; leaves out in the light are a touch fresher.
+      if (l.kind === 'leaf' && look.crown > 0.3) c.lerp(top, Math.max(0, at.y) * 0.16);
       this.leaves.setColorAt(nl, c);
       attr[nl * 4] = l.unfold;
       attr[nl * 4 + 1] = l.phase;
+      attr[nl * 4 + 2] = l.asym ?? 0;
+      attr[nl * 4 + 3] = l.wide ?? 0;
       // The mass's outward direction here (a little upward, as a dome is lit), and how deep inside it is.
       const ox = at.x / half.x;
       const oy = at.y / half.y + lift;
@@ -1353,7 +1382,8 @@ export class TreeDemo3D {
     const small = this.view?.small;
     if (small && (small.leaves.length || small.stems.length)) {
       // Fern and flowering plant: the rules place every part; the wind moves them in the shader.
-      this.succ.set(small.leaves);
+      this.succ.set([]);
+      this.fronds.set(small.leaves);
       this.petals.set(small.petals);
       this.shownLeaves = [...small.leaves, ...small.petals];
       return;
@@ -1369,6 +1399,7 @@ export class TreeDemo3D {
     }
     this.shownLeaves = rosetteInstances(out);
     this.succ.set(this.shownLeaves);
+    this.fronds.set([]);
   }
 
   /** Ageing leaves on the old wood drop now and then, drift down and lie on the floor a while. */

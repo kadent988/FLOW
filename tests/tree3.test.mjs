@@ -122,7 +122,8 @@ test('record: save and restore round-trips, and bad saves are refused or cleaned
   assert.equal(loadText('{"saplings":[]}'), null);
   const odd = loadText(JSON.stringify({ saplings: [{ settings: { seed: 3, density: 99, shape: 'cube' }, points: -5 }, 'junk'], current: 9 })).saplings[0];
   assert.equal(odd.settings.density, 2);
-  assert.equal(odd.settings.shape, 'round');
+  // A save from before species (no version) takes its species' shape: the willow weeps.
+  assert.equal(odd.settings.shape, 'weeping');
   assert.equal(odd.settings.plant, 'tree');
   assert.equal(odd.points, 0);
   assert.equal(odd.kind, 'tree-0');
@@ -339,4 +340,38 @@ test('room music: three songs to start, the rest locked, saves cleaned', async (
   delete old.songs;
   delete old.song;
   assert.deepEqual(loadText(JSON.stringify(old)).songs, [...STARTER_SONGS]);
+});
+
+test('species: each sapling kind has its own form, new saplings and old saves take it, unknown kinds fall back', async () => {
+  const { SPECIES, speciesOf } = await import('../dist/meta/tree/Species.js');
+  const { newSapling } = await import('../dist/meta/tree/TreeRecord.js');
+  const { SAPLING_KINDS } = await import('../dist/meta/tree/PlantChoices.js');
+  for (const k of SAPLING_KINDS.filter((k) => ['tree', 'succulent', 'fern', 'flower'].includes(k.plant))) assert.ok(SPECIES.some((s) => s.key === k.key), k.key);
+  assert.equal(newSapling('tree-0', 4).settings.shape, 'weeping');
+  assert.equal(newSapling('tree-3', 4).settings.shape, 'spreading');
+  assert.equal(newSapling('succulent-4', 4).rosette.form, 'tower');
+  assert.equal(speciesOf('cane-0').archetype, 'branching');
+  assert.equal(speciesOf('fern-9').archetype, 'fern');
+  // Old save (version 2): the willow keeps its growth and seed but weeps now.
+  const old = JSON.parse(saveText(runs(5)));
+  old.v = 2;
+  const back = loadText(JSON.stringify(old));
+  assert.equal(back.saplings[0].settings.shape, 'weeping');
+  assert.equal(back.saplings[0].points, old.saplings[0].points);
+});
+
+test('species: silhouettes differ, not only colours', async () => {
+  const { speciesOf } = await import('../dist/meta/tree/Species.js');
+  const { fernAt, flowerAt } = await import('../dist/meta/tree/SmallPlants.js');
+  const { ROSETTE_DEFAULTS } = await import('../dist/meta/tree/Rosette.js');
+  // Willow leaves hang; the jade's stand out.
+  const tree = (c) => { const sp = speciesOf('tree-' + c); const s = { ...SET, shape: sp.branch.shape }; return leavesAt(buildArchitecture(s, sp), s, 1, 0, sp).filter((l) => l.kind === 'leaf'); };
+  const meanY = (ls) => ls.reduce((a, l) => a + l.dir[1], 0) / ls.length;
+  assert.ok(meanY(tree(0)) < meanY(tree(3)) - 0.2, 'willow hangs');
+  // A Boston fern has many more, narrower leaflets than a maidenhair; a poppy has four petals, a cosmos eight.
+  const fern = (c) => fernAt(ROSETTE_DEFAULTS, 5, 1, speciesOf('fern-' + c)).leaves;
+  assert.ok(fern(1).length > fern(0).length);
+  assert.ok(fern(1)[40].width / fern(1)[40].length < fern(0)[40].width / fern(0)[40].length);
+  const petals = (c) => flowerAt(ROSETTE_DEFAULTS, 5, 0.5, speciesOf('flower-' + c)).petals.length / Math.max(1, flowerAt(ROSETTE_DEFAULTS, 5, 0.5, speciesOf('flower-' + c)).eyes.length);
+  assert.ok(petals(2) <= 4 && petals(0) > 6);
 });

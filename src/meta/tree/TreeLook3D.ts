@@ -12,6 +12,8 @@
 import * as THREE from 'three';
 import type { Backdrop } from './PlantChoices.js';
 import type { Plant } from './TreeBranches.js';
+import type { Blade } from './Species.js';
+import { SUCCULENT_FX } from './SucculentLook3D.js';
 
 type RGB = readonly [number, number, number];
 
@@ -66,9 +68,12 @@ gl_Position = projectionMatrix * mvPosition;
 const LEAF_NORMAL = /* glsl */ `
 vec3 objectNormal = vec3(normal);
 {
+  // The blade's own normal (crease, arch), turned with its half as the leaf folds, tipped by the curl.
   float sideN = position.x >= 0.0 ? 1.0 : -1.0;
   float aN = mix(1.4, 0.18, aLeaf.x);
-  objectNormal = normalize(vec3(-sideN * sin(aN), -position.y * uCurl * aLeaf.x * 0.8, cos(aN)));
+  float th = -sideN * aN;
+  vec3 n0 = normal;
+  objectNormal = normalize(vec3(n0.x * cos(th) + n0.z * sin(th), n0.y - position.y * uCurl * aLeaf.x * 0.8, -n0.x * sin(th) + n0.z * cos(th)));
 }
 #ifdef USE_TANGENT
   vec3 objectTangent = vec3(tangent.xyz);
@@ -80,10 +85,13 @@ vec3 transformed = vec3(position);
   float unfold = aLeaf.x;
   float side = position.x >= 0.0 ? 1.0 : -1.0;
   float a = mix(1.4, 0.18, unfold);
-  float w = abs(position.x);
+  // Each leaf its own: one half fuller than the other (aLeaf.z), wider or narrower (aLeaf.w, 0 as drawn).
+  float w = abs(position.x) * (1.0 + aLeaf.w) * (1.0 + side * aLeaf.z * 0.16);
   transformed.x = side * w * cos(a);
   transformed.z = position.z + w * sin(a);
   transformed.z -= position.y * position.y * uCurl * unfold;
+  // The tip sweeps a little towards the fuller side.
+  transformed.x += aLeaf.z * 0.05 * position.y * position.y * unfold;
   // Flutter: a twist about the stem, more towards the tip.
   float fl = sin(uTime * 3.3 + aLeaf.y) * 0.1 + sin(uTime * 5.1 + aLeaf.y * 1.7) * 0.04;
   transformed.z += fl * position.y * 0.45 * uWind;
@@ -103,7 +111,7 @@ const LEAF_CROWN_NORMAL = /* glsl */ `
 function patch(material: THREE.Material, kind: 'wood' | 'leaf'): void {
   const standard = material instanceof THREE.MeshStandardMaterial;
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, WIND);
+    Object.assign(shader.uniforms, WIND, { uKeyDir: SUCCULENT_FX.uKeyDir, uKeyCol: SUCCULENT_FX.uKeyCol });
     const attrs = kind === 'leaf' ? 'attribute vec4 aLeaf;\nattribute vec4 aCrown;' : 'attribute float aAO;';
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${WIND_GLSL}\n${attrs}\nvarying float vAO;`)
@@ -117,7 +125,7 @@ function patch(material: THREE.Material, kind: 'wood' | 'leaf'): void {
       shader.vertexShader = shader.vertexShader.replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\nvAO = aAO;');
     }
     if (!standard) return;
-    let f = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vAO;\nuniform vec3 uRim;\nuniform float uCrown;');
+    let f = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vAO;\nuniform vec3 uRim;\nuniform float uCrown;\nuniform vec3 uKeyDir;\nuniform vec3 uKeyCol;');
     if (kind === 'leaf') {
       f = f
         .replace(
@@ -133,8 +141,14 @@ function patch(material: THREE.Material, kind: 'wood' | 'leaf'): void {
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
           {
-            // Light through the leaf, and a soft rim on the plant's edge.
-            totalEmissiveRadiance += diffuseColor.rgb * (gl_FrontFacing ? 0.06 : 0.16) * (1.0 - vAO * 0.7);
+            // Light through the leaf: a little always (thin tissue), and a warm green glow where the window is
+            // behind the blade (the face we see turned from the light), strongest looking towards it.
+            totalEmissiveRadiance += diffuseColor.rgb * (gl_FrontFacing ? 0.05 : 0.12) * (1.0 - vAO * 0.7);
+            vec3 kL = normalize(uKeyDir);
+            vec3 kV = normalize(vViewPosition);
+            float behind = clamp(-dot(normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0), kL), 0.0, 1.0);
+            float towards = pow(clamp(dot(-kV, kL), 0.0, 1.0), 3.0);
+            totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 1.12, 0.62) * uKeyCol * (behind * 0.22 + towards * 0.35) * (1.0 - vAO * 0.8);
             float facing = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
             totalEmissiveRadiance += mix(uRim, diffuseColor.rgb * 1.6, 0.55) * pow(1.0 - facing, 3.0) * 0.16 * (1.0 - vAO);
           }`,
@@ -324,7 +338,7 @@ export function stemTextures(kind: StemKind): { map: THREE.CanvasTexture; bump: 
 
 // --- Leaves ---------------------------------------------------------------------------------------------
 
-export type LeafKind = 'lance' | 'fiddle' | 'oval' | 'variegated';
+export type LeafKind = Blade;
 
 interface BladeDef {
   /** Share of the length that is stalk. */
@@ -336,10 +350,23 @@ interface BladeDef {
   waves: number;
   rows: number;
   cols: number;
+  /** Depth of the crease along the midrib, the soft arch across the blade, and the tip's droop (shares of the length). */
+  crease?: number;
+  arch?: number;
+  drip?: number;
 }
 
+/** A drawn-out tip: the width pulled in over the last part of the blade. */
+const acuminate = (b: number, from: number): number => 1 - 0.45 * smooth(from, 1, b) * smooth(from, 1, b);
+
 const BLADES: Record<LeafKind, BladeDef> = {
-  lance: { stalk: 0.07, width: (b) => 0.26 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.72)), 0.8), wave: 0, waves: 0, rows: 9, cols: 4 },
+  lance: { stalk: 0.07, width: (b) => 0.24 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.7)), 0.8) * acuminate(b, 0.7), wave: 0.006, waves: 3, rows: 16, cols: 8, crease: 0.022, arch: 0.025, drip: 0.05 },
+  // Willow: long and narrow, a hair of a stalk, tapering to a fine point.
+  willow: { stalk: 0.03, width: (b) => 0.1 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.6)), 0.85) * acuminate(b, 0.55), wave: 0, waves: 0, rows: 14, cols: 4, crease: 0.02, arch: 0.012, drip: 0.08 },
+  // Elliptic: broadest in the middle, a short drawn tip, a clear stalk.
+  elliptic: { stalk: 0.11, width: (b) => 0.27 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.82)), 0.72) * acuminate(b, 0.75), wave: 0.008, waves: 4, rows: 16, cols: 8, crease: 0.024, arch: 0.03, drip: 0.04 },
+  // Round: small, thick-looking, broadest beyond the middle (like a jade or a box), barely a stalk.
+  round: { stalk: 0.05, width: (b) => 0.36 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.58)), 0.5), wave: 0, waves: 0, rows: 12, cols: 8, crease: 0.012, arch: 0.06, drip: 0.01 },
   // A fiddle: narrow at the base, a slight waist, broad and round at the top.
   fiddle: { stalk: 0.08, width: (b) => 0.46 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.55)), 0.6) * (1 - 0.12 * Math.exp(-(((b - 0.42) / 0.12) ** 2))), wave: 0.035, waves: 5, rows: 18, cols: 8 },
   oval: { stalk: 0.09, width: (b) => 0.3 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.85)), 0.7), wave: 0.008, waves: 3, rows: 16, cols: 8 },
@@ -353,17 +380,23 @@ export function leafGeometry(kind: LeafKind): THREE.BufferGeometry {
   const pos: number[] = [];
   const uv: number[] = [];
   const idx: number[] = [];
+  const crease = def.crease ?? 0;
+  const arch = def.arch ?? 0;
+  const drip = def.drip ?? 0;
   for (let j = 0; j <= rows; j++) {
     // More rows near the base, where the stalk meets the blade.
     const v = Math.pow(j / rows, 1.1);
     const blade = Math.max(0, (v - def.stalk) / (1 - def.stalk));
-    const inStalk = v < def.stalk;
-    const w = inStalk ? 0.012 : def.width(blade) + 0.008;
+    // The stalk runs into the blade along a short smooth neck (no step where the two meet).
+    const neck = smooth(def.stalk * 0.6, def.stalk + 0.06, v);
+    const w = 0.009 + (def.width(blade) + 0.004) * neck;
     for (let i = 0; i <= cols; i++) {
       const u = i / cols;
       const xn = u * 2 - 1;
-      // A wavy margin rising and falling towards the edge; a soft dome across the blade.
-      const z = inStalk ? 0 : def.wave * Math.sin(blade * Math.PI * 2 * def.waves) * xn * xn - 0.03 * xn * xn * w * 2;
+      // Across: a crease along the midrib (the halves rise from it), the blade arching down to its margins,
+      // and a gentle wave along the margin. Along: the outer part dips towards the tip.
+      const a = Math.abs(xn);
+      const z = neck * (crease * Math.pow(a, 0.75) * (1 - blade * 0.6) - arch * a * a + def.wave * Math.sin(blade * Math.PI * 2 * def.waves) * a * a) - drip * blade * blade * blade;
       pos.push(xn * w, v, z);
       uv.push(u, v);
     }
@@ -372,14 +405,16 @@ export function leafGeometry(kind: LeafKind): THREE.BufferGeometry {
     for (let i = 0; i < cols; i++) {
       const a = j * (cols + 1) + i;
       const b = a + cols + 1;
-      idx.push(a, b, a + 1, a + 1, b, b + 1);
+      // Wound so the upper face (+z) is the front.
+      idx.push(a, a + 1, b, a + 1, b + 1, b);
     }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length / 3).fill(0).flatMap(() => [0, 0, 1]), 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
+  // The blade's own normals (its crease and arch catch the light); the shader folds them as it opens.
+  g.computeVertexNormals();
   return g;
 }
 
@@ -404,15 +439,19 @@ export function leafTextures(kind: LeafKind): { map: THREE.CanvasTexture; bump: 
   };
   const net = (x: number, y: number, f: number): number => 1 - smooth(0, 0.05, Math.abs(vnoise(x * f, y * f * 2) - 0.5));
   let out: { map: THREE.CanvasTexture; bump: THREE.CanvasTexture };
-  if (kind === 'lance') {
+  if (kind === 'lance' || kind === 'willow' || kind === 'elliptic' || kind === 'round') {
+    // Pale (the palette tints it): a soft gradient from a lighter, warmer base to the tip, darker to the
+    // margins; a pale midrib; side veins (few on the narrow willow, a faint net on the round leaf).
+    const count = kind === 'willow' ? 14 : kind === 'round' ? 5 : 8;
     out = paintedTextures(256, 512, (x, y) => {
       const across = Math.abs(x - 0.5) * 2;
-      const rib = 1 - smooth(0, 0.045, across);
-      const { vein } = veins(x, y, 8, 1.4, 0.06);
-      const n = net(x, y, 40) * 0.3;
-      const shade = 0.86 + y * 0.1 + (1 - across) * 0.06;
-      const v = (212 * shade + rib * 34 + vein * 20 + n * 10 + (vnoise(x * 70, y * 140) - 0.5) * 14) * (across > 0.88 ? 0.86 : 1);
-      return { c: [v * 0.98, v, v * 0.94], z: 0.5 + rib * 0.3 + vein * 0.15 };
+      const rib = 1 - smooth(0, kind === 'willow' ? 0.08 : 0.045, across);
+      const { vein, between } = veins(x, y, count, kind === 'willow' ? 2.4 : 1.4, 0.06);
+      const n = net(x, y, 40) * (kind === 'round' ? 0.6 : 0.3);
+      const shade = 0.84 + (1 - y) * 0.08 + (1 - across) * 0.08 + between * 0.03;
+      const v = (212 * shade + rib * 30 + vein * 16 + n * 10 + (vnoise(x * 70, y * 140) - 0.5) * 12) * (across > 0.9 ? 0.88 : 1);
+      const warm = (1 - y) * 0.06;
+      return { c: [v * (0.98 + warm), v, v * (0.92 - warm)], z: 0.5 + rib * 0.3 + vein * 0.15 + between * 0.08 };
     });
   } else if (kind === 'fiddle') {
     out = paintedTextures(512, 1024, (x, y) => {
@@ -515,7 +554,8 @@ export const PLANT_LOOKS: Record<Plant, PlantLook> = {
     palette: { name: 'Succulent', leaves: [[200, 206, 196], [226, 230, 222], [248, 252, 238]], young: [300, 310, 230], bud: [160, 190, 120], bark: [150, 160, 120], old: [320, 280, 140], catkin: [255, 255, 255] } },
   fern: { name: 'Fern', leaf: 'oval', stem: 'smooth', crown: 0.1, shade: 0.5, curl: 0.1, roughness: 0.5, leafBump: 1, stemBump: 1, leafLength: 1.8 },
   flower: { name: 'Flowering', leaf: 'oval', stem: 'smooth', crown: 0.1, shade: 0.5, curl: 0.1, roughness: 0.5, leafBump: 1, stemBump: 1, leafLength: 1.8 },
-  tree: { name: 'Tree', leaf: 'lance', stem: 'bark', crown: 0.72, shade: 0.9, curl: 0.18, roughness: 0.55, leafBump: 0.8, stemBump: 4, leafLength: 1.9 },
+  // Lit leaf by leaf with only a little of the crown's mass (fully massed, the crown read as one green ball).
+  tree: { name: 'Tree', leaf: 'lance', stem: 'bark', crown: 0.38, shade: 0.75, curl: 0.18, roughness: 0.62, leafBump: 0.8, stemBump: 4, leafLength: 1.9 },
   fiddle: {
     name: 'Fiddle fig', leaf: 'fiddle', stem: 'smooth', crown: 0.12, shade: 0.55, curl: 0.12, roughness: 0.48, leafBump: 1.6, stemBump: 1.5, leafLength: 1.75,
     palette: { name: 'Fiddle', leaves: [[168, 178, 166], [205, 212, 200], [238, 246, 222]], young: [330, 340, 210], bud: [150, 120, 80], bark: [150, 120, 96], old: [320, 270, 120], catkin: [255, 255, 255] },
@@ -592,7 +632,8 @@ export function soilGroup(radius: number, seed: number): THREE.Group {
       // Hollows hold the damp: darker; crests drier and paler; the edge against the wall darker still (a multiplier on the soil texture).
       const crest = Math.max(0, Math.min(1, (y - 0.002) / 0.012));
       const e = rr / radius;
-      const lit = (0.55 + crest * 0.5 + vnoise(x * 14 + ox, z * 14) * 0.12) * (1 - Math.pow(e, 10) * 0.3);
+      // Round the plant's foot the soil is darker and damp (where it is watered), so the plant sits in it.
+      const lit = (0.55 + crest * 0.5 + vnoise(x * 14 + ox, z * 14) * 0.12) * (1 - Math.pow(e, 10) * 0.3) * (1 - Math.exp(-((e / 0.16) ** 2)) * 0.28);
       colour.push(lit * 1.02, lit, lit * (0.96 + crest * 0.05));
     }
   }
@@ -637,7 +678,7 @@ export function soilGroup(radius: number, seed: number): THREE.Group {
   const stoneMat = new THREE.MeshStandardMaterial({ roughness: 0.78, vertexColors: false });
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
-  const tints: RGB[] = [[168, 160, 148], [196, 188, 172], [122, 118, 112], [214, 206, 192], [150, 132, 112]];
+  const tints: RGB[] = [[150, 142, 130], [172, 164, 150], [112, 108, 102], [160, 150, 136], [140, 122, 104]];
   for (const [k, shape] of stoneShapes.entries()) {
     const count = 9;
     const stones = new THREE.InstancedMesh(shape, stoneMat, count);
@@ -697,21 +738,22 @@ export function soilGroup(radius: number, seed: number): THREE.Group {
   // Crumbs of soil and a little white perlite: small lumps that give the surface its grain up close.
   const crumbShape = lumpy(new THREE.IcosahedronGeometry(1, 1), 0.45, 23 + seed);
   const crumbMat = new THREE.MeshStandardMaterial({ roughness: 0.95 });
-  const CRUMBS = 700;
+  const CRUMBS = 1100;
   const crumbs = new THREE.InstancedMesh(crumbShape, crumbMat, CRUMBS);
   crumbs.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CRUMBS * 3), 3);
   const cc = new THREE.Color();
   for (let i = 0; i < CRUMBS; i++) {
-    const perlite = i % 7 === 0;
+    // Perlite only now and then, and greyed (bright white specks drew the eye from the plant).
+    const perlite = i % 17 === 0;
     const a = rnd() * Math.PI * 2;
     const rr = Math.sqrt(rnd()) * radius * 0.96;
     const x = Math.cos(a) * rr;
     const z = Math.sin(a) * rr;
-    const s = perlite ? 0.0012 + rnd() * 0.0018 : 0.0018 + rnd() * 0.0038;
+    const s = perlite ? 0.0012 + rnd() * 0.0014 : 0.0012 + rnd() * rnd() * 0.0045;
     q.setFromEuler(new THREE.Euler(rnd() * 6.3, rnd() * 6.3, rnd() * 6.3));
     m.compose(new THREE.Vector3(x, heightAt(x, z) - s * 0.3, z), q, new THREE.Vector3(s, s * (0.6 + rnd() * 0.4), s * (0.8 + rnd() * 0.4)));
     crumbs.setMatrixAt(i, m);
-    if (perlite) cc.setRGB(0.85 + rnd() * 0.1, 0.84 + rnd() * 0.1, 0.8 + rnd() * 0.1, THREE.SRGBColorSpace);
+    if (perlite) cc.setRGB(0.66 + rnd() * 0.08, 0.64 + rnd() * 0.08, 0.6 + rnd() * 0.08, THREE.SRGBColorSpace);
     else {
       const v = 0.22 + rnd() * 0.22;
       cc.setRGB(v * 1.08, v * 0.88, v * 0.72, THREE.SRGBColorSpace);
@@ -817,9 +859,9 @@ export function environmentScene(key: THREE.Vector3): THREE.Scene {
 }
 
 export const STUDIO = {
-  /** The floor (near the pot) and the far wall, sRGB. A plain soft grey with only a breath of blue. */
-  floor: [176, 182, 180] as RGB,
-  wall: [112, 128, 134] as RGB,
+  /** The floor (near the pot) and the far wall, sRGB (2026-12-11: warm stone and muted sage, a calm room rather than a grey viewport). */
+  floor: [190, 186, 172] as RGB,
+  wall: [110, 122, 114] as RGB,
 };
 
 /**
@@ -873,7 +915,7 @@ export function studioCove(): THREE.Mesh {
   // gives the surface its texture now. No room reflection either: at this roughness it showed the reflection
   // map's cube seams as faint diagonal lines.
   const mat = new THREE.MeshStandardMaterial({ color: 0xececec, roughness: 0.95, side: THREE.BackSide, dithering: true, envMapIntensity: 0 });
-  const room = { uNear: { value: new THREE.Color() }, uFar: { value: new THREE.Color() } };
+  const room = { uNear: { value: new THREE.Color() }, uFar: { value: new THREE.Color() }, uKeyXZ: { value: new THREE.Vector2(-0.77, 0.64) } };
   mat.userData = room;
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, room);
@@ -881,8 +923,31 @@ export function studioCove(): THREE.Mesh {
       .replace('#include <common>', '#include <common>\nvarying vec3 vCovePos;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCovePos = position;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vCovePos;\nuniform vec3 uNear;\nuniform vec3 uFar;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mix(uNear, uFar, smoothstep(0.4, 5.5, length(vCovePos.xz)) * 0.9 + smoothstep(0.5, 6.0, vCovePos.y) * 0.1);');
+      .replace('#include <common>', `#include <common>
+varying vec3 vCovePos;
+uniform vec3 uNear;
+uniform vec3 uFar;
+uniform vec2 uKeyXZ;
+float coveHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float coveNoise(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); vec2 w = f * f * (3.0 - 2.0 * f);
+  return mix(mix(coveHash(i), coveHash(i + vec2(1.0, 0.0)), w.x), mix(coveHash(i + vec2(0.0, 1.0)), coveHash(i + vec2(1.0, 1.0)), w.x), w.y);
+}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+diffuseColor.rgb *= mix(uNear, uFar, smoothstep(0.4, 5.5, length(vCovePos.xz)) * 0.9 + smoothstep(0.5, 6.0, vCovePos.y) * 0.1);
+{
+  // Window light on the wall across from the window, broken by the shadows of leaves outside it (the depth
+  // of field softens it to a dapple); and a warm pool of light on the floor round the pot.
+  float az = atan(vCovePos.z, vCovePos.x);
+  float across = atan(-uKeyXZ.y, -uKeyXZ.x);
+  float d = abs(mod(az - across + 3.14159265, 6.2831853) - 3.14159265);
+  float patchK = (1.0 - smoothstep(0.3, 0.95, d)) * smoothstep(0.1, 1.6, vCovePos.y) * (1.0 - smoothstep(3.6, 7.5, vCovePos.y));
+  vec2 q = vec2(az * 5.0, vCovePos.y * 1.3);
+  float leaves = smoothstep(0.38, 0.66, coveNoise(q * 1.3) * 0.6 + coveNoise(q * 3.3 + 7.0) * 0.4);
+  diffuseColor.rgb *= 1.0 + patchK * (0.1 + 0.32 * leaves) * vec3(1.08, 1.0, 0.86);
+  float pool = exp(-dot(vCovePos.xz - uKeyXZ * 0.35, vCovePos.xz - uKeyXZ * 0.35) / 1.4);
+  diffuseColor.rgb *= 1.0 + pool * 0.12 * vec3(1.06, 1.0, 0.88);
+}`);
   };
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
