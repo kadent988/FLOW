@@ -565,6 +565,9 @@ export interface OriginConfig {
    * its giants blow up after giantFuse s (giantHp health) and kill what is within giantBlast of their radius.
    */
   umbraIntro: number;
+  /** Where it lurks: umbraOff x half the screen's diagonal from you (off screen); in a minion phase umbraEdge x that. */
+  umbraOff: number;
+  umbraEdge: number;
   umbraShift: number;
   umbraShiftSpeed: number;
   umbraWarn: number;
@@ -1257,10 +1260,12 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   ], // proposal: a swarm of small ones, then fewer, bigger ones
   mireWaveGap: 12,
   umbraIntro: 9,
+  umbraOff: 1.12,
+  umbraEdge: 0.82,
   umbraShift: 1.1,
   umbraShiftSpeed: 1800,
-  umbraWarn: 0.35, // owner: really quick (the others warn 0.9 s)
-  umbraDartSpeed: 2600,
+  umbraWarn: 0.55, // owner: quick (was 0.35, then a little more warning; the others warn 0.9 s)
+  umbraDartSpeed: 2200, // was 2600 (owner: slightly slower)
   umbraLungeEvery: 1.4,
   flurryCount: 3,
   flurryGap: 0.55,

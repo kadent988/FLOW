@@ -3,7 +3,7 @@
 Keep under ~40 lines. New entry: 2–4 lines at the bottom. Full entries 1–209: `_archive/DEVELOPMENT_LOG_HISTORY.md`. What is not built: `FUTURE_PLANS.md`.
 
 ## Status
-- Version 0.91.0, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
+- Version 0.91.1, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
 - Tests 574 pass. ORIGIN feature-complete, no ending, no full playtest. HUNT built (untouched since 2026-12-02). ALONE prototype. BREATHE, CIVILIZATION, EXPANSION not in `main`. Plant room (meta progress) built.
 
 ## Decisions in force
@@ -86,3 +86,9 @@ Boss update (feel, difficulty, sound); feel, sound, look at full size; most hype
 - Size 0.8; minions x1.6 health, x1.2 speed; waves via budWaves (shared with the Mire): umbraWaves 6 small, 4 middle, 3 giants (fuse 15 s, hp 16, blast 2.6 radii, Enemy.fuse, stepGiants, giantBlast).
 - Stage: the Umbra's body is not drawn while alive (umbraHidden); drawUmbra draws fog wisps, a faint ripple, red eyes with streaks, the red lunge glint, giant fuse rings; bar waits for its intro. Sounds for shift, mark, dart, fuse ticks, blast.
 - Checked in the lab browser (fog intro, eyes, giants); feel, difficulty and sound not checked; not playtested. The old snare drawing and config are now unused.
+
+### 222. 2026-12-10 the Umbra off screen (0.91.1)
+- umbraLurk = viewDiag x umbraOff 1.12 (off screen); minion phase at umbraEdge 0.82 with eyes off; intro shifts by about pi so it sweeps across the screen.
+- Umbra attacks wait for its intro; umbraWarn 0.55, umbraDartSpeed 2200.
+- drawUmbra: soft world-fixed fog banks in two layers plus a vignette; the eye trail only while darting, faint and 0.12 s long; a red edge glow while it marks you from off screen.
+- Browser check: off screen in the attack phase, crossing on lunges; the intro passes across. Feel not playtested.

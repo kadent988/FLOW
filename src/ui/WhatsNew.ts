@@ -12,6 +12,18 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.91.1',
+    date: '2026-12-10',
+    title: 'The Umbra strikes from off screen',
+    notes: [
+      'The Umbra now waits just off screen. It lunges across the screen and off again.',
+      'While it stalks you before the fight, it sweeps across the screen and back out.',
+      'In its minion phase its eyes go dark, and it follows you at the edges of the screen.',
+      'Its lunges are a little slower and warn a little longer. A red glow at the screen edge shows where it will come from.',
+      'Its red trail is now short and faint. The fog is softer, with drifting banks of mist and a dark edge around the screen.',
+    ],
+  },
+  {
     version: '0.91.0',
     date: '2026-12-10',
     title: 'The Umbra, remade',

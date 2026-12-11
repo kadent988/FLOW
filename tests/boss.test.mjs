@@ -744,7 +744,7 @@ test('the Umbra flits round you in the fog through its intro, then fights; it is
 
 test('the Umbra\'s lunges warn only a split second', () => {
   const s = fight('shadow', { bossAttackDelay: 0 });
-  assert.ok(s.lungeWarn <= 0.4);
+  assert.ok(s.lungeWarn < s.config.lungeWarn);
   s.boss.x = s.main.x + 50;
   s['attackTimer'] = 0;
   s['stepAttack'](s.boss, 0.01);

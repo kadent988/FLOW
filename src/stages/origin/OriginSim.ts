@@ -3444,11 +3444,15 @@ export class OriginSim {
     const winding = this.bossHazards.some((h) => h.kind === 'lunge');
     this.shiftAt -= dt;
     if (this.shiftAt <= 0 && !winding) {
-      this.umbraAngle += (0.7 + 1.6 * this.rng()) * (this.rng() < 0.5 ? -1 : 1);
+      // Stalking (its intro) it sweeps across your screen and off again (owner); fighting, it slides round
+      // just off the screen's edge, out of sight.
+      const step = this.bossPhase === 'intro' ? Math.PI - 0.5 - 0.5 * this.rng() : 0.3 + 0.6 * this.rng();
+      this.umbraAngle += step * (this.rng() < 0.5 ? -1 : 1);
       this.shiftAt = c.umbraShift * (0.6 + 0.8 * this.rng());
       this.events.push({ type: 'umbraShift', x: b.x, y: b.y });
     }
-    const lurk = this.umbraLurk * (this.bossPhase === 'minions' ? 1.35 : 1);
+    // In its minion phase it follows at the very edge of the screen, in the dark (owner).
+    const lurk = this.umbraLurk * (this.bossPhase === 'minions' ? c.umbraEdge : 1);
     const tx = m.x + Math.cos(this.umbraAngle) * lurk;
     const ty = m.y + Math.sin(this.umbraAngle) * lurk;
     const dx = tx - b.x;
@@ -3471,13 +3475,14 @@ export class OriginSim {
 
   /** While it attacks the Umbra lurks on the screen, in the dark (lungeLurk x the shorter half side), so its eyes show. */
   private get umbraLurk(): number {
-    return (Math.min(this.viewHalfW, this.viewHalfH) * this.scale * this.config.lungeLurk) / Math.max(0.2, this.viewZoom);
+    // Just off the screen (owner): it lunges across it and off again.
+    return this.viewDiag() * this.config.umbraOff;
   }
 
   /** The boss's body (and the Bulwark's shield in an attack phase) kills what it touches. */
   private bossContacts(b: Enemy, players: Cell[]): void {
     const c = this.config;
-    if (this.bossPhase === 'intro' && this.bossType === 'toxic') return; // still building itself
+    if (this.bossPhase === 'intro' && this.bossType !== 'shielded') return; // the Mire still building itself; the Umbra only stalking
     const reach = this.shieldUp ? b.radius * c.shieldReach : b.radius;
     for (const o of this.enemies) {
       if (o === b || o.dying || o.minion || o.kind === 'boss') continue; // a split Mire's halves do not eat each other

@@ -32,7 +32,7 @@ import { bossBackdrop, tierBackdrop, type CreaturePainter } from './TierBackdrop
 import { Opening } from './Opening.js';
 import { BOSS_NAMES, OPENING, type BossType } from './OriginConfig.js';
 import { CYAN_INKS, type BackdropFrame, type ZoneGrid } from './Backdrop.js';
-import { Droplets, blobPath, drawGlob, drawGlobShadow, drawMireStain, drawSpill, drawToxicBubble, drawToxicRing } from './MireFx.js';
+import { Droplets, blobPath, hash01, drawGlob, drawGlobShadow, drawMireStain, drawSpill, drawToxicBubble, drawToxicRing } from './MireFx.js';
 import { LOOK } from './LookConfig.js';
 import { Fx, type FxBatch } from './FxBatch.js';
 import { fxCarrierShell, fxTrap } from './FxShapes.js';
@@ -1927,15 +1927,36 @@ export class OriginStage implements PlayableStage {
     const t = this.time;
     const dark = s.darkness;
     ctx.save();
-    // Fog wisps, slowly drifting and turning.
-    for (let i = 0; i < 14; i++) {
-      const hs = ((i * 7919) % 1000) / 1000;
-      const x = ((hs * 1.7 + t * (0.006 + 0.01 * hs) + i * 0.37) % 1.4 - 0.2) * width;
-      const y = ((hs * 3.1 + Math.sin(t * 0.07 + i) * 0.1 + i * 0.21) % 1.2 - 0.1) * height;
-      ctx.fillStyle = `rgba(8, 5, 18, ${0.22 * dark})`;
-      blobPath(ctx, x, y, (120 + 160 * hs) * scale, i * 3.3, t * 0.3, 0.25, 18);
-      ctx.fill();
+    // Fog: soft banks of mist, two layers drifting at different speeds and fixed to the world (so they
+    // slide past as you move), faintly violet, and a dark vignette closing in from the edges.
+    for (let layer = 0; layer < 2; layer++) {
+      const drift = 0.5 + 0.5 * layer;
+      const cell = (layer ? 520 : 380) * scale;
+      const ox = -this.camX * v * drift + t * (layer ? 9 : 5) * scale;
+      const oy = -this.camY * v * drift + t * (layer ? -4 : 3) * scale;
+      const x0 = Math.floor(-ox / cell) - 1;
+      const y0 = Math.floor(-oy / cell) - 1;
+      for (let gx = x0; gx <= x0 + Math.ceil(width / cell) + 2; gx++) {
+        for (let gy = y0; gy <= y0 + Math.ceil(height / cell) + 2; gy++) {
+          const h = hash01(gx * 92821 + gy * 68917 + layer * 31);
+          if (h < 0.35) continue;
+          const x = ox + (gx + hash01(gx * 13 + gy * 7 + layer)) * cell;
+          const y = oy + (gy + hash01(gx * 5 + gy * 17 + layer)) * cell;
+          const r = cell * (0.7 + 0.6 * h) * (1 + 0.08 * Math.sin(t * 0.4 + h * 20));
+          const a = (layer ? 0.1 : 0.16) * dark * (0.6 + 0.4 * Math.sin(t * 0.25 + h * 40));
+          const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+          g.addColorStop(0, layer ? `rgba(40, 28, 64, ${a})` : `rgba(6, 3, 14, ${a * 1.6})`);
+          g.addColorStop(1, 'rgba(6, 3, 14, 0)');
+          ctx.fillStyle = g;
+          ctx.fillRect(x - r, y - r, r * 2, r * 2);
+        }
+      }
     }
+    const vig = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.3, width / 2, height / 2, Math.hypot(width, height) * 0.55);
+    vig.addColorStop(0, 'rgba(2, 0, 6, 0)');
+    vig.addColorStop(1, `rgba(2, 0, 6, ${0.6 * dark})`);
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, width, height);
     const b = s.boss;
     if (b && !b.dying) {
       const bx = sx(b.x);
@@ -1946,7 +1967,7 @@ export class OriginStage implements PlayableStage {
       const darting = !!lunge && !marking;
       // Its streak: where it was, the last fraction of a second.
       this.umbraTrail.push({ x: b.x, y: b.y, t });
-      this.umbraTrail = this.umbraTrail.filter((p) => t - p.t < 0.3);
+      this.umbraTrail = this.umbraTrail.filter((p) => t - p.t < 0.12);
       // A faint ripple where it is, a little clearer when it moves fast.
       const sp = Math.hypot(b.vx, b.vy) / Math.max(1e-6, s.scale);
       const seen = Math.min(0.35, 0.05 + sp / 9000 + 0.2 * marking);
@@ -1959,7 +1980,8 @@ export class OriginStage implements PlayableStage {
       // The eyes leave red streaks when it moves fast.
       const face = Math.atan2(s.main.y - b.y, s.main.x - b.x);
       const apart = Math.max(5 * scale, r * 0.28);
-      if (sp > 600 || darting) {
+      const lit = s.bossPhase !== 'minions'; // in its minion phase its eyes are shut (owner): it just follows in the dark
+      if (darting && lit) {
         ctx.lineCap = 'round';
         for (const side of [-1, 1]) {
           ctx.beginPath();
@@ -1969,13 +1991,27 @@ export class OriginStage implements PlayableStage {
             if (k === 0) ctx.moveTo(px, py);
             else ctx.lineTo(px, py);
           }
-          ctx.strokeStyle = `rgba(255, 40, 30, ${darting ? 0.55 : 0.25})`;
-          ctx.lineWidth = Math.max(1.5, 2.5 * scale);
+          ctx.strokeStyle = 'rgba(255, 40, 30, 0.12)';
+          ctx.lineWidth = Math.max(1, 1.2 * scale);
           ctx.stroke();
         }
       }
       // The eyes: a red glow through the fog, brighter as it marks you.
-      const glow = 0.25 + 0.25 * dark + 0.5 * marking + (darting ? 0.4 : 0);
+      const glow = lit ? 0.25 + 0.25 * dark + 0.5 * marking + (darting ? 0.4 : 0) : 0;
+      // Off screen as it marks you: a red glint at the edge of the screen where it will come from.
+      if (marking > 0 && (bx < 0 || by < 0 || bx > width || by > height)) {
+        const cx = width / 2;
+        const cy = height / 2;
+        const k = Math.min((cx - 12 * scale) / Math.max(1e-6, Math.abs(bx - cx)), (cy - 12 * scale) / Math.max(1e-6, Math.abs(by - cy)));
+        const ex = cx + (bx - cx) * k;
+        const ey = cy + (by - cy) * k;
+        const halo = (40 + 50 * marking) * scale;
+        const eg = ctx.createRadialGradient(ex, ey, 0, ex, ey, halo);
+        eg.addColorStop(0, `rgba(255, 40, 30, ${0.55 * marking})`);
+        eg.addColorStop(1, 'rgba(255, 30, 20, 0)');
+        ctx.fillStyle = eg;
+        ctx.fillRect(ex - halo, ey - halo, halo * 2, halo * 2);
+      }
       for (const side of [-1, 1]) {
         const ex = bx + Math.cos(face) * r * 0.45 - Math.sin(face) * apart * side;
         const ey = by + Math.sin(face) * r * 0.45 + Math.cos(face) * apart * side;
