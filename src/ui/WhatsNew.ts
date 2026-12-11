@@ -12,6 +12,17 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.84.0',
+    date: '2026-12-10',
+    title: 'Boss intros and new attacks',
+    notes: [
+      'Each boss now has an entrance. The Mire stomps in, loud, throwing sludge everywhere. The Bulwark hunts you down from far away. The Umbra creeps up behind you in the dark, its eyes opening as it comes.',
+      'Each boss has two attacks and switches between them. The Mire also hoses a line of toxin across you. The Bulwark also charges, shield first, down a marked lane. The Umbra also sets snares of dark that close round you.',
+      'The camera pulls out during a boss fight.',
+      'Each boss has its own background: a toxic swamp, a cold steel field of shards, a violet dark full of tendrils.',
+    ],
+  },
+  {
     version: '0.83.0',
     date: '2026-12-10',
     title: 'Boss update',

@@ -509,6 +509,36 @@ export interface OriginConfig {
    * lungeWarn s, then locked (at most lungeMax s more); while it attacks it lurks in the dark on screen, at lungeLurk x
    * the screen's shorter half side, and dashes that far past the mark.
    */
+  /**
+   * Boss update 2 (owner 2026-12-10). Intros: the Mire and the Bulwark start bossIntroFrom x the screen's half
+   * diagonal away (the Umbra at its hiding distance, behind you); the fight and its clock start once it has
+   * reached you (at most bossIntroMax s). The Mire stomps in introStomp x faster; the Bulwark hunts you at
+   * huntSpeed (plus your own speed); the Umbra creeps in at sneakSpeed x bossFollowBase (plus your speed).
+   * Each boss has two attacks, switched every attackSwitch s: the Mire's torrent (torrentCount globs in a
+   * line torrentSpan main radii long, landing torrentStep s apart, every torrentEvery s); the Bulwark's charge
+   * (marked like a lunge, then chargeSpeed units/s, every chargeEvery s); the Umbra's snares (snareCount
+   * dark rings of snareSize radii that close in snareTime s, every snareEvery s). The camera zooms to
+   * bossZoom x while a boss lives. Proposals.
+   */
+  bossIntroFrom: number;
+  bossIntroMax: number;
+  introStomp: number;
+  huntSpeed: number;
+  /** The Bulwark starts its hunt this many screen half diagonals away (farther than bossIntroFrom). */
+  huntFrom: number;
+  sneakSpeed: number;
+  attackSwitch: number;
+  torrentEvery: number;
+  torrentCount: number;
+  torrentStep: number;
+  torrentSpan: number;
+  chargeEvery: number;
+  chargeSpeed: number;
+  snareEvery: number;
+  snareCount: number;
+  snareSize: number;
+  snareTime: number;
+  bossZoom: number;
   sprayEvery: number;
   sprayCount: number;
   sprayFall: number;
@@ -1141,6 +1171,24 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   bossCycles: 3,
   bossBudEvery: 0.4,
   bossShrinkTo: 0.35,
+  bossIntroFrom: 1.9,
+  bossIntroMax: 14,
+  introStomp: 1.8,
+  huntSpeed: 650,
+  huntFrom: 4,
+  sneakSpeed: 0.7,
+  attackSwitch: 6,
+  torrentEvery: 2.4,
+  torrentCount: 7,
+  torrentStep: 0.13,
+  torrentSpan: 18,
+  chargeEvery: 3,
+  chargeSpeed: 1500,
+  snareEvery: 2.2,
+  snareCount: 4,
+  snareSize: 2.2,
+  snareTime: 1.1,
+  bossZoom: 0.72,
   sprayEvery: 1.8,
   sprayCount: 3,
   sprayFall: 1.3,

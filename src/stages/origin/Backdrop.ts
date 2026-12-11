@@ -26,6 +26,9 @@ export interface ZoneGrid {
   h: number;
 }
 
+/** The "Background" style's usual inks: deep, ink, thin (a cyanotype's blues). */
+export const CYAN_INKS: readonly (readonly [number, number, number])[] = [[0.03, 0.065, 0.15], [0.094, 0.227, 0.463], [0.4, 0.53, 0.72]];
+
 /** Caustic light: how strong, its colour, its cell size (CSS px) and how fast it drifts. */
 export const CAUSTICS = { amount: 0.09, colour: [0.85, 0.95, 1] as Rgb, period: 700, speed: 0.35 };
 /** Tiny drifting particles in three depths (with the layers' parallax): how many per tile side, and how bright. */
@@ -59,6 +62,10 @@ export interface BackdropFrame {
   time: number;
   veil: Rgb;
   veilAmount: number;
+  /** The "Background" style's three inks (deep, ink, thin; 0..1), when not the usual blues (a boss's own, boss update 2). */
+  inks?: readonly (readonly [number, number, number])[];
+  /** The light's colour, when not the usual one (a boss's own light, boss update 2). */
+  light?: readonly [number, number, number];
   /** null = no zones (opening, ending). */
   zones: ZoneGrid | null;
 }
@@ -69,6 +76,7 @@ uniform sampler2D uFar, uMid, uNear, uFar2, uMid2, uNear2, uZones;
 uniform vec4 uAt0, uAt1, uAt2, uAt3, uAt4, uAt5; // x, y of the tile's corner, its size on screen (pixels), shadow offset
 uniform vec4 uCaus, uCausCol, uFocus;
 uniform float uFade, uSpecks, uTime, uCyan, uPrint;
+uniform vec3 uDeep, uInk, uThin;
 uniform vec3 uPrintLook;
 uniform vec4 uVeil, uZoneRect, uLight, uLightZone, uDarkZone, uToxicZone;
 uniform vec2 uRes;
@@ -195,9 +203,9 @@ void main() {
     float gr = hash(floor(vPos) + floor(uTime * 4.0) * 17.31);
     float L = dot(col, vec3(0.3, 0.59, 0.11));
     float t = clamp(L * 2.6 + (dens - 0.5) * 0.2 + (gr - 0.5) * 0.05, 0.0, 1.0);
-    vec3 deep = vec3(0.03, 0.065, 0.15);
-    vec3 ink = vec3(0.094, 0.227, 0.463);
-    vec3 thin = vec3(0.4, 0.53, 0.72);
+    vec3 deep = uDeep;
+    vec3 ink = uInk;
+    vec3 thin = uThin;
     vec3 cy = t < 0.5 ? mix(deep, ink, t * 2.0) : mix(ink, thin, t * 2.0 - 1.0);
     cy = mix(cy, mix(vec3(0.08, 0.06, 0.03), vec3(0.46, 0.35, 0.17), t), 0.85 * z.b);
     cy *= 1.0 - 0.4 * z.g;
@@ -244,6 +252,9 @@ export class BackdropLayerView {
             uSpecks: { value: 0, type: 'f32' },
             uTime: { value: 0, type: 'f32' },
             uCyan: { value: 0, type: 'f32' },
+            uDeep: { value: new Float32Array(3), type: 'vec3<f32>' },
+            uInk: { value: new Float32Array(3), type: 'vec3<f32>' },
+            uThin: { value: new Float32Array(3), type: 'vec3<f32>' },
             uPrint: { value: 0, type: 'f32' },
             uPrintLook: { value: new Float32Array(3), type: 'vec3<f32>' },
             uVeil: v4(),
@@ -292,6 +303,10 @@ export class BackdropLayerView {
     u.uSpecks = SPECKS.amount;
     u.uTime = f.time % 1000;
     u.uCyan = currentLook() === 'background' ? CYAN_BACKGROUND.amount : 0;
+    const inks = f.inks ?? CYAN_INKS;
+    (u.uDeep as Float32Array).set(inks[0] ?? [0, 0, 0]);
+    (u.uInk as Float32Array).set(inks[1] ?? [0, 0, 0]);
+    (u.uThin as Float32Array).set(inks[2] ?? [0, 0, 0]);
     u.uPrint = currentLook() === 'cyanotype' ? 1 : 0;
     (u.uPrintLook as Float32Array).set([CYAN_PRINT.ink, CYAN_PRINT.gain, CYAN_PRINT.texture]);
     // Caustics drift with the middle layer (so they sit in the water) and slowly on their own.
@@ -310,7 +325,7 @@ export class BackdropLayerView {
     (u.uRes as Float32Array).set([view.width, view.height]);
     u.uSat = LOOK.saturation;
     u.uShadow = LOOK.layerShadow;
-    (u.uLight as Float32Array).set([...LOOK.light, LOOK.falloff]);
+    (u.uLight as Float32Array).set([...(f.light ?? LOOK.light), LOOK.falloff]);
     (u.uLightZone as Float32Array).set([...LOOK.lightZone, LOOK.lightLift]);
     (u.uDarkZone as Float32Array).set([...LOOK.darkZone, 1]);
     (u.uToxicZone as Float32Array).set([...LOOK.toxicZone, LOOK.toxicMix]);

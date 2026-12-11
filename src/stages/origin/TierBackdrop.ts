@@ -50,8 +50,13 @@ const TIERS: Record<number, { far: Kind; farSize: [number, number]; farCount: nu
  * (far and middle), the next size's creatures (middle), and dust (all tiers, all layers).
  */
 export function paintTierExtras(ctx: CanvasRenderingContext2D, layer: number, T: number, d: PourDesign): void {
-  const tier = isTierPour(d) ? d.theme : 0;
   const r = new Rng(mixSeed(d.seed, 7300, layer));
+  if (isBossPour(d)) {
+    paintBossExtras(ctx, layer, T, d);
+    dust(ctx, T, r, d, layer);
+    return;
+  }
+  const tier = isTierPour(d) ? d.theme : 0;
   const plan = TIERS[tier];
   if (plan && layer === 0) organisms(ctx, T, r, d, plan.far, plan.farSize, plan.farCount, 0.55);
   if (plan && layer === 1) organisms(ctx, T, r, d, plan.mid, plan.midSize, plan.midCount, 0.4);
@@ -339,4 +344,210 @@ function dust(ctx: CanvasRenderingContext2D, T: number, r: Rng, d: PourDesign, l
       ctx.stroke();
     });
   }
+}
+
+// --- Boss backgrounds (boss update, owner 2026-12-10: completely new art for each boss) -------------
+
+/** The three bosses, as the background knows them (the same names as OriginConfig's BossType). */
+export type BossArt = 'toxic' | 'shielded' | 'shadow';
+
+/** A boss's own background: its own colours and its own painted world, no tier organisms. */
+export interface BossPour extends PourDesign {
+  boss: BossArt;
+}
+
+export function isBossPour(d: PourDesign): d is BossPour {
+  return typeof (d as BossPour).boss === 'string';
+}
+
+/**
+ * The Mire: a swamp of murky olive and sick yellow-green, rotting bubble clusters far back and sludge
+ * clumps nearer. The Bulwark: cold steel and slate, huge armour plates far back and crystal shards
+ * nearer. The Umbra: near-black violet, long tendrils far back and a few faint eyes in the dark.
+ * Colours are proposals.
+ */
+export function bossBackdrop(boss: BossArt, seed: number): BossPour {
+  const s = mixSeed(seed, 7700, boss === 'toxic' ? 1 : boss === 'shielded' ? 2 : 3);
+  if (boss === 'toxic') {
+    const colours: Rgb[] = [[70, 92, 24], [96, 110, 30], [52, 66, 22], [120, 132, 40], [74, 60, 26], [40, 58, 20]];
+    return { seed: s, boss, base: [18, 24, 8], colours, nearColours: [[110, 140, 40], [150, 170, 60], [80, 96, 30]], lace: [[170, 200, 70], [60, 48, 20]], count: 90, width: [26, 110], laceChance: 0.5 };
+  }
+  if (boss === 'shielded') {
+    const colours: Rgb[] = [[60, 76, 100], [84, 100, 124], [40, 52, 74], [110, 124, 146], [50, 64, 90], [70, 84, 104]];
+    return { seed: s, boss, base: [12, 16, 28], colours, nearColours: [[130, 150, 176], [96, 112, 140], [160, 176, 200]], lace: [[190, 205, 225], [40, 50, 70]], count: 70, width: [30, 120], laceChance: 0.2 };
+  }
+  const colours: Rgb[] = [[40, 24, 64], [28, 18, 48], [60, 34, 84], [22, 14, 36], [46, 30, 70]];
+  return { seed: s, boss, base: [6, 4, 12], colours, nearColours: [[70, 44, 100], [50, 30, 76], [90, 60, 120]], lace: [[120, 90, 160], [10, 6, 20]], count: 60, width: [30, 140], laceChance: 0.15 };
+}
+
+/** A boss background's own painting in tile `layer` (0 far, 1 middle, 2 near), after its pours. */
+function paintBossExtras(ctx: CanvasRenderingContext2D, layer: number, T: number, d: BossPour): void {
+  const r = new Rng(mixSeed(d.seed, 7800, layer));
+  if (d.boss === 'toxic') {
+    if (layer === 0) for (let i = 0; i < 10; i++) bubbleCluster(ctx, T, r, d, r.range(90, 180), 0.8);
+    if (layer === 1) {
+      for (let i = 0; i < 12; i++) sludge(ctx, T, r, d, r.range(50, 110));
+      for (let i = 0; i < 8; i++) bubbleCluster(ctx, T, r, d, r.range(30, 60), 0.7);
+    }
+    if (layer === 2) for (let i = 0; i < 14; i++) bubbleCluster(ctx, T, r, d, r.range(12, 26), 0.35);
+  } else if (d.boss === 'shielded') {
+    if (layer === 0) plates(ctx, T, r, d);
+    if (layer === 1) for (let i = 0; i < 16; i++) shard(ctx, T, r, d, r.range(50, 130));
+    if (layer === 2) for (let i = 0; i < 18; i++) shard(ctx, T, r, d, r.range(10, 22));
+  } else {
+    if (layer === 0) for (let i = 0; i < 9; i++) tendril(ctx, T, r, d, r.range(300, 700), r.range(18, 40));
+    if (layer === 1) {
+      for (let i = 0; i < 10; i++) tendril(ctx, T, r, d, r.range(200, 420), r.range(10, 22));
+      for (let i = 0; i < 4; i++) eyes(ctx, T, r, d, r.range(8, 14));
+    }
+  }
+}
+
+/** The Mire: a cluster of rotting bubbles, each a dark ring with a pale glint. */
+function bubbleCluster(ctx: CanvasRenderingContext2D, T: number, r: Rng, d: PourDesign, s: number, a: number): void {
+  const x = r.float() * T;
+  const y = r.float() * T;
+  const t = tones(r, d, 0.35);
+  const n = r.int(4, 9);
+  const parts = Array.from({ length: n }, () => ({ dx: r.range(-1.2, 1.2) * s, dy: r.range(-1, 1) * s, k: r.range(0.3, 0.8) }));
+  wrapped(T, x, y, s * 2.2, (px, py) => {
+    for (const p of parts) {
+      const rr = s * p.k;
+      ctx.fillStyle = rgba(t.dark, a * 0.6);
+      ctx.beginPath();
+      ctx.arc(px + p.dx, py + p.dy, rr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = rgba(t.body, a);
+      ctx.lineWidth = Math.max(1.5, rr * 0.12);
+      ctx.stroke();
+      ctx.fillStyle = rgba(t.pale, a * 0.7);
+      ctx.beginPath();
+      ctx.arc(px + p.dx + rr * 0.35 * LIGHT_X * 1.4, py + p.dy + rr * 0.35 * LIGHT_Y * 1.4, rr * 0.18, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+}
+
+/** The Mire: a clump of sludge with spores in it. */
+function sludge(ctx: CanvasRenderingContext2D, T: number, r: Rng, d: PourDesign, s: number): void {
+  const x = r.float() * T;
+  const y = r.float() * T;
+  const seed = r.int(0, 1 << 20);
+  const angle = r.float() * Math.PI * 2;
+  const t = tones(r, d, 0.3);
+  const spores = Array.from({ length: 8 }, () => ({ a: r.float() * Math.PI * 2, q: Math.sqrt(r.float()) * 0.7, k: r.range(0.05, 0.12) }));
+  wrapped(T, x, y, s * 1.4, (px, py) => {
+    softBody(ctx, px, py, s * 1.3, s * 0.8, angle, seed, t, 0.55);
+    for (const p of spores) fill(ctx, blob(px + Math.cos(p.a) * s * p.q, py + Math.sin(p.a) * s * p.q * 0.6, s * p.k, s * p.k, seed + 9, 0.2, 6), t.dark, 0.7);
+  });
+}
+
+/** The Bulwark: huge armour plates across the far layer, a loose grid of soft hexagons. */
+function plates(ctx: CanvasRenderingContext2D, T: number, r: Rng, d: PourDesign): void {
+  // A whole number of plates across the tile, so the grid wraps without a seam.
+  const n = 5;
+  const w = T / n;
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      if (r.chance(0.25)) continue;
+      const t = tones(r, d, 0.5);
+      const cx = (i + 0.5 + (j % 2) * 0.5) * w;
+      const cy = (j + 0.5) * w;
+      const s = w * r.range(0.36, 0.46);
+      const pts: Pt[] = [];
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2 + Math.PI / 6;
+        pts.push({ x: Math.cos(a) * s * r.range(0.92, 1.05), y: Math.sin(a) * s * r.range(0.92, 1.05) });
+      }
+      wrapped(T, cx, cy, s * 1.2, (px, py) => {
+        const at = (q: Pt[], k = 1, dy = 0): Pt[] => q.map((p) => ({ x: px + p.x * k, y: py + p.y * k + dy }));
+        fill(ctx, at(pts, 1.04, s * 0.06), t.dark, 0.7);
+        fill(ctx, at(pts), t.body, 0.75);
+        fill(ctx, at(pts, 0.6), t.shade, 0.5);
+        ctx.strokeStyle = rgba(t.pale, 0.25);
+        ctx.lineWidth = Math.max(2, s * 0.03);
+        ctx.beginPath();
+        smoothPath(ctx, at(pts, 0.92));
+        ctx.stroke();
+      });
+    }
+  }
+}
+
+/** The Bulwark: a crystal shard, a long four-sided spike with a pale lit face. */
+function shard(ctx: CanvasRenderingContext2D, T: number, r: Rng, d: PourDesign, s: number): void {
+  const x = r.float() * T;
+  const y = r.float() * T;
+  const angle = r.float() * Math.PI * 2;
+  const t = tones(r, d, 0.25);
+  const ca = Math.cos(angle);
+  const sa = Math.sin(angle);
+  const at = (px: number, py: number, u: number, v: number): Pt => ({ x: px + ca * u - sa * v, y: py + sa * u + ca * v });
+  wrapped(T, x, y, s * 1.6, (px, py) => {
+    const tip = at(px, py, s * 1.5, 0);
+    const back = at(px, py, -s * 0.6, 0);
+    const left = at(px, py, 0, -s * 0.32);
+    const right = at(px, py, 0, s * 0.32);
+    for (const [face, c, a] of [[[back, left, tip], t.body, 0.8], [[back, right, tip], t.shade, 0.8], [[left, tip, at(px, py, s * 0.4, -s * 0.05)], t.pale, 0.5]] as [Pt[], Rgb, number][]) {
+      ctx.fillStyle = rgba(c, a);
+      ctx.beginPath();
+      ctx.moveTo((face[0] as Pt).x, (face[0] as Pt).y);
+      for (const p of face.slice(1)) ctx.lineTo(p.x, p.y);
+      ctx.closePath();
+      ctx.fill();
+    }
+  });
+}
+
+/** The Umbra: a long tendril curling through the dark, thick at the root, fading to nothing. */
+function tendril(ctx: CanvasRenderingContext2D, T: number, r: Rng, d: PourDesign, len: number, width: number): void {
+  const x = r.float() * T;
+  const y = r.float() * T;
+  const angle = r.float() * Math.PI * 2;
+  const curl = r.range(-2.2, 2.2);
+  const t = tones(r, d, 0.2);
+  const steps = 28;
+  wrapped(T, x, y, len, (px, py) => {
+    let a = angle;
+    let cx = px;
+    let cy = py;
+    ctx.lineCap = 'round';
+    for (let k = 0; k < steps; k++) {
+      const u = k / steps;
+      a += (curl / steps) * (1 + u);
+      const nx = cx + Math.cos(a) * (len / steps);
+      const ny = cy + Math.sin(a) * (len / steps);
+      ctx.strokeStyle = rgba(mix(t.body, t.pale, 0.2 * (1 - u)), 0.6 * (1 - u));
+      ctx.lineWidth = Math.max(1, width * (1 - u * 0.9));
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(nx, ny);
+      ctx.stroke();
+      cx = nx;
+      cy = ny;
+    }
+  });
+}
+
+/** The Umbra: a pair of faint pale eyes far off in the dark. */
+function eyes(ctx: CanvasRenderingContext2D, T: number, r: Rng, d: PourDesign, s: number): void {
+  const x = r.float() * T;
+  const y = r.float() * T;
+  const tilt = r.range(-0.3, 0.3);
+  const pale = desaturate(mix(d.base, PALE, 0.75), 0.4);
+  wrapped(T, x, y, s * 4, (px, py) => {
+    for (const side of [-1, 1]) {
+      const ex = px + Math.cos(tilt) * side * s * 1.8;
+      const ey = py + Math.sin(tilt) * side * s * 1.8;
+      const g = ctx.createRadialGradient(ex, ey, 0, ex, ey, s * 2.4);
+      g.addColorStop(0, rgba(pale, 0.18));
+      g.addColorStop(1, rgba(pale, 0));
+      ctx.fillStyle = g;
+      ctx.fillRect(ex - s * 2.4, ey - s * 2.4, s * 4.8, s * 4.8);
+      ctx.fillStyle = rgba(pale, 0.55);
+      ctx.beginPath();
+      ctx.ellipse(ex, ey, s, s * 0.4, tilt, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
 }

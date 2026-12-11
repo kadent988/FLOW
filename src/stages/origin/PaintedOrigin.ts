@@ -13,7 +13,7 @@ import { GRAIN, blob, grainTile, grit, makeTexture, smoothPath, type Texture } f
 import { ribbon } from '../../core/painting/PaintTrail.js';
 import { PAINT, desaturate, mix, rgba, type PaintName, type Rgb } from '../../core/painting/Palette.js';
 import { Rng, mixSeed, noise1 } from '../../core/painting/Random.js';
-import { BACKGROUND_DESAT, isTierPour, paintTierExtras } from './TierBackdrop.js';
+import { BACKGROUND_DESAT, isBossPour, isTierPour, paintTierExtras } from './TierBackdrop.js';
 
 const P = (n: PaintName): Rgb => [...PAINT[n]] as Rgb;
 
@@ -200,7 +200,7 @@ function pourTile(layer: number, res: number, d: PourDesign): Texture {
   const { tex, ctx } = makeTexture(TILE, TILE, Math.max(64, Math.round(TILE * res)) / TILE);
   const r = new Rng(mixSeed(d.seed, 6100, layer));
   // The starting water (the run's own pours, before any tier) is emptier (owner 2026-12-08); it fills in as you grow.
-  const thin = isTierPour(d) ? 1 : START_THIN;
+  const thin = isTierPour(d) || isBossPour(d) ? 1 : START_THIN;
   if (layer === 0) {
     ctx.fillStyle = rgba(d.base, 1);
     ctx.fillRect(0, 0, TILE, TILE);
@@ -216,7 +216,7 @@ function pourTile(layer: number, res: number, d: PourDesign): Texture {
     const light = d.colours.filter((q) => q[0] + q[1] + q[2] > 220);
     const pick = light.length > 0 ? light : d.colours;
     ctx.globalAlpha = 0.6;
-    for (let i = 0; i < Math.round(13 * thin); i++) {
+    for (let i = 0; i < (isBossPour(d) ? 0 : Math.round(13 * thin)); i++) { // a boss paints its own middle layer
       const c = desaturate(mix(r.pick(pick), d.base, 0.3), BACKGROUND_DESAT);
       const cx = r.float() * TILE;
       const cy = r.float() * TILE;

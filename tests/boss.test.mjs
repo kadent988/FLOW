@@ -49,8 +49,15 @@ function tick(s, seconds, events = []) {
 function fight(type, config = {}) {
   const s = makeSim({ bossAttackTime: 1, bossAttackDelay: 1e9, ...config });
   s.skipToBoss(type);
-  s.boss.orbiting = true;
+  skipIntro(s);
   return s;
+}
+/** Skip the boss's intro: it has reached you and the fight is on. */
+function skipIntro(s) {
+  s.boss.orbiting = true;
+  s.bossFound = true;
+  s['setBossPhase'](s.boss, 'attack');
+  s.drainEvents();
 }
 const live = (s) => s.enemies.filter((e) => e.minion && !e.dying);
 const outWave = (s) => tick(s, 1.05 + s.config.bossWave * s.config.bossBudEvery + 0.2);
@@ -175,7 +182,7 @@ test('the Umbra marks you from the dark, then lunges through where you are', () 
   s.skipToBoss('shadow');
   const events = [];
   let lockedAt = null;
-  for (let i = 0; i < 60 * 5; i++) {
+  for (let i = 0; i < 60 * 20; i++) {
     s.step(1 / 60, { ...MAIN, x: s.main.x, y: s.main.y });
     events.push(...s.drainEvents());
     const l = s.bossHazards.find((h) => h.kind === 'lunge');
@@ -230,6 +237,7 @@ test('boss stage: the fight has a clock; while it runs no ordinary enemies or mu
   const s = makeSim({ enemyStartLevel: 0, hunterStartLevel: 0, zonesOn: false });
   s.enemies.length = 0;
   s.skipToBoss('shielded');
+  skipIntro(s);
   assert.equal(s.bossClock, s.config.bossTimeLimit.shielded);
   assert.equal(s.bossFight, true);
   run(s, 3);
@@ -255,6 +263,7 @@ test('boss stage: out of time you lose your mutations and shrink a level; the gr
   s.genes.push({ mutation: s.mutationFor(456, false), count: 1 });
   s.extraEaten = 7;
   s.skipToBoss('shielded');
+  skipIntro(s);
   const banked = s.banked;
   s.drainEvents();
   const events = [];
@@ -464,4 +473,77 @@ test('the time limit only runs once your duplicates set on it', () => {
   run(s, s.config.siegeTime + 2);
   assert.equal(g.fight, 0);
   assert.equal(g.home, units);
+});
+
+test('each boss has an intro: no clock and no attacks until it reaches you, then the fight starts', () => {
+  for (const type of TYPES) {
+    const s = makeSim({ bossGift: 0 });
+    s.skipToBoss(type);
+    assert.equal(s.bossPhase, 'intro', type);
+    const events = [];
+    let attackedEarly = false;
+    for (let i = 0; i < 60 * 15 && s.bossPhase === 'intro'; i++) {
+      s.step(1 / 60, { ...MAIN, x: s.main.x, y: s.main.y });
+      for (const e of s.drainEvents()) {
+        events.push(e);
+        if (e.type === 'bossAttack' && s.bossPhase === 'intro') attackedEarly = true;
+      }
+      if (s.bossPhase === 'intro') assert.equal(s.bossClock, s.bossLimit, type + ': no clock in the intro');
+    }
+    assert.equal(s.bossPhase, 'attack', type);
+    assert.ok(!attackedEarly, type);
+    assert.ok(events.some((e) => e.type === 'bossFound'), type);
+    if (type === 'toxic') assert.ok(events.filter((e) => e.type === 'stomp').length >= 3 && events.some((e) => e.type === 'bossSplash' && e.harmless), 'the Mire stomps in, splashing');
+  }
+});
+
+test('the Umbra sneaks up from behind you', () => {
+  const s = makeSim({ bossGift: 0 });
+  const heading = { ...MAIN, vx: 300, vy: 0 };
+  s.step(1 / 60, heading);
+  s.main.vx = 300; s.main.vy = 0;
+  s.skipToBoss('shadow');
+  assert.ok(s.boss.x < s.main.x, 'behind (you swim to the right)');
+});
+
+test('each boss switches between its two attacks during an attack phase', () => {
+  const pairs = { toxic: ['spray', 'torrent'], shielded: ['wave', 'charge'], shadow: ['lunge', 'snare'] };
+  for (const type of TYPES) {
+    const s = makeSim();
+    s.skipToBoss(type);
+    skipIntro(s);
+    const first = s.bossAttack;
+    s.bossPhaseTime = s.config.attackSwitch + 0.1;
+    assert.deepEqual([first, s.bossAttack], pairs[type], type);
+    s['attackTimer'] = 0;
+    s.boss.x = s.main.x + 50; // the Umbra only lunges once it lurks on screen
+    s['stepAttack'](s.boss, 0.01);
+    assert.ok(s.bossHazards.length > 0, type + ': its second attack is out');
+  }
+});
+
+test('the Mire\'s torrent lands one glob after another along a line; the Bulwark\'s charge goes through where you were', () => {
+  const s = makeSim();
+  s.skipToBoss('toxic');
+  skipIntro(s);
+  s.bossPhaseTime = s.config.attackSwitch + 0.1;
+  s['attackTimer'] = 0;
+  s['stepAttack'](s.boss, 0.01);
+  const globs = s.bossHazards;
+  assert.equal(globs.length, s.config.torrentCount);
+  assert.ok(globs[1].t < globs[0].t, 'staggered');
+  const b = makeSim({ bossGift: 0 });
+  b.skipToBoss('shielded');
+  skipIntro(b);
+  b.bossPhaseTime = b.config.attackSwitch + 0.1;
+  b['attackTimer'] = 0;
+  b['stepAttack'](b.boss, 0.01);
+  const start = { x: b.boss.x, y: b.boss.y };
+  const hit = [];
+  for (let i = 0; i < 60 * 3; i++) {
+    b.step(1 / 60, { ...MAIN, x: b.main.x, y: b.main.y });
+    hit.push(...b.drainEvents().filter((e) => e.type === 'hurt'));
+  }
+  assert.ok(hit.length > 0, 'standing still, the charge hit you');
+  assert.ok(Math.hypot(b.boss.x - start.x, b.boss.y - start.y) > 200, 'it moved');
 });

@@ -3,8 +3,8 @@
 Keep under ~40 lines. New entry: 2–4 lines at the bottom. Full entries 1–209: `_archive/DEVELOPMENT_LOG_HISTORY.md`. What is not built: `FUTURE_PLANS.md`.
 
 ## Status
-- Version 0.83.0, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
-- Tests 560 pass. ORIGIN feature-complete, no ending, no full playtest. HUNT built (untouched since 2026-12-02). ALONE prototype. BREATHE, CIVILIZATION, EXPANSION not in `main`. Plant room (meta progress) built.
+- Version 0.84.0, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
+- Tests 564 pass. ORIGIN feature-complete, no ending, no full playtest. HUNT built (untouched since 2026-12-02). ALONE prototype. BREATHE, CIVILIZATION, EXPANSION not in `main`. Plant room (meta progress) built.
 
 ## Decisions in force
 - Design: `design/`; mutations `MUTATIONS.md`; mass `MASS_AND_GROWTH.md`; process `CLAUDE.md`.
@@ -33,3 +33,8 @@ Boss update (feel, difficulty, sound); feel, sound, look at full size; most hype
 - Every boss repeats attack → minion phase (`OriginSim` boss section rewritten). Health = minions split off; regain if the group dies in a minion phase; beaten at 0 health with no minions. Mire: falling toxin globs; Bulwark: gapped shockwaves (proposal); Umbra: marked lunges from the dark. Minions from the hunter mass range.
 - Staging: per-boss background wash, subtle bottom health bar with the name. Same size/speed/clock for all. Removed: arena, clouds, lures, shield timer, absorbing.
 - Tests rewritten (boss.test.mjs). Checked in the lab browser for all three; not playtested. Bosses still parked (bossTier 99).
+
+### 212. 2026-12-10 boss intros, second attacks, zoom, boss backgrounds (0.84.0)
+- Boss phase 'intro' (no clock, no attacks): Mire fast chaotic stomps with harmless splashes, Bulwark hunts from 4 screen half-diagonals at 650 + your speed, Umbra creeps from behind. Then the fight.
+- Two attacks each, switched every attackSwitch (6 s): torrent, charge, snares (proposals). Camera bossZoom 0.72.
+- New boss backgrounds in TierBackdrop.ts (bubbles/sludge, plates/shards, tendrils/eyes), own light and Background-style inks; zones hidden in fights. Checked in the lab browser; not playtested.

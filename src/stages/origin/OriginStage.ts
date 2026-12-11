@@ -28,10 +28,10 @@ import { CellLibrary, loadCellSeeds } from './CellSeeds.js';
 import { LiquidPanel, loadLiquidSettings } from './liquid/LiquidPanel.js';
 import { carrierHealth, carrierRadius, carrierShell, paintedCarrier, paintedTrap, stutter, opticsOn, setOptics } from './PaintedOrigin.js';
 import { blankCell, mixDesign, type CellDesign, type PourDesign } from '../../core/painting/CellDesign.js';
-import { tierBackdrop, type CreaturePainter } from './TierBackdrop.js';
+import { bossBackdrop, tierBackdrop, type CreaturePainter } from './TierBackdrop.js';
 import { Opening } from './Opening.js';
 import { BOSS_NAMES, OPENING, type BossType } from './OriginConfig.js';
-import type { BackdropFrame, ZoneGrid } from './Backdrop.js';
+import { CYAN_INKS, type BackdropFrame, type ZoneGrid } from './Backdrop.js';
 import { LOOK } from './LookConfig.js';
 import { Fx, type FxBatch } from './FxBatch.js';
 import { fxCarrierShell, fxTrap } from './FxShapes.js';
@@ -100,7 +100,15 @@ const BOSS_ARRIVAL_GLOOM = 0.5;
  * Umbra's level is dark as well, so the change never rests on colour alone.
  */
 const BOSS_WASH: Record<BossType, Rgb> = { toxic: [34, 52, 12], shielded: [20, 28, 44], shadow: [10, 6, 18] };
-const BOSS_WASH_AMOUNT = 0.6;
+/** Each boss's own light in the water (the usual light is a cold blue-green that would turn the Mire blue). */
+const BOSS_LIGHT: Record<BossType, Rgb> = { toxic: [0.075, 0.095, 0.01], shielded: [0.035, 0.07, 0.12], shadow: [0.03, 0.012, 0.05] };
+const BOSS_WASH_AMOUNT = 0.2;
+/** Each boss's inks for the "Background" style (deep, ink, thin; 0..1): swamp greens, steel, violet. Proposals. */
+const BOSS_INKS: Record<BossType, [Rgb, Rgb, Rgb]> = {
+  toxic: [[0.035, 0.05, 0.01], [0.17, 0.24, 0.05], [0.55, 0.62, 0.25]],
+  shielded: [[0.035, 0.045, 0.07], [0.16, 0.2, 0.27], [0.55, 0.6, 0.68]],
+  shadow: [[0.012, 0.006, 0.025], [0.09, 0.05, 0.16], [0.34, 0.27, 0.46]],
+}; // light now: each boss has its own background art under it
 const PLUME_EVERY = 0.45;
 const PLUME_LIFE = 3.2;
 const PLUME_ALPHA = 0.16;
@@ -436,7 +444,9 @@ export class OriginStage implements PlayableStage {
     // Zoom out as the main cell grows (the cell gets much bigger in the world, a little bigger on screen).
     const c = this.sim.config;
     // The zoom only changes when you reorganize (growth between reorganizations does not move it).
-    const targetZoom = c.cameraCloser * Math.min(1, Math.max(MIN_ZOOM, Math.pow(1 / (1 + c.levelGrowth * this.sim.sizeTier), c.zoomExponent)));
+    // Boss update 2 (owner 2026-12-10): the camera pulls out for a boss fight.
+    const bossZoom = this.sim.boss && !this.sim.boss.dying ? c.bossZoom : 1;
+    const targetZoom = bossZoom * c.cameraCloser * Math.min(1, Math.max(MIN_ZOOM, Math.pow(1 / (1 + c.levelGrowth * this.sim.sizeTier), c.zoomExponent)));
     // During the ending the camera pulls far out; otherwise it eases to the zoom for the current level.
     if (this.ending) this.zoom = Math.max(0.0005, this.endZoom * this.ending.zoomFactor());
     // Pulling back out after growing is slow (about 12 s); other zoom changes ease at the usual rate.
@@ -1233,7 +1243,7 @@ export class OriginStage implements PlayableStage {
     if (background) {
       this.drawBackground(ctx, width, height);
       this.drawBossWash(ctx, width, height);
-      if (!this.ending) this.drawZones(ctx, width, height);
+      if (!this.ending && this.bossBg <= 0.5) this.drawZones(ctx, width, height);
     }
     ctx.save();
     this.toWorld(ctx, width, height);
@@ -1502,20 +1512,63 @@ export class OriginStage implements PlayableStage {
    */
   private drawBossHazards(ctx: CanvasRenderingContext2D, width: number, height: number, scale: number): void {
     const s = this.sim;
-    if (s.bossHazards.length === 0) return;
     const c = s.config;
     const v = this.view;
     const sx = (x: number) => width / 2 + (x - this.camX) * v;
     const sy = (y: number) => height / 2 + (y - this.camY) * v;
     const TAU = Math.PI * 2;
+    const b0 = s.boss;
+    // The Umbra sneaking up (its intro): its eyes open in the dark as it comes on screen.
+    if (b0 && !b0.dying && s.bossType === 'shadow' && s.bossPhase === 'intro') {
+      const bx = sx(b0.x);
+      const by = sy(b0.y);
+      const edge = Math.hypot(width, height) / 2;
+      const u = Math.max(0, Math.min(1, 1.4 - Math.hypot(bx - width / 2, by - height / 2) / edge));
+      if (u > 0) this.drawEyes(ctx, bx, by, Math.atan2(height / 2 - by, width / 2 - bx), u * 0.8, b0.radius * v, scale);
+    }
+    if (s.bossHazards.length === 0) return;
     ctx.save();
     for (const h of s.bossHazards) {
-      if (h.kind === 'spray') {
+      if (h.kind === 'spray' && h.dark) {
+        // The Umbra's snare: a ring of dark hooks closing in, then a snap.
+        if (h.t < 0) continue;
         const x = sx(h.x);
         const y = sy(h.y);
         const r = h.r * v;
-        if (h.t < c.sprayFall) {
-          const u = h.t / c.sprayFall;
+        const fall = h.fall ?? c.sprayFall;
+        if (h.t < fall) {
+          const u = h.t / fall;
+          const rr = r * (1.8 - 0.8 * u);
+          ctx.fillStyle = `rgba(4, 2, 10, ${0.25 + 0.35 * u})`;
+          ctx.beginPath();
+          ctx.arc(x, y, rr, 0, TAU);
+          ctx.fill();
+          ctx.strokeStyle = `rgba(200, 180, 240, ${0.25 + 0.5 * u})`;
+          ctx.lineWidth = Math.max(1.5, 2 * scale);
+          for (let k = 0; k < 8; k++) {
+            const a = (k / 8) * TAU + h.x * 0.003 + u * 0.8;
+            ctx.beginPath();
+            ctx.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+            ctx.lineTo(x + Math.cos(a + 0.25) * rr * (0.75 - 0.2 * u), y + Math.sin(a + 0.25) * rr * (0.75 - 0.2 * u));
+            ctx.stroke();
+          }
+        } else {
+          const u = Math.min(1, (h.t - fall) / (c.sprayLinger * 0.4));
+          ctx.fillStyle = `rgba(2, 0, 6, ${0.8 * (1 - u)})`;
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, TAU);
+          ctx.fill();
+          ctx.strokeStyle = `rgba(220, 200, 255, ${0.6 * (1 - u)})`;
+          ctx.stroke();
+        }
+      } else if (h.kind === 'spray') {
+        if (h.t < 0) continue; // a torrent glob still waiting its turn
+        const x = sx(h.x);
+        const y = sy(h.y);
+        const r = h.r * v;
+        const fall = h.fall ?? c.sprayFall;
+        if (h.t < fall) {
+          const u = h.t / fall;
           // Where it lands: a dashed ring closing to its size, its inside filling as it comes down.
           ctx.setLineDash([6 * scale, 5 * scale]);
           ctx.lineWidth = Math.max(1.5, 2 * scale);
@@ -1541,7 +1594,7 @@ export class OriginStage implements PlayableStage {
           ctx.stroke();
         } else {
           // The splash: a burning patch with droplets, fading.
-          const u = Math.min(1, (h.t - c.sprayFall) / c.sprayLinger);
+          const u = Math.min(1, (h.t - fall) / c.sprayLinger);
           ctx.fillStyle = `rgba(150, 200, 60, ${0.5 * (1 - u)})`;
           ctx.beginPath();
           ctx.arc(x, y, r, 0, TAU);
@@ -1566,13 +1619,35 @@ export class OriginStage implements PlayableStage {
         ctx.arc(sx(h.x), sy(h.y), r, h.gap + gap, h.gap - gap + TAU);
         ctx.stroke();
       } else {
-        // The Umbra marking you: its eyes open in the dark and a faint line runs to you, then it locks.
         const b = s.boss;
         if (!b || h.dx !== 0 || h.dy !== 0) continue;
         const u = Math.min(1, h.t / c.lungeWarn);
         const bx = sx(b.x);
         const by = sy(b.y);
         const a = Math.atan2(sy(h.y) - by, sx(h.x) - bx);
+        if (s.bossType === 'shielded') {
+          // The Bulwark winding up a charge: a wide lane to you and on past you, chevrons running down it.
+          const len = Math.hypot(sx(h.x) - bx, sy(h.y) - by) * 1.9;
+          const wide = b.radius * v * c.shieldReach * 2;
+          ctx.save();
+          ctx.translate(bx, by);
+          ctx.rotate(a);
+          ctx.fillStyle = `rgba(200, 225, 255, ${0.05 + 0.12 * u})`;
+          ctx.fillRect(0, -wide / 2, len, wide);
+          ctx.strokeStyle = `rgba(225, 240, 255, ${0.2 + 0.5 * u})`;
+          ctx.lineWidth = Math.max(1.5, 2 * scale);
+          const gap = 40 * scale;
+          for (let k = (this.time * 120 * scale) % gap; k < len; k += gap) {
+            ctx.beginPath();
+            ctx.moveTo(k, -wide * 0.3);
+            ctx.lineTo(k + wide * 0.2, 0);
+            ctx.lineTo(k, wide * 0.3);
+            ctx.stroke();
+          }
+          ctx.restore();
+          continue;
+        }
+        // The Umbra marking you: its eyes open in the dark and a faint line runs to you, then it locks.
         ctx.setLineDash([4 * scale, 8 * scale]);
         ctx.lineWidth = Math.max(1, 1.5 * scale);
         ctx.strokeStyle = `rgba(220, 215, 235, ${0.1 + 0.25 * u})`;
@@ -1581,17 +1656,22 @@ export class OriginStage implements PlayableStage {
         ctx.lineTo(sx(h.x), sy(h.y));
         ctx.stroke();
         ctx.setLineDash([]);
-        const eye = Math.max(2, 3.5 * scale) * (0.6 + 0.4 * u);
-        const apart = Math.max(6 * scale, b.radius * v * 0.25);
-        ctx.fillStyle = `rgba(240, 235, 255, ${(0.4 + 0.6 * u) * (0.75 + 0.25 * Math.sin(this.time * 30))})`;
-        for (const side of [-1, 1]) {
-          ctx.beginPath();
-          ctx.ellipse(bx + Math.cos(a) * b.radius * v * 0.5 - Math.sin(a) * apart * side, by + Math.sin(a) * b.radius * v * 0.5 + Math.cos(a) * apart * side, eye * 1.6, eye * 0.7, a, 0, TAU);
-          ctx.fill();
-        }
+        this.drawEyes(ctx, bx, by, a, 0.4 + 0.6 * u, b.radius * v, scale);
       }
     }
     ctx.restore();
+  }
+
+  /** The Umbra's pale eyes at the front of its body (screen space), `k` how open (0..1), with a flicker. */
+  private drawEyes(ctx: CanvasRenderingContext2D, bx: number, by: number, a: number, k: number, r: number, scale: number): void {
+    const eye = Math.max(2, 3.5 * scale) * (0.6 + 0.4 * k);
+    const apart = Math.max(6 * scale, r * 0.25);
+    ctx.fillStyle = `rgba(240, 235, 255, ${k * (0.75 + 0.25 * Math.sin(this.time * 30))})`;
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.ellipse(bx + Math.cos(a) * r * 0.5 - Math.sin(a) * apart * side, by + Math.sin(a) * r * 0.5 + Math.cos(a) * apart * side, eye * 1.6, eye * 0.7, a, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   /** Everything in screen space, on top: the ending, markers, flashes, text and panels. */
@@ -2069,9 +2149,14 @@ export class OriginStage implements PlayableStage {
         break;
       }
       case 'bossFound': {
-        // The Mire has found you: a lurch and a low groan; its clock starts.
-        this.shake = Math.max(this.shake, 0.6);
-        a.playTone({ freq: 65, endFreq: 45, duration: 1.2, gain: 0.18, type: 'sawtooth' });
+        // Its intro is over and the fight starts: the Mire bellows, the Bulwark roars, the Umbra hisses close by.
+        const t = this.sim.bossType;
+        this.shake = Math.max(this.shake, t === 'shadow' ? 0.2 : 0.8);
+        if (t === 'shadow') a.playTone({ freq: 400, endFreq: 120, duration: 1.4, gain: 0.06 });
+        else if (t === 'shielded') {
+          a.playTone({ freq: 90, endFreq: 50, duration: 1.3, gain: 0.2, type: 'sawtooth' });
+          a.playTone({ freq: 135, endFreq: 70, duration: 1.1, gain: 0.1, type: 'sawtooth', delay: 0.05 });
+        } else a.playTone({ freq: 65, endFreq: 40, duration: 1.6, gain: 0.22, type: 'sawtooth' });
         break;
       }
       case 'bossPhase': {
@@ -2087,12 +2172,20 @@ export class OriginStage implements PlayableStage {
         break;
       }
       case 'bossAttack': {
-        if (this.sim.bossType === 'toxic') a.playTone({ freq: 320, endFreq: 130, duration: 0.3, gain: 0.07 });
-        else if (this.sim.bossType === 'shadow') a.playTone({ freq: 180, endFreq: 150, duration: 0.8, gain: 0.04 });
+        const k = event.kind;
+        if (k === 'spray') a.playTone({ freq: 320, endFreq: 130, duration: 0.3, gain: 0.07 });
+        else if (k === 'torrent') a.playTone({ freq: 260, endFreq: 90, duration: 0.9, gain: 0.08, type: 'sawtooth' });
+        else if (k === 'charge') a.playTone({ freq: 55, endFreq: 90, duration: 0.9, gain: 0.14, type: 'sawtooth' });
+        else if (k === 'snare') a.playTone({ freq: 900, endFreq: 700, duration: 0.5, gain: 0.025, type: 'triangle' });
+        else if (k === 'lunge') a.playTone({ freq: 180, endFreq: 150, duration: 0.8, gain: 0.04 });
         break;
       }
       case 'bossSplash': {
-        if (this.visible(event.x, event.y, 400)) a.playTone({ freq: 160, endFreq: 55, duration: 0.25, gain: 0.07 });
+        if (!this.visible(event.x, event.y, 400)) break;
+        // The Mire's intro throws harmless sludge about: a splat and a quick ring, so it reads as chaos.
+        if (event.harmless) this.addRing(event.x, event.y, 0.5, 6 * scale, 60 * scale, 0.5, 3 * scale, [150, 200, 60]);
+        if (event.dark) a.playTone({ freq: 120, endFreq: 60, duration: 0.15, gain: 0.08 });
+        else a.playTone({ freq: 160, endFreq: 55, duration: 0.25, gain: event.harmless ? 0.05 : 0.07 });
         break;
       }
       case 'bossRegain': {
@@ -2104,6 +2197,11 @@ export class OriginStage implements PlayableStage {
       }
       case 'bossSpawn': {
         this.shownHp = 1;
+        // Its intro starts (boss update 2): the Umbra comes quietly, the light just fading; the others with a boom.
+        if (this.sim.bossType === 'shadow') {
+          a.playTone({ freq: 50, endFreq: 42, duration: 3, gain: 0.08, type: 'triangle' });
+          break;
+        }
         this.shake = 1;
         this.arrival = 1;
         a.playTone({ freq: 70, endFreq: 40, duration: 1.4, gain: 0.25, type: 'sawtooth' });
@@ -3280,6 +3378,13 @@ export class OriginStage implements PlayableStage {
    */
   private backgroundPour(w: number, h: number, px: number, x: number, y: number, shrink: number): PourDesign {
     const sim = this.sim;
+    // Boss update (owner 2026-12-10): each boss has its own background art while it lives (eased in and out).
+    const boss = sim.boss && !sim.boss.dying && !this.ending ? sim.bossType : null;
+    if (boss) {
+      let d = this.bossPours.get(boss);
+      if (!d) this.bossPours.set(boss, (d = bossBackdrop(boss, this.cells.pour.seed)));
+      return d;
+    }
     if (!sim.tiersOn || this.ending) return this.cells.pour;
     const at = (tier: number): PourDesign => {
       let d = this.tierPours.get(tier);
@@ -3308,6 +3413,7 @@ export class OriginStage implements PlayableStage {
 
 /** The tier background fading out after a change (owner 2026-12-08: ease it), and when it started. */
   private shownPour: PourDesign | null = null;
+  private bossPours = new Map<BossType, PourDesign>();
   private fadeFrom: { pour: PourDesign; at: number } | null = null;
 
   /** The background for the GPU: the painted tiles, the veil, the zones, caustics and the focus. */
@@ -3321,14 +3427,19 @@ export class OriginStage implements PlayableStage {
     const fade = this.fadeFrom ? { layers: backdropLayers(w, h, pixelRatio, x, y, this.uiScale, this.fadeFrom.pour, shrink, this.time), amount: 1 - u * u * (3 - 2 * u) } : null;
     const m = this.sim.main;
     const veil = backdropVeil(pour);
+    const type = this.sim.bossType;
+    const light = type && this.bossBg > 0.001 ? mix([...LOOK.light] as Rgb, BOSS_LIGHT[type], this.bossBg) : undefined;
+    const inks = type && this.bossBg > 0.001 ? CYAN_INKS.map((c, i) => mix([...c] as Rgb, BOSS_INKS[type][i] as Rgb, this.bossBg)) : undefined;
     return {
+      inks,
+      light,
       fade,
       focus: m && !this.ending ? { x: m.x, y: m.y, r: m.radius } : null,
       time: this.time,
       layers: backdropLayers(w, h, pixelRatio, x, y, this.uiScale, pour, shrink, this.time),
       veil: veil.colour,
       veilAmount: veil.amount,
-      zones: this.ending ? null : this.zoneGrid(w, h),
+      zones: this.ending || this.bossBg > 0.5 ? null : this.zoneGrid(w, h), // a boss fight shows only its own art
     };
   }
 

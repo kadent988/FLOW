@@ -178,13 +178,18 @@ export class Cell {
  * Enemy kinds. A giant (owner 2026-12-07) is a big enemy that works like a carrier: it drifts, never hunts,
  * and your duplicates surround it and wear it down until it withers; it holds no mutation.
  */
+/** Boss update 2 (owner 2026-12-10): each boss's two attacks, switched every attackSwitch s. */
+export type BossAttack = 'spray' | 'torrent' | 'wave' | 'charge' | 'lunge' | 'snare';
+
 /**
  * A boss attack on screen to dodge (boss update, owner 2026-12-10; world units, t = age in s): the Mire's
  * toxin glob thrown from (fromX, fromY) to land on (x, y) with radius r; the Bulwark's shockwave from (x, y)
- * with its gap at angle `gap`; the Umbra's lunge mark (x, y), its direction (dx, dy) once it has locked.
+ * with its gap at angle `gap`; a lunge or charge mark (x, y), its direction (dx, dy) once it has locked. A
+ * spray with `fall` lands after that many s instead (t starts below 0 for one that waits its turn); a dark
+ * one is the Umbra's snare (no glob, it closes from the dark).
  */
 export type BossHazard =
-  | { kind: 'spray'; x: number; y: number; fromX: number; fromY: number; r: number; t: number }
+  | { kind: 'spray'; x: number; y: number; fromX: number; fromY: number; r: number; t: number; fall?: number; dark?: boolean }
   | { kind: 'wave'; x: number; y: number; gap: number; t: number }
   | { kind: 'lunge'; x: number; y: number; dx: number; dy: number; t: number };
 
@@ -344,8 +349,8 @@ export type SimEvent =
   | { type: 'bossFound'; x: number; y: number }
   /** Boss update: a new phase, an attack let go, a toxin glob landing, and minions flowing back into it (n of them). */
   | { type: 'bossPhase'; phase: 'attack' | 'minions'; x: number; y: number }
-  | { type: 'bossAttack'; x: number; y: number }
-  | { type: 'bossSplash'; x: number; y: number }
+  | { type: 'bossAttack'; kind: BossAttack; x: number; y: number }
+  | { type: 'bossSplash'; x: number; y: number; dark?: boolean; harmless?: boolean }
   | { type: 'bossRegain'; x: number; y: number; n: number }
   /** The Umbra's lunge leaves the dark. */
   | { type: 'bossDart'; x: number; y: number }
@@ -534,7 +539,7 @@ export class OriginSim {
   /** The boss has reached you (its phases run from then on). */
   bossFound = false;
   /** Boss update (owner 2026-12-10): the phase every boss repeats, and seconds into it. */
-  bossPhase: 'attack' | 'minions' = 'attack';
+  bossPhase: 'intro' | 'attack' | 'minions' = 'attack';
   bossPhaseTime = 0;
   /** The boss's health: 1 whole, 0 all split off into minions. */
   bossHp = 1;
@@ -2626,7 +2631,7 @@ export class OriginSim {
     const types = c.bossTypes.length > 0 ? c.bossTypes : (['toxic'] as BossType[]);
     const rolled = types[Math.floor(this.rng() * types.length)] as BossType; // still drawn, so later randomness stays the same
     this.bossType = type ?? (types.includes(this.nextBoss) ? this.nextBoss : rolled);
-    this.bossPhase = 'attack';
+    this.bossPhase = 'intro';
     this.bossPhaseTime = 0;
     this.bossHp = 1;
     this.phaseBudded = 0;
@@ -2634,9 +2639,11 @@ export class OriginSim {
     this.attackTimer = c.bossAttackDelay;
     this.bossHazards = [];
     const m = this.main;
-    // It starts just off the screen, so the fight starts at once (boss update); the Umbra out in the dark.
-    const a = this.rng() * Math.PI * 2;
-    const out = this.viewDiag() * (this.bossType === 'shadow' ? c.shadowHide : 1.1);
+    // Its intro (boss update 2): the Mire and the Bulwark come from well off screen; the Umbra creeps up
+    // from behind you, out of the dark.
+    const heading = Math.hypot(m.vx, m.vy) > 1 ? Math.atan2(m.vy, m.vx) : this.rng() * Math.PI * 2;
+    const a = this.bossType === 'shadow' ? heading + Math.PI + (this.rng() - 0.5) * 0.6 : this.rng() * Math.PI * 2;
+    const out = this.viewDiag() * (this.bossType === 'shadow' ? c.shadowHide : this.bossType === 'shielded' ? c.huntFrom : c.bossIntroFrom);
     const p = { x: m.x + Math.cos(a) * out, y: m.y + Math.sin(a) * out };
     // With tiers the boss is the same size relative to you every run (owner); otherwise sized from the size class.
     const typeSize = c.bossTypeSize[this.bossType] ?? 1;
@@ -2644,7 +2651,6 @@ export class OriginSim {
     const b = this.spawnEnemy('boss', p.x, p.y, this.bossBase);
     b.stage = this.bossStage;
     b.hp = b.maxHp = this.config.bossHp;
-    if (this.bossType === 'shadow') b.orbiting = true;
     this.bossFound = false;
     this.boss = b;
     this.bossSpawned = true;
@@ -2696,17 +2702,23 @@ export class OriginSim {
       return;
     }
     this.stepHazards(b, dt);
+    // Its intro: the fight (and its clock) starts once it has reached you.
+    if (this.bossPhase === 'intro') {
+      this.bossPhaseTime += dt;
+      const close = this.bossType === 'shadow' ? Math.hypot(b.x - this.main.x, b.y - this.main.y) < this.umbraLurk * 1.15 : b.orbiting;
+      if (close || this.bossPhaseTime > c.bossIntroMax) {
+        b.orbiting = true;
+        this.bossFound = true;
+        this.events.push({ type: 'bossFound', x: b.x, y: b.y });
+        this.setBossPhase(b, 'attack');
+      }
+      return;
+    }
     // The fight is a stage with a time limit (owner): run out of time and you lose.
     this.bossClock = Math.max(0, this.bossClock - dt);
     if (this.bossClock <= 0) {
       this.failBoss(b);
       return;
-    }
-    // The phases start once it has reached you.
-    if (!b.orbiting) return;
-    if (!this.bossFound) {
-      this.bossFound = true;
-      this.events.push({ type: 'bossFound', x: b.x, y: b.y });
     }
     this.bossPhaseTime += dt;
     if (this.bossPhase === 'attack') {
@@ -2810,7 +2822,9 @@ export class OriginSim {
     const m = this.main;
     this.attackTimer -= dt;
     if (this.attackTimer > 0) return;
-    if (this.bossType === 'toxic') {
+    const kind = this.bossAttack;
+    const toYou = Math.atan2(m.y - b.y, m.x - b.x);
+    if (kind === 'spray') {
       // The Mire spits toxin up; it comes down on you and round you, its landing marked on the ground.
       this.attackTimer = c.sprayEvery;
       for (let i = 0; i < c.sprayCount; i++) {
@@ -2818,21 +2832,66 @@ export class OriginSim {
         const a = this.rng() * Math.PI * 2;
         this.bossHazards.push({ kind: 'spray', x: m.x + Math.cos(a) * spread, y: m.y + Math.sin(a) * spread, fromX: b.x, fromY: b.y, r: c.spraySize * m.radius, t: 0 });
       }
-    } else if (this.bossType === 'shielded') {
+    } else if (kind === 'torrent') {
+      // The Mire hoses a line of toxin across you, landing one after another: step off the line.
+      this.attackTimer = c.torrentEvery;
+      const skew = toYou + (this.rng() - 0.5) * 0.8;
+      const span = c.torrentSpan * m.radius;
+      for (let i = 0; i < c.torrentCount; i++) {
+        const u = (i / Math.max(1, c.torrentCount - 1) - 0.5) * span;
+        this.bossHazards.push({ kind: 'spray', x: m.x + Math.cos(skew) * u, y: m.y + Math.sin(skew) * u, fromX: b.x, fromY: b.y, r: c.spraySize * 0.8 * m.radius, t: -i * c.torrentStep, fall: c.sprayFall * 0.7 });
+      }
+    } else if (kind === 'wave') {
       // The Bulwark stamps out a shockwave with one gap, near you but rarely on you: get to the gap.
       this.attackTimer = c.waveEvery;
       const d = Math.max(1, Math.hypot(m.x - b.x, m.y - b.y));
       const off = (this.rng() - 0.5) * 3 * c.waveGap * m.radius;
-      this.bossHazards.push({ kind: 'wave', x: b.x, y: b.y, gap: Math.atan2(m.y - b.y, m.x - b.x) + off / d, t: 0 });
+      this.bossHazards.push({ kind: 'wave', x: b.x, y: b.y, gap: toYou + off / d, t: 0 });
       this.events.push({ type: 'stomp', x: b.x, y: b.y, near: 1 });
+    } else if (kind === 'snare') {
+      // The Umbra's snares: rings of dark close round you and where you might go, then snap shut.
+      this.attackTimer = c.snareEvery;
+      for (let i = 0; i < c.snareCount; i++) {
+        const spread = i === 0 ? 0 : c.spraySpread * 0.7 * m.radius * (0.5 + 0.5 * this.rng());
+        const a = this.rng() * Math.PI * 2;
+        this.bossHazards.push({ kind: 'spray', x: m.x + Math.cos(a) * spread, y: m.y + Math.sin(a) * spread, fromX: b.x, fromY: b.y, r: c.snareSize * m.radius, t: 0, fall: c.snareTime, dark: true });
+      }
     } else {
-      // The Umbra marks you from the dark, then lunges through where you are (moveShadow); only once it lurks on screen.
-      if (this.bossHazards.some((h) => h.kind === 'lunge') || Math.hypot(b.x - m.x, b.y - m.y) > this.umbraLurk * 1.25) return;
-      this.attackTimer = c.lungeEvery;
+      // A lunge (the Umbra, out of the dark) or a charge (the Bulwark, shield first): it marks you, locks, and
+      // goes straight through where you were. The Umbra only once it lurks on screen.
+      if (this.bossHazards.some((h) => h.kind === 'lunge')) return;
+      if (kind === 'lunge' && Math.hypot(b.x - m.x, b.y - m.y) > this.umbraLurk * 1.25) return;
+      this.attackTimer = kind === 'charge' ? c.chargeEvery : c.lungeEvery;
       this.bossHazards.push({ kind: 'lunge', x: m.x, y: m.y, dx: 0, dy: 0, t: 0 });
     }
     b.pulse = 1;
-    this.events.push({ type: 'bossAttack', x: b.x, y: b.y });
+    this.events.push({ type: 'bossAttack', kind, x: b.x, y: b.y });
+  }
+
+  /** Which of its two attacks the boss is using now: they switch every attackSwitch s of an attack phase. */
+  get bossAttack(): BossAttack {
+    const two: Record<BossType, [BossAttack, BossAttack]> = { toxic: ['spray', 'torrent'], shielded: ['wave', 'charge'], shadow: ['lunge', 'snare'] };
+    const pair = two[this.bossType ?? 'toxic'];
+    return pair[Math.floor(this.bossPhaseTime / this.config.attackSwitch) % 2] as BossAttack;
+  }
+
+  /**
+   * A locked lunge or charge: straight along its line at `speed`, until `past` beyond the mark, where it
+   * stops dead. True while it is dashing.
+   */
+  private dash(b: Enemy, speed: number, past: number, dt: number): boolean {
+    const lunge = this.bossHazards.find((h) => h.kind === 'lunge');
+    if (!lunge || (lunge.dx === 0 && lunge.dy === 0)) return false;
+    b.vx = lunge.dx * speed;
+    b.vy = lunge.dy * speed;
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    if ((b.x - lunge.x) * lunge.dx + (b.y - lunge.y) * lunge.dy > past) {
+      this.bossHazards = this.bossHazards.filter((h) => h !== lunge);
+      b.vx = this.main.vx;
+      b.vy = this.main.vy;
+    }
+    return true;
   }
 
   /** The attacks on screen age, and hit the cells they catch. */
@@ -2845,10 +2904,11 @@ export class OriginSim {
     this.bossHazards = this.bossHazards.filter((h) => {
       h.t += dt;
       if (h.kind === 'spray') {
-        if (h.t < c.sprayFall) return true;
-        if (h.t - dt < c.sprayFall) this.events.push({ type: 'bossSplash', x: h.x, y: h.y });
+        const fall = h.fall ?? c.sprayFall;
+        if (h.t < fall) return true;
+        if (h.t - dt < fall) this.events.push({ type: 'bossSplash', x: h.x, y: h.y, dark: h.dark });
         for (const p of live) if (Math.hypot(p.x - h.x, p.y - h.y) < h.r + p.radius * 0.5) this.hazardHit(p);
-        return h.t < c.sprayFall + c.sprayLinger;
+        return h.t < fall + (h.dark ? c.sprayLinger * 0.4 : c.sprayLinger);
       }
       if (h.kind === 'wave') {
         const r = this.waveRadius(h);
@@ -2909,6 +2969,9 @@ export class OriginSim {
     const halfW = (this.viewHalfW * this.scale) / z;
     const halfH = (this.viewHalfH * this.scale) / z;
     const orbitR = Math.min(halfW, halfH) * c.bossOrbitEdge;
+    // The Bulwark's charge: shield first, through where you were, on to the far side of its circle.
+    if (this.dash(b, c.chargeSpeed * this.scale, orbitR * 0.9, dt)) return;
+    const winding = this.bossHazards.some((h) => h.kind === 'lunge');
     // It finds you as soon as any of it is on your screen (owner).
     const onScreen = Math.abs(dx) - b.radius < halfW && Math.abs(dy) - b.radius < halfH;
     if (!b.orbiting && onScreen) b.orbiting = true;
@@ -2926,26 +2989,44 @@ export class OriginSim {
       const radial = (radius - d) * c.bossFollowGain;
       const yourSpeed = Math.hypot(m.vx, m.vy);
       const top = (c.bossFollowBase * this.scale + c.bossFollowMatch * yourSpeed) * Math.max(1, k);
-      wantX = -uy * around + ux * radial + m.vx * c.bruteCarry;
-      wantY = ux * around + uy * radial + m.vy * c.bruteCarry;
+      // Winding up a charge it stops circling and only keeps up with you.
+      const k2 = winding ? 0.15 : 1;
+      wantX = (-uy * around + ux * radial) * k2 + m.vx * c.bruteCarry;
+      wantY = (ux * around + uy * radial) * k2 + m.vy * c.bruteCarry;
       const w = Math.hypot(wantX, wantY);
       if (w > top) {
         wantX *= top / w;
         wantY *= top / w;
       }
-    } else {
-      // Stomping (owner): slow lurches, each one a thud that grows as it nears you.
+    } else if (this.bossType === 'shielded') {
+      // Its intro (owner): it hunts you down, fast and straight, with heavy footfalls; you cannot outrun it.
       const before = this.stompPhase;
-      this.stompPhase += c.bossStompRate * dt;
+      this.stompPhase += c.bossStompRate * 2.5 * dt;
       if (Math.floor(this.stompPhase) !== Math.floor(before)) {
-        this.events.push({ type: 'stomp', x: b.x, y: b.y, near: Math.max(0, 1 - d / (this.spawnRadius() * 2)) });
+        this.events.push({ type: 'stomp', x: b.x, y: b.y, near: Math.max(0.2, 1 - d / (orbitR * c.bossIntroFrom * 1.6)) });
+        b.pulse = 1;
+      }
+      wantX = (dx / d) * c.huntSpeed * this.scale + m.vx;
+      wantY = (dy / d) * c.huntSpeed * this.scale + m.vy;
+    } else {
+      // The Mire's intro (owner): loud and chaotic. Fast heavy stomps that shake the screen, each one
+      // throwing harmless splashes of sludge about round you.
+      const before = this.stompPhase;
+      this.stompPhase += c.bossStompRate * c.introStomp * dt;
+      if (Math.floor(this.stompPhase) !== Math.floor(before)) {
+        this.events.push({ type: 'stomp', x: b.x, y: b.y, near: Math.max(0.5, 1 - d / (orbitR * c.bossIntroFrom * 1.6)) });
+        for (let i = 0; i < 3; i++) {
+          const a = this.rng() * Math.PI * 2;
+          const r = orbitR * (0.2 + 0.7 * this.rng());
+          this.events.push({ type: 'bossSplash', x: m.x + Math.cos(a) * r, y: m.y + Math.sin(a) * r, harmless: true });
+        }
         b.pulse = 1;
       }
       const f = this.stompPhase % 1;
       const lurch = c.bossStompLow + (1 - c.bossStompLow) * Math.pow(Math.sin(Math.PI * Math.min(1, f * 1.6)), 2) * 1.6;
-      const k = this.typeOf(c.bossTypeSpeed);
-      wantX = (dx / d) * c.bossSpeed * k * this.scale * lurch;
-      wantY = (dy / d) * c.bossSpeed * k * this.scale * lurch;
+      const k = this.typeOf(c.bossTypeSpeed) * c.introStomp;
+      wantX = (dx / d) * c.bossSpeed * k * this.scale * lurch + m.vx;
+      wantY = (dy / d) * c.bossSpeed * k * this.scale * lurch + m.vy;
     }
     const blend = 1 - Math.exp(-(b.orbiting ? c.bossFollowAccel : 3) * dt);
     b.vx += (wantX - b.vx) * blend;
@@ -2968,27 +3049,18 @@ export class OriginSim {
     if (!b.orbiting && d > hide * 1.6) return false; // still on its way
     b.orbiting = true;
     const near = this.umbraLurk;
-    const lunge = this.bossHazards.find((h) => h.kind === 'lunge');
-    if (lunge && (lunge.dx !== 0 || lunge.dy !== 0)) {
-      const sp = c.shadowDartSpeed * this.scale;
-      b.vx = lunge.dx * sp;
-      b.vy = lunge.dy * sp;
-      b.x += b.vx * dt;
-      b.y += b.vy * dt;
-      // As far past the mark as it lurks: it stops dead there, back in the dark.
-      if ((b.x - lunge.x) * lunge.dx + (b.y - lunge.y) * lunge.dy > near) {
-        this.bossHazards = this.bossHazards.filter((h) => h !== lunge);
-        b.vx = m.vx;
-        b.vy = m.vy;
-      }
-      return true;
-    }
-    const lurk = this.bossPhase === 'attack' ? near : hide;
-    const a = Math.atan2(b.y - m.y, b.x - m.x) + (lunge ? 0 : 0.15);
+    // As far past the mark as it lurks: it stops dead there, back in the dark.
+    if (this.dash(b, c.shadowDartSpeed * this.scale, near, dt)) return true;
+    const lunge = this.bossHazards.some((h) => h.kind === 'lunge');
+    const intro = this.bossPhase === 'intro';
+    const lurk = this.bossPhase === 'minions' ? hide : near;
+    // Its intro (owner): it sneaks up on you from behind, slowly, straight in; otherwise it circles.
+    const a = Math.atan2(b.y - m.y, b.x - m.x) + (lunge || intro ? 0 : 0.15);
     const tx = m.x + Math.cos(a) * lurk;
     const ty = m.y + Math.sin(a) * lurk;
-    // It closes in quickly when it comes to attack.
-    const speed = (c.bossFollowBase * this.scale * (this.bossPhase === 'attack' ? 4 : 1) + Math.hypot(m.vx, m.vy)) * 1.3;
+    // It closes in quickly when it comes to attack; it creeps in its intro.
+    const base = c.bossFollowBase * this.scale * (intro ? c.sneakSpeed : this.bossPhase === 'attack' ? 4 : 1);
+    const speed = intro ? base + Math.hypot(m.vx, m.vy) : (base + Math.hypot(m.vx, m.vy)) * 1.3;
     const dx = tx - b.x;
     const dy = ty - b.y;
     const dd = Math.max(1e-6, Math.hypot(dx, dy));
