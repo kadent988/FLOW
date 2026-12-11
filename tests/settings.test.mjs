@@ -115,3 +115,17 @@ test('style (owner 2026-12-08) is Background by default (owner 2026-12-08), one 
   assert.equal(nextStyle('normal'), 'background');
   assert.equal(nextStyle('cyanotype'), 'normal');
 });
+
+test('keybinds: saved in lower case, broken ones fall back, and shown by name', async () => {
+  const { keyName, isKey } = await import('../dist/ui/Settings.js');
+  assert.equal(parseSettings(JSON.stringify({ pauseKey: 'P', musicKey: 42 })).pauseKey, 'p');
+  assert.equal(parseSettings(JSON.stringify({ musicKey: '' })).musicKey, 'm');
+  assert.equal(keyName('escape'), 'Esc');
+  assert.equal(keyName(' '), 'Space');
+  assert.equal(keyName('k'), 'K');
+  assert.ok(isKey({ key: 'M', ctrlKey: false, altKey: false, metaKey: false }, 'm'));
+  assert.ok(!isKey({ key: 'm', ctrlKey: true, altKey: false, metaKey: false }, 'm'));
+  const store = new SettingsStore(null);
+  store.set('musicKey', 'N');
+  assert.equal(store.values.musicKey, 'n');
+});

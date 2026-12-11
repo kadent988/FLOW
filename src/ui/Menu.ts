@@ -14,7 +14,7 @@ import type { MouseInput } from '../core/input/MouseInput.js';
 import type { LineageEntry } from '../stages/origin/Lineage.js';
 import { MenuBackdrop } from './MenuBackdrop.js';
 import { alongTrack, boxAt, mainLayout, settingsLayout, sideLayout, unitsPer, type Box } from './MenuLayout.js';
-import { formatSetting, nextStyle, settingAt, settingPosition, STYLE_NAMES, STYLE_OPTIONS, type NumberSettingKey, type SettingKey, type SettingsStore } from './Settings.js';
+import { formatSetting, keyName, nextStyle, settingAt, settingPosition, STYLE_NAMES, STYLE_OPTIONS, type NumberSettingKey, type SettingKey, type SettingsStore } from './Settings.js';
 import type { Portrait } from '../stages/origin/DiscoveryCard.js';
 import { LineageView } from './LineageView.js';
 import { CURSOR, CURSOR_OVER, onOverlay } from './Overlay.js';
@@ -57,6 +57,8 @@ export interface MenuOptions {
   quit?: () => void;
   /** The plant room: a little plant mark beside the gear on the title screen. */
   plant?: () => void;
+  /** The song playing now, for the little now-playing mark in the pause menu (null: no music). */
+  nowPlaying?: () => string | null;
   /** The gene lineage, newest first (entry 118). */
   lineage?: () => LineageEntry[];
   /** Draws a mutation's model for its card in the lineage. */
@@ -77,6 +79,8 @@ const SETTING_ROWS: readonly SettingRow[] = [
   { key: 'fullscreen', label: 'Fullscreen' },
   { key: 'showFps', label: 'Show FPS' },
   { key: 'style', label: 'Style' },
+  { key: 'pauseKey', label: 'Pause key' },
+  { key: 'musicKey', label: 'Music key' },
   { key: 'back', label: 'Back' },
 ];
 /** The first five rows are sliders. */
@@ -117,6 +121,8 @@ export class Menu {
   private content = 1;
   private pending: (() => void) | null = null;
   private dragging = -1;
+  /** A keybind row waiting for its new key (owner 2026-12-11). */
+  private binding: 'pauseKey' | 'musicKey' | null = null;
   private time = 0;
   private lastSize = { w: 1, h: 1 };
   private hoveredId = '';
@@ -149,7 +155,7 @@ export class Menu {
     // While open, the menu takes the clicks: nothing reaches the game (or captures the mouse).
     window.addEventListener('pointerdown', (e) => this.onDown(e), { capture: true });
     window.addEventListener('pointerup', (e) => this.onUp(e), { capture: true });
-    window.addEventListener('keydown', (e) => this.onKey(e));
+    window.addEventListener('keydown', (e) => this.onKey(e), { capture: true }); // first, so a key being bound does nothing else
     window.addEventListener('wheel', (e) => {
       if (this.shown && this.screen === 'lineage') this.lineageView.wheel(e.deltaY);
     });
@@ -284,6 +290,7 @@ export class Menu {
         else if (row.key === 'fullscreen') this.options.settings.set('fullscreen', !this.options.settings.values.fullscreen);
         else if (row.key === 'showFps') this.options.settings.set('showFps', !this.options.settings.values.showFps);
         else if (row.key === 'style') this.options.settings.set('style', nextStyle(this.options.settings.values.style));
+        else if (row.key === 'pauseKey' || row.key === 'musicKey') this.binding = this.binding === row.key ? null : row.key;
       } });
     });
   }
@@ -331,6 +338,21 @@ export class Menu {
   }
 
   private onKey(e: KeyboardEvent): void {
+    if (this.binding) {
+      // The next key becomes the bind; Escape cancels (it stays free to open the menu anyway).
+      if (!this.inSettings) {
+        this.binding = null;
+        return;
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.repeat || ['shift', 'control', 'alt', 'meta'].includes(e.key.toLowerCase())) return;
+      const key = e.key.toLowerCase();
+      const other = this.binding === 'pauseKey' ? 'musicKey' : 'pauseKey';
+      if (key !== 'escape' && key !== this.options.settings.values[other]) this.options.settings.set(this.binding, key);
+      this.binding = null;
+      return;
+    }
     if (!this.inSettings || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
     const i = this.hoveredId.startsWith('set') ? Number(this.hoveredId.slice(3)) : -1;
     const row = SETTING_ROWS[i];
@@ -617,6 +639,23 @@ export class Menu {
       ctx.fillStyle = `rgba(255, 255, 255, ${(0.95 * this.markA).toFixed(3)})`;
       ctx.fill();
     }
+    // Now playing (owner 2026-12-11): three little bars bouncing, and the song's name.
+    const song = this.options.nowPlaying?.() ?? null;
+    if (song) {
+      const by = h - 62 * k;
+      const bw = Math.max(2, 3 * k);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      for (let j = 0; j < 3; j++) {
+        const bh = (4 + 8 * (0.5 + 0.5 * Math.sin(this.time * (5 + 2.3 * j) + j * 1.7))) * k;
+        ctx.fillRect(lx + j * (bw + 2.5 * k), by - bh, bw, bh);
+      }
+      ctx.font = `300 ${Math.round(12 * k + 2)}px ${FONT}`;
+      spacing(ctx, 1.5 * k);
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+      ctx.fillText(song, lx + 3 * (bw + 2.5 * k) + 8 * k, by);
+      spacing(ctx, 0);
+    }
     const version = this.options.version?.() ?? '';
     ctx.font = `300 ${Math.round(11 * k + 2)}px ${FONT}`;
     spacing(ctx, 2 * k);
@@ -686,6 +725,22 @@ export class Menu {
           spacing(ctx, 0);
           x += tw + 22 * k;
         }
+      } else if (def.key === 'pauseKey' || def.key === 'musicKey') {
+        // A key cap; while it waits for a key it says so and breathes.
+        const waiting = this.binding === def.key;
+        const text = waiting ? 'PRESS A KEY' : keyName(v[def.key]).toUpperCase();
+        spacing(ctx, 2 * k);
+        const tw = ctx.measureText(text).width;
+        const pad = 12 * k;
+        const pulse = waiting ? 0.5 + 0.5 * Math.sin(this.time * 6) : 0;
+        ctx.strokeStyle = `rgba(255, 255, 255, ${(0.25 + 0.3 * hv + 0.4 * pulse).toFixed(3)})`;
+        ctx.lineWidth = Math.max(1, 1.2 * k);
+        ctx.beginPath();
+        ctx.roundRect(valueX, cy - 15 * k, tw + pad * 2, 30 * k, 6 * k);
+        ctx.stroke();
+        ctx.fillStyle = `rgba(255, 255, 255, ${(waiting ? 0.6 + 0.4 * pulse : 0.6 + 0.35 * hv).toFixed(3)})`;
+        ctx.fillText(text, valueX + pad, cy);
+        spacing(ctx, 0);
       } else if (def.key === 'fullscreen' || def.key === 'showFps') {
         const key = def.key;
         this.drawToggle(ctx, valueX, cy, k, v[key], hv, this.fl(id), look);

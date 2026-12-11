@@ -1,7 +1,7 @@
 import type { StageId } from '../../stages/Stage.js';
 import { SoftMusic } from './SoftMusic.js';
 import { PocketMusic } from './PocketMusic.js';
-import { SONG, type SongName, type Voice } from './PocketSongs.js';
+import { SONG, SONG_TITLES, type SongName, type Voice } from './PocketSongs.js';
 
 /** The generated music: the soft placeholder (HUNT, the menu) or one of ORIGIN's three boss songs. */
 export type MusicName = 'soft' | SongName;
@@ -148,6 +148,12 @@ export class AudioManager {
     this.soft = this.engineFor(name);
     this.soft.setLayers(this.layerCount);
     if (!this.silenced && (wasPlaying || (this.musicOn && this.unlocked && !this.layered))) this.soft.start();
+  }
+
+  /** The title of the music playing now, or null when it is off (the pause menu shows it). */
+  get nowPlaying(): string | null {
+    if (!this.musicOn || this.silenced) return null;
+    return this.song === 'soft' ? 'Ambient' : SONG_TITLES[this.song];
   }
 
   get currentSong(): MusicName {

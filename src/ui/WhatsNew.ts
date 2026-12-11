@@ -12,6 +12,15 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.93.0',
+    date: '2026-12-11',
+    title: 'Keybinds and now playing',
+    notes: [
+      'Settings has new Pause key and Music key rows. Click one, then press the key you want. Escape cancels. Escape still opens the pause menu either way.',
+      'The pause menu shows the song that is playing, with three little bouncing bars, just above the version number.',
+    ],
+  },
+  {
     version: '0.92.0',
     date: '2026-12-11',
     title: 'The Umbra, polished',

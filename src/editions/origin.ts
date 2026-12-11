@@ -16,7 +16,7 @@ import { OriginView } from '../stages/origin/OriginView.js';
 import { gameVersion, RunWatch } from '../stages/origin/RunStore.js';
 import { Fullscreen } from '../ui/Fullscreen.js';
 import { Menu } from '../ui/Menu.js';
-import { SettingsStore } from '../ui/Settings.js';
+import { SettingsStore , isKey } from '../ui/Settings.js';
 
 const MAX_FRAME_SECONDS = 0.1;
 
@@ -52,7 +52,7 @@ function start(): void {
   new Fullscreen(settings);
   // M switches the background music on or off.
   window.addEventListener('keydown', (e) => {
-    if (e.key.toLowerCase() === 'm' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) audio.toggleMusic();
+    if (isKey(e, settings.values.musicKey) && !e.repeat) audio.toggleMusic(); // the music key (keybinds setting)
   });
 
   // The menu, drawn on the canvas (log entry 105): the title first, then Esc (which also frees the mouse)
@@ -76,6 +76,7 @@ function start(): void {
   const menu = new Menu({
     input,
     settings,
+    nowPlaying: () => audio.nowPlaying,
     subtitle: 'origin',
     version: gameVersion,
     footer: 'Esc  back    ·    M  music',
@@ -109,7 +110,7 @@ function start(): void {
     menu.show(snapshot());
   };
   window.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || e.repeat) return;
+    if ((e.key !== 'Escape' && !isKey(e, settings.values.pauseKey)) || e.repeat) return; // Escape always, and the pause key
     if (!menu.open) open();
     else if (performance.now() - menuOpenedAt < 350) return;
     // Title: Esc steps back from settings. Pause menu: Esc resumes from any page (owner 2026-12-07).

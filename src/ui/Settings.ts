@@ -24,7 +24,26 @@ export interface Settings {
    * picture printed as a cyanotype, like the menu covers (ORIGIN and ALONE).
    */
   style: VisualStyle;
+  /** Keybinds (owner 2026-12-11): the key that opens the pause menu (Escape always does too) and the music key, as KeyboardEvent.key in lower case. */
+  pauseKey: string;
+  musicKey: string;
 }
+
+export type KeySettingKey = 'pauseKey' | 'musicKey';
+export const KEY_SETTINGS: readonly KeySettingKey[] = ['pauseKey', 'musicKey'];
+
+/** The name a key shows on screen. */
+export function keyName(key: string): string {
+  const names: Record<string, string> = { escape: 'Esc', ' ': 'Space', arrowup: 'Up', arrowdown: 'Down', arrowleft: 'Left', arrowright: 'Right' };
+  return names[key] ?? (key.length === 1 ? key.toUpperCase() : key[0]!.toUpperCase() + key.slice(1));
+}
+
+/** Whether a key press is the bound key (no Ctrl, Alt or Meta held). */
+export function isKey(e: { key: string; ctrlKey: boolean; altKey: boolean; metaKey: boolean }, bound: string): boolean {
+  return !e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === bound;
+}
+
+const validKey = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 20;
 
 export type VisualStyle = 'normal' | 'background' | 'cyanotype';
 export const STYLE_OPTIONS: readonly VisualStyle[] = ['normal', 'background', 'cyanotype'];
@@ -37,7 +56,7 @@ export function nextStyle(s: VisualStyle): VisualStyle {
 
 export type SettingKey = keyof Settings;
 export type BooleanSettingKey = 'fullscreen' | 'showFps';
-export type NumberSettingKey = Exclude<SettingKey, BooleanSettingKey | 'style'>;
+export type NumberSettingKey = Exclude<SettingKey, BooleanSettingKey | 'style' | KeySettingKey>;
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
   master: 1,
@@ -48,6 +67,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   mouseSpeed: 1,
   showFps: false,
   style: 'background', // owner 2026-12-08: Background is the default look
+  pauseKey: 'escape',
+  musicKey: 'm',
 };
 
 /** Range and step of each number setting. */
@@ -80,8 +101,9 @@ export function settingPosition(key: NumberSettingKey, value: number): number {
 }
 
 /** How a setting reads on screen. */
-export function formatSetting(key: SettingKey, value: number | boolean | VisualStyle): string {
+export function formatSetting(key: SettingKey, value: number | boolean | string): string {
   if (key === 'style') return STYLE_NAMES[value as VisualStyle] ?? STYLE_NAMES.normal;
+  if (key === 'pauseKey' || key === 'musicKey') return keyName(value as string);
   if (key === 'fullscreen' || key === 'showFps') return value ? 'On' : 'Off';
   const v = value as number;
   if (key === 'mouseSpeed') return `${v.toFixed(2)}×`;
@@ -105,6 +127,7 @@ export function parseSettings(text: string | null | undefined): Settings {
   }
   if (typeof r.fullscreen === 'boolean') out.fullscreen = r.fullscreen;
   if (typeof r.showFps === 'boolean') out.showFps = r.showFps;
+  for (const k of KEY_SETTINGS) if (validKey(r[k])) out[k] = (r[k] as string).toLowerCase();
   if (typeof r.style === 'string' && (STYLE_OPTIONS as readonly string[]).includes(r.style)) out.style = r.style as VisualStyle;
   else if (r.cyanotype === true) out.style = 'cyanotype'; // saved by 0.44.0's on/off switch
   return out;
@@ -140,7 +163,7 @@ export class SettingsStore {
 
   /** Change one setting (numbers are clamped and snapped), save, and tell the listeners if it changed. */
   set<K extends SettingKey>(key: K, value: Settings[K]): void {
-    const next = key === 'style' ? ((STYLE_OPTIONS as readonly unknown[]).includes(value) ? value : 'normal') : key === 'fullscreen' || key === 'showFps' ? Boolean(value) : clampSetting(key as NumberSettingKey, value as number);
+    const next = key === 'pauseKey' || key === 'musicKey' ? (validKey(value) ? value.toLowerCase() : DEFAULT_SETTINGS[key]) : key === 'style' ? ((STYLE_OPTIONS as readonly unknown[]).includes(value) ? value : 'normal') : key === 'fullscreen' || key === 'showFps' ? Boolean(value) : clampSetting(key as NumberSettingKey, value as number);
     if (this.current[key] === next) return;
     this.current = { ...this.current, [key]: next };
     try {

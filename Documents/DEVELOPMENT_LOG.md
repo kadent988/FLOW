@@ -3,7 +3,7 @@
 Keep under ~40 lines. New entry: 2–4 lines at the bottom. Full entries 1–209: `_archive/DEVELOPMENT_LOG_HISTORY.md`. What is not built: `FUTURE_PLANS.md`.
 
 ## Status
-- Version 0.92.0, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
+- Version 0.93.0, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
 - Tests 574 pass. ORIGIN feature-complete, no ending, no full playtest. HUNT built (untouched since 2026-12-02). ALONE prototype. BREATHE, CIVILIZATION, EXPANSION not in `main`. Plant room (meta progress) built.
 
 ## Decisions in force
@@ -99,3 +99,10 @@ Boss update (feel, difficulty, sound); feel, sound, look at full size; most hype
 - Body: no outline, only a dark gradient when within 0.6 lurk of you. Eyes: slanted slits, base glow 0.16-0.3 breathing with the mist; flare when marking; trail fainter still.
 - Sounds: layered mark (inhale, detuned rise, lock ping), doppler dart, cloth shift, whispers and heartbeat every 5-11 s, crackling giant blast.
 - Browser: mist and barely visible eyes checked; no console errors. Sounds and difficulty not checked; not playtested.
+
+### 224. 2026-12-11 keybinds and now playing (0.93.0)
+- Settings: pauseKey ('escape') and musicKey ('m'), saved lower case; keyName, isKey; parse falls back on broken values; test added.
+- Menu: two key-cap rows; click to wait for a key (capture-phase listener so the key does nothing else); Escape cancels; the two keys cannot be the same.
+- main.ts and editions/origin.ts use isKey for music and pause (Escape always pauses too, since the browser frees the mouse on it).
+- AudioManager.nowPlaying (song title, 'Ambient' for the soft music, null when off); the pause menu draws bars and the title above the version.
+- Browser: rows drawn, N rebind saved and toggled music, now-playing shown. Done on boss-update (not its own branch).

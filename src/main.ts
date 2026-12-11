@@ -24,7 +24,7 @@ import { addCameraControls } from './ui/CameraControls.js';
 import { Fullscreen, isDesktop } from './ui/Fullscreen.js';
 import { Menu } from './ui/Menu.js';
 import { overlayOpen } from './ui/Overlay.js';
-import { SettingsStore } from './ui/Settings.js';
+import { SettingsStore , isKey } from './ui/Settings.js';
 import { setLook } from './core/rendering/Style.js';
 import { TuningPanel } from './ui/TuningPanel.js';
 
@@ -149,7 +149,7 @@ function start(): void {
 
   // M switches the background music on or off.
   window.addEventListener('keydown', (e) => {
-    if (e.key.toLowerCase() === 'm' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) audio.toggleMusic();
+    if (isKey(e, settings.values.musicKey) && !e.repeat) audio.toggleMusic(); // the music key (keybinds setting)
   });
 
   // Browsers only allow audio after a user gesture; unlock it on the first click.
@@ -266,6 +266,7 @@ function start(): void {
   const menu = new Menu({
     input,
     settings,
+    nowPlaying: () => audio.nowPlaying,
     version: gameVersion,
     // Owner 2026-12-05 (entry 118): pausing opens the side menu over the frozen game.
     popup: () => !title,
@@ -350,7 +351,7 @@ function start(): void {
   };
   if (title) menu.show();
   window.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || e.repeat) return;
+    if ((e.key !== 'Escape' && !isKey(e, settings.values.pauseKey)) || e.repeat) return; // Escape always, and the pause key
     if (!menu.open) showMenu();
     else if (performance.now() - menuOpenedAt < 350) return;
     // Title: Esc steps back from settings. Pause menu: Esc resumes from any page (owner 2026-12-07).
