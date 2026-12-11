@@ -2767,7 +2767,7 @@ export class OriginSim {
     this.bossPhaseTime += dt;
     this.stepRing(dt);
     const R = this.mireRing;
-    const deep = R && this.bossPhase === 'attack' && Math.hypot(this.main.x - R.x, this.main.y - R.y) > R.inner ? 1 : 0;
+    const deep = R && Math.hypot(this.main.x - R.x, this.main.y - R.y) > R.inner ? 1 : 0;
     this.sludge += (deep - this.sludge) * (1 - Math.exp(-dt / 0.4));
     if (this.bossPhase === 'attack') {
       this.stepAttack(b, dt);
@@ -2873,7 +2873,7 @@ export class OriginSim {
     if (!R) return;
     R.t += dt;
     const m = this.main;
-    if (this.ringTouched || this.bossPhase !== 'attack' || Math.hypot(m.x - R.x, m.y - R.y) < R.inner) return;
+    if (this.ringTouched || Math.hypot(m.x - R.x, m.y - R.y) < R.inner) return;
     this.ringTouched = true;
     for (const cell of this.cells) {
       if (cell.isMain || cell.state === 'dying') continue;
@@ -2903,11 +2903,11 @@ export class OriginSim {
     if (phase === 'attack' && this.bossType === 'toxic') {
       // Round the Mire itself (it stays put): an arena you can swim about in, sludge past its rim.
       const r = (Math.min(this.viewHalfW, this.viewHalfH) * this.scale * c.ringAt) / Math.max(0.2, this.viewZoom);
-      this.mireRing = { x: b.x, y: b.y, r: r * (1 + c.ringBand), inner: r, t: 0 };
+      this.mireRing ??= { x: b.x, y: b.y, r: r * (1 + c.ringBand), inner: r, t: 0 }; // made once, kept all fight
       this.ringTouched = false;
     }
     if (phase === 'minions') {
-      this.mireRing = null;
+      // The ring stays the whole fight (owner).
       this.bossHazards = []; // the attack is over: nothing left on screen kills the new duplicates
       this.giftDuplicates(c.bossGift - this.duplicateCount);
       this.phaseHadGroup = this.duplicateCount > 0;

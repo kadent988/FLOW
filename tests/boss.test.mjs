@@ -654,3 +654,15 @@ test('the Mire spits out spitters with its minions, at no cost to its health', (
   assert.equal(spitters.length, Math.floor(s.config.bossWave / s.config.mireSpitEvery));
   assert.ok(Math.abs(s.bossHp - (1 - 1 / s.config.bossCycles)) < 1e-9);
 });
+
+test('the Mire\'s ring stays the whole fight, minion phases too, in the same place', () => {
+  const s = fight('toxic');
+  const R = s.mireRing;
+  outWave(s);
+  assert.equal(s.bossPhase, 'minions');
+  assert.equal(s.mireRing, R);
+  for (const m of live(s)) m.dying = true;
+  tick(s, 0.1);
+  assert.equal(s.bossPhase, 'attack');
+  assert.equal(s.mireRing, R);
+});

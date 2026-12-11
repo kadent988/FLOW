@@ -3,8 +3,8 @@
 Keep under ~40 lines. New entry: 2–4 lines at the bottom. Full entries 1–209: `_archive/DEVELOPMENT_LOG_HISTORY.md`. What is not built: `FUTURE_PLANS.md`.
 
 ## Status
-- Version 0.87.0, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
-- Tests 570 pass. ORIGIN feature-complete, no ending, no full playtest. HUNT built (untouched since 2026-12-02). ALONE prototype. BREATHE, CIVILIZATION, EXPANSION not in `main`. Plant room (meta progress) built.
+- Version 0.87.1, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
+- Tests 571 pass. ORIGIN feature-complete, no ending, no full playtest. HUNT built (untouched since 2026-12-02). ALONE prototype. BREATHE, CIVILIZATION, EXPANSION not in `main`. Plant room (meta progress) built.
 
 ## Decisions in force
 - Design: `design/`; mutations `MUTATIONS.md`; mass `MASS_AND_GROWTH.md`; process `CLAUDE.md`.
@@ -56,3 +56,7 @@ Boss update (feel, difficulty, sound); feel, sound, look at full size; most hype
 - Sludge: sim.sludge eases to 1 past the rim in an attack phase; the stage scales handling speed by sludgeSpeed (0.4) and steps it slower (heavier).
 - Spitter every mireSpitEvery (3) buds, free. bossTypeSize toxic 2.4; bossMinionMass [50, 350].
 - Checked in the lab browser (sludge slows, ring, Mire holds still); not playtested.
+
+### 216. 2026-12-10 boss pacing (0.87.1)
+- ringAt 2.64 (3x the first 0.88); the ring is made once and kept all fight (sludge and touch in every phase).
+- Longer phases: bossAttackTime 20, bossBudEvery 1, attackSwitch 10. Quicker attacks: every *Every x0.7. Tests only; not playtested.

@@ -1576,7 +1576,7 @@ export class OriginStage implements PlayableStage {
       }
     }
     const R = s.mireRing;
-    if (R && s.bossPhase === 'attack') {
+    if (R) {
       // The toxic ring: a murky band past your screen's edge with a bright, boiling inner rim.
       const on = Math.min(1, R.t / 1.2);
       const x = sx(R.x);

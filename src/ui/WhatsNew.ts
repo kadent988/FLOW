@@ -12,6 +12,16 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.87.1',
+    date: '2026-12-10',
+    title: 'Boss pacing',
+    notes: [
+      'The space inside the Mire\'s toxic ring is now three times its first size (it was five), and the ring stays for the whole fight.',
+      'Boss phases last longer: attack phases run 20 seconds, and minions come out one a second.',
+      'Boss attacks come about a third more often.',
+    ],
+  },
+  {
     version: '0.87.0',
     date: '2026-12-10',
     title: 'The Mire\'s swamp',

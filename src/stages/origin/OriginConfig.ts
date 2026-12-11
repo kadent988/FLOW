@@ -1195,11 +1195,11 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   shadowSight: 0.42,
   shadowHide: 1.25,
   shadowDartSpeed: 1400, // owner: you cannot outrun it (top speed 1060)
-  bossAttackTime: 12,
+  bossAttackTime: 20, // owner: longer phases (was 12)
   bossAttackDelay: 1.2,
   bossWave: 6,
   bossCycles: 3,
-  bossBudEvery: 0.4,
+  bossBudEvery: 1, // owner: longer phases (was 0.4)
   bossShrinkTo: 0.35,
   bossIntroFrom: 1.9,
   bossIntroMax: 14,
@@ -1207,7 +1207,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   huntSpeed: 650,
   huntFrom: 4,
   sneakSpeed: 0.7,
-  attackSwitch: 6,
+  attackSwitch: 10, // was 6
   mireIntro: 12, // owner: 10-15 s
   mireForm: 6,
   sludgeSpeed: 0.4,
@@ -1215,35 +1215,35 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   mireSeat: 0.62,
   mireDrift: 40,
   mireTurn: 0.05,
-  ringAt: 4.4, // owner: the inside 5x wider (was 0.88); round the Mire
+  ringAt: 2.64, // owner: the inside 3x wider than at first (0.88); round the Mire
   ringBand: 0.35,
   ringWither: 5, // owner: 5 seconds
   clumpSize: 5,
   mireClump: 4.5,
-  bubbleEvery: 3.2,
+  bubbleEvery: 2.2, // owner: quicker attacks (all about 0.7x)
   bubbleCount: 5,
   bubbleSize: 3,
   bubbleSpeed: 160,
   bubbleForm: 0.6,
   mireHarder: 0.8,
-  chargeEvery: 3,
+  chargeEvery: 2.1,
   chargeSpeed: 1500,
-  snareEvery: 2.2,
+  snareEvery: 1.5,
   snareCount: 4,
   snareSize: 2.2,
   snareTime: 1.1,
   bossZoom: 0.62, // was 0.72 (owner: out a little more)
-  sprayEvery: 1.8,
+  sprayEvery: 1.25,
   sprayCount: 3,
   sprayFall: 1.3,
   spraySize: 3.6, // was 2.4 (owner: a little bigger; the camera is further out now)
   spraySpread: 9,
   sprayLinger: 0.8,
-  waveEvery: 2.2,
+  waveEvery: 1.5,
   waveSpeed: 380,
   waveWidth: 1.4,
   waveGap: 9,
-  lungeEvery: 2.6,
+  lungeEvery: 1.8,
   lungeWarn: 0.9,
   lungeMax: 1.5,
   lungeLurk: 0.8,
