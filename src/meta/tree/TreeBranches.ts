@@ -176,7 +176,7 @@ export function buildArchitecture(s: TreeSettings, sp?: SpeciesDef): Limb[] {
   const limbs: Limb[] = [];
   const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 
-  const pathFrom = (start: Vec3, dir: Vec3, length: number, depth: number): Vec3[] => {
+  const pathFrom = (start: Vec3, dir: Vec3, length: number, depth: number, upward = p.upward): Vec3[] => {
     const n = Math.max(3, Math.min(14, Math.round(length * BRANCHES.pointsPerUnit)));
     const step = length / n;
     const pts: Vec3[] = [start];
@@ -191,7 +191,7 @@ export function buildArchitecture(s: TreeSettings, sp?: SpeciesDef): Limb[] {
       // Towards the light, sagging with weight further out, and a little wander.
       const sag = p.droop * (depth >= 2 ? 1 : depth * 0.6) * u * 1.4;
       const wander: Vec3 = [(rnd() - 0.5) * p.wobble * 2, (rnd() - 0.5) * p.wobble, (rnd() - 0.5) * p.wobble * 2];
-      d = unit(add(add(d, [0, (p.upward * (1 - u * 0.5) - sag) * 0.35, 0]), wander));
+      d = unit(add(add(d, [0, (upward * (1 - u * 0.5) - sag) * 0.35, 0]), wander));
       at = add(at, mul(d, step));
       pts.push(at);
     }
@@ -207,48 +207,105 @@ export function buildArchitecture(s: TreeSettings, sp?: SpeciesDef): Limb[] {
     return { p: add(a, mul([b[0] - a[0], b[1] - a[1], b[2] - a[2]], k)), d: unit([b[0] - a[0], b[1] - a[1], b[2] - a[2]]) };
   };
 
-  // The stems from the soil: a tree or fig has one, with a slight lean; a cane clump several, leaning out,
-  // the later ones shorter and starting later.
-  const trunkLen = p.trunk * (0.92 + rnd() * 0.16);
-  for (let r = 0; r < p.roots; r++) {
-    const around = r * GOLDEN * 2 + rnd() * 0.6;
-    const off = r === 0 ? 0 : p.rootSpread * (0.5 + rnd() * 0.5);
-    const base: Vec3 = [Math.cos(around) * off, 0, Math.sin(around) * off];
-    const lean = tiltFrom([0, 1, 0], r === 0 ? rnd() * 0.12 : p.rootLean * (0.5 + rnd() * 0.8), around);
-    const length = r === 0 ? trunkLen : trunkLen * (0.5 + rnd() * 0.45);
-    const radius = p.trunkRadius * (r === 0 ? 1 : 0.8 + rnd() * 0.2);
-    limbs.push({ id: limbs.length, parent: -1, depth: 0, attach: 0, birth: r * 0.13 + rnd() * 0.05 * Math.min(1, r), grow: p.trunkGrow * Math.sqrt(length / trunkLen), length, radius, path: pathFrom(base, lean, length, 0) });
-  }
-
-  // Children, breadth first (so a cap keeps the tree balanced).
-  let turn = rnd() * Math.PI * 2;
-  for (let q = 0; q < limbs.length; q++) {
-    const parent = limbs[q]!;
-    if (parent.depth >= p.maxDepth) continue;
-    // Fewer laterals further out, so the outer crown stays open (twigs, not a thicket).
-    const per = p.laterals * s.density * ([1, 1.1, 0.85, 0.7, 0.6][parent.depth] ?? 0.6);
-    const least = parent.depth === 0 && s.plant === 'tree' ? 3 : 0;
-    const count = Math.max(least, Math.round(parent.length * per * (0.85 + rnd() * 0.3)));
-    const from = parent.depth === 0 ? p.clear : 0.12;
-    for (let i = 0; i < count && limbs.length < BRANCHES.maxLimbs; i++) {
-      const attach = from + (0.97 - from) * ((i + 0.3 + rnd() * 0.5) / count);
-      turn += GOLDEN + (rnd() - 0.5) * 0.5;
-      // Gaps: some buds never break (never the trunk's first three, so a young tree still branches).
-      if (rnd() < (p.skip ?? 0) && !(parent.depth === 0 && i < 3)) continue;
-      // Uneven: lengths vary, and now and then one limb outgrows its neighbours.
-      const uneven = p.uneven ?? 0;
-      const vary = 1 + (rnd() - 0.5) * uneven * 0.9 + (rnd() < uneven * 0.15 ? 0.35 : 0);
-      const { p: base, d } = tangentAt(parent.path, attach);
-      const angle = p.angle + (rnd() - 0.5) * 2 * p.jitter;
-      const dir = tiltFrom(d, angle, turn);
-      const length = parent.length * p.child * p.along(attach) * (0.72 + rnd() * 0.5) * vary * (parent.depth === 0 ? 1 : 0.92);
-      if (length < 0.03) continue;
-      // Thickness follows the limb's share of its parent (a pipe-model feel), never as thick as the parent there.
+  // A designed structure (owner 2026-12-11: trees must stop looking assembled): a trunk that carries on as
+  // the leader, a few main limbs from one short stretch of it, then side shoots on their outer, upper sides.
+  const scaffold = (): void => {
+    const lightA = rnd() * Math.PI * 2;
+    // The crown is lopsided: limbs on the side towards the light grow longer.
+    const vigour = (d: Vec3): number => 1 + 0.32 * (d[0] * Math.cos(lightA) + d[2] * Math.sin(lightA));
+    const outwards = (d: Vec3, tilt: number, az: number): Vec3 => unit(add(mul(d, Math.cos(tilt)), mul([Math.cos(az), 0, Math.sin(az)], Math.sin(tilt))));
+    const pipe = (parent: Limb, attach: number, length: number): number => {
       const parentR = parent.radius * (1 - attach * 0.8);
-      const radius = Math.max(BRANCHES.tipRadius * 1.5, Math.min(parentR * 0.75, parentR * 0.95 * Math.sqrt(length / parent.length)));
+      return Math.max(BRANCHES.tipRadius * 1.5, Math.min(parentR * 0.62, parentR * 0.85 * Math.sqrt(length / parent.length)));
+    };
+    const push = (parent: Limb, attach: number, dir: Vec3, length: number, up: number): void => {
+      const { p: base } = tangentAt(parent.path, attach);
       const birth = parent.birth + parent.grow * reachTime(attach) + BRANCHES.lag[0] + rnd() * (BRANCHES.lag[1] - BRANCHES.lag[0]);
-      const grow = 0.12 + 0.3 * Math.sqrt(length / trunkLen);
-      limbs.push({ id: limbs.length, parent: parent.id, depth: parent.depth + 1, attach, birth, grow, length, radius, path: pathFrom(base, dir, length, parent.depth + 1) });
+      limbs.push({ id: limbs.length, parent: parent.id, depth: parent.depth + 1, attach, birth, grow: 0.12 + 0.3 * Math.sqrt(length / T), length, radius: pipe(parent, attach, length), path: pathFrom(base, dir, length, parent.depth + 1, up) });
+    };
+    const T = p.trunk * (0.92 + rnd() * 0.16);
+    limbs.push({ id: 0, parent: -1, depth: 0, attach: 0, birth: 0, grow: p.trunkGrow, length: T, radius: p.trunkRadius, path: pathFrom([0, 0, 0], outwards([0, 1, 0], 0.05 + rnd() * 0.07, lightA), T, 0) });
+    const trunk = limbs[0]!;
+    // Main limbs: three or four, unevenly spaced up the fork and round the trunk, the upper ones steeper.
+    const mains = 3 + (rnd() < 0.55 ? 1 : 0);
+    let at = 0.38 + rnd() * 0.08;
+    let az = lightA + (rnd() - 0.5) * 1.4;
+    for (let i = 0; i < mains; i++) {
+      const { d } = tangentAt(trunk.path, at);
+      const dir = outwards(d, 1.05 - i * 0.1 + (rnd() - 0.5) * 0.3, az);
+      push(trunk, at, dir, T * 0.78 * vigour(dir) * (0.78 + rnd() * 0.4) * (1 - i * 0.1), p.upward * 0.35);
+      at += 0.05 + rnd() * 0.11;
+      az += ((Math.PI * 2) / mains) * (0.65 + rnd() * 0.7);
+    }
+    const crown = at;
+    // Side shoots, then twigs: alternating left and right at uneven gaps, turned up and away from the trunk;
+    // shorter towards each tip. The twigs carry the leaf clusters.
+    for (let q = 0; q < limbs.length && limbs.length < BRANCHES.maxLimbs; q++) {
+      const parent = limbs[q]!;
+      if (parent.depth >= 3) continue;
+      const gap = [0.11, 0.13, 0.2][parent.depth]! / Math.max(0.4, s.density);
+      const share = [0.42, 0.52, 0.42][parent.depth]!;
+      let a = (parent.depth === 0 ? crown : parent.depth === 1 ? 0.28 : 0.3) + rnd() * 0.08;
+      let side = rnd() < 0.5 ? -1 : 1;
+      while (a < 0.96 && limbs.length < BRANCHES.maxLimbs) {
+        const { p: base, d } = tangentAt(parent.path, a);
+        const across = Math.hypot(d[0], d[2]) > 0.25 ? unit(cross(d, [0, 1, 0])) : unit([-base[2] || 1, 0, base[0]]);
+        const away = Math.hypot(base[0], base[2]) > 1e-3 ? unit([base[0], 0, base[2]]) : ([Math.cos(lightA), 0, Math.sin(lightA)] as Vec3);
+        const t = 0.55 + rnd() * 0.5;
+        const dir = unit(add(add(mul(d, Math.cos(t)), mul(across, side * Math.sin(t))), add([0, 0.35 + rnd() * 0.3, 0], mul(away, 0.35))));
+        const length = parent.length * share * (1.15 - 0.65 * a) * (0.55 + rnd() * 0.75) * vigour(dir);
+        if (length >= 0.022) push(parent, a, dir, length, p.upward);
+        if (rnd() < 0.8) side = -side;
+        a += gap * (0.55 + rnd() * 0.95);
+      }
+    }
+  };
+
+  if (s.plant === 'tree' && sp?.branch?.structure === 'scaffold') scaffold();
+  else {
+    // The stems from the soil: a tree or fig has one, with a slight lean; a cane clump several, leaning out,
+    // the later ones shorter and starting later.
+    const trunkLen = p.trunk * (0.92 + rnd() * 0.16);
+    for (let r = 0; r < p.roots; r++) {
+      const around = r * GOLDEN * 2 + rnd() * 0.6;
+      const off = r === 0 ? 0 : p.rootSpread * (0.5 + rnd() * 0.5);
+      const base: Vec3 = [Math.cos(around) * off, 0, Math.sin(around) * off];
+      const lean = tiltFrom([0, 1, 0], r === 0 ? rnd() * 0.12 : p.rootLean * (0.5 + rnd() * 0.8), around);
+      const length = r === 0 ? trunkLen : trunkLen * (0.5 + rnd() * 0.45);
+      const radius = p.trunkRadius * (r === 0 ? 1 : 0.8 + rnd() * 0.2);
+      limbs.push({ id: limbs.length, parent: -1, depth: 0, attach: 0, birth: r * 0.13 + rnd() * 0.05 * Math.min(1, r), grow: p.trunkGrow * Math.sqrt(length / trunkLen), length, radius, path: pathFrom(base, lean, length, 0) });
+    }
+
+    // Children, breadth first (so a cap keeps the tree balanced).
+    let turn = rnd() * Math.PI * 2;
+    for (let q = 0; q < limbs.length; q++) {
+      const parent = limbs[q]!;
+      if (parent.depth >= p.maxDepth) continue;
+      // Fewer laterals further out, so the outer crown stays open (twigs, not a thicket).
+      const per = p.laterals * s.density * ([1, 1.1, 0.85, 0.7, 0.6][parent.depth] ?? 0.6);
+      const least = parent.depth === 0 && s.plant === 'tree' ? 3 : 0;
+      const count = Math.max(least, Math.round(parent.length * per * (0.85 + rnd() * 0.3)));
+      const from = parent.depth === 0 ? p.clear : 0.12;
+      for (let i = 0; i < count && limbs.length < BRANCHES.maxLimbs; i++) {
+        const attach = from + (0.97 - from) * ((i + 0.3 + rnd() * 0.5) / count);
+        turn += GOLDEN + (rnd() - 0.5) * 0.5;
+        // Gaps: some buds never break (never the trunk's first three, so a young tree still branches).
+        if (rnd() < (p.skip ?? 0) && !(parent.depth === 0 && i < 3)) continue;
+        // Uneven: lengths vary, and now and then one limb outgrows its neighbours.
+        const uneven = p.uneven ?? 0;
+        const vary = 1 + (rnd() - 0.5) * uneven * 0.9 + (rnd() < uneven * 0.15 ? 0.35 : 0);
+        const { p: base, d } = tangentAt(parent.path, attach);
+        const angle = p.angle + (rnd() - 0.5) * 2 * p.jitter;
+        const dir = tiltFrom(d, angle, turn);
+        const length = parent.length * p.child * p.along(attach) * (0.72 + rnd() * 0.5) * vary * (parent.depth === 0 ? 1 : 0.92);
+        if (length < 0.03) continue;
+        // Thickness follows the limb's share of its parent (a pipe-model feel), never as thick as the parent there.
+        const parentR = parent.radius * (1 - attach * 0.8);
+        const radius = Math.max(BRANCHES.tipRadius * 1.5, Math.min(parentR * 0.75, parentR * 0.95 * Math.sqrt(length / parent.length)));
+        const birth = parent.birth + parent.grow * reachTime(attach) + BRANCHES.lag[0] + rnd() * (BRANCHES.lag[1] - BRANCHES.lag[0]);
+        const grow = 0.12 + 0.3 * Math.sqrt(length / trunkLen);
+        limbs.push({ id: limbs.length, parent: parent.id, depth: parent.depth + 1, attach, birth, grow, length, radius, path: pathFrom(base, dir, length, parent.depth + 1) });
+      }
     }
   }
   // Fit the timeline: everything finishes growing by BRANCHES.done.

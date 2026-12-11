@@ -84,12 +84,17 @@ vec3 transformed = vec3(position);
 {
   float unfold = aLeaf.x;
   float side = position.x >= 0.0 ? 1.0 : -1.0;
-  float a = mix(1.4, 0.18, unfold);
+  // Each leaf's own bend, from its random phase: no two lie the same (owner 2026-12-11).
+  float h1 = fract(aLeaf.y * 0.371);
+  float h2 = fract(aLeaf.y * 1.313) - 0.5;
+  float a = mix(1.4, 0.1 + 0.22 * h1, unfold);
   // Each leaf its own: one half fuller than the other (aLeaf.z), wider or narrower (aLeaf.w, 0 as drawn).
   float w = abs(position.x) * (1.0 + aLeaf.w) * (1.0 + side * aLeaf.z * 0.16);
   transformed.x = side * w * cos(a);
   transformed.z = position.z + w * sin(a);
-  transformed.z -= position.y * position.y * uCurl * unfold;
+  transformed.z -= position.y * position.y * uCurl * unfold * (0.45 + 1.1 * h1);
+  // A slight twist along the blade, one way or the other.
+  transformed.z += h2 * 0.5 * transformed.x * position.y * unfold;
   // The tip sweeps a little towards the fuller side.
   transformed.x += aLeaf.z * 0.05 * position.y * position.y * unfold;
   // Flutter: a twist about the stem, more towards the tip.

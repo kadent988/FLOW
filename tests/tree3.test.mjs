@@ -375,3 +375,19 @@ test('species: silhouettes differ, not only colours', async () => {
   const petals = (c) => flowerAt(ROSETTE_DEFAULTS, 5, 0.5, speciesOf('flower-' + c)).petals.length / Math.max(1, flowerAt(ROSETTE_DEFAULTS, 5, 0.5, speciesOf('flower-' + c)).eyes.length);
   assert.ok(petals(2) <= 4 && petals(0) > 6);
 });
+
+test('scaffold tree (Summer): a leader, three or four main limbs from one stretch, thinner than the trunk', async () => {
+  const { speciesOf } = await import('../dist/meta/tree/Species.js');
+  const sp = speciesOf('tree-2');
+  assert.equal(sp.branch.structure, 'scaffold');
+  for (const seed of [1, 5, 77, 9137]) {
+    const limbs = buildArchitecture({ ...SET, seed }, sp);
+    assert.deepEqual(limbs, buildArchitecture({ ...SET, seed }, sp), 'deterministic');
+    const trunk = limbs.filter((l) => l.depth === 0);
+    assert.equal(trunk.length, 1);
+    const mains = limbs.filter((l) => l.parent === 0 && l.attach < 0.75);
+    assert.ok(mains.length >= 3, `seed ${seed}: ${mains.length} main limbs`);
+    for (const l of limbs.filter((l) => l.depth === 1)) assert.ok(l.radius < trunk[0].radius * 0.65);
+    assert.ok(limbs.length <= BRANCHES.maxLimbs);
+  }
+});

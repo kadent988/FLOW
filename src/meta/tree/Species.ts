@@ -19,6 +19,8 @@ export type Blade = 'lance' | 'willow' | 'elliptic' | 'round' | 'fiddle' | 'oval
 
 /** A branching plant's structure on top of its shape (TreeBranches ShapeParams). */
 export interface BranchRules {
+  /** 'scaffold': a designed tree (leader, a few main limbs, alternating side shoots) in place of the generic rules. */
+  structure?: 'scaffold';
   /** The shape a new sapling starts with. */
   shape?: Shape;
   /** Chance a lateral is not grown (gaps, negative space). */
@@ -113,7 +115,7 @@ export const SPECIES: readonly SpeciesDef[] = [
   // Branching: each tree its own silhouette.
   { key: 'tree-0', archetype: 'branching', blade: 'willow', leafLength: 2.7, branch: { shape: 'weeping', skip: 0.2, uneven: 0.7, trunkBend: 0.35 }, leaves: { spacing: 0.024, size: 0.05, outer: 0.9, droop: 0.75, roll: 0.5, tuft: 3, sizeVar: 0.5 } },
   { key: 'tree-1', archetype: 'branching', blade: 'elliptic', leafLength: 1.7, branch: { shape: 'upright', skip: 0.2, uneven: 0.7, laterals: 9, angle: 0.8, child: 0.62, trunkBend: 0.25 }, leaves: { spacing: 0.04, size: 0.052, outer: 0.6, droop: 0.25, roll: 0.6, sizeVar: 0.7 } },
-  { key: 'tree-2', archetype: 'branching', blade: 'elliptic', leafLength: 1.9, branch: { shape: 'round', skip: 0.3, uneven: 0.75, laterals: 6.5, trunkBend: 0.3 }, leaves: { spacing: 0.036, size: 0.056, outer: 0.6, droop: 0.35, roll: 0.5, sizeVar: 0.75 } },
+  { key: 'tree-2', archetype: 'branching', blade: 'elliptic', leafLength: 1.9, branch: { structure: 'scaffold', shape: 'round', skip: 0.3, uneven: 0.75, laterals: 6.5, trunkBend: 0.3 }, leaves: { spacing: 0.036, size: 0.056, outer: 0.6, droop: 0.35, roll: 0.5, sizeVar: 0.75 } },
   { key: 'tree-3', archetype: 'branching', blade: 'round', leafLength: 1.25, branch: { shape: 'spreading', skip: 0.25, uneven: 0.9, laterals: 9, child: 0.64, trunk: 0.5, trunkBend: 0.6, droop: 0.02 }, leaves: { spacing: 0.022, size: 0.042, outer: 0.5, tuft: 8, droop: 0.05, roll: 0.4, tilt: 1.1, sizeVar: 0.5 } },
   { key: 'tree-4', archetype: 'branching', blade: 'lance', leafLength: 1.9, branch: { shape: 'round', skip: 0.3, uneven: 0.85, laterals: 7, trunkBend: 0.45 }, leaves: { spacing: 0.04, size: 0.058, outer: 0.55, droop: 0.4, roll: 0.7, sizeVar: 0.8 } },
   { key: 'tree-5', archetype: 'branching', blade: 'elliptic', leafLength: 1.5, branch: { shape: 'spreading', skip: 0.22, uneven: 0.8, laterals: 8.5, child: 0.68, trunkBend: 0.4 }, leaves: { spacing: 0.03, size: 0.048, outer: 0.5, tuft: 6, droop: 0.2, roll: 0.5, sizeVar: 0.6 } },

@@ -130,3 +130,11 @@ Boss update (feel, difficulty, sound); feel, sound, look at full size; most hype
 - Pots: terracotta throwing ridges replaced by faint swells and dents; hand-made wobble of the lathe (per family); rounded rim; three new terracotta pots (Rolled rim, Bellied, Bonsai dish) at the end of POTS3. Soil: damp darker ring at the stem, finer crumbs, rare grey perlite, quieter stones.
 - Room: warm stone/sage studio, window patch with leaf dapple on the cove wall, warm floor pool; PCF shadows radius 5.
 - Tests: record test updated (old saves weep), two species tests; npm test 582 pass. Browser: all species looked at; 3-4 ms/frame for one plant, ~7 ms for seven potted willows at 1600x1000. Look not playtested by the owner.
+
+### 229. 2026-12-11 plant room stage 1: the Summer tree's structure (0.95.0)
+- Branch tree-structure. Owner brief "Botanical Model and Material Quality Overhaul", in six stages with an inspection after each; this is stage 1 (one tree archetype).
+- TreeBranches: new 'scaffold' structure (BranchRules.structure, set on tree-2 Summer): a leader trunk, 3-4 main limbs from one short stretch (uneven spacing round and up the trunk, spreading out), then side shoots and twigs alternating left/right at uneven gaps, turned up and away from the trunk, shorter towards each tip; a light side makes the crown lopsided. Other species keep the generic rules.
+- Stems (TreeDemo3D): root buttresses at the trunk foot, an uneven oval section and faint ridges on old wood, a collar where each branch leaves its parent; branch radius capped at 0.62 of the parent there.
+- Leaves (TreeLook3D LEAF_VERTEX): each leaf's midrib curve, fold and a slight twist vary with its random phase.
+- Tests: scaffold test (determinism, 3+ main limbs, thinner than trunk); npm test 583 pass. Browser: Summer at 40% and 100%, two seeds, no console errors. Look not playtested by the owner.
+

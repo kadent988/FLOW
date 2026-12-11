@@ -12,6 +12,17 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.95.0',
+    date: '2026-12-11',
+    title: 'Plant room: the Summer tree, grown properly',
+    notes: [
+      'The Summer tree now grows like a real tree: a trunk that carries on upwards, a few strong main limbs from one stretch of it, and side shoots that alternate and reach outwards, with clusters of leaves at their ends and open sky between them.',
+      'Its crown is lopsided towards the light, and every tree grown from a new seed has its own shape.',
+      'Trunks flare into small buttresses at the soil, are never quite round, and old wood has faint ridges; branches swell into a collar where they leave the trunk.',
+      'No two leaves bend the same way: each curls, folds and twists a little differently.',
+    ],
+  },
+  {
     version: '0.94.0',
     date: '2026-12-11',
     title: 'Plant room: botanical species',

@@ -1116,6 +1116,7 @@ export class TreeDemo3D {
     const barkC = col(this.palette().bark);
     const shoot = col([104, 138, 66]);
     const gm = [shoot.r / Math.max(0.02, barkC.r), shoot.g / Math.max(0.02, barkC.g), shoot.b / Math.max(0.02, barkC.b)] as const;
+    const youthOf = (birth: number): number => 1 - Math.min(1, Math.max(0, (progress - birth) / 0.45));
     for (const lv of v.limbs) {
       const pts = lv.points;
       const sides = lv.limb.depth === 0 ? 16 : lv.limb.depth === 1 ? 10 : lv.limb.depth === 2 ? 7 : 5;
@@ -1144,12 +1145,17 @@ export class TreeDemo3D {
         // A tree's trunk flares where it meets the soil.
         let r = lv.radii[i]!;
         if (lv.limb.depth === 0 && woody) r *= 1 + 0.6 * Math.max(0, 1 - along / 0.06);
+        // A branch swells into a collar where it leaves its parent, so the joint reads as grown, not stuck on.
+        if (lv.limb.depth > 0 && woody) r *= 1 + 0.35 * Math.max(0, 1 - along / (lv.radii[0]! * 5));
+        // How far this ring is from a round tube: buttresses at the foot, an uneven section, ridges on old wood.
+        const foot = lv.limb.depth === 0 && woody ? Math.max(0, 1 - along / 0.09) ** 2 : 0;
+        const old = woody ? Math.max(0, 1 - lv.limb.depth / 2) * (1 - youthOf(lv.limb.birth)) : 0;
         const p = pts[i]!;
         // Deep inside the plant the stem is shaded; a tree's young shoots are greener.
         const at = inCrown(p);
         const shade = Math.pow(at.depth, 0.7) * look.shade;
         // Young wood is a green shoot that browns into bark as it ages (a seedling's stem is green all over).
-        const youth = 1 - Math.min(1, Math.max(0, (progress - lv.limb.birth) / 0.45));
+        const youth = youthOf(lv.limb.birth);
         const green = woody ? Math.min(1, Math.max(youth * youth * 0.95, Math.min(1, Math.max(0, (lv.limb.depth - 1.5) / 2.5)) * 0.3 + (lv.grown < 1 ? (i / Math.max(1, pts.length - 1)) * 0.45 : 0))) : 0;
         for (let k = 0; k <= sides; k++) {
           const ang = (k / sides) * Math.PI * 2;
@@ -1158,7 +1164,10 @@ export class TreeDemo3D {
           const nx = n.x * cx + b.x * sx;
           const ny = n.y * cx + b.y * sx;
           const nz = n.z * cx + b.z * sx;
-          pos.push(p[0] + nx * r, p[1] + ny * r, p[2] + nz * r);
+          const seed = lv.limb.id * 1.7;
+          const lump = 1 + foot * 0.45 * Math.max(0, Math.cos(ang * 3 + seed)) ** 2 + old * (0.07 * Math.sin(ang * 2 + seed + along * 9) + 0.035 * Math.cos(ang * 9 + seed * 3 + along * 4));
+          const rr = r * lump;
+          pos.push(p[0] + nx * rr, p[1] + ny * rr, p[2] + nz * rr);
           nor.push(nx, ny, nz);
           uv.push(k / sides, along * 3);
           ao.push(shade);
