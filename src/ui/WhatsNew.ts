@@ -12,6 +12,19 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.99.0',
+    date: '2026-12-11',
+    title: 'Plant room: plants that sit in their pots',
+    notes: [
+      'No part of a plant goes into the soil or through the pot: fronds and leaves rest on the soil, branches drape over the rim.',
+      'Branches grow out of their parent as one piece of wood: the same bark and colour, and the surface turns smoothly into the fork.',
+      'Leaves have real thickness, with the midrib standing out underneath; tree leaves have blotches, finer veins and more relief.',
+      'Tree crowns are fuller, with smaller leaves further along each shoot.',
+      'Flowers have a centre of tiny florets that faces the way the flower does, a green cup joining the head to its stem, streaked petals that sit around the centre, and round seed heads.',
+      'Fern and flower leaves show a midrib and side veins.',
+    ],
+  },
+  {
     version: '0.98.0',
     date: '2026-12-11',
     title: 'Plant room: branches, stones and moss',

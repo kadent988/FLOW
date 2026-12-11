@@ -22,9 +22,12 @@ export interface LeafColours {
   uTip: { value: THREE.Color };
   uUnder: { value: THREE.Color };
   uSSS: { value: THREE.Color };
+  /** Fine streaks along a petal (0 none .. 1), and a leaf's midrib and side veins (0 none .. 1). */
+  uStreaks: { value: number };
+  uVeins: { value: number };
 }
 
-const newColours = (): LeafColours => ({ uBlush: { value: 0.6 }, uBase: { value: new THREE.Color() }, uBody: { value: new THREE.Color() }, uTip: { value: new THREE.Color() }, uUnder: { value: new THREE.Color() }, uSSS: { value: new THREE.Color() } });
+const newColours = (): LeafColours => ({ uBlush: { value: 0.6 }, uBase: { value: new THREE.Color() }, uBody: { value: new THREE.Color() }, uTip: { value: new THREE.Color() }, uUnder: { value: new THREE.Color() }, uSSS: { value: new THREE.Color() }, uStreaks: { value: 0 }, uVeins: { value: 0 } });
 
 /** Every effect's strength (1 = as designed, 0 = off), shared by all leaf materials. */
 export const SUCCULENT_FX = {
@@ -307,6 +310,8 @@ function patchSucculent(material: THREE.Material, colours: LeafColours): void {
         uniform vec3 uUnder;
         uniform vec3 uDry;
         uniform vec3 uSSS;
+        uniform float uStreaks;
+        uniform float uVeins;
         uniform vec3 uKeyDir;
         uniform vec3 uKeyCol;
         varying vec3 vLeaf;
@@ -332,6 +337,17 @@ function patchSucculent(material: THREE.Material, colours: LeafColours): void {
           // A paler midrib, and faint streaks running along the leaf.
           col = mix(col, col * vec3(1.06, 1.07, 1.02), exp(-pow(vLeaf.y / 0.12, 2.0)) * smoothstep(0.05, 0.4, sU) * (1.0 - smoothstep(0.7, 1.0, sU)));
           col *= 1.0 + (sNoise(vec2(sU * 7.0, vLeaf.y * 46.0 + vInfo.z * 9.0)) - 0.5) * 0.07 * uVar;
+          // A petal's fine streaks fanning from its base; a leaf's side veins curving up to the margin
+          // (owner 2026-12-11: leaf textures, flowers looked plain).
+          float streak = pow(0.5 + 0.5 * sin(vLeaf.y * 70.0 + sNoise(vec2(sU * 4.0, vLeaf.y * 6.0)) * 3.0), 5.0);
+          col *= 1.0 - uStreaks * 0.16 * streak * smoothstep(0.0, 0.3, sU) * (1.0 - smoothstep(0.8, 1.0, sU));
+          col = mix(col, col * 0.8 + uBase * 0.2, uStreaks * smoothstep(0.35, 0.0, sU) * 0.6);
+          float vph = sU * 9.0 - pow(sAc, 0.8) * 1.6;
+          float vd = abs(fract(vph) - 0.5) * 2.0;
+          float sideVein = smoothstep(0.9, 1.0, vd) * smoothstep(0.04, 0.12, sAc) * (1.0 - smoothstep(0.85, 1.0, sAc));
+          float rib = exp(-pow(vLeaf.y / 0.05, 2.0));
+          col = mix(col, col * vec3(1.12, 1.15, 1.02) + 0.02, uVeins * (rib * 0.7 + sideVein * 0.35) * step(0.0, sTop));
+          col *= 1.0 + uVeins * (sNoise(vec2(sU * 40.0, vLeaf.y * 40.0)) - 0.5) * 0.08;
           // A blush at the tip and creeping up the edges.
           float blush = smoothstep(0.6, 1.0, sU) * 0.7 + smoothstep(0.72, 1.0, sAc) * smoothstep(0.4, 0.95, sU) * 0.4;
           blush *= uBlush * (0.75 + vInfo.z * 0.5);

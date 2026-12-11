@@ -417,3 +417,15 @@ test('branches keep clear of structural wood: no limb of depth <= 2 runs through
     }
   }
 });
+
+test('ground: parts sink neither into the soil nor through the pot wall; blades turn up to clear', async () => {
+  const { clearOf, clearBlade } = await import('../dist/meta/tree/Ground.js');
+  const b = { rimTop: 0.03, soil: () => 0.01, inner: () => 0.08, outer: () => 0.09, floor: -0.1 };
+  assert.deepEqual(clearOf(b, [0.02, -0.01, 0]), [0.02, 0.0115, 0]);
+  const w = clearOf(b, [0.086, 0, 0]);
+  assert.ok(Math.abs(w[0] - 0.0915) < 1e-9);
+  assert.deepEqual(clearOf(b, [0.2, -0.2, 0]), [0.2, -0.0985, 0]);
+  assert.deepEqual(clearOf(b, [0.05, 0.05, 0]), [0.05, 0.05, 0]);
+  const d = clearBlade(b, [0, 0.012, 0], [1, -0.3, 0].map((x) => x / Math.hypot(1, 0.3)), 0.05);
+  assert.ok(0.012 + d[1] * 0.05 >= 0.0114);
+});

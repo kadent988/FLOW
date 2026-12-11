@@ -103,6 +103,7 @@ vec3 transformed = vec3(position);
   transformed.z += sin(position.y * 23.0 + aLeaf.y * 3.0) * 0.012 * abs(position.x) * unfold;
   vLeafAlong = position.y;
   vLeafOwn = fract(aLeaf.y * 2.718);
+  vBack = aBack;
   // A slight twist along the blade, one way or the other.
   transformed.z += h2 * 0.5 * transformed.x * position.y * unfold;
   // The tip sweeps a little towards the fuller side.
@@ -127,7 +128,7 @@ function patch(material: THREE.Material, kind: 'wood' | 'leaf'): void {
   const standard = material instanceof THREE.MeshStandardMaterial;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, WIND, { uKeyDir: SUCCULENT_FX.uKeyDir, uKeyCol: SUCCULENT_FX.uKeyCol });
-    const attrs = kind === 'leaf' ? 'attribute vec4 aLeaf;\nattribute vec4 aCrown;\nvarying float vLeafAlong;\nvarying float vLeafOwn;' : 'attribute float aAO;';
+    const attrs = kind === 'leaf' ? 'attribute vec4 aLeaf;\nattribute vec4 aCrown;\nattribute float aBack;\nvarying float vLeafAlong;\nvarying float vLeafOwn;\nvarying float vBack;' : 'attribute float aAO;';
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${WIND_GLSL}\n${attrs}\nvarying float vAO;`)
       .replace('#include <project_vertex>', PROJECT_WITH_WIND(kind === 'leaf'));
@@ -140,7 +141,7 @@ function patch(material: THREE.Material, kind: 'wood' | 'leaf'): void {
       shader.vertexShader = shader.vertexShader.replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\nvAO = aAO;');
     }
     if (!standard) return;
-    let f = shader.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vAO;\nuniform vec3 uRim;\nuniform float uCrown;\nuniform vec3 uKeyDir;\nuniform vec3 uKeyCol;${kind === 'leaf' ? '\nvarying float vLeafAlong;\nvarying float vLeafOwn;' : ''}`);
+    let f = shader.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vAO;\nuniform vec3 uRim;\nuniform float uCrown;\nuniform vec3 uKeyDir;\nuniform vec3 uKeyCol;${kind === 'leaf' ? '\nvarying float vLeafAlong;\nvarying float vLeafOwn;\nvarying float vBack;\n#define LEAF_TOP (gl_FrontFacing == (vBack < 0.25))' : ''}`);
     if (kind === 'leaf') {
       f = f
         .replace(
@@ -150,7 +151,9 @@ function patch(material: THREE.Material, kind: 'wood' | 'leaf'): void {
           diffuseColor.rgb *= mix(vec3(1.0), vec3(0.32, 0.42, 0.4), vAO);
           // Deeper green at the stalk, a little fresher towards the tip.
           diffuseColor.rgb *= mix(vec3(0.86, 0.9, 0.86), vec3(1.05, 1.05, 0.98), smoothstep(0.0, 1.0, vLeafAlong));
-          if (!gl_FrontFacing && uCrown < 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.0, 1.1, 0.9) + 0.02, 0.4);`,
+          if (!LEAF_TOP && uCrown < 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.0, 1.1, 0.9) + 0.02, 0.4);
+          // The margin: the leaf's cut edge, paler.
+          if (vBack > 0.25 && vBack < 0.75) diffuseColor.rgb = diffuseColor.rgb * 0.85 + vec3(0.06, 0.07, 0.03);`,
         )
         // Each leaf a little more or less matte (age, dust, wax).
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (0.82 + 0.36 * vLeafOwn), 0.05, 1.0);')
@@ -162,7 +165,7 @@ function patch(material: THREE.Material, kind: 'wood' | 'leaf'): void {
           {
             // Light through the leaf: a little always (thin tissue), and a warm green glow where the window is
             // behind the blade (the face we see turned from the light), strongest looking towards it.
-            totalEmissiveRadiance += diffuseColor.rgb * (gl_FrontFacing ? 0.05 : 0.12) * (1.0 - vAO * 0.7);
+            totalEmissiveRadiance += diffuseColor.rgb * (LEAF_TOP ? 0.05 : 0.12) * (1.0 - vAO * 0.7);
             vec3 kL = normalize(uKeyDir);
             vec3 kV = normalize(vViewPosition);
             float behind = clamp(-dot(normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0), kL), 0.0, 1.0);
@@ -382,13 +385,13 @@ interface BladeDef {
 const acuminate = (b: number, from: number): number => 1 - 0.45 * smooth(from, 1, b) * smooth(from, 1, b);
 
 const BLADES: Record<LeafKind, BladeDef> = {
-  lance: { stalk: 0.07, width: (b) => 0.24 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.7)), 0.8) * acuminate(b, 0.7), wave: 0.006, waves: 3, rows: 16, cols: 8, crease: 0.022, arch: 0.025, drip: 0.05 },
+  lance: { stalk: 0.07, width: (b) => 0.24 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.7)), 0.8) * acuminate(b, 0.7), wave: 0.006, waves: 3, rows: 12, cols: 6, crease: 0.022, arch: 0.025, drip: 0.05 },
   // Willow: long and narrow, a hair of a stalk, tapering to a fine point.
   willow: { stalk: 0.03, width: (b) => 0.1 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.6)), 0.85) * acuminate(b, 0.55), wave: 0, waves: 0, rows: 14, cols: 4, crease: 0.02, arch: 0.012, drip: 0.08 },
   // Elliptic: broadest in the middle, a short drawn tip, a clear stalk.
-  elliptic: { stalk: 0.11, width: (b) => 0.27 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.82)), 0.72) * acuminate(b, 0.75), wave: 0.008, waves: 4, rows: 16, cols: 8, crease: 0.024, arch: 0.03, drip: 0.04 },
+  elliptic: { stalk: 0.11, width: (b) => 0.27 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.82)), 0.72) * acuminate(b, 0.75), wave: 0.008, waves: 4, rows: 12, cols: 6, crease: 0.024, arch: 0.03, drip: 0.04 },
   // Round: small, thick-looking, broadest beyond the middle (like a jade or a box), barely a stalk.
-  round: { stalk: 0.05, width: (b) => 0.36 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.58)), 0.5), wave: 0, waves: 0, rows: 12, cols: 8, crease: 0.012, arch: 0.06, drip: 0.01 },
+  round: { stalk: 0.05, width: (b) => 0.36 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.58)), 0.5), wave: 0, waves: 0, rows: 10, cols: 6, crease: 0.012, arch: 0.06, drip: 0.01 },
   // A fiddle: narrow at the base, a slight waist, broad and round at the top.
   fiddle: { stalk: 0.08, width: (b) => 0.46 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.55)), 0.6) * (1 - 0.12 * Math.exp(-(((b - 0.42) / 0.12) ** 2))), wave: 0.035, waves: 5, rows: 18, cols: 8 },
   oval: { stalk: 0.09, width: (b) => 0.3 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.85)), 0.7), wave: 0.008, waves: 3, rows: 16, cols: 8 },
@@ -402,6 +405,7 @@ export function leafGeometry(kind: LeafKind): THREE.BufferGeometry {
   const pos: number[] = [];
   const uv: number[] = [];
   const idx: number[] = [];
+  const under: number[] = [];
   const crease = def.crease ?? 0;
   const arch = def.arch ?? 0;
   const drip = def.drip ?? 0;
@@ -421,24 +425,57 @@ export function leafGeometry(kind: LeafKind): THREE.BufferGeometry {
       const z = neck * (crease * Math.pow(a, 0.75) * (1 - blade * 0.6) - arch * a * a + def.wave * Math.sin(blade * Math.PI * 2 * def.waves) * a * a) - drip * blade * blade * blade;
       pos.push(xn * w, v, z);
       uv.push(u, v);
+      // The blade's thickness under this point: thin at the margin, the midrib standing out beneath, the
+      // stalk round (owner 2026-12-11: leaves with real thickness, not paper).
+      under.push(LEAF_BODY * (1 - a * a * 0.7) * (1 - blade * 0.5) + LEAF_RIB * Math.exp(-((a / 0.12) ** 2)) * (1 - blade * 0.75) + (1 - neck) * 0.008);
     }
   }
+  // Upper face, then the lower face (the same grid pushed down by the thickness), then the margin joining
+  // them: three parts with their own vertices, so each keeps its own crisp normals.
+  const n = pos.length / 3;
+  const top = (j: number, i: number): number => j * (cols + 1) + i;
   for (let j = 0; j < rows; j++) {
     for (let i = 0; i < cols; i++) {
-      const a = j * (cols + 1) + i;
+      const a = top(j, i);
       const b = a + cols + 1;
-      // Wound so the upper face (+z) is the front.
+      // Wound so the upper face (+z) is the front; the lower face the other way.
       idx.push(a, a + 1, b, a + 1, b + 1, b);
+      idx.push(n + a, n + b, n + a + 1, n + a + 1, n + b, n + b + 1);
     }
+  }
+  for (let k = 0; k < n; k++) {
+    pos.push(pos[k * 3]!, pos[k * 3 + 1]!, pos[k * 3 + 2]! - under[k]!);
+    uv.push(uv[k * 2]!, uv[k * 2 + 1]!);
+  }
+  const side: number[] = [...new Array<number>(n).fill(0), ...new Array<number>(n).fill(1)];
+  // The margin: down each edge and round the tip, a strip from the upper face's edge to the lower's.
+  const ring: number[] = [];
+  for (let j = 0; j <= rows; j++) ring.push(top(j, 0));
+  for (let i = 1; i <= cols; i++) ring.push(top(rows, i));
+  for (let j = rows - 1; j >= 0; j--) ring.push(top(j, cols));
+  const e0 = pos.length / 3;
+  for (const k of ring) {
+    pos.push(pos[k * 3]!, pos[k * 3 + 1]!, pos[k * 3 + 2]!, pos[(n + k) * 3]!, pos[(n + k) * 3 + 1]!, pos[(n + k) * 3 + 2]!);
+    uv.push(uv[k * 2]!, uv[k * 2 + 1]!, uv[k * 2]!, uv[k * 2 + 1]!);
+    side.push(0.5, 0.5);
+  }
+  for (let q = 0; q < ring.length - 1; q++) {
+    const a = e0 + q * 2;
+    idx.push(a, a + 2, a + 1, a + 2, a + 3, a + 1);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('aBack', new THREE.Float32BufferAttribute(side, 1));
   g.setIndex(idx);
   // The blade's own normals (its crease and arch catch the light); the shader folds them as it opens.
   g.computeVertexNormals();
   return g;
 }
+
+/** A leaf's thickness and how far its midrib stands out beneath, as shares of its length. */
+const LEAF_BODY = 0.006;
+const LEAF_RIB = 0.014;
 
 const leafCache = new Map<LeafKind, { map: THREE.CanvasTexture; bump: THREE.CanvasTexture }>();
 
@@ -471,9 +508,12 @@ export function leafTextures(kind: LeafKind): { map: THREE.CanvasTexture; bump: 
       const { vein, between } = veins(x, y, count, kind === 'willow' ? 2.4 : 1.4, 0.06);
       const n = net(x, y, 40) * (kind === 'round' ? 0.6 : 0.3);
       const shade = 0.84 + (1 - y) * 0.08 + (1 - across) * 0.08 + between * 0.03;
-      const v = (212 * shade + rib * 30 + vein * 16 + n * 10 + (vnoise(x * 70, y * 140) - 0.5) * 12) * (across > 0.9 ? 0.88 : 1);
-      const warm = (1 - y) * 0.06;
-      return { c: [v * (0.98 + warm), v, v * (0.92 - warm)], z: 0.5 + rib * 0.3 + vein * 0.15 + between * 0.08 };
+      // Soft blotches and a fine cell grain: a living surface, not a flat print.
+      const blotch = vnoise(x * 5 + 3, y * 9) * 0.6 + vnoise(x * 13, y * 22 + 5) * 0.4;
+      const cells = vnoise(x * 160, y * 320);
+      const v = (200 * shade + rib * 34 + vein * 22 + n * 10 + (blotch - 0.5) * 26 + (cells - 0.5) * 10) * (across > 0.9 ? 0.86 : 1);
+      const warm = (1 - y) * 0.06 + (blotch - 0.5) * 0.05;
+      return { c: [v * (0.98 + warm), v, v * (0.9 - warm + vein * 0.05)], z: 0.5 + rib * 0.32 - vein * 0.12 + between * 0.12 + (cells - 0.5) * 0.04 };
     });
   } else if (kind === 'fiddle') {
     out = paintedTextures(512, 1024, (x, y) => {
@@ -577,7 +617,7 @@ export const PLANT_LOOKS: Record<Plant, PlantLook> = {
   fern: { name: 'Fern', leaf: 'oval', stem: 'smooth', crown: 0.1, shade: 0.5, curl: 0.1, roughness: 0.5, leafBump: 1, stemBump: 1, leafLength: 1.8 },
   flower: { name: 'Flowering', leaf: 'oval', stem: 'smooth', crown: 0.1, shade: 0.5, curl: 0.1, roughness: 0.5, leafBump: 1, stemBump: 1, leafLength: 1.8 },
   // Lit leaf by leaf with only a little of the crown's mass (fully massed, the crown read as one green ball).
-  tree: { name: 'Tree', leaf: 'lance', stem: 'bark', crown: 0.38, shade: 0.75, curl: 0.18, roughness: 0.62, leafBump: 0.8, stemBump: 4, leafLength: 1.9 },
+  tree: { name: 'Tree', leaf: 'lance', stem: 'bark', crown: 0.38, shade: 0.75, curl: 0.18, roughness: 0.62, leafBump: 1.3, stemBump: 4, leafLength: 1.9 },
   fiddle: {
     name: 'Fiddle fig', leaf: 'fiddle', stem: 'smooth', crown: 0.12, shade: 0.55, curl: 0.12, roughness: 0.48, leafBump: 1.6, stemBump: 1.5, leafLength: 1.75,
     palette: { name: 'Fiddle', leaves: [[168, 178, 166], [205, 212, 200], [238, 246, 222]], young: [330, 340, 210], bud: [150, 120, 80], bark: [150, 120, 96], old: [320, 270, 120], catkin: [255, 255, 255] },
@@ -905,6 +945,8 @@ export function soilGroup(radius: number, seed: number, wall?: (angle: number, y
     fibres.receiveShadow = true;
     group.add(fibres);
   }
+  // The surface's height, for keeping the plant out of it (Ground.ts).
+  group.userData.heightAt = heightAt;
   return group;
 }
 

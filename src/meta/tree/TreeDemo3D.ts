@@ -9,7 +9,7 @@
  * TreePots3D.
  */
 import * as THREE from 'three';
-import { buildArchitecture, PLANTS, SHAPES, type Limb, type Plant, type Shape } from './TreeBranches.js';
+import { along as alongLimb, buildArchitecture, PLANTS, SHAPES, type Limb, type Plant, type Shape } from './TreeBranches.js';
 import { addRun, chooseSapling, currentSapling, giveSapling, loadText, newRecord, progressOf, saveText, treeAt, withProgress, withSapling, type Sapling, type TreeRecord, type TreeView } from './TreeRecord.js';
 import { maturity } from './TreeGrowth.js';
 import { CURSOR, CURSOR_OVER, markOverlay } from '../../ui/Overlay.js';
@@ -27,7 +27,8 @@ export interface RoomHost {
 import type { Vec3 } from './TreeGrowth.js';
 import { addLayer, DIALS, heightField, onHeightsLoaded, PARTICLES, repeatsRound, SETS, type LayerDials } from './MaterialLibrary.js';
 import { BACKDROP_LOOKS, colourCove, contactShadow, environmentScene, leafGeometry, leafTextures, PALETTES3, PLANT_LOOKS, soilGroup, softSprite, stemTextures, STUDIO, studioCove, swaying, WIND, type Palette3, type PlantLook } from './TreeLook3D.js';
-import { POT_FAMILIES, POTS3, potMesh } from './TreePots3D.js';
+import { outerRadiusAt, POT_FAMILIES, POTS3, potMesh } from './TreePots3D.js';
+import { clearBlade, clearOf, type Bowl } from './Ground.js';
 import { leanTowards, settle, SUCCULENT_FORMS, succulentStem, type LeafMotion, type RosetteLeaf, type RosetteSettings, type SucculentForm, FORM_SHAPES } from './Rosette.js';
 import { applySucculentPalette, FERN_PALETTES, FLOWER_LEAVES, FLOWER_PALETTES, SUCCULENT_FX, SUCCULENT_PALETTES, SucculentMesh, succulentMaterials, type SucculentPalette } from './SucculentLook3D.js';
 import { rosetteInstances, type LeafInstance, type StemPath } from './SmallPlants.js';
@@ -104,7 +105,9 @@ export class TreeDemo3D {
   /** The fern's and flowering plant's petals, flower centres and stems (the leaves share the succulent's mesh). */
   private readonly petals: SucculentMesh;
   private readonly petalMat: THREE.MeshPhysicalMaterial;
-  private readonly eyes = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 14, 10), new THREE.MeshStandardMaterial({ roughness: 0.8 }), 24);
+  private readonly eyes = new THREE.InstancedMesh(flowerDisc(), new THREE.MeshStandardMaterial({ roughness: 0.85, vertexColors: true, side: THREE.DoubleSide }), 24);
+  /** The green cup under each flower head, so head and stem are one piece. */
+  private readonly calyx = new THREE.InstancedMesh(calyxCup(), new THREE.MeshStandardMaterial({ roughness: 0.7, side: THREE.DoubleSide }), 24);
   private readonly smallStems = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }));
   /** Effect strengths that are not post-processing (lights and the succulent's surface), saved with POST. */
   private readonly look3 = { key: 1, ambient: 1, shadows: 1, farina: 1, post: 1 };
@@ -121,6 +124,8 @@ export class TreeDemo3D {
   private fallers: Faller[] = [];
   private footY = -0.25;
   private rimR = 0.2;
+  /** The pot and soil as the plant sees them, so no part of it goes into either. */
+  private bowl: Bowl | undefined;
   private yaw = 0.5;
   private pitch = 0.18;
   private zoom = 1;
@@ -229,7 +234,7 @@ export class TreeDemo3D {
     // Leaves and buds: one instanced mesh; the shader unfolds, curls and flutters them.
     this.leafAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAX_LEAVES * 4), 4);
     this.crownAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAX_LEAVES * 4), 4);
-    const leaf = swaying('leaf', { side: THREE.DoubleSide, roughness: 0.55 });
+    const leaf = swaying('leaf', { side: THREE.FrontSide, roughness: 0.55 });
     this.leafMat = leaf.material;
     this.leaves = new THREE.InstancedMesh(new THREE.BufferGeometry(), this.leafMat, MAX_LEAVES);
     this.leaves.customDepthMaterial = leaf.depth;
@@ -252,7 +257,7 @@ export class TreeDemo3D {
     // Falling leaves (in world space: they drift on their own, then lie on the floor a while).
     this.fallAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAX_FALLERS * 4), 4);
     this.fallCrown = new THREE.InstancedBufferAttribute(new Float32Array(MAX_FALLERS * 4).map((_, i) => (i % 4 === 1 ? 1 : 0)), 4);
-    const fall = swaying('leaf', { side: THREE.DoubleSide, roughness: 0.7 });
+    const fall = swaying('leaf', { side: THREE.FrontSide, roughness: 0.7 });
     this.fallMat = fall.material;
     this.fallMesh = new THREE.InstancedMesh(new THREE.BufferGeometry(), this.fallMat, MAX_FALLERS);
     this.fallMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_FALLERS * 3), 3);
@@ -271,9 +276,12 @@ export class TreeDemo3D {
     this.eyes.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(24 * 3), 3);
     this.eyes.count = 0;
     this.eyes.castShadow = this.eyes.receiveShadow = true;
+    this.calyx.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(24 * 3), 3);
+    this.calyx.count = 0;
+    this.calyx.castShadow = this.calyx.receiveShadow = true;
     this.smallStems.castShadow = this.smallStems.receiveShadow = true;
     this.succStem.castShadow = this.succStem.receiveShadow = true;
-    this.tree.add(this.wood, this.leaves, this.catkins, this.succ.mesh, this.fronds.mesh, this.succStem, this.petals.mesh, this.eyes, this.smallStems);
+    this.tree.add(this.wood, this.leaves, this.catkins, this.succ.mesh, this.fronds.mesh, this.succStem, this.petals.mesh, this.eyes, this.calyx, this.smallStems);
     this.world.add(this.potGroup, this.tree);
     this.scene.add(this.world, this.fallMesh);
 
@@ -976,6 +984,14 @@ export class TreeDemo3D {
       applySucculentPalette(FLOWER_LEAVES, this.succMat, this.look3.farina, blush * 0.3);
       applySucculentPalette(fl.petal, this.petalMat, this.look3.farina, blush);
     } else applySucculentPalette(pick(SUCCULENT_PALETTES, i), this.succMat, this.look3.farina, blush);
+    // Veined leaves for fern and flowering plant (a succulent's skin has none); streaked petals that glow
+    // softly, not a halo.
+    const sc = this.succMat.userData.colours as { uVeins: { value: number } };
+    sc.uVeins.value = plant === 'succulent' ? 0 : 1;
+    const pc = this.petalMat.userData.colours as { uStreaks: { value: number }; uSSS: { value: THREE.Color } };
+    pc.uStreaks.value = 1;
+    pc.uSSS.value.multiplyScalar(0.55);
+    this.petalMat.sheen *= 0.35;
   }
 
   private setPot(i: number): void {
@@ -1039,6 +1055,17 @@ export class TreeDemo3D {
     this.tree.position.y = soilY + 0.004;
     this.footY = footY;
     this.rimR = rimR;
+    // In the plant's frame (its stem enters the soil at y 0); the soil a little above its highest lumps.
+    const lift = soilY + 0.004;
+    const soilHeight = soil.userData.heightAt as (x: number, z: number) => number;
+    this.bowl = {
+      rimTop: 0.009 - lift,
+      soil: (x, z) => soilHeight(x, z) + soilY - lift,
+      inner: (a, y) => wall(a, y + lift),
+      outer: (y) => outerRadiusAt(def.outer, Math.min(0, y + lift)) + 0.004,
+      floor: footY - lift,
+    };
+    this.dirty = true;
     this.cove.position.y = footY - 0.0005;
     this.contact.position.y = footY + 0.0008;
     const footR = def.outer[1]![0];
@@ -1116,16 +1143,34 @@ export class TreeDemo3D {
     const c = new THREE.Color();
     const m = new THREE.Matrix4();
     const n = plant === 'flower' ? Math.min(24, v.eyes.length) : 0;
+    const cup = new THREE.Color().setRGB(0.3, 0.42, 0.2, THREE.SRGBColorSpace);
+    const qq = new THREE.Quaternion();
+    const ax = new THREE.Vector3();
+    const pp = new THREE.Vector3();
+    const ss = new THREE.Vector3();
     for (let i = 0; i < n; i++) {
       const e = v.eyes[i]!;
       if (e.stage >= 2) c.copy(seed);
       else c.copy(bud).lerp(eye, Math.min(1, e.stage));
       this.eyes.setColorAt(i, c);
-      // A flat dome: a centre is wider than it is deep.
-      m.makeScale(e.r, e.r * 0.7, e.r).setPosition(e.pos[0], e.pos[1], e.pos[2]);
+      // Turned to face the way the flower does; a flat dome, wider than it is deep.
+      qq.setFromUnitVectors(UP, ax.set(e.axis[0], e.axis[1], e.axis[2]).normalize());
+      // A spent head swells into a round seed head.
+      m.compose(pp.set(e.pos[0], e.pos[1], e.pos[2]), qq, ss.set(e.r, e.r * (e.stage >= 2 ? 1.5 : 0.7), e.r));
       this.eyes.setMatrixAt(i, m);
+      // The cup below it, reaching back down to the stem.
+      const cr = Math.max(e.r, 0.0024);
+      m.compose(pp.set(e.pos[0] - e.axis[0] * 0.002, e.pos[1] - e.axis[1] * 0.002, e.pos[2] - e.axis[2] * 0.002), qq, ss.set(cr, cr, cr));
+      this.calyx.setMatrixAt(i, m);
+      this.calyx.setColorAt(i, c.copy(cup).multiplyScalar(e.stage >= 2 ? 0.8 : 1));
     }
     this.eyes.count = n;
+    this.calyx.count = n;
+    this.calyx.instanceMatrix.needsUpdate = true;
+    // Their bounds move with the heads (a stale one culls them).
+    this.eyes.computeBoundingSphere();
+    this.calyx.computeBoundingSphere();
+    if (this.calyx.instanceColor) this.calyx.instanceColor.needsUpdate = true;
     this.eyes.instanceMatrix.needsUpdate = true;
     if (this.eyes.instanceColor) this.eyes.instanceColor.needsUpdate = true;
   }
@@ -1133,6 +1178,7 @@ export class TreeDemo3D {
   private rebuild(): void {
     const progress = this.drawn();
     this.view = treeAt(this.record, progress, this.arch);
+    if (this.bowl) groundView(this.view, this.bowl);
     this.buildSucculentStem();
     this.buildSmallPlant();
     this.dirty = false;
@@ -1200,8 +1246,23 @@ export class TreeDemo3D {
     const tile = DIALS.bark.tile.value;
     const ridges = heightField(SETS.barkMature);
     const relief = DIALS.bark.displace.value * DIALS.bark.blend.value;
+    // One piece of wood (owner 2026-12-11: smooth one-piece joins): a branch's base takes its parent's tone,
+    // greenness and bark, and its surface turns to face the way the parent's does, so no seam shows.
+    const toneOf = (l: Limb): number => 0.9 + (((l.id * 0.6180339) % 1) * 0.18);
+    const greenOf = (l: Limb): number => (woody ? Math.min(1, Math.max(youthOf(l.birth) ** 2 * 0.95, Math.min(1, Math.max(0, (l.depth - 1.5) / 2.5)) * 0.3)) : 0);
+    const matureOf = (l: Limb): number => (woody ? Math.min(1, Math.max(0, (l.radius - 0.003) / 0.009)) * (1 - youthOf(l.birth)) : 0);
+    const pAxis = new THREE.Vector3();
+    const pDir = new THREE.Vector3();
+    const rad = new THREE.Vector3();
     for (const lv of v.limbs) {
       const pts = lv.points;
+      const par = lv.limb.parent >= 0 ? this.arch[lv.limb.parent] : undefined;
+      const pa = par ? alongLimb(par, lv.limb.attach) : undefined;
+      if (pa) {
+        pAxis.set(pa.p[0], pa.p[1], pa.p[2]);
+        pDir.set(pa.d[0], pa.d[1], pa.d[2]);
+      }
+      const collar = (lv.radii[0] ?? 0.002) * 6;
       const sides = lv.limb.depth === 0 ? 24 : lv.limb.depth === 1 ? 12 : lv.limb.depth === 2 ? 7 : 5;
       const base = pos.length / 3;
       const reps = repeatsRound(Math.PI * 2 * lv.limb.radius, tile);
@@ -1232,25 +1293,28 @@ export class TreeDemo3D {
         let r = lv.radii[i]!;
         if (lv.limb.depth === 0 && woody) r *= 1 + 0.6 * Math.max(0, 1 - along / 0.06);
         // A branch swells into a collar where it leaves its parent, so the joint reads as grown, not stuck on.
-        if (lv.limb.depth > 0 && woody) r *= 1 + 0.35 * Math.max(0, 1 - along / (lv.radii[0]! * 5));
+        const w = par && woody ? Math.max(0, 1 - along / collar) ** 2 : 0;
+        if (lv.limb.depth > 0 && woody) r *= 1 + 0.55 * w;
         // ...and its parent swells to meet it, most for a big branch (the branch bark ridge).
         let joint = 0;
         for (const j of joins) joint += j.share * Math.exp(-(((along - j.at) / (j.r * 3 + 0.004)) ** 2));
         if (woody) r *= 1 + 0.16 * Math.min(1.5, joint);
-        const baseDark = lv.limb.depth > 0 ? Math.max(0, 1 - along / (lv.radii[0]! * 4)) : 0;
+        const baseDark = lv.limb.depth > 0 ? Math.max(0, 1 - along / (lv.radii[0]! * 4)) * 0.4 : 0;
         // How far this ring is from a round tube: buttresses at the foot, an uneven section, ridges on old wood.
         const foot = lv.limb.depth === 0 && woody ? Math.max(0, 1 - along / 0.09) ** 2 : 0;
         const old = woody ? Math.max(0, 1 - lv.limb.depth / 2) * (1 - youthOf(lv.limb.birth)) : 0;
         const p = pts[i]!;
-        const limbTone = 0.9 + (((lv.limb.id * 0.6180339) % 1) * 0.18);
+        const limbTone = par ? toneOf(lv.limb) + (toneOf(par) - toneOf(lv.limb)) * w : toneOf(lv.limb);
         // Deep inside the plant the stem is shaded; a tree's young shoots are greener.
         const at = inCrown(p);
         // Junctions sit darker (the crotch of a fork, the base of a branch).
         const shade = Math.min(1, Math.pow(at.depth, 0.7) * look.shade + (woody ? Math.min(1, joint) * 0.22 + baseDark * 0.15 : 0));
-        const ageMask = mature * (1 - youthOf(lv.limb.birth));
+        const ownMask = mature * (1 - youthOf(lv.limb.birth));
+        const ageMask = par ? ownMask + (matureOf(par) - ownMask) * w : ownMask;
         // Young wood is a green shoot that browns into bark as it ages (a seedling's stem is green all over).
         const youth = youthOf(lv.limb.birth);
-        const green = woody ? Math.min(1, Math.max(youth * youth * 0.95, Math.min(1, Math.max(0, (lv.limb.depth - 1.5) / 2.5)) * 0.3 + (lv.grown < 1 ? (i / Math.max(1, pts.length - 1)) * 0.45 : 0))) : 0;
+        const ownGreen = woody ? Math.min(1, Math.max(youth * youth * 0.95, Math.min(1, Math.max(0, (lv.limb.depth - 1.5) / 2.5)) * 0.3 + (lv.grown < 1 ? (i / Math.max(1, pts.length - 1)) * 0.45 : 0))) : 0;
+        const green = par ? ownGreen + (greenOf(par) - ownGreen) * w : ownGreen;
         for (let k = 0; k <= sides; k++) {
           const ang = (k / sides) * Math.PI * 2;
           const cx = Math.cos(ang);
@@ -1266,8 +1330,18 @@ export class TreeDemo3D {
           const rr = r * lump + ridge;
           lyrUv.push(lu, lv2);
           lyrMask.push(ageMask);
-          pos.push(p[0] + nx * rr, p[1] + ny * rr, p[2] + nz * rr);
-          nor.push(nx, ny, nz);
+          const vx = p[0] + nx * rr;
+          const vy = p[1] + ny * rr;
+          const vz = p[2] + nz * rr;
+          pos.push(vx, vy, vz);
+          if (w > 0.01 && pa) {
+            // Near the parent the surface faces out from the parent's axis, as the parent's own does.
+            rad.set(vx - pAxis.x, vy - pAxis.y, vz - pAxis.z);
+            rad.addScaledVector(pDir, -rad.dot(pDir)).normalize();
+            const k = w * 0.75;
+            rad.multiplyScalar(k).add(tmpV.set(nx * (1 - k), ny * (1 - k), nz * (1 - k))).normalize();
+            nor.push(rad.x, rad.y, rad.z);
+          } else nor.push(nx, ny, nz);
           uv.push(k / sides, along * 3);
           ao.push(shade);
           // Each limb its own tone, and old wood paler on top where the light bleaches it.
@@ -1511,7 +1585,7 @@ export class TreeDemo3D {
       this.motion.set(l.rank, m);
       out.push({ ...l, tilt: m.tilt + Math.sin(this.time * 0.45 + l.phase) * 0.004, curl: m.curl });
     }
-    this.shownLeaves = rosetteInstances(out);
+    this.shownLeaves = this.bowl ? groundBlades(rosetteInstances(out), this.bowl) : rosetteInstances(out);
     this.succ.set(this.shownLeaves);
     this.fronds.set([]);
   }
@@ -1710,3 +1784,113 @@ const ICON_STYLE = svg('<rect x="6" y="8" width="22" height="18" rx="1.5"/><circ
 const ICON_MUSIC = svg('<path d="M13 24V9l12-3v15"/><circle cx="10" cy="24" r="3"/><circle cx="22" cy="21" r="3"/>').replace('width="34" height="34"', 'width="26" height="26"');
 const ICON_NOTE = svg('<path d="M14 25V9l10-2v14"/><circle cx="11" cy="25" r="3"/><circle cx="21" cy="21" r="3"/>');
 const ICON_SILENCE = svg('<path d="M14 25V9l10-2v14"/><circle cx="11" cy="25" r="3"/><circle cx="21" cy="21" r="3"/><path d="M7 7l20 20"/>');
+
+/** Every part of a plant moved clear of its pot and soil (the trunk and stem bases stay where they grow). */
+function groundView(v: TreeView, b: Bowl): void {
+  for (const lv of v.limbs) {
+    if (lv.limb.depth === 0) continue;
+    lv.points = lv.points.map((p, i) => {
+      const r = lv.radii[i] ?? 0;
+      const q = clearOf(b, [p[0], p[1] - r, p[2]]);
+      return [q[0], q[1] + r, q[2]];
+    });
+  }
+  for (const l of v.leaves) {
+    l.p = clearOf(b, l.p);
+    l.dir = clearBlade(b, l.p, l.dir, l.size);
+    l.up = square(l.up, l.dir);
+  }
+  const sm = v.small;
+  for (const st of sm.stems) st.points = st.points.map((p, i) => (i < 2 ? p : clearOf(b, p)));
+  sm.leaves = groundBlades(sm.leaves, b);
+  sm.petals = groundBlades(sm.petals, b);
+  for (const e of sm.eyes) e.pos = clearOf(b, e.pos);
+}
+
+function groundBlades(ls: LeafInstance[], b: Bowl): LeafInstance[] {
+  return ls.map((l) => {
+    // A leaflet out on a frond moves with it; a leaf at the plant's base stays where it grows.
+    const pos = Math.hypot(l.pos[0], l.pos[2]) > 0.03 ? clearOf(b, l.pos) : l.pos;
+    const along = clearBlade(b, pos, l.along, l.length);
+    return along === l.along && pos === l.pos ? l : { ...l, pos, along, up: square(l.up, along) };
+  });
+}
+
+/** A face direction made square to a blade's direction again. */
+function square(up: Vec3, d: Vec3): [number, number, number] {
+  const k = up[0] * d[0] + up[1] * d[1] + up[2] * d[2];
+  const u = [up[0] - d[0] * k, up[1] - d[1] * k, up[2] - d[2] * k] as const;
+  const n = Math.hypot(u[0], u[1], u[2]) || 1;
+  return [u[0] / n, u[1] / n, u[2] / n];
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+
+/**
+ * A flower's centre (owner 2026-12-11: flowers looked bad): a low dome packed with florets in the sunflower
+ * spiral, each a small bump; the middle ones still closed (darker, greener), the ring around them open.
+ */
+function flowerDisc(): THREE.BufferGeometry {
+  const RINGS = 22;
+  const SEG = 72;
+  const N = 260;
+  const GOLD = Math.PI * (3 - Math.sqrt(5));
+  const florets: [number, number][] = [];
+  for (let k = 0; k < N; k++) {
+    const rr = Math.sqrt((k + 0.5) / N);
+    florets.push([Math.cos(k * GOLD) * rr, Math.sin(k * GOLD) * rr]);
+  }
+  const cell = 1.1 / Math.sqrt(N);
+  const pos: number[] = [];
+  const colour: number[] = [];
+  const idx: number[] = [];
+  for (let j = 0; j <= RINGS; j++) {
+    const rr = j / RINGS;
+    for (let i = 0; i <= SEG; i++) {
+      const a = (i / SEG) * Math.PI * 2;
+      const x = Math.cos(a) * rr;
+      const z = Math.sin(a) * rr;
+      let near = 9;
+      for (const f of florets) near = Math.min(near, Math.hypot(x - f[0], z - f[1]));
+      const bump = Math.max(0, 1 - near / cell) ** 2 * 0.12 * (1 - rr * rr * 0.6);
+      // A soft dome that rolls under at its edge.
+      const y = Math.sqrt(Math.max(0, 1 - rr * rr)) * 0.55 + bump - (rr > 0.92 ? (rr - 0.92) * 2.5 : 0);
+      pos.push(x * (1 + bump * 0.3), y, z * (1 + bump * 0.3));
+      const closed = 1 - Math.min(1, rr / 0.45);
+      const v = (0.72 + bump * 2.2) * (1 - closed * 0.35);
+      colour.push(v * (1 - closed * 0.25), v, v * (1 - closed * 0.1));
+    }
+  }
+  for (let j = 0; j < RINGS; j++) {
+    for (let i = 0; i < SEG; i++) {
+      const a = j * (SEG + 1) + i;
+      const b = a + SEG + 1;
+      idx.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colour, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** The green cup under a flower head: from the stem's width out to hold the head, five pointed sepals. */
+function calyxCup(): THREE.BufferGeometry {
+  const prof = [[0.12, -1.6], [0.16, -1.1], [0.3, -0.6], [0.62, -0.2], [0.9, 0.05], [0.82, 0.12]].map(([x, y]) => new THREE.Vector2(x, y));
+  const g = new THREE.LatheGeometry(prof, 30);
+  const pos = g.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    // Sepal tips: the rim scalloped into five points.
+    const a = Math.atan2(z, x);
+    const lobe = Math.pow(Math.abs(Math.cos(a * 2.5)), 3);
+    const top = Math.max(0, (y + 0.2) / 0.32);
+    pos.setXYZ(i, x * (1 - top * 0.12 * (1 - lobe)), y + top * 0.12 * lobe, z * (1 - top * 0.12 * (1 - lobe)));
+  }
+  g.computeVertexNormals();
+  return g;
+}

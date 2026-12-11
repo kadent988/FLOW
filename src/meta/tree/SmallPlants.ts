@@ -59,6 +59,8 @@ export interface Eye {
   r: number;
   /** 0 a bud's closed centre .. 1 open .. 2 a seed head. */
   stage: number;
+  /** The way the flower faces (unit, along its stem's end). */
+  axis: V3;
 }
 
 export interface SmallPlantView {
@@ -358,6 +360,7 @@ export function flowerAt(s: RosetteSettings, seed: number, progress: number, sp?
     const tip = path.points[path.points.length - 1]!;
     const A = norm(path.dirs[path.dirs.length - 1]!);
     const pl = R.petal * s.length * (0.9 + r() * 0.2) * (0.35 + 0.65 * ease(life / FLOWER.opened));
+    const eyeR = pl * (0.16 + 0.08 * open + 0.1 * fade);
     if (fade < 0.97) {
       const ref = Math.abs(A[1]) > 0.9 ? ([1, 0, 0] as V3) : ([0, 1, 0] as V3);
       const e1 = norm(cross(A, ref));
@@ -374,7 +377,8 @@ export function flowerAt(s: RosetteSettings, seed: number, progress: number, sp?
         const tau = 0.18 + R.open * open + fade * 0.8 + (rr - 0.5) * 0.12 - (j % 2) * 0.07 * open;
         const dir = norm(add(scale(A, Math.cos(tau)), out2, Math.sin(tau)));
         petals.push({
-          pos: add(tip, A, 0.0015 + (j % 2) * 0.0008),
+          // From the rim of the centre, just under it (the centre sits in the petals, not below them).
+          pos: add(add(tip, A, 0.0015 + (j % 2) * 0.0008), out2, eyeR * 0.75),
           along: dir,
           up: faceUp(dir, A),
           length: pl * (0.92 + rr * 0.16),
@@ -396,7 +400,7 @@ export function flowerAt(s: RosetteSettings, seed: number, progress: number, sp?
         });
       }
     }
-    eyes.push({ pos: add(tip, A, 0.002), r: pl * (0.16 + 0.08 * open + 0.1 * fade), stage: fade > 0.5 ? 2 : open });
+    eyes.push({ pos: add(tip, A, 0.002), r: eyeR, stage: fade > 0.5 ? 2 : open, axis: A });
   }
   return { leaves, petals, eyes, stems };
 }
