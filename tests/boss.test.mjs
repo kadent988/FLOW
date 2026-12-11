@@ -151,7 +151,7 @@ test('the Mire throws toxin scattered about its ring; each lands as a spill that
   s['attackTimer'] = 0;
   s['stepAttack'](b, 0.01);
   const globs = s.bossHazards.filter((h) => h.kind === 'spray');
-  assert.equal(globs.length, s.config.sprayThrow);
+  assert.equal(globs.length, s.config.sprayThrow * s.config.clumpSize, 'clumps of small splashes');
   assert.ok(globs.every((g) => Math.hypot(g.x - R.x, g.y - R.y) <= R.inner + 1e-6), 'within the ring');
   assert.ok(globs.every((g) => g.fromX === b.x && g.fromY === b.y), 'thrown from the Mire');
   assert.ok(globs.every((g) => g.linger >= 15 && g.linger <= 20));
@@ -618,7 +618,7 @@ test('survive a Mire minion phase and it splits in two, its attacks harder; the 
   s['attackTimer'] = 0;
   s.bossHazards = [];
   s['stepAttack'](s.boss, 0.01);
-  assert.equal(s.bossHazards.filter((h) => h.kind === 'spray').length, s.config.sprayThrow + 3, 'more thrown each split');
+  assert.equal(s.bossHazards.filter((h) => h.kind === 'spray').length, (s.config.sprayThrow + 1) * s.config.clumpSize, 'a clump more each split');
   // It still loses: its minions come from both bodies, and beating it ends every body.
   s.bossHp = 0.0;
   s['setBossPhase'](s.boss, 'minions');
@@ -696,4 +696,11 @@ test('a split Mire keeps both halves, side by side in its ring\'s centre', () =>
   const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
   assert.ok(Math.hypot(mid.x - R.x, mid.y - R.y) < a.radius, 'in the centre');
   assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < a.radius * 3, 'next to each other');
+});
+
+test('the Mire splits into at most four bodies', () => {
+  const s = fight('toxic');
+  for (let i = 0; i < 4; i++) s['splitMire']();
+  assert.equal(s.bossBodies.length, 4);
+  assert.equal(s.mireSplits, 4);
 });

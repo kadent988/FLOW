@@ -12,6 +12,15 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.88.1',
+    date: '2026-12-10',
+    title: 'Mire tweaks',
+    notes: [
+      'Each glob the Mire throws now lands as a clump of smaller toxic spills.',
+      'The Mire splits into at most four bodies.',
+    ],
+  },
+  {
     version: '0.88.0',
     date: '2026-12-10',
     title: 'Solid enemies, toxic spills',

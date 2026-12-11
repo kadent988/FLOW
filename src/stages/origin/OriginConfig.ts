@@ -549,6 +549,8 @@ export interface OriginConfig {
   mireSpitEvery: number;
   /** The Mire throws sprayThrow globs (3 more per split) about its ring; each leaves a spill for spillTime s. */
   sprayThrow: number;
+  /** The most bodies a split Mire can have. */
+  mireMaxBodies: number;
   spillTime: [number, number];
   /** How deep into an enemy you cannot eat you can go: its core, as a share of its radius (nothing passes through). */
   coreBlock: number;
@@ -1217,7 +1219,8 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   mireForm: 6,
   sludgeSpeed: 0.4,
   mireSpitEvery: 3,
-  sprayThrow: 6,
+  sprayThrow: 3, // throws per volley (1 more per split), each a clump of clumpSize small splashes
+  mireMaxBodies: 4, // owner
   spillTime: [15, 20], // owner
   coreBlock: 0.7,
   mireSeat: 0.62,

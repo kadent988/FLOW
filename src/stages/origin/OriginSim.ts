@@ -2849,7 +2849,9 @@ export class OriginSim {
   /** Every body of the Mire splits in two (each half the mass); the halves push apart. */
   private splitMire(): void {
     this.mireSplits++;
+    // At most mireMaxBodies (owner: 4); its attacks still get harder each time.
     for (const b of this.bossBodies) {
+      if (this.bossBodies.length >= this.config.mireMaxBodies) break;
       const x = this.spawnEnemy('boss', b.x, b.y, b.units);
       x.stage = b.stage;
       x.orbiting = true;
@@ -3020,7 +3022,7 @@ export class OriginSim {
       const cy = R ? R.y : b.y;
       const reach = R ? R.inner : this.mireSeat * 3;
       const bodies = this.bossBodies;
-      for (let i = 0; i < c.sprayThrow + 3 * hard; i++) {
+      for (let i = 0; i < c.sprayThrow + hard; i++) {
         let x = cx;
         let y = cy;
         for (let tries = 0; tries < 8; tries++) {
@@ -3032,7 +3034,15 @@ export class OriginSim {
         }
         const from = bodies[i % Math.max(1, bodies.length)] ?? b;
         const [lo, hi] = c.spillTime;
-        this.bossHazards.push({ kind: 'spray', x, y, fromX: from.x, fromY: from.y, r: c.spraySize * m.radius * (0.8 + 0.6 * this.rng()), t: -0.4 * this.rng(), fall: c.sprayFall * 1.3, linger: lo + (hi - lo) * this.rng() });
+        // Each throw lands as a clump of smaller splashes (owner).
+        const t0 = -0.4 * this.rng();
+        for (let k = 0; k < c.clumpSize; k++) {
+          const q = k === 0 ? 0 : c.mireClump * m.radius * Math.sqrt(this.rng());
+          const qa = this.rng() * Math.PI * 2;
+          const px = x + Math.cos(qa) * q;
+          const py = y + Math.sin(qa) * q;
+          this.bossHazards.push({ kind: 'spray', x: px, y: py, fromX: from.x, fromY: from.y, r: c.spraySize * 0.55 * m.radius * (0.7 + 0.6 * this.rng()), t: t0 - 0.15 * this.rng(), fall: c.sprayFall * 1.3, linger: lo + (hi - lo) * this.rng() });
+        }
       }
     } else if (kind === 'bubbles') {
       // Toxic bubbles drifting across the screen from one side (owner): anything inside one is hurt.

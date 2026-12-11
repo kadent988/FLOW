@@ -3,8 +3,8 @@
 Keep under ~40 lines. New entry: 2–4 lines at the bottom. Full entries 1–209: `_archive/DEVELOPMENT_LOG_HISTORY.md`. What is not built: `FUTURE_PLANS.md`.
 
 ## Status
-- Version 0.88.0, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
-- Tests 573 pass. ORIGIN feature-complete, no ending, no full playtest. HUNT built (untouched since 2026-12-02). ALONE prototype. BREATHE, CIVILIZATION, EXPANSION not in `main`. Plant room (meta progress) built.
+- Version 0.88.1, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
+- Tests 574 pass. ORIGIN feature-complete, no ending, no full playtest. HUNT built (untouched since 2026-12-02). ALONE prototype. BREATHE, CIVILIZATION, EXPANSION not in `main`. Plant room (meta progress) built.
 
 ## Decisions in force
 - Design: `design/`; mutations `MUTATIONS.md`; mass `MASS_AND_GROWTH.md`; process `CLAUDE.md`.
@@ -66,3 +66,6 @@ Boss update (feel, difficulty, sound); feel, sound, look at full size; most hype
 - Mire spray: sprayThrow globs thrown from its bodies to random points in the ring; spills (linger 15-20 s) kill on touch and survive the minion phase clear. Bubbles 3 at 300.
 - Bug: bossContacts killed the other boss body, so splits vanished at once; fixed. Halves bud 1.4 radii apart and settle side by side round the ring centre.
 - Checked in the lab browser (two halves, thrown spills); not playtested.
+
+### 218. 2026-12-10 Mire tweaks (0.88.1)
+- Each throw is a clump of clumpSize (5) splashes at 0.55 size; sprayThrow 3 (+1 per split). mireMaxBodies 4. Tests only; not playtested.
