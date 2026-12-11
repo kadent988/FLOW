@@ -120,10 +120,13 @@ function concrete(base: RGB, cloud: RGB): Pot3['surface'] {
 /** A glaze over clay: a colour that runs thinner at edges and pools darker low down, fine crackle, an unglazed foot. */
 function glaze(top: RGB, bottom: RGB, foot: RGB, opts: { crackle?: number; speckle?: number; pattern?: (a: number, h: number) => RGB | null } = {}): Pot3['surface'] {
   return (a, h, inside) => {
-    if (!inside && h < 0.05) {
+    // The glaze stops in a wavy line above the bare foot, with a thicker, darker bead where it ran and stopped.
+    const edge = 0.05 + (wrapNoise(a, 0.3, 9) - 0.5) * 0.05 + Math.max(0, wrapNoise(a + 0.4, 0.7, 23) - 0.7) * 0.12;
+    if (!inside && h < edge) {
       const m = wrapNoise(a, h * 30, 30);
       return { c: mulc(foot, 0.9 + m * 0.15), z: 0.5 + m * 0.3, r: 0.85, g: 0 };
     }
+    const bead = inside ? 0 : Math.exp(-(((h - edge) / 0.012) ** 2));
     const flow = wrapNoise(a, h * 3, 10) * 0.12;
     let c = mix(bottom, top, Math.min(1, Math.max(0, h + flow)));
     // Pooling: darker in bands where the glaze ran thick.
@@ -136,7 +139,8 @@ function glaze(top: RGB, bottom: RGB, foot: RGB, opts: { crackle?: number; speck
     if (p && !inside) c = p;
     // A thinner glaze on the rim shows the clay through it.
     if (!inside && h > 0.97) c = mix(c, foot, 0.35);
-    return { c: inside ? mulc(c, 0.72) : c, z: 0.5 + pool * 0.2 - crackle * 0.3, r: 0.16 + pool * 0.1, g: 1 };
+    c = mulc(c, 1 - bead * 0.22);
+    return { c: inside ? mulc(c, 0.72) : c, z: 0.5 + pool * 0.2 - crackle * 0.3 + bead * 0.4, r: 0.16 + pool * 0.1, g: 1 };
   };
 }
 
@@ -154,6 +158,9 @@ function brushed(ground: RGB, stroke: RGB, foot: RGB): Pot3['surface'] {
     const paint = Math.max(0, s1 - 0.45) * 1.6 * band + Math.max(0, s2 - 0.62) * 0.9;
     let c = mix(ground, stroke, Math.min(1, paint));
     c = mulc(c, 0.94 + wrapNoise(a, h * 3, 4) * 0.1);
+    // Worn: a few small chips through to the clay, more near the rim, where hands touch it.
+    const chip = !inside && softDot(a, h * DOT_Y, 140, 0.015 + 0.05 * Math.max(0, h - 0.8), 11) > 0.5 ? 1 : 0;
+    if (chip) return { c: mulc(foot, 0.95), z: 0.15, r: 0.9 };
     return { c: inside ? mulc(c, 0.7) : c, z: 0.4 + paint * 0.35 + s2 * 0.15, r: 0.7 };
   };
 }
@@ -271,6 +278,8 @@ const cobaltWave = (a: number, h: number): RGB | null => {
 const inkDrip = (a: number, h: number): RGB | null => (h > 0.74 - wrapNoise(a, 0.3, 8) * 0.3 ? mix([92, 54, 34], [146, 90, 52], wrapNoise(a, h * 10, 14)) : null);
 
 /** Hand-made families stray a little from true; metal, wood and weave are made true. */
+/** How far a family's surface relief really stands out of the wall (geometry, not only shading): weave and staves. */
+const RELIEF: Record<string, number> = { Woven: 0.004, Wood: 0.0016, Stone: 0.001, Terracotta: 0.0005, Concrete: 0.0005, Painted: 0.0003 };
 const WOBBLE: Record<string, number> = { Terracotta: 0.012, Concrete: 0.005, Glazed: 0.008, Painted: 0.009, Stone: 0.006 };
 
 const pot = (family: string, name: string, outer: Profile, surface: Pot3['surface'], o: { lip?: number; depth?: number; bump?: number; wobble?: number } = {}): Pot3 => ({
@@ -322,7 +331,7 @@ export const POT_FAMILIES: readonly string[] = [...new Set(POTS3.map((p) => p.fa
 // --- Building one -------------------------------------------------------------------------------------
 
 /** The pot: a lathe from the foot round the rim and down the inside to the soil, with its painted maps. */
-export function potMesh(p: Pot3): { mesh: THREE.Mesh; soilY: number; soilR: number; footY: number; rimR: number } {
+export function potMesh(p: Pot3): PotBuilt {
   const rim = p.outer[p.outer.length - 1]!;
   const rimR = rim[0];
   const inR = rimR - p.lip;
@@ -359,7 +368,15 @@ export function potMesh(p: Pot3): { mesh: THREE.Mesh; soilY: number; soilR: numb
   const cached = potMaterials.get(p);
   const mat = cached ?? paintPot(p, pts, N, outsideEnd, footY);
   potMaterials.set(p, mat);
-  return finishPot(p, pts, mat, soilY, inner(soilY, inR), footY, rimR);
+  return finishPot(p, pts, mat, soilY, inner(soilY, inR), footY, rimR, outsideEnd, inner, inR);
+}
+
+/** The hand-made stray from true at a point (a: round the pot 0..1, y: height): a radius multiplier. */
+function wobbleAt(p: Pot3, a: number, y: number): number {
+  if (p.wobble <= 0) return 1;
+  const seed = POTS3.indexOf(p) * 1.37;
+  const n = wrapNoise(a + seed, y * 4 + seed, 2.2) - 0.5 + 0.25 * Math.cos(a * Math.PI * 4 + seed + y * 6);
+  return 1 + n * p.wobble;
 }
 
 /** The outside's radius at a height (the profile runs from the foot up to the rim). */
@@ -478,21 +495,43 @@ function paintPot(p: Pot3, pts: THREE.Vector2[], N: number, outsideEnd: number, 
   return mat;
 }
 
-function finishPot(p: Pot3, pts: THREE.Vector2[], mat: THREE.Material, soilY: number, inR: number, footY: number, rimR: number): { mesh: THREE.Mesh; soilY: number; soilR: number; footY: number; rimR: number } {
-  const geo = new THREE.LatheGeometry(pts, 144);
+/** A built pot; `wall` is the inner wall's radius at an angle (radians, as atan2(z, x)) and height, wobble included. */
+export interface PotBuilt { mesh: THREE.Mesh; soilY: number; soilR: number; footY: number; rimR: number; wall: (angle: number, y: number) => number }
+
+function finishPot(p: Pot3, pts: THREE.Vector2[], mat: THREE.Material, soilY: number, inR: number, footY: number, rimR: number, outsideEnd: number, inner: (y: number, r: number) => number, topR: number): PotBuilt {
+  // Woven pots get more segments round, so the weave can stand out of the wall.
+  const segs = p.family === 'Woven' ? 320 : 144;
+  const geo = new THREE.LatheGeometry(pts, segs);
+  const relief = RELIEF[p.family] ?? 0;
+  if (relief > 0) {
+    // Real relief on the outside: the surface's own height pushes the wall out (weave, staves, grain), fading out
+    // at the foot and below the rim so the silhouette's edges stay clean. Normals stay the lathe's; the normal
+    // map shades the detail.
+    const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+    const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const v = uv.getY(i);
+      if (v > outsideEnd - 0.012) continue;
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      const rr = Math.hypot(x, z);
+      if (rr < 1e-4) continue;
+      const h = Math.max(0, Math.min(1, (pos.getY(i) - footY) / -footY));
+      const fade = Math.min(1, h / 0.05) * Math.min(1, (outsideEnd - 0.012 - v) / 0.02);
+      const k = 1 + ((p.surface(uv.getX(i), h, false).z - 0.5) * relief * fade) / rr;
+      pos.setX(i, x * k);
+      pos.setZ(i, z * k);
+    }
+  }
   if (p.wobble > 0) {
     // Hand-made: the wall strays a little from true, slowly round the pot and up it (a soft oval, a lean, a
     // swell), the same for the outside and inside so the wall keeps its thickness. Normals stay the lathe's
     // (the change is far too small to light differently, and recomputing them would show the seam).
     const pos = geo.getAttribute('position') as THREE.BufferAttribute;
-    const seed = POTS3.indexOf(p) * 1.37;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const z = pos.getZ(i);
-      const y = pos.getY(i);
-      const a = Math.atan2(z, x) / (Math.PI * 2) + 0.5;
-      const n = wrapNoise(a + seed, y * 4 + seed, 2.2) - 0.5 + 0.25 * Math.cos(a * Math.PI * 4 + seed + y * 6);
-      const k = 1 + n * p.wobble;
+      const k = wobbleAt(p, Math.atan2(z, x) / (Math.PI * 2) + 0.5, pos.getY(i));
       pos.setX(i, x * k);
       pos.setZ(i, z * k);
     }
@@ -502,5 +541,8 @@ function finishPot(p: Pot3, pts: THREE.Vector2[], mat: THREE.Material, soilY: nu
   // the light and the soil's crumbs cast shadows out through it).
   mat.shadowSide = THREE.DoubleSide;
   mesh.castShadow = mesh.receiveShadow = true;
-  return { mesh, soilY, soilR: inR * 0.985, footY, rimR };
+  // As built in potMesh: the inner wall narrows 1.5% from the rim down to below the soil.
+  const taper = (y: number): number => 1 - 0.015 * Math.max(0, Math.min(1, (y + 0.004) / (soilY - 0.012 + 0.004)));
+  const wall = (angle: number, y: number): number => inner(y, topR * taper(y)) * wobbleAt(p, angle / (Math.PI * 2) + 0.5, y);
+  return { mesh, soilY, soilR: inR * 0.985, footY, rimR, wall };
 }

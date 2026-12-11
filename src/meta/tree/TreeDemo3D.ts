@@ -252,7 +252,7 @@ export class TreeDemo3D {
 
     const succ = succulentMaterials();
     this.succMat = succ.material;
-    this.succ = new SucculentMesh(succ.material, succ.depth, 480);
+    this.succ = new SucculentMesh(succ.material, succ.depth, 480, [36, 36], 0.42);
     // Fern leaflets and the flowering plant's leaves: many and small, so a lighter mesh with room for a full fern.
     this.fronds = new SucculentMesh(succ.material, succ.depth, 1400, [14, 12]);
 
@@ -967,8 +967,8 @@ export class TreeDemo3D {
       });
     }
     const def = POTS3[this.record.pot] ?? POTS3[0]!;
-    const { mesh, soilY, soilR, footY, rimR } = potMesh(def);
-    const soil = soilGroup(soilR, 7 + this.record.pot);
+    const { mesh, soilY, soilR, footY, rimR, wall } = potMesh(def);
+    const soil = soilGroup(soilR, 7 + this.record.pot, (a, y) => wall(a, soilY + y));
     soil.position.y = soilY;
     this.potGroup.add(mesh, soil);
     // The plant stands in the soil; the pot stands on the studio floor.
@@ -978,7 +978,8 @@ export class TreeDemo3D {
     this.cove.position.y = footY - 0.0005;
     this.contact.position.y = footY + 0.0008;
     const footR = def.outer[1]![0];
-    this.contact.scale.setScalar(Math.max(footR, rimR * 0.7) * 2.7);
+    // The foot sits at 0.72 of the shadow's radius, on its tight edge.
+    this.contact.scale.setScalar(footR * 2.75);
   }
 
   // --- Building the plant ----------------------------------------------------------------------------
@@ -1151,6 +1152,7 @@ export class TreeDemo3D {
         const foot = lv.limb.depth === 0 && woody ? Math.max(0, 1 - along / 0.09) ** 2 : 0;
         const old = woody ? Math.max(0, 1 - lv.limb.depth / 2) * (1 - youthOf(lv.limb.birth)) : 0;
         const p = pts[i]!;
+        const limbTone = 0.9 + (((lv.limb.id * 0.6180339) % 1) * 0.18);
         // Deep inside the plant the stem is shaded; a tree's young shoots are greener.
         const at = inCrown(p);
         const shade = Math.pow(at.depth, 0.7) * look.shade;
@@ -1171,7 +1173,9 @@ export class TreeDemo3D {
           nor.push(nx, ny, nz);
           uv.push(k / sides, along * 3);
           ao.push(shade);
-          colour.push(1 + (gm[0] - 1) * green, 1 + (gm[1] - 1) * green, 1 + (gm[2] - 1) * green);
+          // Each limb its own tone, and old wood paler on top where the light bleaches it.
+          const tone = (limbTone + Math.max(0, ny) * old * 0.12) * (1 - green) + green;
+          colour.push((1 + (gm[0] - 1) * green) * tone, (1 + (gm[1] - 1) * green) * tone, (1 + (gm[2] - 1) * green) * tone);
         }
       }
       for (let i = 0; i < pts.length - 1; i++) {
@@ -1236,6 +1240,8 @@ export class TreeDemo3D {
         // Young leaves are fresher and lighter; ageing ones yellow before they fall.
         c.lerp(young, (1 - l.unfold) * 0.7);
         c.lerp(old, l.age * 0.9);
+        // No two leaves quite the same green: a slight shift of hue and lightness each.
+        c.offsetHSL((((l.phase * 0.731) % 1) - 0.5) * 0.025, 0, (((l.phase * 1.913) % 1) - 0.5) * 0.05);
       }
       const at = inCrown(l.p);
       // The top of a crown catches the sky a little; leaves out in the light are a touch fresher.

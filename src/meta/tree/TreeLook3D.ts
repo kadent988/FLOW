@@ -296,8 +296,11 @@ export function stemTextures(kind: StemKind): { map: THREE.CanvasTexture; bump: 
   let out: { map: THREE.CanvasTexture; bump: THREE.CanvasTexture };
   if (kind === 'bark') {
     out = paintedTextures(256, 512, (x, y) => {
-      const warp = wrapFbm(x, y * 2, 3) * 0.12;
-      const ridge = 1 - Math.abs(Math.sin((x + warp) * Math.PI * 7));
+      // Furrows of uneven width that wander, merge and split (owner 2026-12-11: no regular stripes).
+      const warp = wrapFbm(x, y * 2, 3) * 0.22 + (wrapNoise(x, y * 6, 8) - 0.5) * 0.05;
+      const wide = 1 - Math.abs(Math.sin((x + warp) * Math.PI * 5));
+      const narrow = 1 - Math.abs(Math.sin((x + warp * 1.4) * Math.PI * 9 + 1.3));
+      const ridge = wide + (narrow - wide) * Math.min(1, Math.max(0, (wrapNoise(x + 0.5, y * 3, 5) - 0.35) * 2.5));
       const fibre = wrapNoise(x, y * 24, 30);
       const crack = Math.abs(((y * 9 + wrapNoise(x, y, 6) * 2) % 1) - 0.5) < 0.04 && ridge > 0.55 ? -0.4 : 0;
       const z = Math.max(0, Math.min(1, Math.pow(ridge, 0.6) * 0.7 + fibre * 0.3 + crack));
@@ -594,7 +597,8 @@ type Painted = { map: THREE.CanvasTexture; bump: THREE.CanvasTexture };
 /** The soil's and moss's textures, painted once. */
 const SOIL_TEX: { soil?: Painted; moss?: Painted } = {};
 
-export function soilGroup(radius: number, seed: number): THREE.Group {
+/** `wall`: the pot's inner wall radius at an angle and a height above the soil line, so the edge meets it all round. */
+export function soilGroup(radius: number, seed: number, wall?: (angle: number, y: number) => number): THREE.Group {
   const group = new THREE.Group();
   let st = (seed * 7919 + 13) >>> 0;
   const rnd = (): number => {
@@ -625,9 +629,13 @@ export function soilGroup(radius: number, seed: number): THREE.Group {
   pos.push(0, heightAt(0, 0), 0);
   uv.push(0.5, 0.5);
   colour.push(1, 1, 1);
+  // Where the soil meets the wall, round the pot (owner 2026-12-11: no gaps, nothing through the wall). The edge
+  // rises against the wall, so the wall is measured at that height; a hair inside it.
+  const edgeY = heightAt(radius, 0);
+  const edge = Array.from({ length: SEG }, (_, k) => (wall ? Math.min(radius * 1.08, wall((k / SEG) * Math.PI * 2, edgeY)) - 0.0004 : radius));
   for (let i = 1; i <= RINGS; i++) {
-    const rr = Math.pow(i / RINGS, 1.15) * radius;
     for (let k = 0; k < SEG; k++) {
+      const rr = Math.pow(i / RINGS, 1.15) * edge[k]!;
       const a = (k / SEG) * Math.PI * 2;
       const x = Math.cos(a) * rr;
       const z = Math.sin(a) * rr;
@@ -636,7 +644,7 @@ export function soilGroup(radius: number, seed: number): THREE.Group {
       uv.push(x * 2.2 + 0.5, z * 2.2 + 0.5);
       // Hollows hold the damp: darker; crests drier and paler; the edge against the wall darker still (a multiplier on the soil texture).
       const crest = Math.max(0, Math.min(1, (y - 0.002) / 0.012));
-      const e = rr / radius;
+      const e = Math.pow(i / RINGS, 1.15);
       // Round the plant's foot the soil is darker and damp (where it is watered), so the plant sits in it.
       const lit = (0.55 + crest * 0.5 + vnoise(x * 14 + ox, z * 14) * 0.12) * (1 - Math.pow(e, 10) * 0.3) * (1 - Math.exp(-((e / 0.16) ** 2)) * 0.28);
       colour.push(lit * 1.02, lit, lit * (0.96 + crest * 0.05));
@@ -750,15 +758,20 @@ export function soilGroup(radius: number, seed: number): THREE.Group {
   for (let i = 0; i < CRUMBS; i++) {
     // Perlite only now and then, and greyed (bright white specks drew the eye from the plant).
     const perlite = i % 17 === 0;
+    // Now and then a flake of bark from the potting mix: flat, longer, reddish brown.
+    const chip = !perlite && i % 13 === 0;
     const a = rnd() * Math.PI * 2;
     const rr = Math.sqrt(rnd()) * radius * 0.96;
     const x = Math.cos(a) * rr;
     const z = Math.sin(a) * rr;
     const s = perlite ? 0.0012 + rnd() * 0.0014 : 0.0012 + rnd() * rnd() * 0.0045;
     q.setFromEuler(new THREE.Euler(rnd() * 6.3, rnd() * 6.3, rnd() * 6.3));
-    m.compose(new THREE.Vector3(x, heightAt(x, z) - s * 0.3, z), q, new THREE.Vector3(s, s * (0.6 + rnd() * 0.4), s * (0.8 + rnd() * 0.4)));
+    if (chip) q.setFromEuler(new THREE.Euler((rnd() - 0.5) * 0.4, rnd() * 6.3, (rnd() - 0.5) * 0.4));
+    const sc = chip ? new THREE.Vector3(s * 2.6, s * 0.3, s * 1.3) : new THREE.Vector3(s, s * (0.6 + rnd() * 0.4), s * (0.8 + rnd() * 0.4));
+    m.compose(new THREE.Vector3(x, heightAt(x, z) - (chip ? 0 : s * 0.3), z), q, sc);
     crumbs.setMatrixAt(i, m);
-    if (perlite) cc.setRGB(0.66 + rnd() * 0.08, 0.64 + rnd() * 0.08, 0.6 + rnd() * 0.08, THREE.SRGBColorSpace);
+    if (chip) cc.setRGB(0.3 + rnd() * 0.08, 0.17 + rnd() * 0.05, 0.1 + rnd() * 0.03, THREE.SRGBColorSpace);
+    else if (perlite) cc.setRGB(0.66 + rnd() * 0.08, 0.64 + rnd() * 0.08, 0.6 + rnd() * 0.08, THREE.SRGBColorSpace);
     else {
       const v = 0.22 + rnd() * 0.22;
       cc.setRGB(v * 1.08, v * 0.88, v * 0.72, THREE.SRGBColorSpace);
@@ -966,8 +979,10 @@ export function contactShadow(): THREE.Mesh {
   c.width = c.height = 128;
   const g = c.getContext('2d')!;
   const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  // Darkest right under the pot, a tighter falloff just past its foot (where it presses on the floor), then soft.
   gr.addColorStop(0, 'rgba(0,0,0,0.75)');
-  gr.addColorStop(0.45, 'rgba(0,0,0,0.42)');
+  gr.addColorStop(0.68, 'rgba(0,0,0,0.6)');
+  gr.addColorStop(0.78, 'rgba(0,0,0,0.3)');
   gr.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = gr;
   g.fillRect(0, 0, 128, 128);

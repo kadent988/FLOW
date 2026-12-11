@@ -12,6 +12,18 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.96.0',
+    date: '2026-12-11',
+    title: 'Plant room: ferns, succulents, pots and soil refined',
+    notes: [
+      'Fern fronds sweep a little to one side, one side of each frond is fuller than the other, and the leaflets sweep towards the tip.',
+      'Succulent leaves clasp the stem wide at the base and overlap; now and then one stays small and upright, and long outer leaves sag a little.',
+      'Woven, wooden and stone pots have real relief you can see on their outline; glazes stop in a wavy line with a thicker bead; painted pots have a few small chips.',
+      'The soil now meets the pot wall all the way round, on every pot, with nothing showing through and no gaps; a few flakes of bark lie in it.',
+      'Bark furrows wander and vary in width, each branch has its own tone, every leaf is a slightly different green, and the pot sits more firmly on the floor.',
+    ],
+  },
+  {
     version: '0.95.0',
     date: '2026-12-11',
     title: 'Plant room: the Summer tree, grown properly',

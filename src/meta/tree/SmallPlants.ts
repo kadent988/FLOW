@@ -201,21 +201,31 @@ export function fernAt(s: RosetteSettings, seed: number, progress: number, sp?: 
       return th;
     };
     const path = trace(scale(out, 0.006), out, L, 28, angle);
+    // A frond is never flat in its plane: it sweeps a little to one side, more towards the tip (owner 2026-12-11).
+    const sway = (r() - 0.5) * 0.35 * u;
+    path.points = path.points.map((q, j, all) => {
+      const t = j / Math.max(1, all.length - 1);
+      return add(q, side, sway * L * t * t);
+    });
+    path.dirs = path.points.map((q, j, all) => norm(add(all[Math.min(all.length - 1, j + 1)]!, all[Math.max(0, j + (j === all.length - 1 ? -1 : 0))]!, -1)));
+    // One side of each frond a little fuller than the other.
+    const fuller = (r() - 0.5) * 0.24;
     stems.push({ points: path.points, r0: 0.0016 * (full / FERN.frond) * (0.6 + 0.4 * u), r1: 0.0005, c0: [...R.stem[0]], c1: dry > 0 ? [0.55, 0.5, 0.28] : [...R.stem[1]] });
     // Leaflets: pairs (or alternating) along the frond, largest a third of the way up; each opens once the
     // unrolling passes it.
     for (let k = 0; k < R.pairs; k++) {
       for (const sd of [-1, 1]) {
-        const t = 0.16 + (0.8 * (k + 0.5)) / R.pairs + sd * 0.012 + (sd > 0 ? (R.alternate * 0.4) / R.pairs : 0);
+        const t = Math.min(0.97, 0.16 + (0.8 * (k + 0.5 + (r() - 0.5) * 0.35)) / R.pairs + sd * 0.012 + (sd > 0 ? (R.alternate * 0.4) / R.pairs : 0));
         const open = smooth((u - t * 0.92) / 0.16);
         const profile = Math.pow(Math.sin((Math.PI * (t - 0.08)) / 0.96), 0.7) * (1 - 0.3 * t);
         const rr = r();
-        const pl = L * R.leaflet * profile * (0.35 + 0.65 * open) * (0.88 + rr * 0.24);
+        const pl = L * R.leaflet * profile * (0.35 + 0.65 * open) * (0.88 + rr * 0.24) * (1 + sd * fuller);
         if (pl < 0.002) continue;
         const at = along(path, t);
         const T = at.d;
         // Out to the side and a little forward; folded along the stem until open.
-        const fwd = 0.45 + (1 - open) * 0.9;
+        // Low leaflets stand square to the stem; higher ones sweep towards the tip.
+        const fwd = 0.25 + 0.5 * t + (r() - 0.5) * 0.12 + (1 - open) * 0.9;
         const dir = norm(add(scale(side, sd * Math.cos(fwd)), T, Math.sin(fwd)));
         // The frond's upper face, tipped a little so the pair forms a shallow V.
         let face = cross(T, side);

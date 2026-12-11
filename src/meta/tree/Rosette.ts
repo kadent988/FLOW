@@ -155,7 +155,9 @@ export function rosetteAt(s: RosetteSettings, seed: number, progress: number): R
     const open = smooth(age * 1.1);
     // Size: later leaves bigger; each leaf a little longer or shorter, wider or narrower.
     const order = tower ? Math.floor(i / 2) / Math.max(1, n / 2) : i / n;
-    const full = f.length * s.length * (0.45 + 0.55 * smooth(order / 0.55)) * (0.82 + r() * 0.36);
+    // Now and then a leaf stays small and keeps closer to upright (squeezed by its neighbours; owner 2026-12-11).
+    const shy = r() < 0.12 ? 1 : 0;
+    const full = f.length * s.length * (0.45 + 0.55 * smooth(order / 0.55)) * (0.82 + r() * 0.36) * (1 - shy * 0.22);
     const length = full * (0.14 + 0.86 * grow);
     const width = full * f.width * (0.35 + 0.65 * widen) * (0.85 + r() * 0.3);
     const thickness = full * f.thick * s.plumpness * (0.7 + 0.3 * widen) * (0.85 + r() * 0.3);
@@ -165,7 +167,8 @@ export function rosetteAt(s: RosetteSettings, seed: number, progress: number): R
     const outer = tower ? 1 : 1 - order * 0.55;
     const lopsided = 1 + lop * Math.cos(azimuth - lopAz);
     const tiltMax = Math.min(1.58, f.openTilt * s.openness * outer * lopsided + (r() - 0.5) * 0.2);
-    const tilt = f.budTilt + (tiltMax - f.budTilt) * open;
+    // Long outer leaves sag a little under their own weight.
+    const tilt = f.budTilt + (tiltMax * (1 - shy * 0.2) - f.budTilt) * open + (tower ? 0 : 0.08 * open * smooth(full / (f.length * s.length)) * (1 - order));
     const curl = (f.budCurl + (f.openCurl - f.budCurl) * open) * (0.75 + r() * 0.5);
     // The oldest dry at the end of the plant's life (the tower's lowest pairs, sooner): they sag, shrink, brown.
     let dry = 0;

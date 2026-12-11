@@ -138,3 +138,12 @@ Boss update (feel, difficulty, sound); feel, sound, look at full size; most hype
 - Leaves (TreeLook3D LEAF_VERTEX): each leaf's midrib curve, fold and a slight twist vary with its random phase.
 - Tests: scaffold test (determinism, 3+ main limbs, thinner than trunk); npm test 583 pass. Browser: Summer at 40% and 100%, two seeds, no console errors. Look not playtested by the owner.
 
+### 230. 2026-12-11 plant room stages 2-6: fern, succulent, pots, soil fit, materials (0.96.0)
+- Branch tree-structure, owner asked for all remaining stages at once (no inspection between them).
+- Fern (SmallPlants fernAt): each frond sways sideways towards its tip (tangents recomputed), one side fuller, uneven leaflet spacing, leaflets sweep tipwards higher up.
+- Succulent: fleshyLeafGeometry gains a base width (rosette mesh 0.42, clasping; fronds and petals keep 0.2); rosetteAt adds shy leaves (12%: smaller, more upright) and a little sag on long outer leaves.
+- Pots (TreePots3D): RELIEF per family pushes the outside wall by the surface height (woven 4 mm, wood 1.6, stone 1, clay/concrete 0.5, painted 0.3; woven lathe 320 segments); glaze edge wavy with a darker bead; painted chips to the foot clay. wobbleAt shared; potMesh returns wall(angle, y), the inner wall radius with wobble and taper.
+- Soil: soilGroup takes the wall; its edge ring follows the inner wall at the meniscus height on every angle (all 35 pots checked: edge inside the rim); bark chips among the crumbs.
+- Materials: bark furrows of varying width (two frequencies mixed by noise, stronger warp); per-limb tone and paler tops on old wood; per-leaf hue/lightness shift; contact shadow sized to the foot with a tighter edge.
+- npm test 583 pass; browser: fern, succulent, basket, glazed, Summer tree looked at; no console errors. Triangles unchanged except woven pots (+~10%); pane was hidden so frame times not measured. Look not playtested by the owner.
+

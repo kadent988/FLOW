@@ -106,16 +106,16 @@ export function applySucculentPalette(p: SucculentPalette, material: THREE.MeshP
 // --- The leaf -------------------------------------------------------------------------------------------
 
 /** Half width of the leaf at a share of its length (0 base .. 1 tip): a narrow stalk-like base, widest past the middle, a round tip. */
-function halfWidth(u: number): number {
+function halfWidth(u: number, base = 0.2): number {
   const peak = 0.6;
-  if (u <= peak) return 0.5 * (0.2 + 0.8 * Math.pow(Math.sin((u / peak) * Math.PI * 0.5), 1.15));
+  if (u <= peak) return 0.5 * (base + (1 - base) * Math.pow(Math.sin((u / peak) * Math.PI * 0.5), 1.15));
   const x = (u - peak) / (1 - peak);
   return 0.5 * Math.pow(Math.max(0, 1 - Math.pow(x, 2.2)), 0.6);
 }
 
 /** The flesh's thickness at a share of the length: thickest at the base, thinning towards the tip. */
-function thick(u: number): number {
-  return (1 - 0.55 * u) * Math.min(1, (halfWidth(u) / 0.5) * 1.8);
+function thick(u: number, base = 0.2): number {
+  return (1 - 0.55 * u) * Math.min(1, (halfWidth(u, base) / 0.5) * 1.8);
 }
 
 /**
@@ -123,12 +123,12 @@ function thick(u: number): number {
  * a thin lens: the edges come to a thin margin; the upper face is nearly flat with a shallow channel down the
  * middle; the underside is rounder with a soft keel along the midline.
  */
-function surface(u: number, t: number): [number, number, number] {
+function surface(u: number, t: number, base = 0.2): [number, number, number] {
   const a = t * Math.PI * 2;
   const s = Math.sin(a);
   const c = Math.cos(a);
-  const w = halfWidth(u);
-  const th = thick(u);
+  const w = halfWidth(u, base);
+  const th = thick(u, base);
   const x = w * s;
   const along = Math.min(1, u * 3) * (1 - u * 0.5);
   const z = c >= 0
@@ -142,7 +142,8 @@ function surface(u: number, t: number): [number, number, number] {
  * upper face (the shader scales it to the leaf's size). Attribute aLeafUV = (u along, across -1..1,
  * which face: +1 upper .. -1 under).
  */
-export function fleshyLeafGeometry(NU = 36, NT = 36): THREE.BufferGeometry {
+/** `base`: the leaf's width where it joins the plant (0.2 a narrow stalk; a rosette leaf clasps wider). */
+export function fleshyLeafGeometry(NU = 36, NT = 36, base = 0.2): THREE.BufferGeometry {
   const pos: number[] = [];
   const nor: number[] = [];
   const leafUV: number[] = [];
@@ -154,12 +155,12 @@ export function fleshyLeafGeometry(NU = 36, NT = 36): THREE.BufferGeometry {
     const u = 0.5 - 0.5 * Math.cos(f * Math.PI);
     for (let j = 0; j <= NT; j++) {
       const t = j / NT;
-      const p = surface(u, t);
+      const p = surface(u, t, base);
       // Normal from the surface's own slopes (smooth across the seam).
-      const pu = surface(Math.min(1, u + e), t);
-      const pu0 = surface(Math.max(0, u - e), t);
-      const pt = surface(u, t + e);
-      const pt0 = surface(u, t - e);
+      const pu = surface(Math.min(1, u + e), t, base);
+      const pu0 = surface(Math.max(0, u - e), t, base);
+      const pt = surface(u, t + e, base);
+      const pt0 = surface(u, t - e, base);
       const du: [number, number, number] = [pu[0] - pu0[0], pu[1] - pu0[1], pu[2] - pu0[2]];
       const dt: [number, number, number] = [pt[0] - pt0[0], pt[1] - pt0[1], pt[2] - pt0[2]];
       let n: [number, number, number] = [du[1] * dt[2] - du[2] * dt[1], du[2] * dt[0] - du[0] * dt[2], du[0] * dt[1] - du[1] * dt[0]];
@@ -408,8 +409,8 @@ export class SucculentMesh {
   private readonly Z = new THREE.Vector3();
 
   /** `detail`: rings along and around the leaf (tiny leaflets and petals need far fewer than a succulent's flesh). */
-  constructor(material: THREE.Material, depth: THREE.Material, readonly max = 80, detail: readonly [number, number] = [36, 36]) {
-    const g = fleshyLeafGeometry(detail[0], detail[1]);
+  constructor(material: THREE.Material, depth: THREE.Material, readonly max = 80, detail: readonly [number, number] = [36, 36], base = 0.2) {
+    const g = fleshyLeafGeometry(detail[0], detail[1], base);
     this.dims = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4);
     this.a = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4);
     this.b = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4);
