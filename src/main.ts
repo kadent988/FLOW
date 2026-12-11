@@ -45,6 +45,20 @@ function start(): void {
   const audio = new AudioManager();
   /** The song the plant room is playing (undefined: not in the room, or silence there). */
   let roomSong: SongName | undefined;
+  /** The plant room's pause menu is open (the game's own side menu, with the room's few items). */
+  let room: { resume: () => void; leave: () => void } | null = null;
+  const resumeRoom = (): void => {
+    const r = room;
+    room = null;
+    menu.show(); // the title, under the room again
+    r?.resume();
+  };
+  const leaveRoom = (): void => {
+    const r = room;
+    room = null;
+    r?.leave();
+    menu.show();
+  };
   const input = new MouseInput(canvas);
   // The page opens ORIGIN. Add ?stage=hunt to start in HUNT, ?stage=sandbox for the handling test bed,
   // ?stage=painter for the fish designer or ?stage=cells for the cell designer (procedural painter test modes),
@@ -224,6 +238,7 @@ function start(): void {
       e.stopPropagation();
       swallow = true;
       e.preventDefault(); // no autoscroll on a middle click
+      if (room) return resumeRoom();
       if (title) return;
       if (!menu.open) showMenu();
       else hideMenu();
@@ -269,7 +284,7 @@ function start(): void {
     nowPlaying: () => audio.nowPlaying,
     version: gameVersion,
     // Owner 2026-12-05 (entry 118): pausing opens the side menu over the frozen game.
-    popup: () => !title,
+    popup: () => !title || room !== null,
     // The title screen's six stages, left to right; ORIGIN and ALONE can be played so far.
     stages: [
       { name: 'Origin', open: true, pick: () => pick('origin') },
@@ -284,8 +299,12 @@ function start(): void {
     plant: () => void import('./meta/tree/TreeDemo3D.js').then((m) => new m.TreeDemo3D({
       // The room's pause menu: the title's own settings (the room comes back when they close), and Quit.
       host: {
-        settings: (back) => menu.openSettings(back),
-        quit: isDesktop() ? () => fullscreen.quit() : undefined,
+        pause: (still, resume, leave) => {
+          room = { resume, leave };
+          menuOpenedAt = performance.now();
+          menu.hide();
+          menu.show(still);
+        },
         // The room's songs play whole (every layer); Silence stops the music; leaving gives the title its music back.
         music: (song) => {
           roomSong = song ?? undefined;
@@ -304,17 +323,17 @@ function start(): void {
     lineage: loadLineage,
     portrait: (ctx, id, x, y, r, age) => stage instanceof OriginStage && stage.drawPortrait(ctx, id, x, y, r, age),
     items: [
-      { label: 'Resume', pick: () => hideMenu() },
+      { label: 'Resume', pick: () => (room ? resumeRoom() : hideMenu()) },
       { label: 'Settings', screen: 'settings', pick: () => menu.openSettings() },
-      { label: 'Lineage', screen: 'lineage', pick: () => {
+      { label: 'Lineage', screen: 'lineage', when: () => !room, pick: () => {
         saveGeneration(); // the run going on now shows too
         menu.openLineage();
       } },
-      { label: 'Lab', pick: () => {
+      { label: 'Lab', when: () => !room, pick: () => {
         if (runs.isWatching(stage)) void stopRun('quit');
         pick('lab');
       } },
-      { label: 'Restart', when: () => !title && (stage instanceof OriginStage || stage instanceof HuntStage || stage instanceof AloneStage), pick: () => {
+      { label: 'Restart', when: () => !room && !title && (stage instanceof OriginStage || stage instanceof HuntStage || stage instanceof AloneStage), pick: () => {
         // The lab restarts as the lab; a stage starts again without its opening.
         if (stage instanceof OriginStage && stage.attached.length > 0) pick('lab');
         else {
@@ -326,6 +345,7 @@ function start(): void {
         }
       } },
       { label: 'Main menu', pick: () => {
+        if (room) return leaveRoom();
         if (runs.isWatching(stage)) void stopRun('quit');
         title = true;
         menu.show();
@@ -352,6 +372,10 @@ function start(): void {
   if (title) menu.show();
   window.addEventListener('keydown', (e) => {
     if ((e.key !== 'Escape' && !isKey(e, settings.values.pauseKey)) || e.repeat) return; // Escape always, and the pause key
+    if (room) {
+      if (performance.now() - menuOpenedAt >= 350) resumeRoom();
+      return;
+    }
     if (!menu.open) showMenu();
     else if (performance.now() - menuOpenedAt < 350) return;
     // Title: Esc steps back from settings. Pause menu: Esc resumes from any page (owner 2026-12-07).

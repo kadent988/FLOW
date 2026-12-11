@@ -3,7 +3,7 @@
 Keep under ~40 lines. New entry: 2–4 lines at the bottom. Full entries 1–209: `_archive/DEVELOPMENT_LOG_HISTORY.md`. What is not built: `FUTURE_PLANS.md`.
 
 ## Status
-- Version 0.93.2, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
+- Version 0.93.3, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
 - Tests 574 pass. ORIGIN feature-complete, no ending, no full playtest. HUNT built (untouched since 2026-12-02). ALONE prototype. BREATHE, CIVILIZATION, EXPANSION not in `main`. Plant room (meta progress) built.
 
 ## Decisions in force
@@ -116,3 +116,8 @@ Boss update (feel, difficulty, sound); feel, sound, look at full size; most hype
 - TreeDemo3D.setPaused rebuilt as ORIGIN's side column (DOM): FLOW / PAUSED, left items, edge line, sliding white dot; the room unblurred beside it; a click beside the column resumes.
 - Middle click (capture listener on the room's root) toggles it; closes a chooser first. Not in plant testing.
 - ALONE: middle click already opened the pause menu (main.ts handler); checked in the browser with a synthetic middle click, no change made.
+
+### 227. 2026-12-11 plant room uses the game pause menu (0.93.3)
+- Owner: the 0.93.2 copy did not match. The room's DOM menu is gone: RoomHost.pause(still, resume, leave) hides the room and main.ts shows the game's own side menu over a still of it (popup also while room is set).
+- In the room the menu hides Lineage, Lab and Restart; Resume, Esc and middle click bring the room back; Main menu closes it to the title.
+- Browser: same menu as ORIGIN, Resume and Main menu work, no console errors.

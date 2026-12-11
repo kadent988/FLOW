@@ -12,6 +12,14 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.93.3',
+    date: '2026-12-11',
+    title: 'Plant room uses the game pause menu',
+    notes: [
+      'The plant room now opens the same pause menu as the game, with the same look, sizes and now-playing line. It only offers Resume, Settings, Main menu and (in the app) Quit.',
+    ],
+  },
+  {
     version: '0.93.2',
     date: '2026-12-11',
     title: 'Plant room pause menu',

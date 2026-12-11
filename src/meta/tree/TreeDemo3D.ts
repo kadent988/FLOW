@@ -18,10 +18,8 @@ import { ROOM_SONGS, type RoomSong } from './PlantChoices.js';
 
 /** What the game offers the plant room's pause menu. */
 export interface RoomHost {
-  /** Open the game's settings; `back` brings the room back when they close. */
-  settings?: (back: () => void) => void;
-  /** Quit the game (FLOW.exe only). */
-  quit?: () => void;
+  /** Open the game's pause menu over `still` (a picture of the room); `resume` brings the room back, `leave` closes it. */
+  pause?: (still: HTMLCanvasElement, resume: () => void, leave: () => void) => void;
   /** Play a song in the room (null: silence); `leave` hands the music back to the game. */
   music?: (song: RoomSong | null) => void;
   leave?: () => void;
@@ -142,7 +140,6 @@ export class TreeDemo3D {
   /** The selection open from the bottom-right icons (null: closed). */
   private chooserTab: 'sapling' | 'pot' | 'style' | 'music' | null = null;
   private chooserEl?: HTMLElement;
-  private pauseEl?: HTMLElement;
   private readonly host: RoomHost;
   private readonly onKey = (e: KeyboardEvent): void => {
     e.stopImmediatePropagation();
@@ -150,7 +147,7 @@ export class TreeDemo3D {
     // Testing closes at once; the player's room pauses (Esc again resumes).
     if (this.testing) this.close();
     else if (this.chooserTab) this.openTab(null);
-    else this.setPaused(!this.pauseEl);
+    else this.pause();
   };
 
   /** Plant testing (the lab): the left panel of every setting, its own save. Otherwise the player's plant room. */
@@ -331,7 +328,7 @@ export class TreeDemo3D {
     e.preventDefault();
     e.stopPropagation();
     if (this.chooserTab) this.openTab(null);
-    this.setPaused(!this.pauseEl);
+    this.pause();
   };
 
   open(): void {
@@ -521,76 +518,32 @@ export class TreeDemo3D {
   // --- The pause menu (the player's room) ------------------------------------------------------------
 
   /**
-   * Esc or middle click in the room (owner 2026-12-09; look matched to ORIGIN's pause menu 2026-12-11): a
-   * column at the left edge, FLOW and PAUSED over the items, a thin edge line and a small white cell that
-   * slides to the item under the mouse; the room stays in view beside it.
+   * Esc or middle click in the room: the game's own pause menu (owner 2026-12-11: it must match ORIGIN's
+   * exactly), over a still of the room, which is set aside until the menu closes.
    */
-  private setPaused(on: boolean): void {
-    this.pauseEl?.remove();
-    this.pauseEl = undefined;
-    if (!on) return;
-    const font = '"Segoe UI Light","Segoe UI",system-ui,sans-serif';
-    const veil = document.createElement('div');
-    veil.style.cssText = 'position:absolute;inset:0;background:linear-gradient(90deg,rgba(4,8,14,.35),rgba(4,8,14,.1))';
-    const panel = document.createElement('div');
-    panel.style.cssText = `position:absolute;left:0;top:0;bottom:0;width:max(250px,22vw);max-width:40vw;background:rgba(6,11,18,.86);border-right:1px solid rgba(255,255,255,.14);font:300 15px ${font};color:#fff;box-sizing:border-box;padding:0 0 0 3.4vw;display:flex;flex-direction:column;justify-content:center`;
-    const title = document.createElement('div');
-    title.innerHTML = `<div style="font-size:22px;letter-spacing:.45em;opacity:.85">FLOW</div><div style="font-size:11px;letter-spacing:.3em;opacity:.45;margin:4px 0 34px">PAUSED</div>`;
-    const list = document.createElement('div');
-    list.style.cssText = 'position:relative';
-    const mark = document.createElement('div');
-    mark.style.cssText = 'position:absolute;left:-22px;width:9px;height:9px;border-radius:50%;background:#fff;box-shadow:0 0 10px rgba(255,255,255,.6);opacity:0;transition:top .18s ease,opacity .2s';
-    list.append(mark);
-    const item = (label: string, run: () => void): HTMLButtonElement => {
-      const b = document.createElement('button');
-      b.textContent = label.toUpperCase();
-      b.style.cssText = 'display:block;font:inherit;font-size:14px;letter-spacing:.22em;color:#fff;background:none;border:none;padding:0;height:40px;opacity:.55;transition:opacity .15s,letter-spacing .2s;cursor:inherit;text-align:left';
-      b.addEventListener('pointerenter', () => {
-        b.style.opacity = '1';
-        b.style.letterSpacing = '.27em';
-        mark.style.top = `${b.offsetTop + 20 - 4.5}px`;
-        mark.style.opacity = '.95';
-      });
-      b.addEventListener('pointerleave', () => {
-        b.style.opacity = '.55';
-        b.style.letterSpacing = '.22em';
-        mark.style.opacity = '0';
-      });
-      b.addEventListener('click', run);
-      return b;
-    };
-    list.append(item('Resume', () => this.setPaused(false)));
-    if (this.host.settings) list.append(item('Settings', () => this.openSettings()));
-    list.append(item('Main menu', () => this.close()));
-    if (this.host.quit) list.append(item('Quit', () => {
-      this.save();
-      this.host.quit!();
-    }));
-    panel.append(title, list);
-    veil.append(panel);
-    // A click beside the column resumes.
-    veil.addEventListener('click', (e) => {
-      if (e.target === veil) this.setPaused(false);
-    });
-    this.pauseEl = veil;
-    this.root.append(veil);
-  }
-
-  /** The game's settings, with the room set aside until they close. */
-  private openSettings(): void {
-    this.setPaused(false);
+  private pause(): void {
+    if (!this.host.pause) {
+      this.close();
+      return;
+    }
     this.save();
+    this.render();
+    const shot = document.createElement('canvas');
+    shot.width = this.canvas.width;
+    shot.height = this.canvas.height;
+    shot.getContext('2d')?.drawImage(this.canvas, 0, 0); // same task as the render, so the picture is still there
     this.root.style.display = 'none';
     markOverlay(this.root, false);
     window.removeEventListener('keydown', this.onKey, true);
     window.removeEventListener('keyup', this.onKey, true);
-    this.host.settings!(() => {
+    this.host.pause(shot, () => {
       this.root.style.display = '';
       markOverlay(this.root, true);
       window.addEventListener('keydown', this.onKey, true);
       window.addEventListener('keyup', this.onKey, true);
-    });
+    }, () => this.close());
   }
+
 
   // --- Panel -----------------------------------------------------------------------------------------
 
