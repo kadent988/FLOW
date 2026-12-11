@@ -32,7 +32,7 @@ import { bossBackdrop, tierBackdrop, type CreaturePainter } from './TierBackdrop
 import { Opening } from './Opening.js';
 import { BOSS_NAMES, OPENING, type BossType } from './OriginConfig.js';
 import { CYAN_INKS, type BackdropFrame, type ZoneGrid } from './Backdrop.js';
-import { Droplets, drawGlob, drawGlobShadow, drawMireStain, drawSpill, drawToxicBubble, drawToxicRing } from './MireFx.js';
+import { Droplets, blobPath, drawGlob, drawGlobShadow, drawMireStain, drawSpill, drawToxicBubble, drawToxicRing } from './MireFx.js';
 import { LOOK } from './LookConfig.js';
 import { Fx, type FxBatch } from './FxBatch.js';
 import { fxCarrierShell, fxTrap } from './FxShapes.js';
@@ -197,6 +197,10 @@ export class OriginStage implements PlayableStage {
   private readonly mireDrops = new Droplets();
   private splatAt = -1;
   private inSludge = false;
+  /** The Umbra's recent places on screen (for the red streak its eyes leave when it darts), and its giants' last fuse ticks. */
+  private umbraTrail: { x: number; y: number; t: number }[] = [];
+  private readonly giantTicks = new Map<number, number>();
+  private shiftSoundAt = -1;
   /** The boss clock's heartbeat (ORIGIN 0.9): time to the next beat, and the last beat's pulse (1 -> 0). */
   private beatIn = 0;
   private beat = 0;
@@ -543,6 +547,19 @@ export class OriginStage implements PlayableStage {
     const events = this.sim.drainEvents();
     this.stepListener?.(dt, events);
     for (const event of events) this.onEvent(event, scale);
+    // The Umbra's giants tick, quicker as their fuses run down.
+    for (const e of this.sim.enemies) {
+      if (e.fuse < 0 || e.dying || !this.visible(e.x, e.y, e.radius * 4)) {
+        this.giantTicks.delete(e.id);
+        continue;
+      }
+      const every = 0.12 + 0.9 * (e.fuse / this.sim.config.giantFuse);
+      const last = this.giantTicks.get(e.id) ?? -1;
+      if (this.time - last < every) continue;
+      this.giantTicks.set(e.id, this.time);
+      const { pan, vol } = this.heard(e.x, e.y);
+      this.audio.playTone({ freq: 880 + 600 * (1 - e.fuse / this.sim.config.giantFuse), duration: 0.06, gain: 0.03 * vol, pan });
+    }
     // Into the Mire's sludge, and out again: a thick squelch.
     const sludged = this.sim.sludge > 0.5;
     if (sludged !== this.inSludge) {
@@ -631,7 +648,13 @@ export class OriginStage implements PlayableStage {
 
   /** A red edge for the hurt flash, painted once per screen shape at a quarter size. */
   /** The boss, its minions and antidote shards. */
+  /** The Umbra is not drawn as a body while it lives (owner): only a trace of it, and its red eyes. */
+  private umbraHidden(e: Enemy): boolean {
+    return e.kind === 'boss' && !e.dying && this.sim.bossType === 'shadow';
+  }
+
   private drawSpecial(ctx: CanvasRenderingContext2D, enemy: Enemy, scale: number): void {
+    if (this.umbraHidden(enemy)) return;
     // The boss and its minions share one dark, complex species; antidote shards are the antidote's.
     const boss = enemy.kind === 'boss';
     const r = enemy.radius * (1 + 0.08 * enemy.pulse);
@@ -975,6 +998,7 @@ export class OriginStage implements PlayableStage {
     const drain = (alpha: number): number => Math.sqrt(Math.max(0, alpha));
     for (const e of this.sim.enemies) {
       if (!this.visible(e.x, e.y, e.radius * 3) || this.sim.mimicHidden(e)) continue;
+      if (this.umbraHidden(e)) continue; // practically invisible (owner): drawUmbra draws its trace and eyes
       const hunter = e.kind === 'hunter';
       const special = e.kind === 'boss' || e.minion || e.shardGroup > 0;
       let r = e.radius * (1 + 0.1 * e.pulse);
@@ -1646,7 +1670,7 @@ export class OriginStage implements PlayableStage {
 
   private drawBossHealth(ctx: CanvasRenderingContext2D, width: number, height: number, scale: number): void {
     const s = this.sim;
-    this.barShow += ((s.bossType === 'toxic' && s.bossPhase === 'intro' ? 0 : 1) - this.barShow) * Math.min(1, this.frameDt * 2.5);
+    this.barShow += (((s.bossType === 'toxic' || s.bossType === 'shadow') && s.bossPhase === 'intro' ? 0 : 1) - this.barShow) * Math.min(1, this.frameDt * 2.5);
     const k = this.bossBg * this.barShow;
     if (k < 0.01 || !s.bossType) return;
     this.shownHp += (s.bossHealth - this.shownHp) * Math.min(1, this.frameDt * 5);
@@ -1681,14 +1705,7 @@ export class OriginStage implements PlayableStage {
     const sy = (y: number) => height / 2 + (y - this.camY) * v;
     const TAU = Math.PI * 2;
     const b0 = s.boss;
-    // The Umbra sneaking up (its intro): its eyes open in the dark as it comes on screen.
-    if (b0 && !b0.dying && s.bossType === 'shadow' && s.bossPhase === 'intro') {
-      const bx = sx(b0.x);
-      const by = sy(b0.y);
-      const edge = Math.hypot(width, height) / 2;
-      const u = Math.max(0, Math.min(1, 1.4 - Math.hypot(bx - width / 2, by - height / 2) / edge));
-      if (u > 0) this.drawEyes(ctx, bx, by, Math.atan2(height / 2 - by, width / 2 - bx), u * 0.8, b0.radius * v, scale);
-    }
+    if (b0 && s.bossType === 'shadow') this.drawUmbra(ctx, width, height, scale);
     this.drawMireScreen(ctx, width, height, scale);
     this.mireDrops.step(this.frameDt);
     this.mireDrops.draw(ctx, sx, sy, v);
@@ -1855,7 +1872,7 @@ export class OriginStage implements PlayableStage {
       } else {
         const b = s.boss;
         if (!b || h.dx !== 0 || h.dy !== 0) continue;
-        const u = Math.min(1, h.t / c.lungeWarn);
+        const u = Math.min(1, h.t / s.lungeWarn);
         const bx = sx(b.x);
         const by = sy(b.y);
         const a = Math.atan2(sy(h.y) - by, sx(h.x) - bx);
@@ -1881,17 +1898,132 @@ export class OriginStage implements PlayableStage {
           ctx.restore();
           continue;
         }
-        // The Umbra marking you: its eyes open in the dark and a faint line runs to you, then it locks.
-        ctx.setLineDash([4 * scale, 8 * scale]);
-        ctx.lineWidth = Math.max(1, 1.5 * scale);
-        ctx.strokeStyle = `rgba(220, 215, 235, ${0.1 + 0.25 * u})`;
+        // The Umbra marking you (owner: stealthy, a split second): a red glint runs to you and flares.
+        ctx.lineWidth = Math.max(1, 1.2 * scale);
+        ctx.strokeStyle = `rgba(255, 50, 40, ${0.08 + 0.3 * u * (0.6 + 0.4 * Math.sin(this.time * 60))})`;
         ctx.beginPath();
         ctx.moveTo(bx, by);
         ctx.lineTo(sx(h.x), sy(h.y));
         ctx.stroke();
-        ctx.setLineDash([]);
-        this.drawEyes(ctx, bx, by, a, 0.4 + 0.6 * u, b.radius * v, scale);
+        ctx.strokeStyle = `rgba(255, 70, 60, ${0.5 * u})`;
+        ctx.beginPath();
+        ctx.arc(sx(h.x), sy(h.y), s.main.radius * v * (3 - 1.6 * u), 0, Math.PI * 2);
+        ctx.stroke();
       }
+    }
+    ctx.restore();
+  }
+
+  /**
+   * The Umbra (owner 2026-12-10): fog wisps drifting through its dark, a faint ripple where its body is, and
+   * its red eyes glowing through the fog, flaring as it marks you and streaking when it darts. Its giants
+   * wear a red fuse ring that closes and quickens.
+   */
+  private drawUmbra(ctx: CanvasRenderingContext2D, width: number, height: number, scale: number): void {
+    const s = this.sim;
+    const v = this.view;
+    const sx = (x: number): number => width / 2 + (x - this.camX) * v;
+    const sy = (y: number): number => height / 2 + (y - this.camY) * v;
+    const t = this.time;
+    const dark = s.darkness;
+    ctx.save();
+    // Fog wisps, slowly drifting and turning.
+    for (let i = 0; i < 14; i++) {
+      const hs = ((i * 7919) % 1000) / 1000;
+      const x = ((hs * 1.7 + t * (0.006 + 0.01 * hs) + i * 0.37) % 1.4 - 0.2) * width;
+      const y = ((hs * 3.1 + Math.sin(t * 0.07 + i) * 0.1 + i * 0.21) % 1.2 - 0.1) * height;
+      ctx.fillStyle = `rgba(8, 5, 18, ${0.22 * dark})`;
+      blobPath(ctx, x, y, (120 + 160 * hs) * scale, i * 3.3, t * 0.3, 0.25, 18);
+      ctx.fill();
+    }
+    const b = s.boss;
+    if (b && !b.dying) {
+      const bx = sx(b.x);
+      const by = sy(b.y);
+      const r = b.radius * v;
+      const lunge = s.bossHazards.find((h) => h.kind === 'lunge');
+      const marking = lunge && lunge.dx === 0 && lunge.dy === 0 ? Math.min(1, lunge.t / s.lungeWarn) : 0;
+      const darting = !!lunge && !marking;
+      // Its streak: where it was, the last fraction of a second.
+      this.umbraTrail.push({ x: b.x, y: b.y, t });
+      this.umbraTrail = this.umbraTrail.filter((p) => t - p.t < 0.3);
+      // A faint ripple where it is, a little clearer when it moves fast.
+      const sp = Math.hypot(b.vx, b.vy) / Math.max(1e-6, s.scale);
+      const seen = Math.min(0.35, 0.05 + sp / 9000 + 0.2 * marking);
+      ctx.strokeStyle = `rgba(120, 90, 170, ${seen})`;
+      ctx.lineWidth = Math.max(1, 1.5 * scale);
+      blobPath(ctx, bx, by, r, b.id, t * 2, 0.12, 28);
+      ctx.stroke();
+      ctx.fillStyle = `rgba(2, 0, 6, ${seen * 1.2})`;
+      ctx.fill();
+      // The eyes leave red streaks when it moves fast.
+      const face = Math.atan2(s.main.y - b.y, s.main.x - b.x);
+      const apart = Math.max(5 * scale, r * 0.28);
+      if (sp > 600 || darting) {
+        ctx.lineCap = 'round';
+        for (const side of [-1, 1]) {
+          ctx.beginPath();
+          for (const [k, p] of this.umbraTrail.entries()) {
+            const px = sx(p.x) + Math.cos(face) * r * 0.45 - Math.sin(face) * apart * side;
+            const py = sy(p.y) + Math.sin(face) * r * 0.45 + Math.cos(face) * apart * side;
+            if (k === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.strokeStyle = `rgba(255, 40, 30, ${darting ? 0.55 : 0.25})`;
+          ctx.lineWidth = Math.max(1.5, 2.5 * scale);
+          ctx.stroke();
+        }
+      }
+      // The eyes: a red glow through the fog, brighter as it marks you.
+      const glow = 0.25 + 0.25 * dark + 0.5 * marking + (darting ? 0.4 : 0);
+      for (const side of [-1, 1]) {
+        const ex = bx + Math.cos(face) * r * 0.45 - Math.sin(face) * apart * side;
+        const ey = by + Math.sin(face) * r * 0.45 + Math.cos(face) * apart * side;
+        const halo = (10 + 18 * marking) * scale;
+        const g = ctx.createRadialGradient(ex, ey, 0, ex, ey, halo);
+        g.addColorStop(0, `rgba(255, 50, 35, ${0.45 * glow})`);
+        g.addColorStop(1, 'rgba(255, 30, 20, 0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(ex - halo, ey - halo, halo * 2, halo * 2);
+        const blink = (t * 0.37 + b.id) % 4 < 0.08 ? 0.15 : 1; // now and then it blinks
+        ctx.fillStyle = `rgba(255, 70, 55, ${Math.min(1, glow * 1.4) * blink})`;
+        ctx.beginPath();
+        ctx.ellipse(ex, ey, Math.max(2.5, 4.6 * scale) * (1 + 0.4 * marking), Math.max(1.2, 1.9 * scale) * blink, face + Math.PI / 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    // Giants: a red fuse ring closing on each, pulsing faster as it runs down; they glow through the fog.
+    for (const e of s.enemies) {
+      if (e.fuse < 0 || e.dying || !this.visible(e.x, e.y, e.radius * 4)) continue;
+      const k = Math.max(0, e.fuse / s.config.giantFuse);
+      const x = sx(e.x);
+      const y = sy(e.y);
+      const r = e.radius * v;
+      const beat = 0.5 + 0.5 * Math.sin(t * (4 + 22 * (1 - k)));
+      const blast = r * s.config.giantBlast;
+      ctx.fillStyle = `rgba(255, 40, 30, ${(0.04 + 0.1 * (1 - k)) * beat})`;
+      ctx.beginPath();
+      ctx.arc(x, y, blast, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.setLineDash([8 * scale, 8 * scale]);
+      ctx.strokeStyle = `rgba(255, 70, 55, ${0.25 + 0.3 * (1 - k)})`;
+      ctx.lineWidth = Math.max(1, 1.5 * scale);
+      ctx.beginPath();
+      ctx.arc(x, y, blast, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = `rgba(255, 60, 45, ${0.55 + 0.4 * beat})`;
+      ctx.lineWidth = Math.max(2, 3.5 * scale);
+      ctx.beginPath();
+      ctx.arc(x, y, r * 1.25, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k);
+      ctx.stroke();
+      const g = ctx.createRadialGradient(x, y, r * 0.3, x, y, r * 1.2);
+      g.addColorStop(0, `rgba(255, 40, 25, ${0.3 * beat})`);
+      g.addColorStop(1, 'rgba(255, 40, 25, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 1.2, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
   }
@@ -2419,8 +2551,14 @@ export class OriginStage implements PlayableStage {
           for (let i = 0; i < 7; i++) a.playTone({ freq: 260 + 90 * i + Math.random() * 60, endFreq: 520 + 120 * i, duration: 0.09, gain: 0.03, delay: 0.15 + i * 0.1 + Math.random() * 0.05, pan: Math.random() * 1.2 - 0.6 });
         }
         else if (k === 'charge') a.playTone({ freq: 55, endFreq: 90, duration: 0.9, gain: 0.14, type: 'sawtooth' });
-        else if (k === 'snare') a.playTone({ freq: 900, endFreq: 700, duration: 0.5, gain: 0.025, type: 'triangle' });
-        else if (k === 'lunge') a.playTone({ freq: 180, endFreq: 150, duration: 0.8, gain: 0.04 });
+        else if (k === 'lunge' || k === 'flurry') {
+          if (this.sim.bossType === 'shadow') {
+            // The Umbra marks you: a sharp breath in out of the dark, close and quick.
+            const { pan } = this.heard(event.x, event.y);
+            a.playNoise({ duration: 0.3, gain: 0.06, from: 1800, to: 6000, filter: 'highpass', attack: 0.25, pan });
+            a.playTone({ freq: 420, endFreq: 840, duration: 0.3, gain: 0.025, pan });
+          } else a.playTone({ freq: 180, endFreq: 150, duration: 0.8, gain: 0.04 });
+        }
         break;
       }
       case 'bossSplash': {
@@ -2449,6 +2587,19 @@ export class OriginStage implements PlayableStage {
         a.playNoise({ duration: 1.4, gain: 0.08, from: 4000, to: 600, filter: 'highpass', attack: 0.05 });
         this.mireDrops.splash(event.x, event.y, this.sim.main.radius * 3, 18, [180, 232, 80]);
         this.shake = Math.max(this.shake, 0.6);
+        break;
+      }
+      case 'minionWave': {
+        // The next, bigger wave: it swells and heaves them out, a deeper groan each time.
+        for (const b of this.sim.bossBodies) {
+          b.pulse = 1.4;
+          this.addRing(b.x, b.y, 0.7, b.radius, b.radius * 1.8, 0.6, 5 * scale, [170, 225, 70]);
+          this.mireDrops.splash(b.x, b.y, b.radius * 0.4, 12, [160, 215, 60]);
+        }
+        const f = 110 - 25 * event.wave;
+        a.playTone({ freq: f, endFreq: f * 0.55, duration: 0.8, gain: 0.13, type: 'sawtooth' });
+        a.playNoise({ duration: 0.7, gain: 0.08, from: 200, to: 900, filter: 'bandpass', q: 2, attack: 0.2 });
+        this.shake = Math.max(this.shake, 0.4 + 0.2 * event.wave);
         break;
       }
       case 'mireForm': {
@@ -2492,7 +2643,10 @@ export class OriginStage implements PlayableStage {
         this.shownHp = 1;
         // Its intro starts (boss update 2): the Umbra comes quietly, the light just fading; the others with a boom.
         if (this.sim.bossType === 'shadow') {
+          // The Umbra: the light goes, and a low breath fills the dark.
           a.playTone({ freq: 50, endFreq: 42, duration: 3, gain: 0.08, type: 'triangle' });
+          a.playTone({ freq: 53, endFreq: 44, duration: 3, gain: 0.05, type: 'triangle' });
+          a.playNoise({ duration: 5, gain: 0.05, from: 200, to: 90, filter: 'lowpass', q: 3, attack: 1.5 });
           break;
         }
         this.shake = 1;
@@ -2501,7 +2655,33 @@ export class OriginStage implements PlayableStage {
         break;
       }
       case 'bossDart': {
+        if (this.sim.bossType === 'shadow') {
+          // The Umbra lunges: a sharp rip of air and a low thud.
+          const { pan } = this.heard(event.x, event.y);
+          a.playNoise({ duration: 0.25, gain: 0.1, from: 600, to: 3500, filter: 'bandpass', q: 1.2, pan });
+          a.playTone({ freq: 90, endFreq: 40, duration: 0.25, gain: 0.12, type: 'triangle', pan });
+          break;
+        }
         a.playTone({ freq: 120, endFreq: 260, duration: 0.5, gain: 0.08 });
+        break;
+      }
+      case 'umbraShift': {
+        // It flits through the dark: a soft rush, from where it went.
+        if (this.time - this.shiftSoundAt < 0.4) break;
+        this.shiftSoundAt = this.time;
+        const { pan } = this.heard(event.x, event.y);
+        a.playNoise({ duration: 0.35, gain: 0.03, from: 300, to: 1400, filter: 'bandpass', q: 2, attack: 0.15, pan });
+        break;
+      }
+      case 'giantBlast': {
+        // A giant goes off: a red flash, a shock ring, a deep boom.
+        this.addRing(event.x, event.y, 0.6, event.r * 0.2, event.r, 0.9, 8 * scale, [255, 70, 50]);
+        this.addRing(event.x, event.y, 0.9, event.r * 0.5, event.r * 1.4, 0.4, 4 * scale, [140, 90, 200]);
+        this.mireDrops.splash(event.x, event.y, event.r * 0.3, 26, [60, 20, 70]);
+        this.shake = Math.max(this.shake, 1.2);
+        const { pan, vol } = this.heard(event.x, event.y);
+        a.playNoise({ duration: 1.1, gain: 0.18 * vol, from: 900, to: 60, filter: 'lowpass', q: 1, pan });
+        a.playTone({ freq: 70, endFreq: 28, duration: 0.9, gain: 0.2 * vol, type: 'triangle', pan });
         break;
       }
       case 'stomp': {

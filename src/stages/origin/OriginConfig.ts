@@ -551,6 +551,35 @@ export interface OriginConfig {
   sprayThrow: number;
   /** The most bodies a split Mire can have. */
   mireMaxBodies: number;
+  /**
+   * The Mire's minion phase (owner 2026-12-10): waves, each `count` minions sized from `size` (a share of
+   * the minion mass range), small first and bigger after. The next comes when the last is dead or
+   * mireWaveGap s on; minions in a wave come mireBudEvery s apart.
+   */
+  mireWaves: { count: number; size: [number, number]; giant?: boolean }[];
+  /**
+   * The Umbra (owner 2026-12-10): a fog intro of umbraIntro s, flitting round you every umbraShift s at
+   * umbraShiftSpeed; lunges warn only umbraWarn s and go at umbraDartSpeed, every umbraLungeEvery s, or as
+   * a flurry of flurryCount, flurryGap s apart. Its minions have umbraMinionHp x the health and
+   * umbraMinionSpeed x the speed, in waves (umbraWaves; size above 1 is past the top of the mass range);
+   * its giants blow up after giantFuse s (giantHp health) and kill what is within giantBlast of their radius.
+   */
+  umbraIntro: number;
+  umbraShift: number;
+  umbraShiftSpeed: number;
+  umbraWarn: number;
+  umbraDartSpeed: number;
+  umbraLungeEvery: number;
+  flurryCount: number;
+  flurryGap: number;
+  umbraMinionHp: number;
+  umbraMinionSpeed: number;
+  umbraWaves: { count: number; size: [number, number]; giant?: boolean }[];
+  giantFuse: number;
+  giantHp: number;
+  giantBlast: number;
+  mireWaveGap: number;
+  mireBudEvery: number;
   spillTime: [number, number];
   /** How deep into an enemy you cannot eat you can go: its core, as a share of its radius (nothing passes through). */
   coreBlock: number;
@@ -1189,7 +1218,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   minionHpPerSize: 2.5,
   minionHarm: 0.3,
   bossTypes: ['toxic', 'shielded', 'shadow'],
-  bossTypeSize: { toxic: 2.4, shielded: 1, shadow: 1 }, // owner: 2.4 (was 1.8, then 3) // boss update 3: the Mire very large (owner); was the same for all
+  bossTypeSize: { toxic: 2.4, shielded: 1, shadow: 0.8 }, // the Umbra a little smaller (owner) // owner: 2.4 (was 1.8, then 3) // boss update 3: the Mire very large (owner); was the same for all
   bossTimeLimit: { toxic: 180, shielded: 180, shadow: 180 }, // boss update: the same for all, longer for the phases (was 150 / 120 / 120)
   bossFailLoseGroup: false,
   bossAfter: 1800, // used only with tiers off
@@ -1221,6 +1250,31 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   mireSpitEvery: 3,
   sprayThrow: 3, // throws per volley (1 more per split), each a clump of clumpSize small splashes
   mireMaxBodies: 4, // owner
+  mireWaves: [
+    { count: 8, size: [0, 0.25] },
+    { count: 5, size: [0.25, 0.6] },
+    { count: 3, size: [0.6, 1] },
+  ], // proposal: a swarm of small ones, then fewer, bigger ones
+  mireWaveGap: 12,
+  umbraIntro: 9,
+  umbraShift: 1.1,
+  umbraShiftSpeed: 1800,
+  umbraWarn: 0.35, // owner: really quick (the others warn 0.9 s)
+  umbraDartSpeed: 2600,
+  umbraLungeEvery: 1.4,
+  flurryCount: 3,
+  flurryGap: 0.55,
+  umbraMinionHp: 1.6,
+  umbraMinionSpeed: 1.2,
+  umbraWaves: [
+    { count: 6, size: [0, 0.3] },
+    { count: 4, size: [0.3, 0.7] },
+    { count: 3, size: [5, 6], giant: true }, // owner: a final wave of three giants (about 3.5x your size)
+  ],
+  giantFuse: 15,
+  giantHp: 16,
+  giantBlast: 2.6,
+  mireBudEvery: 0.15,
   spillTime: [15, 20], // owner
   coreBlock: 0.7,
   mireSeat: 0.62,

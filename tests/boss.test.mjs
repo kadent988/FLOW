@@ -61,7 +61,12 @@ function skipIntro(s) {
   s.drainEvents();
 }
 const live = (s) => s.enemies.filter((e) => e.minion && !e.dying);
-const outWave = (s) => tick(s, 1.05 + s.config.bossWave * s.config.bossBudEvery + 0.2);
+const outWave = (s) => {
+  const events = tick(s, 1.05 + s.config.bossWave * s.config.bossBudEvery + 0.2);
+  // The Mire's and the Umbra's later waves come mireWaveGap s on (or once the last is dead).
+  while (s.bossType !== 'shielded' && s.bossPhase === 'minions' && s['phaseBudded'] < s.phaseWave && s.bossHp > 1e-6) tick(s, s.config.mireWaveGap + 0.1, events);
+  return events;
+};
 
 test('toxic boss: its minions infect what they touch', () => {
   const s = makeSim();
@@ -80,7 +85,7 @@ test('every boss: an attack phase, then a minion phase that splits it into minio
     const home = s.boss.home;
     const events = outWave(s);
     assert.equal(s.bossPhase, 'minions', type);
-    assert.equal(live(s).length, s.config.bossWave, `${type}: a full wave`);
+    assert.equal(live(s).length, s.phaseWave, `${type}: a full wave`);
     assert.ok(Math.abs(s.bossHp - (1 - 1 / s.config.bossCycles)) < 1e-9, `${type}: each minion costs it health (${s.bossHp})`);
     assert.equal(s.bossHealth, s.bossHp, 'the health bar shows it');
     assert.ok(s.boss.home < home, `${type}: it shrinks`);
@@ -534,7 +539,7 @@ test('the Umbra sneaks up from behind you', () => {
 });
 
 test('each boss switches between its two attacks during an attack phase', () => {
-  const pairs = { toxic: ['spray', 'bubbles'], shielded: ['wave', 'charge'], shadow: ['lunge', 'snare'] };
+  const pairs = { toxic: ['spray', 'bubbles'], shielded: ['wave', 'charge'], shadow: ['lunge', 'flurry'] };
   for (const type of TYPES) {
     const s = makeSim();
     s.skipToBoss(type);
@@ -657,7 +662,7 @@ test('the Mire spits out spitters with its minions, at no cost to its health', (
   const s = fight('toxic');
   outWave(s);
   const spitters = s.enemies.filter((e) => e.spits && !e.dying);
-  assert.equal(spitters.length, Math.floor(s.config.bossWave / s.config.mireSpitEvery));
+  assert.equal(spitters.length, Math.floor(s.phaseWave / s.config.mireSpitEvery));
   assert.ok(Math.abs(s.bossHp - (1 - 1 / s.config.bossCycles)) < 1e-9);
 });
 
@@ -703,4 +708,66 @@ test('the Mire splits into at most four bodies', () => {
   for (let i = 0; i < 4; i++) s['splitMire']();
   assert.equal(s.bossBodies.length, 4);
   assert.equal(s.mireSplits, 4);
+});
+
+test('the Mire\'s minion phase: a swarm of small minions first, then bigger and bigger waves', () => {
+  const s = fight('toxic');
+  tick(s, 1.05 + 2);
+  const sizes = () => live(s).map((e) => e.units);
+  const [w0, w1, w2] = s.config.mireWaves;
+  assert.equal(live(s).length, w0.count, 'the first wave only');
+  const small = Math.max(...sizes());
+  for (const m of live(s)) m.dying = true;
+  tick(s, 0.2 + w1.count * s.config.mireBudEvery);
+  assert.equal(live(s).length, w1.count, 'killed: the next wave comes at once');
+  const mid = Math.min(...sizes());
+  tick(s, s.config.mireWaveGap + 1);
+  assert.equal(live(s).length, w1.count + w2.count, 'or after a while anyway');
+  assert.ok(mid >= small * 0.999, 'bigger than the first');
+  assert.ok(Math.abs(s.bossHp - (1 - 1 / s.config.bossCycles)) < 1e-9, 'a whole phase takes one cycle of its health');
+});
+
+test('the Umbra flits round you in the fog through its intro, then fights; it is a little smaller', () => {
+  const s = makeSim({ bossGift: 0 });
+  s.skipToBoss('shadow');
+  const angles = new Set();
+  const events = [];
+  for (let i = 0; i < 60 * 12 && s.bossPhase === 'intro'; i++) {
+    s.step(1 / 60, { ...MAIN, x: s.main.x, y: s.main.y });
+    events.push(...s.drainEvents());
+  }
+  assert.equal(s.bossPhase, 'attack');
+  assert.ok(events.filter((e) => e.type === 'umbraShift').length >= 4, 'it flits about');
+  assert.ok(s.bossPhaseTime < 0.1 && events.some((e) => e.type === 'bossFound'));
+  assert.ok(s.config.bossTypeSize.shadow < s.config.bossTypeSize.shielded);
+});
+
+test('the Umbra\'s lunges warn only a split second', () => {
+  const s = fight('shadow', { bossAttackDelay: 0 });
+  assert.ok(s.lungeWarn <= 0.4);
+  s.boss.x = s.main.x + 50;
+  s['attackTimer'] = 0;
+  s['stepAttack'](s.boss, 0.01);
+  const h = s.bossHazards.find((x) => x.kind === 'lunge');
+  assert.ok(h);
+  s['stepHazards'](s.boss, s.lungeWarn + 0.01);
+  assert.ok(h.dx !== 0 || h.dy !== 0, 'locked');
+});
+
+test('the Umbra\'s minions are stronger; its last wave is three giants that blow up unless killed', () => {
+  const s = fight('shadow');
+  outWave(s);
+  const all = live(s);
+  const giants = all.filter((e) => e.fuse > 0);
+  assert.equal(giants.length, 3);
+  const g = giants[0];
+  assert.ok(Math.max(...all.filter((e) => e.fuse < 0).map((e) => e.units)) < g.units, 'giants are the biggest');
+  const near = s.spawnExtra(g.x + g.radius * 1.5, g.y);
+  const kept = giants[1];
+  kept.dying = true; // you killed one in time
+  g.fuse = 0.01;
+  const events = tick(s, 0.05);
+  assert.ok(events.some((e) => e.type === 'giantBlast'));
+  assert.equal(near.state, 'dying', 'caught in the blast');
+  assert.ok(!events.some((e) => e.type === 'giantBlast' && Math.hypot(e.x - kept.x, e.y - kept.y) < 1));
 });

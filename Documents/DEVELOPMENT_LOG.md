@@ -3,7 +3,7 @@
 Keep under ~40 lines. New entry: 2–4 lines at the bottom. Full entries 1–209: `_archive/DEVELOPMENT_LOG_HISTORY.md`. What is not built: `FUTURE_PLANS.md`.
 
 ## Status
-- Version 0.89.0, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
+- Version 0.91.0, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
 - Tests 574 pass. ORIGIN feature-complete, no ending, no full playtest. HUNT built (untouched since 2026-12-02). ALONE prototype. BREATHE, CIVILIZATION, EXPANSION not in `main`. Plant room (meta progress) built.
 
 ## Decisions in force
@@ -75,3 +75,14 @@ Boss update (feel, difficulty, sound); feel, sound, look at full size; most hype
 - Stage: drawMireGround on the under layer (ring, stains, shadows, spills); globs arc with trails and bubbles in the over layer; droplets on splash, pop, ring touch, split.
 - AudioManager: playNoise (filtered noise) and a stereo pan for playTone; Mire sounds layered and placed (heard()); a sludge squelch in and out.
 - Checked in the lab browser (ring, spills, globs, bubbles, split); sound not heard; not playtested.
+
+### 220. 2026-12-10 Mire minion waves (0.90.0)
+- mireWave: mireWaves [8 small, 5 middle, 3 big] (share of bossMinionMass), next wave when the last is dead or after mireWaveGap 12 s, minions mireBudEvery 0.15 s apart; minionShare uses phaseWave (16 for the Mire). minionWave event: swell, groan, droplets.
+- Counts and sizes are proposals (owner said bigger waves; read as bigger minions). Tests only; not playtested.
+
+### 221. 2026-12-10 the Umbra remade (0.91.0)
+- Intro umbraIntro 9 s by time; moveShadow rewritten: it flits to a new angle round you every umbraShift s (umbraShiftSpeed), lurking at umbraLurk; after a lunge it flits at once.
+- Lunges: umbraWarn 0.35 s, umbraDartSpeed 2600, every umbraLungeEvery 1.4 s; 'flurry' (3 lunges 0.55 s apart) replaces the snares. sim.lungeWarn per type.
+- Size 0.8; minions x1.6 health, x1.2 speed; waves via budWaves (shared with the Mire): umbraWaves 6 small, 4 middle, 3 giants (fuse 15 s, hp 16, blast 2.6 radii, Enemy.fuse, stepGiants, giantBlast).
+- Stage: the Umbra's body is not drawn while alive (umbraHidden); drawUmbra draws fog wisps, a faint ripple, red eyes with streaks, the red lunge glint, giant fuse rings; bar waits for its intro. Sounds for shift, mark, dart, fuse ticks, blast.
+- Checked in the lab browser (fog intro, eyes, giants); feel, difficulty and sound not checked; not playtested. The old snare drawing and config are now unused.

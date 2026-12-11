@@ -181,7 +181,7 @@ export class Cell {
  * and your duplicates surround it and wear it down until it withers; it holds no mutation.
  */
 /** Boss update 2 (owner 2026-12-10): each boss's two attacks, switched every attackSwitch s. */
-export type BossAttack = 'spray' | 'bubbles' | 'wave' | 'charge' | 'lunge' | 'snare';
+export type BossAttack = 'spray' | 'bubbles' | 'wave' | 'charge' | 'lunge' | 'flurry';
 
 /**
  * A boss attack on screen to dodge (boss update, owner 2026-12-10; world units, t = age in s): the Mire's
@@ -267,6 +267,8 @@ export class Enemy {
   exposed = 0;
   plagued = 0;
   riders = 0;
+  /** The Umbra's giant minion: seconds until it blows up (-1 = not a giant). */
+  fuse = -1;
   /** Spitter: a toxic cell that shoots toxin from range (the rest of its rules are a toxic cell's). */
   spits = false;
   spitTimer = 0;
@@ -359,6 +361,11 @@ export type SimEvent =
   /** The Mire: you touched its toxic ring (every duplicate is doomed), it split in two, a bubble burst. */
   | { type: 'ringTouch'; x: number; y: number }
   | { type: 'bossSplit'; x: number; y: number }
+  /** The Mire splits off its next, bigger wave of minions. */
+  | { type: 'minionWave'; x: number; y: number; wave: number }
+  /** The Umbra flits to a new place round you in the dark; one of its giants blows up. */
+  | { type: 'umbraShift'; x: number; y: number }
+  | { type: 'giantBlast'; x: number; y: number; r: number }
   /** The Mire starts building itself out of the toxin (its intro). */
   | { type: 'mireForm'; x: number; y: number }
   | { type: 'bubblePop'; x: number; y: number; r: number }
@@ -555,6 +562,13 @@ export class OriginSim {
   bossHp = 1;
   /** Minions split off in this minion phase, and whether you had duplicates when it began. */
   private phaseBudded = 0;
+  /** The Mire's minion waves this phase: how many are out, and when the last one started. */
+  private waveIdx = 0;
+  private waveAt = 0;
+  /** The Umbra: where round you it lurks (angle), when it next flits, and lunges left in a flurry. */
+  private umbraAngle = 0;
+  private shiftAt = 0;
+  private flurryLeft = 0;
   private phaseHadGroup = false;
   /** Seconds to the next attack in an attack phase. */
   private attackTimer = 0;
@@ -2650,7 +2664,20 @@ export class OriginSim {
   /** One share of the boss's health: what one minion takes out of it. */
   private get minionShare(): number {
     const c = this.config;
-    return 1 / Math.max(1, c.bossWave * c.bossCycles);
+    return 1 / Math.max(1, this.phaseWave * c.bossCycles);
+  }
+
+  /** How many minions one minion phase splits off: the Mire's waves together, else bossWave. */
+  get phaseWave(): number {
+    const c = this.config;
+    const waves = this.typeWaves;
+    return waves ? waves.reduce((a, w) => a + w.count, 0) : c.bossWave;
+  }
+
+  /** The boss's minion waves, if it sends them in waves (the Mire, the Umbra). */
+  private get typeWaves(): OriginConfig['mireWaves'] | null {
+    const c = this.config;
+    return this.bossType === 'toxic' ? c.mireWaves : this.bossType === 'shadow' ? c.umbraWaves : null;
   }
 
   /** ORIGIN 0.9: one of the three types, random unless given. */
@@ -2663,6 +2690,8 @@ export class OriginSim {
     this.bossPhaseTime = 0;
     this.bossHp = 1;
     this.phaseBudded = 0;
+    this.waveIdx = 0;
+    this.waveAt = 0;
     this.phaseHadGroup = false;
     this.attackTimer = c.bossAttackDelay;
     this.bossHazards = [];
@@ -2748,7 +2777,8 @@ export class OriginSim {
           b.units = Math.max(0.03, k * k * (3 - 2 * k)) * b.home;
         }
       }
-      const close = this.bossType === 'shadow' ? Math.hypot(b.x - this.main.x, b.y - this.main.y) < this.umbraLurk * 1.15 : this.bossType === 'toxic' ? this.bossPhaseTime >= c.mireIntro : b.orbiting;
+      // The Umbra flits round you in the fog for umbraIntro s, unseen but for its eyes, before it fights.
+      const close = this.bossType === 'shadow' ? this.bossPhaseTime >= c.umbraIntro : this.bossType === 'toxic' ? this.bossPhaseTime >= c.mireIntro : b.orbiting;
       if (close || this.bossPhaseTime > c.bossIntroMax) {
         if (this.bossType === 'toxic' && !this.mireUp) this.surfaceMire(b);
         if (this.bossType === 'toxic') b.units = b.home;
@@ -2775,23 +2805,74 @@ export class OriginSim {
       if (this.bossPhaseTime >= c.bossAttackTime) this.setBossPhase(b, 'minions');
       return;
     }
-    // A minion every bossBudEvery s until the wave is out, or it has nothing left to split off.
-    const want = Math.min(c.bossWave, Math.floor(this.bossPhaseTime / c.bossBudEvery) + 1);
-    while (this.phaseBudded < want && this.bossHp > 1e-6) {
-      const bodies = this.bossBodies;
-      this.bud(bodies[this.phaseBudded % bodies.length] ?? b);
+    this.stepGiants(dt);
+    if (this.typeWaves) this.budWaves(b, this.typeWaves);
+    else {
+      // A minion every bossBudEvery s until the wave is out, or it has nothing left to split off.
+      const want = Math.min(c.bossWave, Math.floor(this.bossPhaseTime / c.bossBudEvery) + 1);
+      while (this.phaseBudded < want && this.bossHp > 1e-6) {
+        const bodies = this.bossBodies;
+        this.bud(bodies[this.phaseBudded % bodies.length] ?? b);
+      }
     }
     if (this.phaseHadGroup && this.duplicateCount === 0) {
       this.regather(b);
       return;
     }
-    const out = this.phaseBudded >= c.bossWave || this.bossHp <= 1e-6;
+    const out = this.phaseBudded >= this.phaseWave || this.bossHp <= 1e-6;
     if (!out || this.enemies.some((e) => e.minion && !e.dying)) return;
     if (this.bossHp <= 1e-6) this.defeatBoss(b);
     else {
       // Its minion phase is over: the Mire splits itself in two, and its attacks get harder (owner).
       if (this.bossType === 'toxic') this.splitMire();
       this.setBossPhase(b, 'attack');
+    }
+  }
+
+  /**
+   * The Mire's minion phase (owner): it splits off a burst of small minions first, then bigger and bigger
+   * waves. The next wave comes once the last is all dead, or mireWaveGap s after it began; each wave pours
+   * out quickly (mireBudEvery s apart), its sizes from its own share of the minion mass range.
+   */
+  private budWaves(b: Enemy, waves: OriginConfig['mireWaves']): void {
+    const c = this.config;
+    const w = waves[this.waveIdx];
+    if (!w) return;
+    const start = waves.slice(0, this.waveIdx).reduce((a, x) => a + x.count, 0);
+    if (this.phaseBudded === start) {
+      // Not begun: the first at once, the rest once the last wave is dead or mireWaveGap s after it began.
+      const cleared = !this.enemies.some((e) => e.minion && !e.dying);
+      if (this.waveIdx > 0 && !cleared && this.bossPhaseTime - this.waveAt < c.mireWaveGap) return;
+      this.waveAt = this.bossPhaseTime;
+      if (this.waveIdx > 0) this.events.push({ type: 'minionWave', x: b.x, y: b.y, wave: this.waveIdx });
+    }
+    const want = Math.min(w.count, Math.floor((this.bossPhaseTime - this.waveAt) / c.mireBudEvery) + 1);
+    while (this.phaseBudded - start < want && this.bossHp > 1e-6) {
+      const bodies = this.bossBodies;
+      const x = this.bud(bodies[this.phaseBudded % bodies.length] ?? b, w.size);
+      if (w.giant) {
+        // The Umbra's last wave (owner): giants that blow up unless you kill them first.
+        x.fuse = c.giantFuse;
+        x.hp = x.maxHp = c.giantHp;
+        x.speedMul *= 0.7;
+      }
+    }
+    if (this.phaseBudded - start >= w.count) this.waveIdx++;
+  }
+
+  /** The Umbra's giants: when a fuse runs out it blows up, killing your duplicates near it and hurting you. */
+  private stepGiants(dt: number): void {
+    const c = this.config;
+    for (const e of this.enemies) {
+      if (e.fuse < 0 || e.dying) continue;
+      e.fuse -= dt;
+      if (e.fuse > 0) continue;
+      e.fuse = -1;
+      e.dying = true;
+      e.deathTime = 0;
+      const r = e.radius * c.giantBlast;
+      for (const p of this.cells) if (p.state !== 'dying' && Math.hypot(p.x - e.x, p.y - e.y) < r + p.radius * 0.5) this.hazardHit(p);
+      this.events.push({ type: 'giantBlast', x: e.x, y: e.y, r });
     }
   }
 
@@ -2903,6 +2984,9 @@ export class OriginSim {
     this.bossPhase = phase;
     this.bossPhaseTime = 0;
     this.phaseBudded = 0;
+    this.waveIdx = 0;
+    this.waveAt = 0;
+    this.flurryLeft = 0;
     this.attackTimer = c.bossAttackDelay;
     if (phase === 'attack' && this.bossType === 'toxic') {
       // Round the Mire itself (it stays put): an arena you can swim about in, sludge past its rim.
@@ -2970,7 +3054,7 @@ export class OriginSim {
    * The boss splits a minion off itself (owner): it loses one share of its health and shrinks. Minions are
    * sized like any hunter, from the hunters' mass range (owner), so they are never too big or too small.
    */
-  private bud(b: Enemy): void {
+  private bud(b: Enemy, size: readonly [number, number] = [0, 1]): Enemy {
     const c = this.config;
     const m = this.main;
     this.phaseBudded++;
@@ -2981,11 +3065,17 @@ export class OriginSim {
     // A wide mass range (owner): some small enough to eat, some well over your size; grows with the tiers like a hunter's.
     const g = Math.pow(c.tierGrowth.hunter, Math.max(0, Math.min(this.tier, c.sizeLevelCap)));
     const [mlo, mhi] = c.bossMinionMass;
-    const units = this.tiersOn ? Math.sqrt((mlo + (mhi - mlo) * this.rng()) * g * this.mainScale ** 2) : (m.radius / this.scale) * (lo + (hi - lo) * Math.pow(this.rng(), 0.8));
+    const u = size[0] + (size[1] - size[0]) * this.rng(); // which part of the range (the Mire's waves grow through it)
+    const units = this.tiersOn ? Math.sqrt((mlo + (mhi - mlo) * u) * g * this.mainScale ** 2) : (m.radius / this.scale) * (lo + (hi - lo) * Math.pow(u, 0.8));
     const x = this.spawnEnemy('hunter', b.x + Math.cos(out) * b.radius, b.y + Math.sin(out) * b.radius, units, false);
     x.minion = true;
     x.venom = this.bossType === 'toxic'; // the Mire's minions are toxic (owner)
     x.hp = x.maxHp = c.minionHpPerSize * Math.pow(x.radius / Math.max(1e-6, m.radius), 2);
+    if (this.bossType === 'shadow') {
+      // The Umbra's minions are stronger (owner): tougher and quicker.
+      x.hp = x.maxHp = x.hp * c.umbraMinionHp;
+      x.speedMul *= c.umbraMinionSpeed;
+    }
     x.kickX = Math.cos(out) * 300 * this.scale;
     x.kickY = Math.sin(out) * 300 * this.scale;
     b.pulse = 1;
@@ -3000,6 +3090,7 @@ export class OriginSim {
       sp.kickY = Math.sin(out + 0.6) * 300 * this.scale;
       this.events.push({ type: 'spit', x: sp.x, y: sp.y });
     }
+    return x;
   }
 
   /**
@@ -3067,20 +3158,20 @@ export class OriginSim {
       const off = (this.rng() - 0.5) * 3 * c.waveGap * m.radius;
       this.bossHazards.push({ kind: 'wave', x: b.x, y: b.y, gap: toYou + off / d, t: 0 });
       this.events.push({ type: 'stomp', x: b.x, y: b.y, near: 1 });
-    } else if (kind === 'snare') {
-      // The Umbra's snares: rings of dark close round you and where you might go, then snap shut.
-      this.attackTimer = c.snareEvery;
-      for (let i = 0; i < c.snareCount; i++) {
-        const spread = i === 0 ? 0 : c.spraySpread * 0.7 * m.radius * (0.5 + 0.5 * this.rng());
-        const a = this.rng() * Math.PI * 2;
-        this.bossHazards.push({ kind: 'spray', x: m.x + Math.cos(a) * spread, y: m.y + Math.sin(a) * spread, fromX: b.x, fromY: b.y, r: c.snareSize * m.radius, t: 0, fall: c.snareTime, dark: true });
-      }
+    } else if (kind === 'flurry') {
+      // The Umbra's flurry (owner: stealthy, quick lunges): flurryCount lunges, flitting between each.
+      if (this.bossHazards.some((h) => h.kind === 'lunge')) return;
+      if (Math.hypot(b.x - m.x, b.y - m.y) > this.umbraLurk * 1.25) return;
+      if (this.flurryLeft <= 0) this.flurryLeft = c.flurryCount;
+      this.flurryLeft--;
+      this.attackTimer = this.flurryLeft > 0 ? c.flurryGap : c.umbraLungeEvery * 1.6;
+      this.bossHazards.push({ kind: 'lunge', x: m.x, y: m.y, dx: 0, dy: 0, t: 0 });
     } else {
       // A lunge (the Umbra, out of the dark) or a charge (the Bulwark, shield first): it marks you, locks, and
       // goes straight through where you were. The Umbra only once it lurks on screen.
       if (this.bossHazards.some((h) => h.kind === 'lunge')) return;
       if (kind === 'lunge' && Math.hypot(b.x - m.x, b.y - m.y) > this.umbraLurk * 1.25) return;
-      this.attackTimer = kind === 'charge' ? c.chargeEvery : c.lungeEvery;
+      this.attackTimer = kind === 'charge' ? c.chargeEvery : this.bossType === 'shadow' ? c.umbraLungeEvery : c.lungeEvery;
       this.bossHazards.push({ kind: 'lunge', x: m.x, y: m.y, dx: 0, dy: 0, t: 0 });
     }
     b.pulse = 1;
@@ -3089,7 +3180,7 @@ export class OriginSim {
 
   /** Which of its two attacks the boss is using now: they switch every attackSwitch s of an attack phase. */
   get bossAttack(): BossAttack {
-    const two: Record<BossType, [BossAttack, BossAttack]> = { toxic: ['spray', 'bubbles'], shielded: ['wave', 'charge'], shadow: ['lunge', 'snare'] };
+    const two: Record<BossType, [BossAttack, BossAttack]> = { toxic: ['spray', 'bubbles'], shielded: ['wave', 'charge'], shadow: ['lunge', 'flurry'] };
     const pair = two[this.bossType ?? 'toxic'];
     return pair[Math.floor(this.bossPhaseTime / this.config.attackSwitch) % 2] as BossAttack;
   }
@@ -3158,8 +3249,9 @@ export class OriginSim {
         }
         return r < reach;
       }
-      // The lunge's mark follows you while it warns, then locks: it lunges along that line.
-      if (h.t < c.lungeWarn) {
+      // The lunge's mark follows you while it warns, then locks: it lunges along that line (the Umbra's
+      // warning is short: owner, quick reactions).
+      if (h.t < this.lungeWarn) {
         h.x = m.x;
         h.y = m.y;
         return true;
@@ -3170,7 +3262,7 @@ export class OriginSim {
         h.dy = (h.y - b.y) / d;
         this.events.push({ type: 'bossDart', x: b.x, y: b.y });
       }
-      return h.t < c.lungeWarn + c.lungeMax;
+      return h.t < this.lungeWarn + c.lungeMax;
     });
   }
 
@@ -3341,35 +3433,40 @@ export class OriginSim {
   private moveShadow(b: Enemy, dt: number): boolean {
     const c = this.config;
     const m = this.main;
-    const z = Math.max(0.2, this.viewZoom);
-    const hide = (Math.hypot(this.viewHalfW, this.viewHalfH) * this.scale * c.shadowHide) / z;
-    const d = Math.hypot(b.x - m.x, b.y - m.y);
-    if (!b.orbiting && d > hide * 1.6) return false; // still on its way
+    // A lunge: straight through, then it is gone again, flitting off somewhere else at once.
+    if (this.dash(b, c.umbraDartSpeed * this.scale, this.umbraLurk, dt)) {
+      this.shiftAt = Math.min(this.shiftAt, 0.05);
+      return true;
+    }
+    if (!b.orbiting) this.umbraAngle = Math.atan2(b.y - m.y, b.x - m.x);
     b.orbiting = true;
-    const near = this.umbraLurk;
-    // As far past the mark as it lurks: it stops dead there, back in the dark.
-    if (this.dash(b, c.shadowDartSpeed * this.scale, near, dt)) return true;
-    const lunge = this.bossHazards.some((h) => h.kind === 'lunge');
-    const intro = this.bossPhase === 'intro';
-    const lurk = this.bossPhase === 'minions' ? hide : near;
-    // Its intro (owner): it sneaks up on you from behind, slowly, straight in; otherwise it circles.
-    const a = Math.atan2(b.y - m.y, b.x - m.x) + (lunge || intro ? 0 : 0.15);
-    const tx = m.x + Math.cos(a) * lurk;
-    const ty = m.y + Math.sin(a) * lurk;
-    // It closes in quickly when it comes to attack; it creeps in its intro.
-    const base = c.bossFollowBase * this.scale * (intro ? c.sneakSpeed : this.bossPhase === 'attack' ? 4 : 1);
-    const speed = intro ? base + Math.hypot(m.vx, m.vy) : (base + Math.hypot(m.vx, m.vy)) * 1.3;
+    // It flits round you in the fog (owner): every so often it darts to a new place, quickly.
+    const winding = this.bossHazards.some((h) => h.kind === 'lunge');
+    this.shiftAt -= dt;
+    if (this.shiftAt <= 0 && !winding) {
+      this.umbraAngle += (0.7 + 1.6 * this.rng()) * (this.rng() < 0.5 ? -1 : 1);
+      this.shiftAt = c.umbraShift * (0.6 + 0.8 * this.rng());
+      this.events.push({ type: 'umbraShift', x: b.x, y: b.y });
+    }
+    const lurk = this.umbraLurk * (this.bossPhase === 'minions' ? 1.35 : 1);
+    const tx = m.x + Math.cos(this.umbraAngle) * lurk;
+    const ty = m.y + Math.sin(this.umbraAngle) * lurk;
     const dx = tx - b.x;
     const dy = ty - b.y;
     const dd = Math.max(1e-6, Math.hypot(dx, dy));
-    const want = Math.min(speed, dd * 3);
-    const blend = 1 - Math.exp(-(d < lurk * 0.8 ? 5 : 2.2) * dt);
-    // It carries all of your speed: you cannot outrun it (owner).
+    // Fast, with all of your speed too: you cannot outrun it.
+    const want = Math.min(c.umbraShiftSpeed * this.scale, dd * 6);
+    const blend = 1 - Math.exp(-8 * dt);
     b.vx += ((dx / dd) * want + m.vx - b.vx) * blend;
     b.vy += ((dy / dd) * want + m.vy - b.vy) * blend;
     b.x += b.vx * dt;
     b.y += b.vy * dt;
     return true;
+  }
+
+  /** How long a lunge (or charge) warns before it locks. */
+  get lungeWarn(): number {
+    return this.bossType === 'shadow' ? this.config.umbraWarn : this.config.lungeWarn;
   }
 
   /** While it attacks the Umbra lurks on the screen, in the dark (lungeLurk x the shorter half side), so its eyes show. */

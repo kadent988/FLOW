@@ -12,6 +12,28 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.91.0',
+    date: '2026-12-10',
+    title: 'The Umbra, remade',
+    notes: [
+      'The Umbra fills the level with dark fog, with wisps drifting through it. For its first 9 seconds it only flits around you, unseen. Its name and health bar appear when it attacks.',
+      'It is almost invisible: a faint ripple in the dark and two red eyes glowing through the fog. Its eyes leave red streaks when it darts.',
+      'Its lunges are much quicker. A red glint flares on you for a split second before it strikes. Its second attack is a flurry of three lunges in a row, flitting to a new place between each.',
+      'It is a little smaller, but its minions are tougher and faster. They come in waves, small first and bigger after.',
+      'Its last wave is three giants with red fuse rings. Kill them before the fuse runs out, or they explode and take your duplicates with them. They tick faster as the fuse runs down.',
+      'New sounds: a low breath in the dark, soft rushes as it flits, a sharp breath as it marks you, a rip and thud as it lunges, fuse ticks and a deep boom.',
+    ],
+  },
+  {
+    version: '0.90.0',
+    date: '2026-12-10',
+    title: 'Mire minion waves',
+    notes: [
+      'The Mire\'s minion phase now comes in waves. First it splits off a swarm of 8 small minions, then 5 middle-sized ones, then 3 big ones.',
+      'Each new wave comes once you have killed the last, or 12 seconds after it began. The Mire swells and groans as it heaves each one out.',
+    ],
+  },
+  {
     version: '0.89.0',
     date: '2026-12-10',
     title: 'The Mire, polished',
