@@ -140,14 +140,15 @@ test('minions are sized from the hunters\' mass range, like any enemy (tiers)', 
   }
 });
 
-test('the Mire spits globs that land on you and round you: what is under one when it lands dies, what moved is safe', () => {
+test('the Mire sprays a clump of globs down from above onto you: what is under one when it lands dies, what moved is safe', () => {
   const s = makeSim();
   s.skipToBoss('toxic');
   const b = s.boss;
   s['attackTimer'] = 0;
   s['stepAttack'](b, 0.01);
   const globs = s.bossHazards.filter((h) => h.kind === 'spray');
-  assert.equal(globs.length, s.config.sprayCount);
+  assert.equal(globs.length, s.config.clumpSize);
+  assert.ok(globs.every((g) => g.fromX === g.x && g.fromY < g.y), 'from straight above');
   assert.ok(Math.hypot(globs[0].x - s.main.x, globs[0].y - s.main.y) < 1e-6, 'the first comes down on you');
   for (const g of globs.slice(1)) g.x += 1e5; // only the first one here
   const under = s.spawnExtra(globs[0].x + 1, globs[0].y);
@@ -198,8 +199,9 @@ test('the bosses are the same difficulty: same size, speed, clock, waves and hea
   for (const type of TYPES) {
     const s = makeSim();
     s.skipToBoss(type);
-    r[type] = [s.boss.home, s.bossLimit, s.config.bossTypeSpeed[type]];
+    r[type] = [s.boss.home / s.config.bossTypeSize[type], s.bossLimit, s.config.bossTypeSpeed[type]];
   }
+  // The Mire is very large (owner, boss update 3), but no harder: same health, waves, clock and speed.
   assert.deepEqual(r.toxic, r.shielded);
   assert.deepEqual(r.shadow, r.shielded);
 });
@@ -325,7 +327,7 @@ test('once a boss has found you it cannot be escaped (all three)', () => {
     s.skipToBoss(type);
     const b = s.boss;
     if (type !== 'shadow') { b.x = s.main.x + 300; b.y = s.main.y; }
-    run(s, 2);
+    run(s, type === 'toxic' ? s.config.mireIntro + 0.5 : 2);
     assert.equal(b.orbiting, true, type + ' found you');
     // Flee at top speed for 10 s.
     let x = s.main.x;
@@ -493,7 +495,11 @@ test('each boss has an intro: no clock and no attacks until it reaches you, then
     assert.equal(s.bossPhase, 'attack', type);
     assert.ok(!attackedEarly, type);
     assert.ok(events.some((e) => e.type === 'bossFound'), type);
-    if (type === 'toxic') assert.ok(events.filter((e) => e.type === 'stomp').length >= 3 && events.some((e) => e.type === 'bossSplash' && e.harmless), 'the Mire stomps in, splashing');
+    if (type === 'toxic') {
+      assert.ok(Math.abs(s.bossPhaseTime) < 1e-9 && events.filter((e) => e.type === 'bossFound').length === 1);
+      const d = Math.hypot(s.boss.x - s.main.x, s.boss.y - s.main.y);
+      assert.ok(d < Math.hypot(s.viewHalfW, s.viewHalfH) * s.scale, 'the Mire surfaces on your screen after its boil');
+    }
   }
 });
 
@@ -507,7 +513,7 @@ test('the Umbra sneaks up from behind you', () => {
 });
 
 test('each boss switches between its two attacks during an attack phase', () => {
-  const pairs = { toxic: ['spray', 'torrent'], shielded: ['wave', 'charge'], shadow: ['lunge', 'snare'] };
+  const pairs = { toxic: ['spray', 'bubbles'], shielded: ['wave', 'charge'], shadow: ['lunge', 'snare'] };
   for (const type of TYPES) {
     const s = makeSim();
     s.skipToBoss(type);
@@ -522,16 +528,27 @@ test('each boss switches between its two attacks during an attack phase', () => 
   }
 });
 
-test('the Mire\'s torrent lands one glob after another along a line; the Bulwark\'s charge goes through where you were', () => {
+test('the Mire\'s bubbles drift across the screen and hurt what is inside; the Bulwark\'s charge goes through where you were', () => {
   const s = makeSim();
   s.skipToBoss('toxic');
   skipIntro(s);
   s.bossPhaseTime = s.config.attackSwitch + 0.1;
   s['attackTimer'] = 0;
   s['stepAttack'](s.boss, 0.01);
-  const globs = s.bossHazards;
-  assert.equal(globs.length, s.config.torrentCount);
-  assert.ok(globs[1].t < globs[0].t, 'staggered');
+  const bubbles = s.bossHazards.filter((h) => h.kind === 'bubble');
+  assert.equal(bubbles.length, s.config.bubbleCount);
+  const h = bubbles[0];
+  h.t = 0;
+  const x0 = h.x;
+  s['stepHazards'](s.boss, 0.1);
+  assert.notEqual(h.x, x0, 'it drifts');
+  const inside = s.spawnExtra(h.x, h.y);
+  s['stepHazards'](s.boss, 0.05);
+  assert.notEqual(inside.state, 'dying', 'harmless while it forms');
+  h.t = s.config.bubbleForm + 0.1;
+  inside.x = h.x; inside.y = h.y;
+  s['stepHazards'](s.boss, 0.01);
+  assert.equal(inside.state, 'dying');
   const b = makeSim({ bossGift: 0 });
   b.skipToBoss('shielded');
   skipIntro(b);
@@ -546,4 +563,47 @@ test('the Mire\'s torrent lands one glob after another along a line; the Bulwark
   }
   assert.ok(hit.length > 0, 'standing still, the charge hit you');
   assert.ok(Math.hypot(b.boss.x - start.x, b.boss.y - start.y) > 200, 'it moved');
+});
+
+// Boss update 3 (owner 2026-12-10): the Mire's toxic ring and its splitting.
+test('the Mire rings you in toxin each attack phase: touch it and every duplicate turns toxic, then withers ringWither s later', () => {
+  const s = fight('toxic', { bossAttackTime: 100 });
+  const R = s.mireRing;
+  assert.ok(R && R.inner > 0.8 * Math.min(s.viewHalfW, s.viewHalfH) * s.scale / Math.max(0.2, s.viewZoom), 'out at the screen edge');
+  const d = s.spawnExtra(s.main.x + 20, s.main.y);
+  tick(s, 0.5);
+  assert.ok(!isToxic(d.mutation), 'inside the ring: safe');
+  s.main.x = R.x + R.inner + 5;
+  const events = tick(s, 0.1);
+  assert.ok(events.some((e) => e.type === 'ringTouch'));
+  assert.ok(isToxic(d.mutation) && d.doom > 0);
+  d.mutation = null; // a cure does not save it
+  tick(s, s.config.ringWither - 0.3);
+  assert.notEqual(d.state, 'dying');
+  tick(s, 0.5);
+  assert.equal(d.state, 'dying');
+});
+
+test('survive a Mire minion phase and it splits in two, its attacks harder; the halves share its mass', () => {
+  const s = fight('toxic');
+  outWave(s);
+  const home = s.boss.home;
+  for (const m of live(s)) m.dying = true;
+  const events = tick(s, 0.1);
+  assert.ok(events.some((e) => e.type === 'bossSplit'));
+  assert.equal(s.mireSplits, 1);
+  assert.equal(s.bossBodies.length, 2);
+  assert.ok(s.boss.home < home && s.boss.home > home * 0.5);
+  s['attackTimer'] = 0;
+  s.bossHazards = [];
+  s['stepAttack'](s.boss, 0.01);
+  assert.equal(s.bossHazards.length, 2 * (s.config.clumpSize + 1), 'two clumps, a splash more each');
+  // It still loses: its minions come from both bodies, and beating it ends every body.
+  s.bossHp = 0.0;
+  s['setBossPhase'](s.boss, 'minions');
+  tick(s, 0.1);
+  for (const m of live(s)) m.dying = true;
+  tick(s, 0.1);
+  assert.ok(s.bossBeaten);
+  assert.ok(s.enemies.filter((e) => e.kind === 'boss').every((e) => e.dying));
 });

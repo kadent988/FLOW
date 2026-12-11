@@ -528,10 +528,31 @@ export interface OriginConfig {
   huntFrom: number;
   sneakSpeed: number;
   attackSwitch: number;
-  torrentEvery: number;
-  torrentCount: number;
-  torrentStep: number;
-  torrentSpan: number;
+  /**
+   * Boss update 3, the Mire (owner 2026-12-10): its intro boils the water for mireIntro s, then it surfaces
+   * mireSeat x the screen's shorter half side from you, where it sits (drifting mireDrift units/s, turning
+   * mireTurn rad/s round you). Each attack phase it rings you in toxin from ringAt x the shorter half side
+   * out (ringBand thick, as a share): touch it and every duplicate turns toxic and withers ringWither s
+   * later. Sprays come from above in clumps of clumpSize splash zones within mireClump main radii; its
+   * bubbles (bubbleCount, bubbleSize radii, bubbleSpeed units/s, harmless for bubbleForm s) cross the
+   * screen every bubbleEvery s. Each split adds a clump, a splash per clump, two bubbles, and makes attacks
+   * come mireHarder x as often. Proposals.
+   */
+  mireIntro: number;
+  mireSeat: number;
+  mireDrift: number;
+  mireTurn: number;
+  ringAt: number;
+  ringBand: number;
+  ringWither: number;
+  clumpSize: number;
+  mireClump: number;
+  bubbleEvery: number;
+  bubbleCount: number;
+  bubbleSize: number;
+  bubbleSpeed: number;
+  bubbleForm: number;
+  mireHarder: number;
   chargeEvery: number;
   chargeSpeed: number;
   snareEvery: number;
@@ -1152,7 +1173,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   minionHpPerSize: 2.5,
   minionHarm: 0.3,
   bossTypes: ['toxic', 'shielded', 'shadow'],
-  bossTypeSize: { toxic: 1, shielded: 1, shadow: 1 }, // boss update: the same for all (was 1.3 / 1 / 0.8)
+  bossTypeSize: { toxic: 1.8, shielded: 1, shadow: 1 }, // boss update 3: the Mire very large (owner); was the same for all
   bossTimeLimit: { toxic: 180, shielded: 180, shadow: 180 }, // boss update: the same for all, longer for the phases (was 150 / 120 / 120)
   bossFailLoseGroup: false,
   bossAfter: 1800, // used only with tiers off
@@ -1178,21 +1199,32 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   huntFrom: 4,
   sneakSpeed: 0.7,
   attackSwitch: 6,
-  torrentEvery: 2.4,
-  torrentCount: 7,
-  torrentStep: 0.13,
-  torrentSpan: 18,
+  mireIntro: 4.5,
+  mireSeat: 0.62,
+  mireDrift: 40,
+  mireTurn: 0.05,
+  ringAt: 0.88, // its inner rim just inside the screen's top and bottom
+  ringBand: 0.35,
+  ringWither: 5, // owner: 5 seconds
+  clumpSize: 5,
+  mireClump: 4.5,
+  bubbleEvery: 3.2,
+  bubbleCount: 5,
+  bubbleSize: 3,
+  bubbleSpeed: 160,
+  bubbleForm: 0.6,
+  mireHarder: 0.8,
   chargeEvery: 3,
   chargeSpeed: 1500,
   snareEvery: 2.2,
   snareCount: 4,
   snareSize: 2.2,
   snareTime: 1.1,
-  bossZoom: 0.72,
+  bossZoom: 0.62, // was 0.72 (owner: out a little more)
   sprayEvery: 1.8,
   sprayCount: 3,
   sprayFall: 1.3,
-  spraySize: 2.4,
+  spraySize: 3.6, // was 2.4 (owner: a little bigger; the camera is further out now)
   spraySpread: 9,
   sprayLinger: 0.8,
   waveEvery: 2.2,

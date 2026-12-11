@@ -12,6 +12,19 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.85.0',
+    date: '2026-12-10',
+    title: 'The Mire, remade',
+    notes: [
+      'The Mire no longer walks in. Your screen boils and fills with toxic bubbles, then it surfaces beside you. Only then do its name and health bar appear.',
+      'It is huge now, and hardly moves.',
+      'Each attack phase it rings you in toxin round the edge of your screen. Swim into the ring and every duplicate you have turns toxic, then withers 5 seconds later.',
+      'Its sprays are bigger and fall from above in clumps of splash zones. Its second attack sends toxic bubbles drifting across the screen that hurt anything inside them.',
+      'Each time you survive its minion phase it splits itself in two, and its attacks get harder.',
+      'The camera pulls out further for all boss fights.',
+    ],
+  },
+  {
     version: '0.84.0',
     date: '2026-12-10',
     title: 'Boss intros and new attacks',

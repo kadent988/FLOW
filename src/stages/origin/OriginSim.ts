@@ -156,6 +156,8 @@ export class Cell {
   hybrid: HybridKind | null = null;
   /** Blight: the enemy it rides. */
   ride: Enemy | null = null;
+  /** Seconds until it withers, once the Mire's toxic ring has doomed it (cures do not stop it); -1 = none. */
+  doom = -1;
   /** Hyper-mutations: seconds until its ability can act again, seconds left as a wall (Fortress), what it clings to or holds (Harpoon, Happy Parasite, Clam). */
   abilityTime = 0;
   walled = 0;
@@ -179,7 +181,7 @@ export class Cell {
  * and your duplicates surround it and wear it down until it withers; it holds no mutation.
  */
 /** Boss update 2 (owner 2026-12-10): each boss's two attacks, switched every attackSwitch s. */
-export type BossAttack = 'spray' | 'torrent' | 'wave' | 'charge' | 'lunge' | 'snare';
+export type BossAttack = 'spray' | 'bubbles' | 'wave' | 'charge' | 'lunge' | 'snare';
 
 /**
  * A boss attack on screen to dodge (boss update, owner 2026-12-10; world units, t = age in s): the Mire's
@@ -191,7 +193,9 @@ export type BossAttack = 'spray' | 'torrent' | 'wave' | 'charge' | 'lunge' | 'sn
 export type BossHazard =
   | { kind: 'spray'; x: number; y: number; fromX: number; fromY: number; r: number; t: number; fall?: number; dark?: boolean }
   | { kind: 'wave'; x: number; y: number; gap: number; t: number }
-  | { kind: 'lunge'; x: number; y: number; dx: number; dy: number; t: number };
+  | { kind: 'lunge'; x: number; y: number; dx: number; dy: number; t: number }
+  /** The Mire's toxic bubble drifting across the screen (harmless while it forms). */
+  | { kind: 'bubble'; x: number; y: number; vx: number; vy: number; r: number; t: number; life: number };
 
 export type EnemyKind = 'prey' | 'hunter' | 'carrier' | 'giant' | 'toxic' | 'boss';
 
@@ -352,6 +356,10 @@ export type SimEvent =
   | { type: 'bossAttack'; kind: BossAttack; x: number; y: number }
   | { type: 'bossSplash'; x: number; y: number; dark?: boolean; harmless?: boolean }
   | { type: 'bossRegain'; x: number; y: number; n: number }
+  /** The Mire: you touched its toxic ring (every duplicate is doomed), it split in two, a bubble burst. */
+  | { type: 'ringTouch'; x: number; y: number }
+  | { type: 'bossSplit'; x: number; y: number }
+  | { type: 'bubblePop'; x: number; y: number; r: number }
   /** The Umbra's lunge leaves the dark. */
   | { type: 'bossDart'; x: number; y: number }
   | { type: 'freeze'; x: number; y: number }
@@ -550,6 +558,14 @@ export class OriginSim {
   private attackTimer = 0;
   /** The attacks on screen to dodge (world units). */
   bossHazards: BossHazard[] = [];
+  /** The Mire's other bodies once it has split (it splits each time you survive a minion phase), and how many times it has. */
+  bossParts: Enemy[] = [];
+  mireSplits = 0;
+  /** The Mire's toxic ring in an attack phase (world: centre, outer and inner radius, age), and whether you touched this one. */
+  mireRing: { x: number; y: number; r: number; inner: number; t: number } | null = null;
+  private ringTouched = false;
+  /** Where the Mire's bodies sit round you (angle, turning slowly). */
+  private mireAngle = 0;
   /** Each reorganize's world shrink factor, so a lost level can grow the world back by the last one. */
   private growthSteps: number[] = [];
   private bossBase = 0;
@@ -2532,8 +2548,9 @@ export class OriginSim {
 
   /** Testing (lab buttons, B key): remove the boss, its minions and attacks, and bring this type in. */
   swapBoss(type: BossType): void {
-    this.enemies = this.enemies.filter((e) => e !== this.boss && !e.minion);
+    this.enemies = this.enemies.filter((e) => e.kind !== 'boss' && !e.minion);
     this.bossHazards = [];
+    this.clearMire();
     this.boss = null;
     this.bossSpawned = false;
     this.skipToBoss(type);
@@ -2557,10 +2574,13 @@ export class OriginSim {
   private failBoss(b: Enemy): void {
     const c = this.config;
     const m = this.main;
-    b.dying = true;
-    b.deathTime = 0;
+    for (const x of this.bossBodies) {
+      x.dying = true;
+      x.deathTime = 0;
+    }
     this.bossClock = 0;
     this.bossHazards = [];
+    this.clearMire();
     for (const e of this.enemies) {
       if (!e.minion || e.dying) continue;
       e.dying = true;
@@ -2574,6 +2594,7 @@ export class OriginSim {
     for (const cell of this.cells) {
       if (cell.isMain || cell.state === 'dying') continue;
       cell.hybrid = null;
+      cell.doom = -1;
       // Every mutation goes, toxic infections too (owner).
       if (cell.mutation) this.setMutation(cell, null);
       cell.before = null;
@@ -2638,12 +2659,14 @@ export class OriginSim {
     this.phaseHadGroup = false;
     this.attackTimer = c.bossAttackDelay;
     this.bossHazards = [];
+    this.clearMire();
     const m = this.main;
     // Its intro (boss update 2): the Mire and the Bulwark come from well off screen; the Umbra creeps up
     // from behind you, out of the dark.
     const heading = Math.hypot(m.vx, m.vy) > 1 ? Math.atan2(m.vy, m.vx) : this.rng() * Math.PI * 2;
     const a = this.bossType === 'shadow' ? heading + Math.PI + (this.rng() - 0.5) * 0.6 : this.rng() * Math.PI * 2;
-    const out = this.viewDiag() * (this.bossType === 'shadow' ? c.shadowHide : this.bossType === 'shielded' ? c.huntFrom : c.bossIntroFrom);
+    // The Mire waits far off, under the boiling water, and surfaces at the end of its intro (boss update 3).
+    const out = this.viewDiag() * (this.bossType === 'shadow' ? c.shadowHide : this.bossType === 'shielded' ? c.huntFrom : 6);
     const p = { x: m.x + Math.cos(a) * out, y: m.y + Math.sin(a) * out };
     // With tiers the boss is the same size relative to you every run (owner); otherwise sized from the size class.
     const typeSize = c.bossTypeSize[this.bossType] ?? 1;
@@ -2691,6 +2714,7 @@ export class OriginSim {
   private updateBoss(dt: number): void {
     const c = this.config;
     if (!this.bossSpawned && !this.bossBeaten && this.bossDue) this.spawnBoss();
+    this.stepDoom(dt);
     const b = this.boss;
     // The shadow boss darkens the level while it lives (eased in and out).
     // Lumen (gameplay update, proposal): its light keeps the level from going fully dark.
@@ -2705,8 +2729,9 @@ export class OriginSim {
     // Its intro: the fight (and its clock) starts once it has reached you.
     if (this.bossPhase === 'intro') {
       this.bossPhaseTime += dt;
-      const close = this.bossType === 'shadow' ? Math.hypot(b.x - this.main.x, b.y - this.main.y) < this.umbraLurk * 1.15 : b.orbiting;
+      const close = this.bossType === 'shadow' ? Math.hypot(b.x - this.main.x, b.y - this.main.y) < this.umbraLurk * 1.15 : this.bossType === 'toxic' ? this.bossPhaseTime >= c.mireIntro : b.orbiting;
       if (close || this.bossPhaseTime > c.bossIntroMax) {
+        if (this.bossType === 'toxic') this.surfaceMire(b);
         b.orbiting = true;
         this.bossFound = true;
         this.events.push({ type: 'bossFound', x: b.x, y: b.y });
@@ -2721,6 +2746,7 @@ export class OriginSim {
       return;
     }
     this.bossPhaseTime += dt;
+    this.stepRing(dt);
     if (this.bossPhase === 'attack') {
       this.stepAttack(b, dt);
       if (this.bossPhaseTime >= c.bossAttackTime) this.setBossPhase(b, 'minions');
@@ -2728,7 +2754,10 @@ export class OriginSim {
     }
     // A minion every bossBudEvery s until the wave is out, or it has nothing left to split off.
     const want = Math.min(c.bossWave, Math.floor(this.bossPhaseTime / c.bossBudEvery) + 1);
-    while (this.phaseBudded < want && this.bossHp > 1e-6) this.bud(b);
+    while (this.phaseBudded < want && this.bossHp > 1e-6) {
+      const bodies = this.bossBodies;
+      this.bud(bodies[this.phaseBudded % bodies.length] ?? b);
+    }
     if (this.phaseHadGroup && this.duplicateCount === 0) {
       this.regather(b);
       return;
@@ -2736,7 +2765,92 @@ export class OriginSim {
     const out = this.phaseBudded >= c.bossWave || this.bossHp <= 1e-6;
     if (!out || this.enemies.some((e) => e.minion && !e.dying)) return;
     if (this.bossHp <= 1e-6) this.defeatBoss(b);
-    else this.setBossPhase(b, 'attack');
+    else {
+      // You survived its minion phase: the Mire splits itself in two, and its attacks get harder (owner).
+      if (this.bossType === 'toxic') this.splitMire();
+      this.setBossPhase(b, 'attack');
+    }
+  }
+
+  /** The boss and, once the Mire has split, its other bodies (the living ones). */
+  get bossBodies(): Enemy[] {
+    const b = this.boss;
+    return b && !b.dying ? [b, ...this.bossParts.filter((x) => !x.dying)] : [];
+  }
+
+  private clearMire(): void {
+    for (const x of this.bossParts) {
+      x.dying = true;
+      x.deathTime = 0;
+    }
+    this.bossParts = [];
+    this.mireSplits = 0;
+    this.mireRing = null;
+    this.ringTouched = false;
+  }
+
+  /** The Mire rises out of the boiling water on your screen, off to one side of you (owner). */
+  private surfaceMire(b: Enemy): void {
+    const m = this.main;
+    this.mireAngle = this.rng() * Math.PI * 2;
+    const R = this.mireSeat;
+    b.x = m.x + Math.cos(this.mireAngle) * R;
+    b.y = m.y + Math.sin(this.mireAngle) * R;
+    b.vx = m.vx;
+    b.vy = m.vy;
+  }
+
+  /** How far from you the Mire's bodies sit (mireSeat x the screen's shorter half side). */
+  private get mireSeat(): number {
+    return (Math.min(this.viewHalfW, this.viewHalfH) * this.scale * this.config.mireSeat) / Math.max(0.2, this.viewZoom);
+  }
+
+  /** Every body of the Mire splits in two (each half the mass); the halves push apart. */
+  private splitMire(): void {
+    this.mireSplits++;
+    for (const b of this.bossBodies) {
+      const x = this.spawnEnemy('boss', b.x, b.y, b.units);
+      x.stage = b.stage;
+      x.orbiting = true;
+      x.hp = x.maxHp = b.maxHp;
+      const a = this.rng() * Math.PI * 2;
+      x.kickX = Math.cos(a) * 400 * this.scale;
+      x.kickY = Math.sin(a) * 400 * this.scale;
+      this.bossParts.push(x);
+    }
+    for (const b of this.bossBodies) this.sizeBoss(b);
+    const b = this.boss as Enemy;
+    this.events.push({ type: 'bossSplit', x: b.x, y: b.y });
+  }
+
+  /**
+   * The Mire's toxic ring (owner): made at the start of each attack phase round where you are, just past
+   * the screen's edge, gone in its minion phase. Swim into it and every duplicate turns toxic and withers
+   * ringWither s later.
+   */
+  private stepRing(dt: number): void {
+    const R = this.mireRing;
+    if (!R) return;
+    R.t += dt;
+    const m = this.main;
+    if (this.ringTouched || this.bossPhase !== 'attack' || Math.hypot(m.x - R.x, m.y - R.y) < R.inner) return;
+    this.ringTouched = true;
+    for (const cell of this.cells) {
+      if (cell.isMain || cell.state === 'dying') continue;
+      if (!isToxic(cell.mutation)) this.setMutation(cell, this.mutationFor(Math.floor(this.rng() * 2 ** 31), true));
+      if (cell.doom < 0) cell.doom = this.config.ringWither;
+    }
+    this.fxVersion++;
+    this.events.push({ type: 'ringTouch', x: m.x, y: m.y });
+  }
+
+  /** Doomed duplicates wither when their time is up, whatever cures them (even after the fight). */
+  private stepDoom(dt: number): void {
+    for (const cell of this.cells) {
+      if (cell.isMain || cell.state === 'dying' || cell.doom < 0) continue;
+      cell.doom -= dt;
+      if (cell.doom <= 0) this.kill(cell, 'wither', 'boss');
+    }
   }
 
   /** Into the next phase. A minion phase tops your group back up to bossGift (proposal), so it can be fought. */
@@ -2746,7 +2860,14 @@ export class OriginSim {
     this.bossPhaseTime = 0;
     this.phaseBudded = 0;
     this.attackTimer = c.bossAttackDelay;
+    if (phase === 'attack' && this.bossType === 'toxic') {
+      const m = this.main;
+      const r = (Math.min(this.viewHalfW, this.viewHalfH) * this.scale * c.ringAt) / Math.max(0.2, this.viewZoom);
+      this.mireRing = { x: m.x, y: m.y, r: r * (1 + c.ringBand), inner: r, t: 0 };
+      this.ringTouched = false;
+    }
     if (phase === 'minions') {
+      this.mireRing = null;
       this.bossHazards = []; // the attack is over: nothing left on screen kills the new duplicates
       this.giftDuplicates(c.bossGift - this.duplicateCount);
       this.phaseHadGroup = this.duplicateCount > 0;
@@ -2776,6 +2897,7 @@ export class OriginSim {
     b.deathTime = 0;
     this.bossClock = 0;
     this.bossHazards = [];
+    this.clearMire();
     this.main.pulse = 1.6;
     // The group is ready at once, and the next reorganize (whenever they hold) is the last one.
     this.bossBeaten = true;
@@ -2786,8 +2908,16 @@ export class OriginSim {
   /** Its size follows its health, down to bossShrinkTo of its full size. */
   private sizeBoss(b: Enemy): void {
     const k = this.config.bossShrinkTo;
-    b.home = this.bossBase * (k + (1 - k) * this.bossHp);
-    b.units = Math.min(b.units, b.home);
+    // A split Mire's bodies share its mass.
+    const n = Math.max(1, this.bossBodies.length);
+    for (const x of this.bossBodies) {
+      x.home = (this.bossBase * (k + (1 - k) * this.bossHp)) / Math.sqrt(n);
+      x.units = Math.min(x.units, x.home);
+    }
+    if (!this.bossBodies.includes(b)) {
+      b.home = this.bossBase * (k + (1 - k) * this.bossHp);
+      b.units = Math.min(b.units, b.home);
+    }
   }
 
   /**
@@ -2824,22 +2954,39 @@ export class OriginSim {
     if (this.attackTimer > 0) return;
     const kind = this.bossAttack;
     const toYou = Math.atan2(m.y - b.y, m.x - b.x);
+    const hard = this.bossType === 'toxic' ? this.mireSplits : 0; // each split makes its attacks harder (owner)
     if (kind === 'spray') {
-      // The Mire spits toxin up; it comes down on you and round you, its landing marked on the ground.
-      this.attackTimer = c.sprayEvery;
-      for (let i = 0; i < c.sprayCount; i++) {
-        const spread = i === 0 ? 0 : c.spraySpread * m.radius * Math.sqrt(this.rng());
+      // Large sprays from above (owner): a clump of splash zones on you, more clumps round you as it splits.
+      this.attackTimer = c.sprayEvery * Math.pow(c.mireHarder, hard);
+      const top = (this.viewHalfH * this.scale * 2.2) / Math.max(0.2, this.viewZoom);
+      for (let k = 0; k <= hard; k++) {
         const a = this.rng() * Math.PI * 2;
-        this.bossHazards.push({ kind: 'spray', x: m.x + Math.cos(a) * spread, y: m.y + Math.sin(a) * spread, fromX: b.x, fromY: b.y, r: c.spraySize * m.radius, t: 0 });
+        const off = k === 0 ? 0 : c.spraySpread * m.radius * (0.6 + 0.4 * this.rng());
+        const cx = m.x + Math.cos(a) * off;
+        const cy = m.y + Math.sin(a) * off;
+        for (let i = 0; i < c.clumpSize + hard; i++) {
+          const q = i === 0 ? 0 : c.mireClump * m.radius * Math.sqrt(this.rng());
+          const qa = this.rng() * Math.PI * 2;
+          const x = cx + Math.cos(qa) * q;
+          const y = cy + Math.sin(qa) * q;
+          this.bossHazards.push({ kind: 'spray', x, y, fromX: x, fromY: y - top, r: c.spraySize * m.radius * (0.7 + 0.6 * this.rng()), t: i === 0 ? 0 : -0.25 * this.rng() });
+        }
       }
-    } else if (kind === 'torrent') {
-      // The Mire hoses a line of toxin across you, landing one after another: step off the line.
-      this.attackTimer = c.torrentEvery;
-      const skew = toYou + (this.rng() - 0.5) * 0.8;
-      const span = c.torrentSpan * m.radius;
-      for (let i = 0; i < c.torrentCount; i++) {
-        const u = (i / Math.max(1, c.torrentCount - 1) - 0.5) * span;
-        this.bossHazards.push({ kind: 'spray', x: m.x + Math.cos(skew) * u, y: m.y + Math.sin(skew) * u, fromX: b.x, fromY: b.y, r: c.spraySize * 0.8 * m.radius, t: -i * c.torrentStep, fall: c.sprayFall * 0.7 });
+    } else if (kind === 'bubbles') {
+      // Toxic bubbles drifting across the screen from one side (owner): anything inside one is hurt.
+      this.attackTimer = c.bubbleEvery * Math.pow(c.mireHarder, hard);
+      const side = this.rng() * Math.PI * 2;
+      const half = (Math.min(this.viewHalfW, this.viewHalfH) * this.scale) / Math.max(0.2, this.viewZoom);
+      const from = half * 1.25;
+      const sp = c.bubbleSpeed * this.scale * (1 + 0.25 * hard);
+      const n = c.bubbleCount + 2 * hard;
+      for (let i = 0; i < n; i++) {
+        const along = (i / Math.max(1, n - 1) - 0.5) * half * 2.2 + (this.rng() - 0.5) * half * 0.2;
+        const x = m.x + Math.cos(side) * from - Math.sin(side) * along;
+        const y = m.y + Math.sin(side) * from + Math.cos(side) * along;
+        const dir = side + Math.PI + (this.rng() - 0.5) * 0.3;
+        const r = c.bubbleSize * m.radius * (0.75 + 0.5 * this.rng());
+        this.bossHazards.push({ kind: 'bubble', x, y, vx: Math.cos(dir) * sp + m.vx, vy: Math.sin(dir) * sp + m.vy, r, t: -this.rng() * 0.6, life: (from * 2.1) / sp });
       }
     } else if (kind === 'wave') {
       // The Bulwark stamps out a shockwave with one gap, near you but rarely on you: get to the gap.
@@ -2870,7 +3017,7 @@ export class OriginSim {
 
   /** Which of its two attacks the boss is using now: they switch every attackSwitch s of an attack phase. */
   get bossAttack(): BossAttack {
-    const two: Record<BossType, [BossAttack, BossAttack]> = { toxic: ['spray', 'torrent'], shielded: ['wave', 'charge'], shadow: ['lunge', 'snare'] };
+    const two: Record<BossType, [BossAttack, BossAttack]> = { toxic: ['spray', 'bubbles'], shielded: ['wave', 'charge'], shadow: ['lunge', 'snare'] };
     const pair = two[this.bossType ?? 'toxic'];
     return pair[Math.floor(this.bossPhaseTime / this.config.attackSwitch) % 2] as BossAttack;
   }
@@ -2909,6 +3056,23 @@ export class OriginSim {
         if (h.t - dt < fall) this.events.push({ type: 'bossSplash', x: h.x, y: h.y, dark: h.dark });
         for (const p of live) if (Math.hypot(p.x - h.x, p.y - h.y) < h.r + p.radius * 0.5) this.hazardHit(p);
         return h.t < fall + (h.dark ? c.sprayLinger * 0.4 : c.sprayLinger);
+      }
+      if (h.kind === 'bubble') {
+        if (h.t < 0) return true;
+        // It drifts and wobbles; once formed it hurts anything inside it.
+        h.x += h.vx * dt;
+        h.y += h.vy * dt + Math.sin(h.t * 2.3 + h.r) * h.r * 0.4 * dt;
+        if (h.t > c.bubbleForm) {
+          for (const p of live) if (Math.hypot(p.x - h.x, p.y - h.y) < h.r + p.radius * 0.3) this.hazardHit(p);
+          for (const e of this.enemies) {
+            if (e.dying || e.kind === 'boss' || e.minion || Math.hypot(e.x - h.x, e.y - h.y) > h.r) continue;
+            e.dying = true;
+            e.deathTime = 0;
+          }
+        }
+        if (h.t < h.life) return true;
+        this.events.push({ type: 'bubblePop', x: h.x, y: h.y, r: h.r });
+        return false;
       }
       if (h.kind === 'wave') {
         const r = this.waveRadius(h);
@@ -2959,6 +3123,10 @@ export class OriginSim {
   /** Hunts the main cell; once there, circles it at the screen's edge, and you cannot escape it (owner). */
   private moveBoss(b: Enemy, dt: number): void {
     if (this.bossType === 'shadow' && this.moveShadow(b, dt)) return;
+    if (this.bossType === 'toxic') {
+      this.moveMire(b, dt);
+      return;
+    }
     const c = this.config;
     const m = this.main;
     const dx = m.x - b.x;
@@ -3033,6 +3201,36 @@ export class OriginSim {
     b.vy += (wantY - b.vy) * blend;
     b.x += b.vx * dt;
     b.y += b.vy * dt;
+  }
+
+  /**
+   * The Mire (owner): very large and it hardly moves. Under the water in its intro; then each body sits at
+   * its seat round you (spread evenly once it has split), drifting there slowly and carried along with you.
+   */
+  private moveMire(b: Enemy, dt: number): void {
+    const c = this.config;
+    const m = this.main;
+    if (this.bossPhase === 'intro') {
+      b.vx = b.vy = 0;
+      return;
+    }
+    this.mireAngle += c.mireTurn * dt;
+    const bodies = this.bossBodies;
+    const i = Math.max(0, bodies.indexOf(b));
+    const a = this.mireAngle + (i / Math.max(1, bodies.length)) * Math.PI * 2;
+    const tx = m.x + Math.cos(a) * this.mireSeat;
+    const ty = m.y + Math.sin(a) * this.mireSeat;
+    const dx = tx - b.x;
+    const dy = ty - b.y;
+    const d = Math.max(1e-6, Math.hypot(dx, dy));
+    const sp = Math.min(c.mireDrift * this.scale, d * 1.5);
+    const blend = 1 - Math.exp(-2 * dt);
+    b.vx += ((dx / d) * sp + m.vx - b.vx) * blend;
+    b.vy += ((dy / d) * sp + m.vy - b.vy) * blend;
+    b.x += (b.vx + b.kickX) * dt;
+    b.y += (b.vy + b.kickY) * dt;
+    b.kickX *= Math.exp(-3 * dt);
+    b.kickY *= Math.exp(-3 * dt);
   }
 
   /**
@@ -5813,6 +6011,14 @@ export class OriginSim {
         h.fromY = cy + (h.fromY - cy) * f;
         h.r *= f;
       }
+      if (h.kind === 'bubble') h.r *= f;
+    }
+    const R = this.mireRing;
+    if (R) {
+      R.x = cx + (R.x - cx) * f;
+      R.y = cy + (R.y - cy) * f;
+      R.r *= f;
+      R.inner *= f;
     }
     for (const t of this.traps) {
       at(t);

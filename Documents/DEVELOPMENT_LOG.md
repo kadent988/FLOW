@@ -3,8 +3,8 @@
 Keep under ~40 lines. New entry: 2–4 lines at the bottom. Full entries 1–209: `_archive/DEVELOPMENT_LOG_HISTORY.md`. What is not built: `FUTURE_PLANS.md`.
 
 ## Status
-- Version 0.84.0, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
-- Tests 564 pass. ORIGIN feature-complete, no ending, no full playtest. HUNT built (untouched since 2026-12-02). ALONE prototype. BREATHE, CIVILIZATION, EXPANSION not in `main`. Plant room (meta progress) built.
+- Version 0.85.0, branch `boss-update` (off `gameplay-update-2`, its uncommitted 0.81–0.82 work carried along). Committed up to 0.80.0 (a20e880).
+- Tests 566 pass. ORIGIN feature-complete, no ending, no full playtest. HUNT built (untouched since 2026-12-02). ALONE prototype. BREATHE, CIVILIZATION, EXPANSION not in `main`. Plant room (meta progress) built.
 
 ## Decisions in force
 - Design: `design/`; mutations `MUTATIONS.md`; mass `MASS_AND_GROWTH.md`; process `CLAUDE.md`.
@@ -38,3 +38,9 @@ Boss update (feel, difficulty, sound); feel, sound, look at full size; most hype
 - Boss phase 'intro' (no clock, no attacks): Mire fast chaotic stomps with harmless splashes, Bulwark hunts from 4 screen half-diagonals at 650 + your speed, Umbra creeps from behind. Then the fight.
 - Two attacks each, switched every attackSwitch (6 s): torrent, charge, snares (proposals). Camera bossZoom 0.72.
 - New boss backgrounds in TierBackdrop.ts (bubbles/sludge, plates/shards, tendrils/eyes), own light and Background-style inks; zones hidden in fights. Checked in the lab browser; not playtested.
+
+### 213. 2026-12-10 the Mire remade (0.85.0)
+- Intro: screen boils (drawMireScreen), it surfaces at mireSeat from you after mireIntro; bar and name fade in only then (barShow).
+- Huge (bossTypeSize 1.8), moveMire sits round you. Toxic ring (mireRing) each attack phase: touch = all duplicates toxic + Cell.doom (withers in ringWither 5 s).
+- Attacks: spray clumps from straight above (clumpSize, mireClump), bubbles (new hazard) replace the torrent. splitMire after each survived minion phase (bossParts share mass, bud from all bodies); attacks scale with mireSplits.
+- bossZoom 0.62. Checked in the lab browser (boil, ring, bubbles, clumps); split and feel not seen on screen; not playtested.

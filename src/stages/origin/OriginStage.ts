@@ -190,6 +190,8 @@ export class OriginStage implements PlayableStage {
   /** Boss update: how far the background has turned to the boss's wash (0..1, eased), and the health bar's shown fill. */
   private bossBg = 0;
   private shownHp = 1;
+  /** The health bar and name (0..1): the Mire's only show once it has surfaced (owner). */
+  private barShow = 0;
   /** The boss clock's heartbeat (ORIGIN 0.9): time to the next beat, and the last beat's pulse (1 -> 0). */
   private beatIn = 0;
   private beat = 0;
@@ -1482,9 +1484,111 @@ export class OriginStage implements PlayableStage {
    * Boss update (owner 2026-12-10): a very subtle white health bar at the bottom of the screen with the
    * boss's name above it. It reads by length, not colour, and fades in and out with the boss's background.
    */
+  /**
+   * The Mire on screen (boss update 3, owner): its intro boils your screen (bubbles rising everywhere, a
+   * green throb at the edges, harder as it nears); its attack phase rings you in toxin past the screen's
+   * edge; a doomed duplicate wears a shrinking ring that counts down to it withering.
+   */
+  private drawMireScreen(ctx: CanvasRenderingContext2D, width: number, height: number, scale: number): void {
+    const s = this.sim;
+    if (s.bossType !== 'toxic' || !s.boss || s.boss.dying) return;
+    const c = s.config;
+    const v = this.view;
+    const sx = (x: number): number => width / 2 + (x - this.camX) * v;
+    const sy = (y: number): number => height / 2 + (y - this.camY) * v;
+    const TAU = Math.PI * 2;
+    const t = this.time;
+    ctx.save();
+    if (s.bossPhase === 'intro') {
+      const k = Math.min(1, s.bossPhaseTime / c.mireIntro);
+      const edge = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.25, width / 2, height / 2, Math.hypot(width, height) / 2);
+      edge.addColorStop(0, 'rgba(60, 90, 10, 0)');
+      edge.addColorStop(1, `rgba(70, 105, 10, ${(0.4 + 0.2 * Math.sin(t * 9)) * Math.max(0.3, k)})`);
+      ctx.fillStyle = edge;
+      ctx.fillRect(0, 0, width, height);
+      // Bubbles rising through the water, more and bigger as it comes.
+      const n = Math.round(20 + 70 * k);
+      for (let i = 0; i < n; i++) {
+        const seed = (i * 7919) % 1000 / 1000;
+        const life = 1.2 + seed * 1.6;
+        const p = ((t + seed * 13) % life) / life;
+        const x = ((i * 0.6180339 + seed) % 1) * width + Math.sin(t * 3 + i) * 6 * scale;
+        const y = height * (1.05 - p * 1.15);
+        const r = (3 + 16 * seed * (0.3 + 0.7 * k)) * scale * (0.6 + 0.4 * p);
+        ctx.strokeStyle = `rgba(200, 240, 110, ${0.85 * (1 - p) * (0.5 + 0.5 * k)})`;
+        ctx.lineWidth = Math.max(1, 1.5 * scale);
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, TAU);
+        ctx.stroke();
+      }
+      // A few big ones breaking the surface: a pop ring.
+      for (let i = 0; i < 5; i++) {
+        const seed = ((i + 1) * 3571) % 1000 / 1000;
+        const p = ((t * (0.5 + seed) + seed * 5) % 1);
+        if (p > k + 0.2) continue;
+        const x = ((i * 0.381966 + seed * 0.7) % 1) * width;
+        const y = ((i * 0.7548 + seed * 0.3) % 1) * height;
+        ctx.strokeStyle = `rgba(190, 235, 90, ${0.45 * (1 - p)})`;
+        ctx.lineWidth = Math.max(1.5, 3 * scale * (1 - p));
+        ctx.beginPath();
+        ctx.arc(x, y, (10 + 60 * p) * scale, 0, TAU);
+        ctx.stroke();
+      }
+    }
+    const R = s.mireRing;
+    if (R && s.bossPhase === 'attack') {
+      // The toxic ring: a murky band past your screen's edge with a bright, boiling inner rim.
+      const on = Math.min(1, R.t / 1.2);
+      const x = sx(R.x);
+      const y = sy(R.y);
+      const inner = R.inner * v;
+      const outer = R.r * v;
+      const g = ctx.createRadialGradient(x, y, inner, x, y, outer);
+      g.addColorStop(0, `rgba(120, 170, 30, ${0.5 * on})`);
+      g.addColorStop(1, `rgba(40, 60, 10, ${0.75 * on})`);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, outer, 0, TAU);
+      ctx.arc(x, y, inner, 0, TAU, true);
+      ctx.fill();
+      ctx.lineWidth = Math.max(2, 3 * scale);
+      ctx.strokeStyle = `rgba(210, 250, 120, ${(0.55 + 0.25 * Math.sin(t * 5)) * on})`;
+      ctx.beginPath();
+      for (let i = 0; i <= 120; i++) {
+        const a = (i / 120) * TAU;
+        const rr = inner * (1 + 0.012 * Math.sin(a * 23 + t * 4) + 0.008 * Math.sin(a * 41 - t * 6));
+        if (i === 0) ctx.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+        else ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+      }
+      ctx.stroke();
+      for (let i = 0; i < 40; i++) {
+        const a = (i / 40) * TAU + Math.sin(i * 12.9) * 0.1;
+        const p = (t * 0.7 + i * 0.37) % 1;
+        const d = inner + (outer - inner) * (0.1 + 0.8 * ((i * 0.618) % 1));
+        ctx.strokeStyle = `rgba(200, 240, 110, ${0.5 * (1 - p) * on})`;
+        ctx.lineWidth = Math.max(1, 1.5 * scale);
+        ctx.beginPath();
+        ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, (4 + 14 * p) * scale, 0, TAU);
+        ctx.stroke();
+      }
+    }
+    // Doomed duplicates: a ring shrinking onto each, gone when it withers.
+    for (const cell of s.cells) {
+      if (cell.doom < 0 || cell.state === 'dying') continue;
+      const k = Math.max(0, cell.doom / c.ringWither);
+      ctx.strokeStyle = `rgba(215, 250, 120, ${0.35 + 0.4 * (1 - k)})`;
+      ctx.lineWidth = Math.max(1, 1.5 * scale);
+      ctx.beginPath();
+      ctx.arc(sx(cell.x), sy(cell.y), cell.radius * v * (1.3 + 1.5 * k), 0, TAU);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   private drawBossHealth(ctx: CanvasRenderingContext2D, width: number, height: number, scale: number): void {
     const s = this.sim;
-    const k = this.bossBg;
+    this.barShow += ((s.bossType === 'toxic' && s.bossPhase === 'intro' ? 0 : 1) - this.barShow) * Math.min(1, this.frameDt * 2.5);
+    const k = this.bossBg * this.barShow;
     if (k < 0.01 || !s.bossType) return;
     this.shownHp += (s.bossHealth - this.shownHp) * Math.min(1, this.frameDt * 5);
     const w = Math.min(width * 0.36, 520 * scale);
@@ -1526,9 +1630,35 @@ export class OriginStage implements PlayableStage {
       const u = Math.max(0, Math.min(1, 1.4 - Math.hypot(bx - width / 2, by - height / 2) / edge));
       if (u > 0) this.drawEyes(ctx, bx, by, Math.atan2(height / 2 - by, width / 2 - bx), u * 0.8, b0.radius * v, scale);
     }
+    this.drawMireScreen(ctx, width, height, scale);
     if (s.bossHazards.length === 0) return;
     ctx.save();
     for (const h of s.bossHazards) {
+      if (h.kind === 'bubble') {
+        // A toxic bubble: a wobbling skin with a sheen, murky inside; faint while it forms.
+        if (h.t < 0) continue;
+        const x = sx(h.x);
+        const y = sy(h.y);
+        const r = h.r * v * (1 + 0.05 * Math.sin(h.t * 6 + h.r));
+        const on = Math.min(1, h.t / c.bubbleForm);
+        const live = h.t > c.bubbleForm ? 1 : 0.35;
+        const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r);
+        g.addColorStop(0, `rgba(190, 235, 90, ${0.05 * on})`);
+        g.addColorStop(0.75, `rgba(120, 175, 40, ${0.22 * on * live})`);
+        g.addColorStop(1, `rgba(170, 225, 70, ${0.45 * on * live})`);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r * on, 0, TAU);
+        ctx.fill();
+        ctx.lineWidth = Math.max(1.5, 2.5 * scale);
+        ctx.strokeStyle = `rgba(215, 250, 140, ${0.75 * on * live})`;
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(255, 255, 255, ${0.45 * on})`;
+        ctx.beginPath();
+        ctx.arc(x, y, r * 0.72 * on, Math.PI * 1.1, Math.PI * 1.45);
+        ctx.stroke();
+        continue;
+      }
       if (h.kind === 'spray' && h.dark) {
         // The Umbra's snare: a ring of dark hooks closing in, then a snap.
         if (h.t < 0) continue;
@@ -1582,16 +1712,25 @@ export class OriginStage implements PlayableStage {
           ctx.arc(x, y, r * u, 0, TAU);
           ctx.fill();
           // The glob: thrown up the screen from the Mire, then down onto the mark, bigger the higher it is.
-          const lift = Math.sin(Math.PI * u);
+          const lift = h.fromX === h.x ? 0 : Math.sin(Math.PI * u); // from above: a straight drop, growing as it nears
           const gx = sx(h.fromX + (h.x - h.fromX) * u);
           const gy = sy(h.fromY + (h.y - h.fromY) * u) - lift * 0.3 * Math.min(width, height);
           ctx.fillStyle = 'rgba(165, 210, 70, 0.85)';
           ctx.strokeStyle = 'rgba(40, 55, 15, 0.8)';
           ctx.lineWidth = Math.max(1, 1.5 * scale);
           ctx.beginPath();
-          ctx.arc(gx, gy, Math.max(3 * scale, r * (0.3 + 0.35 * lift)), 0, TAU);
+          ctx.arc(gx, gy, Math.max(3 * scale, r * (lift > 0 ? 0.3 + 0.35 * lift : 0.2 + 0.35 * u)), 0, TAU);
           ctx.fill();
           ctx.stroke();
+          if (lift === 0) {
+            // Its drip trail.
+            ctx.strokeStyle = `rgba(165, 210, 70, ${0.35 * u})`;
+            ctx.lineWidth = Math.max(2, r * 0.18 * u);
+            ctx.beginPath();
+            ctx.moveTo(gx, gy);
+            ctx.lineTo(gx, gy - r * 2.5 * u);
+            ctx.stroke();
+          }
         } else {
           // The splash: a burning patch with droplets, fading.
           const u = Math.min(1, (h.t - fall) / c.sprayLinger);
@@ -2174,7 +2313,7 @@ export class OriginStage implements PlayableStage {
       case 'bossAttack': {
         const k = event.kind;
         if (k === 'spray') a.playTone({ freq: 320, endFreq: 130, duration: 0.3, gain: 0.07 });
-        else if (k === 'torrent') a.playTone({ freq: 260, endFreq: 90, duration: 0.9, gain: 0.08, type: 'sawtooth' });
+        else if (k === 'bubbles') a.playTone({ freq: 140, endFreq: 70, duration: 1.1, gain: 0.09, type: 'triangle' });
         else if (k === 'charge') a.playTone({ freq: 55, endFreq: 90, duration: 0.9, gain: 0.14, type: 'sawtooth' });
         else if (k === 'snare') a.playTone({ freq: 900, endFreq: 700, duration: 0.5, gain: 0.025, type: 'triangle' });
         else if (k === 'lunge') a.playTone({ freq: 180, endFreq: 150, duration: 0.8, gain: 0.04 });
@@ -2186,6 +2325,27 @@ export class OriginStage implements PlayableStage {
         if (event.harmless) this.addRing(event.x, event.y, 0.5, 6 * scale, 60 * scale, 0.5, 3 * scale, [150, 200, 60]);
         if (event.dark) a.playTone({ freq: 120, endFreq: 60, duration: 0.15, gain: 0.08 });
         else a.playTone({ freq: 160, endFreq: 55, duration: 0.25, gain: event.harmless ? 0.05 : 0.07 });
+        break;
+      }
+      case 'ringTouch': {
+        // You swam into the Mire's ring: everything you have turns.
+        this.addRing(event.x, event.y, 1.2, this.sim.main.radius, this.sim.main.radius * 12, 0.8, 6 * scale, [180, 230, 80]);
+        a.playTone({ freq: 220, endFreq: 70, duration: 1.2, gain: 0.12, type: 'sawtooth' });
+        this.shake = Math.max(this.shake, 0.6);
+        break;
+      }
+      case 'bossSplit': {
+        // The Mire tears itself in two.
+        const b = this.sim.boss;
+        if (b) this.addRing(b.x, b.y, 1.2, b.radius, b.radius * 4, 0.9, 8 * scale, [170, 220, 70]);
+        for (const [i, f] of [98, 82, 65].entries()) a.playTone({ freq: f, endFreq: f * 0.6, duration: 0.7, gain: 0.14, delay: i * 0.15, type: 'sawtooth' });
+        this.shake = Math.max(this.shake, 1);
+        break;
+      }
+      case 'bubblePop': {
+        if (!this.visible(event.x, event.y, event.r)) break;
+        this.addRing(event.x, event.y, 0.4, event.r, event.r * 1.6, 0.5, 3 * scale, [200, 240, 110]);
+        a.playTone({ freq: 600, endFreq: 1200, duration: 0.08, gain: 0.025 });
         break;
       }
       case 'bossRegain': {
