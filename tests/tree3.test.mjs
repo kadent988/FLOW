@@ -387,7 +387,7 @@ test('scaffold tree (Summer): a leader, three or four main limbs from one stretc
     assert.equal(trunk.length, 1);
     const mains = limbs.filter((l) => l.parent === 0 && l.attach < 0.75);
     assert.ok(mains.length >= 3, `seed ${seed}: ${mains.length} main limbs`);
-    for (const l of limbs.filter((l) => l.depth === 1)) assert.ok(l.radius < trunk[0].radius * 0.65);
+    for (const l of limbs.filter((l) => l.depth === 1)) assert.ok(l.radius < trunk[0].radius * 0.8);
     assert.ok(limbs.length <= BRANCHES.maxLimbs);
   }
 });

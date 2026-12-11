@@ -12,6 +12,18 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.98.0',
+    date: '2026-12-11',
+    title: 'Plant room: branches, stones and moss',
+    notes: [
+      'New shoots leave along their branch and turn outwards, each limb bows gently, and limbs narrow after every branch they give off.',
+      'Main limbs carry on from the trunk without a sudden step at the fork, and twigs no longer pass through each other.',
+      'No two leaves share an outline: some are widest near the stalk, some near the tip, with blunter or sharper points.',
+      'Stones in the soil are real pebbles: broken faces, a flat side settled into the soil, five shapes, photographed rock.',
+      'Moss grows in raised, textured cushions; the soil has fine grains; each pot material has its own surface, and the rim no longer shows pale stripes.',
+    ],
+  },
+  {
     version: '0.97.0',
     date: '2026-12-11',
     title: 'Plant room: real bark, soil and clay',

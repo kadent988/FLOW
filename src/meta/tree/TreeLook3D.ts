@@ -91,6 +91,11 @@ vec3 transformed = vec3(position);
   float a = mix(1.4, 0.1 + 0.22 * h1, unfold);
   // Each leaf its own: one half fuller than the other (aLeaf.z), wider or narrower (aLeaf.w, 0 as drawn).
   float w = abs(position.x) * (1.0 + aLeaf.w) * (1.0 + side * aLeaf.z * 0.16);
+  // Each leaf's own outline from the same blade: widest nearer the stalk or nearer the tip, a blunter or
+  // sharper tip (owner 2026-12-11: no two leaves the same shape).
+  float h3 = fract(aLeaf.y * 0.913) - 0.5;
+  w *= 1.0 + h3 * (position.y - 0.45) * 0.7;
+  w *= mix(1.0, 1.0 + h3 * 0.6, smoothstep(0.7, 1.0, position.y));
   transformed.x = side * w * cos(a);
   transformed.z = position.z + w * sin(a);
   transformed.z -= position.y * position.y * uCurl * unfold * (0.45 + 1.1 * h1);
@@ -607,7 +612,37 @@ type Painted = { map: THREE.CanvasTexture; bump: THREE.CanvasTexture };
 const SOIL_TEX: { soil?: Painted; moss?: Painted } = {};
 /** The soil's material, made once (its photographed layer is one shader program for every pot). */
 let soilMaterial: THREE.MeshStandardMaterial | undefined;
+/** Stones and moss: one material each for every pot (their photographed layers compile once). */
+let stoneMaterial: THREE.MeshStandardMaterial | undefined;
+let mossMaterial: THREE.MeshStandardMaterial | undefined;
+
+/**
+ * A pebble (owner 2026-12-11: pieces of rock, not coloured blobs): a lumpy ball with a few broken faces cut
+ * flat and a flatter underside, the way a stone settles in soil.
+ */
+function rockShape(seed: number): THREE.BufferGeometry {
+  const g = new THREE.IcosahedronGeometry(1, 3);
+  const pos = g.getAttribute('position') as THREE.BufferAttribute;
+  const facets = 3 + Math.floor(hash(seed, 1) * 4);
+  const planes: { n: THREE.Vector3; d: number }[] = [{ n: new THREE.Vector3(0, -1, 0), d: 0.35 + hash(seed, 2) * 0.2 }];
+  for (let f = 0; f < facets; f++) {
+    const a = hash(seed, 10 + f) * Math.PI * 2;
+    const y = hash(seed, 20 + f) * 1.6 - 0.6;
+    planes.push({ n: new THREE.Vector3(Math.cos(a), y, Math.sin(a)).normalize(), d: 0.55 + hash(seed, 30 + f) * 0.3 });
+  }
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    for (const pl of planes) {
+      const over = v.dot(pl.n) - pl.d;
+      if (over > 0) v.addScaledVector(pl.n, -over);
+    }
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  return lumpy(g, 0.1, seed);
+}
 const soilRepeat = { value: new THREE.Vector2(1, 1) };
+const soilOffset = { value: new THREE.Vector2(0, 0) };
 
 /** `wall`: the pot's inner wall radius at an angle and a height above the soil line, so the edge meets it all round. */
 export function soilGroup(radius: number, seed: number, wall?: (angle: number, y: number) => number): THREE.Group {
@@ -700,24 +735,29 @@ export function soilGroup(radius: number, seed: number, wall?: (angle: number, y
   if (!soilMaterial) {
     soilMaterial = new THREE.MeshStandardMaterial({ map: soilTex.map, bumpMap: soilTex.bump, bumpScale: 3, roughness: 0.97, vertexColors: true, shadowSide: THREE.DoubleSide });
     // Dry, crumbly soil and damp, darker soil in patches; the painted grit stays under it.
-    addLayer(soilMaterial, { a: SETS.soilDry, b: SETS.soilDamp, dials: DIALS.soil, coords: 'uv', repeat: soilRepeat });
+    addLayer(soilMaterial, { a: SETS.soilDry, b: SETS.soilDamp, dials: DIALS.soil, coords: 'uv', repeat: soilRepeat, offset: soilOffset });
   }
   soilMaterial.bumpScale = 3 * (1 - DIALS.soil.blend.value * 0.7);
   // uv runs 2.2 per world unit across the soil.
   soilRepeat.value.setScalar(1 / (2.2 * tile));
+  soilOffset.value.set((seed * 0.618) % 1, (seed * 0.377) % 1);
   const soil = new THREE.Mesh(g, soilMaterial);
   soil.castShadow = true;
   soil.receiveShadow = true;
   group.add(soil);
 
   // Stones: a few lumpy shapes, flattened, half-buried, in clusters and singles, kept clear of the plant.
-  const stoneShapes = [0, 1, 2].map((k) => lumpy(new THREE.IcosahedronGeometry(1, 3), 0.35, 11 + k * 7 + seed));
-  const stoneMat = new THREE.MeshStandardMaterial({ roughness: 0.78, vertexColors: false });
+  const stoneShapes = [0, 1, 2, 3, 4].map((k) => rockShape(11 + k * 7 + seed));
+  if (!stoneMaterial) {
+    stoneMaterial = new THREE.MeshStandardMaterial({ roughness: 0.8 });
+    addLayer(stoneMaterial, { a: SETS.pebble, b: SETS.stone, dials: DIALS.pebbles, coords: 'pos', plain: 'diffuse * vColor.rgb' });
+  }
+  const stoneMat = stoneMaterial;
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const tints: RGB[] = [[150, 142, 130], [172, 164, 150], [112, 108, 102], [160, 150, 136], [140, 122, 104]];
   for (const [k, shape] of stoneShapes.entries()) {
-    const count = 9;
+    const count = 6;
     const stones = new THREE.InstancedMesh(shape, stoneMat, count);
     stones.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
     for (let i = 0; i < count; i++) {
@@ -731,7 +771,8 @@ export function soilGroup(radius: number, seed: number, wall?: (angle: number, y
       const x = Math.cos(a) * rc;
       const z = Math.sin(a) * rc;
       q.setFromEuler(new THREE.Euler(rnd() * 0.6, rnd() * 6.3, rnd() * 0.6));
-      m.compose(new THREE.Vector3(x, heightAt(x, z) - s * 0.25, z), q, new THREE.Vector3(s * (1 + rnd() * 0.4), s * (0.45 + rnd() * 0.25), s));
+      // Settled: a third to a half of each stone below the surface.
+      m.compose(new THREE.Vector3(x, heightAt(x, z) - s * (0.1 + rnd() * 0.15), z), q, new THREE.Vector3(s * (1 + rnd() * 0.4), s * (0.5 + rnd() * 0.3), s));
       stones.setMatrixAt(i, m);
       const t = tints[Math.floor(rnd() * tints.length)]!;
       const v = 0.9 + rnd() * 0.2;
@@ -742,16 +783,21 @@ export function soilGroup(radius: number, seed: number, wall?: (angle: number, y
   }
 
   // Moss: a few soft cushions, mostly against the pot wall and beside stones.
-  const cushion = lumpy(new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), 0.18, 5 + seed);
+  const cushion = lumpy(new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), 0.32, 5 + seed);
   const mossTex = SOIL_TEX.moss ??= paintedTextures(256, 256, (x, y) => {
     const n = wrapNoise(x, y * 5, 64) * 0.5 + wrapNoise(x + 0.3, y * 5, 160) * 0.5;
     return { c: mix([52, 70, 36], [112, 128, 66], n), z: n };
   });
   mossTex.map.repeat.set(3, 3);
   mossTex.bump.repeat.set(3, 3);
-  const mossMat = new THREE.MeshStandardMaterial({ map: mossTex.map, bumpMap: mossTex.bump, bumpScale: 3, roughness: 1 });
+  if (!mossMaterial) {
+    // Its own green under the photograph (the layer adds the photo's detail relative to its average).
+    mossMaterial = new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(0.3, 0.42, 0.16, THREE.SRGBColorSpace), map: mossTex.map, bumpMap: mossTex.bump, bumpScale: 1, roughness: 1 });
+    addLayer(mossMaterial, { a: SETS.moss, dials: DIALS.moss, coords: 'pos', plain: 'diffuse * vColor.rgb' });
+  }
+  const mossMat = mossMaterial;
   const clumps = 3 + Math.floor(rnd() * 3);
-  const per = 14;
+  const per = 22;
   const moss = new THREE.InstancedMesh(cushion, mossMat, clumps * per);
   moss.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(clumps * per * 3), 3);
   for (let cI = 0; cI < clumps; cI++) {
@@ -762,9 +808,11 @@ export function soilGroup(radius: number, seed: number, wall?: (angle: number, y
       const rr = Math.min(radius * 0.95, cr + (rnd() - 0.5) * radius * 0.14);
       const x = Math.cos(a) * rr;
       const z = Math.sin(a) * rr;
-      const s = 0.004 + rnd() * 0.007;
-      q.setFromEuler(new THREE.Euler(0, rnd() * 6.3, 0));
-      m.compose(new THREE.Vector3(x, heightAt(x, z) - s * 0.1, z), q, new THREE.Vector3(s * (1 + rnd() * 0.5), s * (0.18 + rnd() * 0.14), s));
+      // Raised cushions, highest in the middle of a patch, low and thin at its edges.
+      const mid = 1 - Math.min(1, Math.abs(a - ca) / 0.15);
+      const s = 0.003 + rnd() * 0.006 * (0.5 + mid);
+      q.setFromEuler(new THREE.Euler((rnd() - 0.5) * 0.3, rnd() * 6.3, (rnd() - 0.5) * 0.3));
+      m.compose(new THREE.Vector3(x, heightAt(x, z) - s * 0.15, z), q, new THREE.Vector3(s * (1 + rnd() * 0.5), s * (0.45 + rnd() * 0.45) * (0.5 + mid * 0.8), s));
       moss.setMatrixAt(cI * per + j, m);
       const v = 0.75 + rnd() * 0.35;
       moss.instanceColor.setXYZ(cI * per + j, v, v * (0.95 + rnd() * 0.1), v * 0.85);
@@ -810,6 +858,28 @@ export function soilGroup(radius: number, seed: number, wall?: (angle: number, y
   }
   crumbs.castShadow = crumbs.receiveShadow = true;
   group.add(crumbs);
+
+  // Fine grains: many tiny specks, darker and lighter, the soil's texture at arm's length.
+  const GRAINS = Math.round(1600 * PARTICLES.density);
+  if (GRAINS > 0) {
+    const grains = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1, 0), crumbMat, GRAINS);
+    grains.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(GRAINS * 3), 3);
+    for (let i = 0; i < GRAINS; i++) {
+      const a = rnd() * Math.PI * 2;
+      const rr = Math.sqrt(rnd()) * radius * 0.97;
+      const x = Math.cos(a) * rr;
+      const z = Math.sin(a) * rr;
+      const sz = 0.0005 + rnd() * 0.0008;
+      q.setFromEuler(new THREE.Euler(rnd() * 6.3, rnd() * 6.3, rnd() * 6.3));
+      m.compose(new THREE.Vector3(x, heightAt(x, z) - sz * 0.2, z), q, new THREE.Vector3(sz, sz * 0.7, sz));
+      grains.setMatrixAt(i, m);
+      const v = rnd() < 0.08 ? 0.5 + rnd() * 0.2 : 0.12 + rnd() * 0.2;
+      cc.setRGB(v * 1.05, v * 0.9, v * 0.78, THREE.SRGBColorSpace);
+      grains.instanceColor.setXYZ(i, cc.r, cc.g, cc.b);
+    }
+    grains.receiveShadow = true;
+    group.add(grains);
+  }
 
   // Coir fibres: thin strands lying on the surface, partly buried.
   const FIBRES = Math.round(90 * PARTICLES.density);

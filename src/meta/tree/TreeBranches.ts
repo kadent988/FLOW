@@ -178,23 +178,21 @@ function toSegment(q: Vec3, a: Vec3, b: Vec3): number {
 }
 
 /**
- * The structural wood grown so far (trunk, limbs, side shoots: depth 0..2), bucketed in space, so a new branch
- * never passes through it (owner 2026-12-11: branches crossed and went into the trunk). Fine twigs may still
- * brush each other, as real ones do.
+ * The wood grown so far, bucketed in space, so a new branch never passes through it (owner 2026-12-11: branches
+ * crossed and went into the trunk). Structural wood (depth 0..2) keeps a margin; twigs may brush, not cross.
  */
 export class Clearance {
-  private readonly cells = new Map<string, { a: Vec3; b: Vec3; r0: number; r1: number; id: number }[]>();
+  private readonly cells = new Map<string, { a: Vec3; b: Vec3; r0: number; r1: number; id: number; twig: boolean }[]>();
   constructor(private readonly size = 0.04) {}
   private key(q: Vec3): string {
     return `${Math.floor(q[0] / this.size)},${Math.floor(q[1] / this.size)},${Math.floor(q[2] / this.size)}`;
   }
   add(l: Limb): void {
-    if (l.depth > 2) return;
     const n = l.path.length - 1;
     for (let i = 0; i < n; i++) {
       const a = l.path[i]!;
       const b = l.path[i + 1]!;
-      const seg = { a, b, r0: l.radius * (1 - (i / n) * 0.8), r1: l.radius * (1 - ((i + 1) / n) * 0.8), id: l.id };
+      const seg = { a, b, r0: l.radius * (1 - (i / n) * 0.8), r1: l.radius * (1 - ((i + 1) / n) * 0.8), id: l.id, twig: l.depth > 2 };
       const keys = new Set([this.key(a), this.key(b), this.key([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2])]);
       for (const k of keys) {
         const list = this.cells.get(k);
@@ -221,7 +219,8 @@ export class Clearance {
             for (const g of this.cells.get(`${cx + dx},${cy + dy},${cz + dz}`) ?? []) {
               // The parent only counts well past the join (a shallow branch runs alongside it for a while).
               if (g.id === parent.id && from < parent.radius * 6 + 0.01) continue;
-              const need = (Math.max(g.r0, g.r1) + radius) * 1.15 + 0.003;
+              // Clear of structural wood by a margin; twigs only must not pass through each other.
+              const need = g.twig ? Math.max(g.r0, g.r1) + radius : (Math.max(g.r0, g.r1) + radius) * 1.15 + 0.003;
               if (toSegment(q, g.a, g.b) < need) return true;
             }
           }
@@ -239,11 +238,19 @@ export function buildArchitecture(s: TreeSettings, sp?: SpeciesDef): Limb[] {
   const limbs: Limb[] = [];
   const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 
-  const pathFrom = (start: Vec3, dir: Vec3, length: number, depth: number, upward = p.upward): Vec3[] => {
+  const pathFrom = (start: Vec3, dir: Vec3, length: number, depth: number, upward = p.upward, emerge?: Vec3): Vec3[] => {
     const n = Math.max(3, Math.min(14, Math.round(length * BRANCHES.pointsPerUnit)));
     const step = length / n;
     const pts: Vec3[] = [start];
-    let d = dir;
+    // A shoot leaves along its parent and turns out to its own direction over its first stretch (owner
+    // 2026-12-11: smaller branches should emerge from larger ones, not stick out of them).
+    let d = emerge ? unit(add(mul(dir, 0.55), mul(emerge, 0.45))) : dir;
+    // Each limb also bows gently one way along its length.
+    const bowA = rnd() * Math.PI * 2;
+    const bowSide = unit(cross(dir, Math.abs(dir[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
+    const bowUp = cross(dir, bowSide);
+    const bow = add(mul(bowSide, Math.cos(bowA)), mul(bowUp, Math.sin(bowA)));
+    const bowK = depth > 0 ? 0.03 + rnd() * 0.05 : 0;
     let at = start;
     // A stem from the soil sways gently one way, then back (a young trunk is never a ruler line).
     const bendA = rnd() * Math.PI * 2;
@@ -254,7 +261,8 @@ export function buildArchitecture(s: TreeSettings, sp?: SpeciesDef): Limb[] {
       // Towards the light, sagging with weight further out, and a little wander.
       const sag = p.droop * (depth >= 2 ? 1 : depth * 0.6) * u * 1.4;
       const wander: Vec3 = [(rnd() - 0.5) * p.wobble * 2, (rnd() - 0.5) * p.wobble, (rnd() - 0.5) * p.wobble * 2];
-      d = unit(add(add(d, [0, (upward * (1 - u * 0.5) - sag) * 0.35, 0]), wander));
+      if (emerge && u < 0.35) d = unit(add(d, mul(dir, 0.35)));
+      d = unit(add(add(add(d, [0, (upward * (1 - u * 0.5) - sag) * 0.35, 0]), wander), mul(bow, bowK * Math.sin(u * Math.PI))));
       at = add(at, mul(d, step));
       pts.push(at);
     }
@@ -296,12 +304,14 @@ export function buildArchitecture(s: TreeSettings, sp?: SpeciesDef): Limb[] {
     const outwards = (d: Vec3, tilt: number, az: number): Vec3 => unit(add(mul(d, Math.cos(tilt)), mul([Math.cos(az), 0, Math.sin(az)], Math.sin(tilt))));
     const pipe = (parent: Limb, attach: number, length: number): number => {
       const parentR = parent.radius * (1 - attach * 0.8);
-      return Math.max(BRANCHES.tipRadius * 1.5, Math.min(parentR * 0.62, parentR * 0.85 * Math.sqrt(length / parent.length)));
+      // Main limbs off the trunk nearly match what the trunk carries on with (no sudden step at the fork).
+      const cap = parent.depth === 0 ? 0.76 : 0.66;
+      return Math.max(BRANCHES.tipRadius * 1.5, Math.min(parentR * cap, parentR * 1.0 * Math.sqrt(length / parent.length)));
     };
     const push = (parent: Limb, attach: number, dir: Vec3, length: number, up: number): void => {
-      const { p: base } = tangentAt(parent.path, attach);
+      const { p: base, d: pd } = tangentAt(parent.path, attach);
       const radius = pipe(parent, attach, length);
-      const path = clearPath(parent, radius, dir, (d) => pathFrom(base, d, length, parent.depth + 1, up));
+      const path = clearPath(parent, radius, dir, (d) => pathFrom(base, d, length, parent.depth + 1, up, pd));
       if (!path) return;
       const birth = parent.birth + parent.grow * reachTime(attach) + BRANCHES.lag[0] + rnd() * (BRANCHES.lag[1] - BRANCHES.lag[0]);
       keep({ id: limbs.length, parent: parent.id, depth: parent.depth + 1, attach, birth, grow: 0.12 + 0.3 * Math.sqrt(length / T), length, radius, path });
@@ -387,7 +397,7 @@ export function buildArchitecture(s: TreeSettings, sp?: SpeciesDef): Limb[] {
         const radius = Math.max(BRANCHES.tipRadius * 1.5, Math.min(parentR * 0.75, parentR * 0.95 * Math.sqrt(length / parent.length)));
         const birth = parent.birth + parent.grow * reachTime(attach) + BRANCHES.lag[0] + rnd() * (BRANCHES.lag[1] - BRANCHES.lag[0]);
         const grow = 0.12 + 0.3 * Math.sqrt(length / trunkLen);
-        const path = clearPath(parent, radius, dir, (d2) => pathFrom(base, d2, length, parent.depth + 1));
+        const path = clearPath(parent, radius, dir, (d2) => pathFrom(base, d2, length, parent.depth + 1, p.upward, d));
         if (path) keep({ id: limbs.length, parent: parent.id, depth: parent.depth + 1, attach, birth, grow, length, radius, path });
       }
     }
@@ -420,6 +430,18 @@ export function baseRadius(l: Limb, progress: number): number {
 /** Every limb that has started, at a progress. */
 export function limbsAt(limbs: readonly Limb[], progress: number): LimbView[] {
   const out: LimbView[] = [];
+  // Where each limb's children leave it (share of its length) and their share of its section: the pipe model,
+  // a limb narrows after each branch it gives off (owner 2026-12-11: more convincing tapering).
+  const gives = new Map<number, { at: number; area: number }[]>();
+  for (const c of limbs) {
+    if (c.parent < 0 || progress <= c.birth) continue;
+    const parent = limbs[c.parent];
+    if (!parent) continue;
+    const pr = parent.radius * (1 - c.attach * 0.8);
+    const list = gives.get(parent.id) ?? [];
+    list.push({ at: c.attach, area: Math.min(0.6, (c.radius / Math.max(1e-6, pr)) ** 2) });
+    gives.set(parent.id, list);
+  }
   for (const l of limbs) {
     if (progress <= l.birth) continue;
     const grown = extent((progress - l.birth) / l.grow);
@@ -436,8 +458,18 @@ export function limbsAt(limbs: readonly Limb[], progress: number): LimbView[] {
     if (points.length < 2) continue;
     const r0 = baseRadius(l, progress);
     const tip = Math.min(r0, BRANCHES.tipRadius);
-    // Tapering to the growing tip, which is always thin.
-    const radii = points.map((_, i) => tip + (r0 - tip) * Math.pow(1 - i / (points.length - 1), 1.15));
+    // Tapering: gently along the limb, a step after each child (smoothed), and to the growing tip, always thin.
+    const kids = gives.get(l.id) ?? [];
+    const last = full.length - 1;
+    const end = (points.length - 1) / last;
+    const radii = points.map((_, i) => {
+      const x = Math.min(i, last) / last;
+      let area = 1;
+      for (const k of kids) area -= k.area * 0.55 * Math.min(1, Math.max(0, (x - k.at) / 0.06 + 0.5));
+      const body = Math.pow(1 - 0.72 * x, 1.1) * Math.sqrt(Math.max(0.3, area));
+      const toTip = Math.min(1, Math.max(0, (end - x) / 0.18));
+      return tip + (r0 - tip) * body * (grown < 1 ? toTip : Math.max(toTip, 0.35) * (1 - x * 0.2));
+    });
     out.push({ limb: l, points, radii, grown });
   }
   return out;

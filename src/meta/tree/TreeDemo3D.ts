@@ -841,7 +841,13 @@ export class TreeDemo3D {
     };
     layer('Bark', DIALS.bark, 0.012);
     layer('Soil', DIALS.soil, 0.012);
-    layer('Pot (terracotta, concrete, stone, painted)', DIALS.pot, 0);
+    layer('Pot: terracotta', DIALS.terracotta, 0);
+    layer('Pot: concrete', DIALS.concrete, 0);
+    layer('Pot: stone', DIALS.stone, 0);
+    layer('Pot: painted ceramic', DIALS.ceramic, 0);
+    layer('Pot: glaze', DIALS.glaze, 0);
+    layer('Stones in the soil', DIALS.pebbles, 0);
+    layer('Moss', DIALS.moss, 0);
     slider('Soil particles', 0, 2, () => PARTICLES.density, (v) => {
       PARTICLES.density = v;
       this.buildPot();

@@ -157,3 +157,11 @@ Boss update (feel, difficulty, sound); feel, sound, look at full size; most hype
 - Lab: Materials section (specimen buttons, all dials, particle density). Not a side-by-side scene: plants share materials (fern and succulent share one), so clones would recolour each other.
 - npm test 585 pass (2 new); browser: tree, fern/glazed, succulent/terracotta, no console errors. Pane hidden for timing. Look not playtested by the owner.
 
+### 232. 2026-12-11 plant room: branch emergence and taper, twig clearance, pebbles, moss, per-material pots (0.98.0)
+- Branch tree-structure. Owner brief "Procedural Plant Quality Improvements - Next Iteration". New CC0 sets: rock_boulder_dry, rock_surface, smooth_concrete_floor (Poly Haven), Moss002 (ambientCG, unzipped, maps renamed); LICENSE.txt updated.
+- TreeBranches: pathFrom takes the parent's direction, starts between it and its own and turns out over the first 35%; a per-limb bow; Clearance holds every depth (twigs must not cross, structural wood keeps its margin). limbsAt: pipe-model taper (a limb narrows after each child, by the child's section share, smoothed). Main limbs off the trunk up to 0.76 of its radius.
+- Leaves: LEAF_VERTEX moves each leaf's widest point and tip bluntness by its phase.
+- MaterialLibrary: 'pos' coords (object-space planar wrap, per-instance shift), offsets per pot and soil, DIALS per material (terracotta, concrete, stone, ceramic, glaze, pebbles, moss) in place of one pot dial; lab sliders for each.
+- Soil: five faceted rockShape pebbles (flat underside, settled deeper) with rock_boulder_dry/rock_surface; moss cushions lumpier, taller in a patch's middle, Moss002 over a green base; 1600 fine grains. Pots: stone uses rock_surface, concrete smooth_concrete_floor, glazed a faint ceramic trace; rim top and inner wall no longer paint one row (the pale rim stripes).
+- npm test 585 pass; browser: Summer, Willow, Jade, Blossom, fern/charcoal, succulent/granite; no console errors. Pane hidden for timing. Look not playtested by the owner.
+

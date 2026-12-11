@@ -9,7 +9,7 @@
  * a little lighter, the foot a little darker.
  */
 import * as THREE from 'three';
-import { addLayer, DIALS, repeatsRound, SETS, type SetId } from './MaterialLibrary.js';
+import { addLayer, DIALS, repeatsRound, SETS, type LayerDials, type SetId } from './MaterialLibrary.js';
 import { hash, mix, mulc, softDot, vnoise, wrapFbm, wrapNoise } from './TreeLook3D.js';
 
 type RGB = readonly [number, number, number];
@@ -376,14 +376,16 @@ export function potMesh(p: Pot3): PotBuilt {
   const cached = potMaterials.get(p);
   const mat = cached ?? paintPot(p, pts, N, outsideEnd, footY);
   if (!cached) {
-    // The photographed surface under the painted one, for the families it suits (glaze, metal, weave and wood
-    // keep their own: a photo's roughness would dull a glaze).
-    const set = LAYER_SETS[p.family];
-    if (set) addLayer(mat, { a: set, dials: DIALS.pot, coords: 'uv', repeat: potRepeat(p) });
+    // The photographed surface under the painted one, each family with its own set and settings (metal, weave
+    // and wood keep their own; a glaze takes only a faint trace, for depth and small flaws).
+    const layer = LAYERS[p.family];
+    const k = POTS3.indexOf(p);
+    if (layer) addLayer(mat, { a: layer.set, dials: layer.dials, coords: 'uv', repeat: potRepeat(p), offset: { value: new THREE.Vector2((k * 0.618) % 1, (k * 0.377) % 1) } });
   }
   potMaterials.set(p, mat);
   // Whole repeats round the pot, the same world scale up it (the lathe's v runs over the whole profile).
-  potRepeat(p).value.set(repeatsRound(Math.PI * 2 * rimR, DIALS.pot.tile.value), total / DIALS.pot.tile.value);
+  const tile = (LAYERS[p.family]?.dials ?? DIALS.terracotta).tile.value;
+  potRepeat(p).value.set(repeatsRound(Math.PI * 2 * rimR, tile), total / tile);
   return finishPot(p, pts, mat, soilY, inner(soilY, inR), footY, rimR, outsideEnd, inner, inR);
 }
 
@@ -410,7 +412,13 @@ export function outerRadiusAt(outer: Profile, y: number): number {
   return best;
 }
 
-const LAYER_SETS: Record<string, SetId> = { Terracotta: SETS.terracotta, Concrete: SETS.concrete, Stone: SETS.stone, Painted: SETS.ceramic };
+const LAYERS: Record<string, { set: SetId; dials: LayerDials }> = {
+  Terracotta: { set: SETS.terracotta, dials: DIALS.terracotta },
+  Concrete: { set: SETS.concreteFine, dials: DIALS.concrete },
+  Stone: { set: SETS.stone, dials: DIALS.stone },
+  Painted: { set: SETS.ceramic, dials: DIALS.ceramic },
+  Glazed: { set: SETS.ceramic, dials: DIALS.glaze },
+};
 const repeats = new Map<Pot3, { value: THREE.Vector2 }>();
 function potRepeat(p: Pot3): { value: THREE.Vector2 } {
   let r = repeats.get(p);
@@ -446,7 +454,8 @@ function paintPot(p: Pot3, pts: THREE.Vector2[], N: number, outsideEnd: number, 
     const down = inside ? Math.max(0, Math.min(1, -py / (p.depth + 0.012))) : 0;
     for (let x = 0; x < W; x++) {
       const a = x / W;
-      const s = p.surface(a, inside ? 1 : hh, inside);
+      // Over the rim and down the inside the height keeps counting on (a fixed row smeared into stripes).
+      const s = p.surface(a, onRimTop || inside ? 1 + (v - outsideEnd) * 2.5 : hh, inside);
       let c = s.c;
       if (inside) c = mulc(c, 1 - down * 0.6);
       else if (onRimTop) c = mulc(c, 1.08);

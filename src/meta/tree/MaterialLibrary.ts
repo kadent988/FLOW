@@ -22,7 +22,11 @@ export const SETS = {
   terracotta: 'clay_plaster',
   ceramic: 'grey_plaster',
   concrete: 'brushed_concrete',
-  stone: 'lichen_rock',
+  stone: 'rock_surface',
+  stoneOld: 'lichen_rock',
+  concreteFine: 'smooth_concrete_floor',
+  pebble: 'rock_boulder_dry',
+  moss: 'Moss002',
 } as const;
 export type SetId = (typeof SETS)[keyof typeof SETS];
 
@@ -139,7 +143,14 @@ const dials = (o: { blend: number; tile: number; normal: number; roughness: numb
 export const DIALS = {
   bark: dials({ blend: 1, tile: 0.09, normal: 1.8, roughness: 1, colour: 0.5, variation: 0.35, noise: 0.25, displace: 0.005 }),
   soil: dials({ blend: 1, tile: 0.12, normal: 1, roughness: 1, colour: 0.5, variation: 0.4, noise: 0.3, displace: 0.004 }),
-  pot: dials({ blend: 0.8, tile: 0.1, normal: 1.4, roughness: 1, colour: 0.3, variation: 0.2, noise: 0.15, displace: 0 }),
+  // Each pot material its own character (owner 2026-12-11: not one generic noise on all of them).
+  terracotta: dials({ blend: 0.8, tile: 0.1, normal: 1.4, roughness: 1, colour: 0.3, variation: 0.25, noise: 0.15, displace: 0 }),
+  concrete: dials({ blend: 0.85, tile: 0.14, normal: 1.1, roughness: 1.05, colour: 0, variation: 0.15, noise: 0.25, displace: 0 }),
+  stone: dials({ blend: 0.9, tile: 0.22, normal: 1.6, roughness: 1.1, colour: 0.15, variation: 0.3, noise: 0.1, displace: 0 }),
+  ceramic: dials({ blend: 0.5, tile: 0.16, normal: 0.35, roughness: 0.75, colour: 0, variation: 0.1, noise: 0.05, displace: 0 }),
+  glaze: dials({ blend: 0.3, tile: 0.2, normal: 0.2, roughness: 0.25, colour: 0, variation: 0.12, noise: 0.03, displace: 0 }),
+  pebbles: dials({ blend: 1, tile: 0.03, normal: 1.4, roughness: 1, colour: 0.25, variation: 0.3, noise: 0.2, displace: 0 }),
+  moss: dials({ blend: 1, tile: 0.03, normal: 2, roughness: 1, colour: 0.6, variation: 0.45, noise: 0.3, displace: 0 }),
 };
 export type LayerName = keyof typeof DIALS;
 
@@ -154,9 +165,11 @@ export interface LayerOpts {
   b?: SetId;
   dials: LayerDials;
   /** 'attr': aLayerUv / aLayerMask on the geometry. 'uv': the mesh's own uv times uRepeat; mask from noise. */
-  coords: 'attr' | 'uv';
+  coords: 'attr' | 'uv' | 'pos';
   /** For 'uv' coords: whole repeats (u round, v along); set per mesh by the caller. */
   repeat?: { value: THREE.Vector2 };
+  /** Shifts the texture per mesh (each pot, each soil), so the same photograph never lines up twice. */
+  offset?: { value: THREE.Vector2 };
   /** GLSL for the surface's colour without its own painted texture: at full blend the photograph's detail replaces
    * the painted map's (bark); without it the detail goes over the painted colour (pots, whose patterns stay). */
   plain?: string;
@@ -179,6 +192,19 @@ vec3 lyrPerturb(vec3 n, vec3 p, vec2 uv, vec3 mapN) {
 }
 `;
 
+/** 'pos' coords: from the mesh's own shape (a stone, a moss cushion: about unit size, scaled per instance), a
+ * planar wrap tilted so no side streaks, shifted per instance so each piece shows its own patch. */
+const POS_UV = `
+  vec3 lp = position;
+  #ifdef USE_INSTANCING
+    vec3 sc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+    lp *= sc;
+    vLyrUv = (lp.xz + lp.y * vec2(0.6, -0.45)) / lyrTile + instanceMatrix[3].xz * 31.7 + lyrOffset;
+  #else
+    vLyrUv = (lp.xz + lp.y * vec2(0.6, -0.45)) / lyrTile + lyrOffset;
+  #endif
+  vLyrMask = 0.0;`;
+
 let layerCount = 0;
 
 /**
@@ -200,15 +226,17 @@ export function addLayer(material: THREE.MeshStandardMaterial, o: LayerOpts): vo
       lyrBD: { value: B.diff }, lyrBN: { value: B.nor }, lyrBR: { value: B.rough }, lyrBO: { value: B.ao },
       lyrBlend: d.blend, lyrNormal: d.normal, lyrRough: d.roughness, lyrColour: d.colour, lyrVar: d.variation, lyrNoiseK: d.noise,
       lyrRepeat: o.repeat ?? { value: new THREE.Vector2(1, 1) },
+      lyrOffset: o.offset ?? { value: new THREE.Vector2(0, 0) },
+      lyrTile: d.tile,
     });
     const attr = o.coords === 'attr';
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
-        ${attr ? 'attribute vec2 aLayerUv;\nattribute float aLayerMask;' : 'uniform vec2 lyrRepeat;'}
+        ${attr ? 'attribute vec2 aLayerUv;\nattribute float aLayerMask;' : 'uniform vec2 lyrRepeat;\nuniform vec2 lyrOffset;\nuniform float lyrTile;'}
         varying vec2 vLyrUv; varying float vLyrMask; varying vec3 vLyrPos;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vLyrPos = position;
-        ${attr ? 'vLyrUv = aLayerUv; vLyrMask = aLayerMask;' : 'vLyrUv = uv * lyrRepeat; vLyrMask = 0.0;'}`);
+        ${attr ? 'vLyrUv = aLayerUv; vLyrMask = aLayerMask;' : o.coords === 'uv' ? 'vLyrUv = uv * lyrRepeat + lyrOffset; vLyrMask = 0.0;' : POS_UV}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler2D lyrAD, lyrAN, lyrAR, lyrAO, lyrBD, lyrBN, lyrBR, lyrBO;

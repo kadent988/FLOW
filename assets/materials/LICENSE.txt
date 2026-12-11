@@ -1,1 +1,2 @@
 All textures in this folder are from Poly Haven (https://polyhaven.com), CC0 1.0 (public domain). Folder names are the Poly Haven asset ids; 1K maps: diff (colour), nor (OpenGL normal), rough, disp (height), ao.
+Moss002 is from ambientCG (https://ambientcg.com/a/Moss002), CC0 1.0 (public domain); maps renamed to the same scheme.
