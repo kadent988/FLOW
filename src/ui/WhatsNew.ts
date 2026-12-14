@@ -12,6 +12,18 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.101.0',
+    date: '2026-12-14',
+    title: 'The Bulwark hunts you',
+    notes: [
+      'The Bulwark now wanders slowly after you, with heavy stomps that echo. The longer you keep away, the more health it gathers. Its name and health bar appear when it finds you.',
+      'A large defensive bubble surrounds it and bounces you off.',
+      'In its attack phase three armoured giants appear. They stand still and it keeps attacking until all three are dead. Each one spills nutrients when it dies. Leave one too long and it slams you away and withers some duplicates.',
+      'It fires beams of cellular waste in a half circle toward you, warned by a dashed line first. They alternate with its shockwave. The old shield charge is gone.',
+      'The Umbra is slower and easier to dodge: longer warnings, less aiming ahead and less bending toward you.',
+    ],
+  },
+  {
     version: '0.100.0',
     date: '2026-12-14',
     title: 'The boss, mouse keybinds, wood and wicker',

@@ -567,6 +567,32 @@ export interface OriginConfig {
   umbraIntro: number;
   /** Where it lurks: umbraOff x half the screen's diagonal from you (off screen); in a minion phase umbraEdge x that. */
   umbraOff: number;
+  /**
+   * The Bulwark (owner 2026-12-14). Hunting: it wanders at wanderSpeed, gathering bulwarkHeal health a second up to
+   * bulwarkHealMax, then comes at huntSpeed. Attack phase: three guard giants (guardSize x your radius,
+   * guardRing x half the shorter side out, guardHp attacker-seconds) that each slam you every guardTime s
+   * (guardStagger apart), knocking you at guardKnock and withering guardWithers; each dies into guardFood
+   * nutrients; with no duplicates left you get bossGift more after guardRegift s. Waste beams: beamCount every
+   * beamEvery s, beamWarn s warning, beamFire s firing (beamWidth x your radius), a beamTrail s trail.
+   */
+  wanderSpeed: number;
+  bulwarkHeal: number;
+  bulwarkHealMax: number;
+  guardSize: number;
+  guardRing: number;
+  guardHp: number;
+  guardTime: number;
+  guardStagger: number;
+  guardKnock: number;
+  guardWithers: number;
+  guardNutrients: number;
+  guardRegift: number;
+  beamEvery: number;
+  beamCount: number;
+  beamWarn: number;
+  beamFire: number;
+  beamTrail: number;
+  beamWidth: number;
   /** Its lunges lead you by umbraLead x your motion over the dash, and bend toward you at umbraHoming rad/s. */
   umbraLead: number;
   umbraHoming: number;
@@ -603,8 +629,6 @@ export interface OriginConfig {
   bubbleSpeed: number;
   bubbleForm: number;
   mireHarder: number;
-  chargeEvery: number;
-  chargeSpeed: number;
   snareEvery: number;
   snareCount: number;
   snareSize: number;
@@ -1233,7 +1257,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   bossGift: 5,
   bruteCarry: 1,
   bossTypeSpeed: { toxic: 1, shielded: 1, shadow: 1 }, // boss update: the same for all (the Mire was 0.4, its minions too)
-  shieldReach: 1.3,
+  shieldReach: 2,
   shadowSight: 0.42,
   shadowHide: 1.25,
   shadowDartSpeed: 1400, // owner: you cannot outrun it (top speed 1060)
@@ -1247,7 +1271,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   bossIntroMax: 14,
   introStomp: 1.8,
   huntSpeed: 650,
-  huntFrom: 4,
+  huntFrom: 1.5,
   sneakSpeed: 0.7,
   attackSwitch: 10, // was 6
   mireIntro: 12, // owner: 10-15 s
@@ -1264,16 +1288,34 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   mireWaveGap: 12,
   umbraIntro: 9,
   umbraOff: 1.12,
-  umbraLead: 0.7,
-  umbraHoming: 2.2,
+  wanderSpeed: 90,
+  bulwarkHeal: 0.012,
+  bulwarkHealMax: 1.5,
+  guardSize: 4.5,
+  guardRing: 0.85,
+  guardHp: 22,
+  guardTime: 16,
+  guardStagger: 3,
+  guardKnock: 900,
+  guardWithers: 3,
+  guardNutrients: 16,
+  guardRegift: 3,
+  beamEvery: 1.8,
+  beamCount: 5,
+  beamWarn: 0.8,
+  beamFire: 0.25,
+  beamTrail: 1.4,
+  beamWidth: 1.3,
+  umbraLead: 0.35,
+  umbraHoming: 1.2,
   umbraEdge: 0.82,
   umbraShift: 1.1,
-  umbraShiftSpeed: 1800,
-  umbraWarn: 0.55, // owner: quick (was 0.35, then a little more warning; the others warn 0.9 s)
-  umbraDartSpeed: 2200, // was 2600 (owner: slightly slower)
-  umbraLungeEvery: 1.4,
+  umbraShiftSpeed: 1200, // was 1800 (owner: slower)
+  umbraWarn: 0.75, // owner: quick (was 0.35, then a little more warning; the others warn 0.9 s)
+  umbraDartSpeed: 1600, // was 2200 (owner: slower, easier to avoid)
+  umbraLungeEvery: 1.8,
   flurryCount: 3,
-  flurryGap: 0.55,
+  flurryGap: 0.8,
   umbraMinionHp: 1.6,
   umbraMinionSpeed: 1.2,
   umbraWaves: [
@@ -1301,8 +1343,6 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   bubbleSpeed: 300,
   bubbleForm: 0.6,
   mireHarder: 0.8,
-  chargeEvery: 2.1,
-  chargeSpeed: 1500,
   snareEvery: 1.5,
   snareCount: 4,
   snareSize: 2.2,
@@ -1320,7 +1360,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   waveGap: 9,
   lungeEvery: 1.8,
   lungeWarn: 0.9,
-  lungeMax: 1.5,
+  lungeMax: 2.2, // the slower Umbra dash still crosses the whole screen
   lungeLurk: 0.8,
   breederChance: 0.35,
   breederSizeMul: 1.25, // was 1.6; owner 2026-12-07: big enemies are giants, so a breeder stays hunter-sized (proposal)

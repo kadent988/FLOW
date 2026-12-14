@@ -62,6 +62,7 @@ function skipIntro(s) {
 }
 const live = (s) => s.enemies.filter((e) => e.minion && !e.dying);
 const outWave = (s) => {
+  for (const e of s.enemies) if (e.guard) e.dying = true; // the Bulwark attacks until its guard giants are dead
   const events = tick(s, 1.05 + s.config.bossWave * s.config.bossBudEvery + 0.2);
   // The Mire's and the Umbra's later waves come mireWaveGap s on (or once the last is dead).
   while (s.bossType !== 'shielded' && s.bossPhase === 'minions' && s['phaseBudded'] < s.phaseWave && s.bossHp > 1e-6) tick(s, s.config.mireWaveGap + 0.1, events);
@@ -178,6 +179,7 @@ test('the Bulwark stamps out a shockwave: it kills what it passes, but not throu
   const s = makeSim();
   s.skipToBoss('shielded');
   const b = s.boss;
+  s.bossPhaseTime = s.config.attackSwitch + 0.1; // its second attack
   s['attackTimer'] = 0;
   s['stepAttack'](b, 0.01);
   const w = s.bossHazards.find((h) => h.kind === 'wave');
@@ -423,8 +425,8 @@ test('beating the boss ends ORIGIN on the next reorganize, which only the player
   s.config.bossCycles = 1;
   s.config.bossAttackTime = 0.5;
   s.skipToBoss('shielded');
-  s.boss.orbiting = true;
-  tick(s, 0.6 + s.config.bossWave * s.config.bossBudEvery + 0.2);
+  skipIntro(s);
+  outWave(s);
   for (const m of live(s)) m.dying = true;
   tick(s, 0.1);
   assert.ok(s.bossBeaten, 'beaten');
@@ -551,7 +553,7 @@ test('the Umbra sneaks up from behind you', () => {
 });
 
 test('each boss switches between its two attacks during an attack phase', () => {
-  const pairs = { toxic: ['spray', 'bubbles'], shielded: ['wave', 'charge'], shadow: ['lunge', 'flurry'] };
+  const pairs = { toxic: ['spray', 'bubbles'], shielded: ['beam', 'wave'], shadow: ['lunge', 'flurry'] };
   for (const type of TYPES) {
     const s = makeSim();
     s.skipToBoss(type);
@@ -566,7 +568,7 @@ test('each boss switches between its two attacks during an attack phase', () => 
   }
 });
 
-test('the Mire\'s bubbles drift across the screen and hurt what is inside; the Bulwark\'s charge goes through where you were', () => {
+test('the Mire\'s bubbles drift across the screen and hurt what is inside; the Bulwark\'s waste beams fire in a half circle toward you', () => {
   const s = makeSim();
   s.skipToBoss('toxic');
   skipIntro(s);
@@ -590,17 +592,64 @@ test('the Mire\'s bubbles drift across the screen and hurt what is inside; the B
   const b = makeSim({ bossGift: 0 });
   b.skipToBoss('shielded');
   skipIntro(b);
-  b.bossPhaseTime = b.config.attackSwitch + 0.1;
   b['attackTimer'] = 0;
   b['stepAttack'](b.boss, 0.01);
-  const start = { x: b.boss.x, y: b.boss.y };
-  const hit = [];
-  for (let i = 0; i < 60 * 3; i++) {
-    b.step(1 / 60, { ...MAIN, x: b.main.x, y: b.main.y });
-    hit.push(...b.drainEvents().filter((e) => e.type === 'hurt'));
-  }
-  assert.ok(hit.length > 0, 'standing still, the charge hit you');
-  assert.ok(Math.hypot(b.boss.x - start.x, b.boss.y - start.y) > 200, 'it moved');
+  const beams = b.bossHazards.filter((x) => x.kind === 'beam');
+  assert.equal(beams.length, b.config.beamCount);
+  const toYou = Math.atan2(b.main.y - b.boss.y, b.main.x - b.boss.x);
+  assert.ok(beams.every((x) => Math.abs(Math.atan2(Math.sin(x.a - toYou), Math.cos(x.a - toYou))) <= Math.PI / 2 + 1e-9), 'the half circle facing you');
+  const one = beams[0];
+  const on = b.spawnExtra(one.x + Math.cos(one.a) * 500, one.y + Math.sin(one.a) * 500);
+  one.t = 0;
+  b['stepHazards'](b.boss, b.config.beamWarn * 0.5);
+  assert.notEqual(on.state, 'dying', 'only warning');
+  b['stepHazards'](b.boss, b.config.beamWarn * 0.5 + 0.05);
+  assert.equal(on.state, 'dying');
+});
+
+test('the Bulwark hunts you slowly, gathering health the longer you keep away', () => {
+  const s = makeSim();
+  s.skipToBoss('shielded');
+  const far = Math.hypot(s.boss.x - s.main.x, s.boss.y - s.main.y);
+  s.main.x = 1e6; // you flee
+  tick(s, 10);
+  assert.equal(s.bossPhase, 'intro');
+  assert.ok(s.bossHp > 1.05, `${s.bossHp}`);
+  assert.equal(s.bossHealth, 1, 'the bar is full');
+  tick(s, 60);
+  assert.equal(s.bossHp, s.config.bulwarkHealMax);
+  assert.ok(far > 0);
+});
+
+test('the Bulwark\'s three guard giants: its attack lasts until all are dead; one left too long slams you and withers duplicates', () => {
+  const s = makeSim({ bossAttackDelay: 1e9 });
+  s.skipToBoss('shielded');
+  skipIntro(s);
+  const guards = s.enemies.filter((e) => e.guard);
+  assert.equal(guards.length, 3);
+  tick(s, s.config.bossAttackTime + 5);
+  assert.equal(s.bossPhase, 'attack', 'no time limit');
+  const before = s.duplicateCount;
+  const g = guards[0];
+  g.fuse = 0.01;
+  const events = tick(s, 0.05);
+  assert.ok(events.some((e) => e.type === 'guardSlam'));
+  assert.equal(before - s.duplicateCount, Math.min(before, s.config.guardWithers));
+  assert.ok(Math.hypot(s.knockX, s.knockY) > 0, 'you are bumped away');
+  const nutrients = s.nutrients.length;
+  for (const e of guards) { e.hp = 1e-9; const p = s.spawnExtra(e.x + e.radius, e.y); s['carrierContacts'](e, [p], 1); }
+  assert.ok(s.nutrients.length >= nutrients + 3 * s.config.guardNutrients, 'each spills nutrients');
+  tick(s, 0.05);
+  assert.equal(s.bossPhase, 'minions');
+});
+
+test('the Bulwark\'s bubble pushes your cells off', () => {
+  const s = makeSim();
+  s.skipToBoss('shielded');
+  const b = s.boss;
+  const p = { x: b.x + b.radius * 0.5, y: b.y, vx: 0, vy: 0 };
+  s.keepOut(p);
+  assert.ok(Math.hypot(p.x - b.x, p.y - b.y) >= b.radius * s.config.shieldReach);
 });
 
 // Boss update 3 (owner 2026-12-10): the Mire's toxic ring and its splitting.

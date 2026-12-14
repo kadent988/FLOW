@@ -516,6 +516,9 @@ export class OriginStage implements PlayableStage {
       const push = this.sim.config.currentPushMain * dt;
       hs.x += cur.vx * push;
       hs.y += cur.vy * push;
+      // A guard giant's slam carries you off.
+      hs.x += this.sim.knockX * dt;
+      hs.y += this.sim.knockY * dt;
       // Nothing swims through an enemy it cannot eat (owner).
       this.sim.keepOut(hs);
       // Bastion closed (entry 116): you slow down inside the shell.
@@ -1353,29 +1356,35 @@ export class OriginStage implements PlayableStage {
     for (const id of this.plumeClock.keys()) if (!alive.has(id)) this.plumeClock.delete(id);
   }
 
-  /** The shielded boss's shield: a glowing ring that flickers just before it lets its wave out (0.9). */
+  /** The Bulwark's defensive bubble (owner): a thick domed membrane with glints sliding round it. */
   private drawShield(ctx: CanvasRenderingContext2D): void {
     const b = this.sim.boss;
     if (!b || !this.sim.shieldUp) return;
     const R = b.radius * this.sim.config.shieldReach;
     if (!this.visible(b.x, b.y, R * 1.2)) return;
-    // It flickers just before the minion phase drops it.
-    const warn = this.sim.config.bossAttackTime - this.sim.bossPhaseTime < 2 ? 0.5 + 0.5 * Math.sin(this.time * 22) : 1;
-    const pulse = 0.85 + 0.15 * Math.sin(this.time * 2.3);
+    const t = this.time;
+    // It bulges toward you when you press on it.
+    const near = Math.max(0, 1 - Math.max(0, Math.hypot(this.sim.main.x - b.x, this.sim.main.y - b.y) - R) / (R * 0.35));
     ctx.save();
-    const g = ctx.createRadialGradient(b.x, b.y, R * 0.82, b.x, b.y, R * 1.08);
-    g.addColorStop(0, 'rgba(170, 225, 255, 0)');
-    g.addColorStop(0.75, `rgba(190, 235, 255, ${0.28 * warn * pulse})`);
-    g.addColorStop(1, 'rgba(190, 235, 255, 0)');
+    const g = ctx.createRadialGradient(b.x, b.y, R * 0.55, b.x, b.y, R);
+    g.addColorStop(0, 'rgba(150, 210, 255, 0)');
+    g.addColorStop(0.8, `rgba(150, 210, 255, ${0.08 + 0.08 * near})`);
+    g.addColorStop(1, `rgba(200, 240, 255, ${0.35 + 0.25 * near})`);
     ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(b.x, b.y, R * 1.08, 0, Math.PI * 2);
+    blobPath(ctx, b.x, b.y, R, b.id + 3, t * 1.3, 0.015 + 0.02 * near, 48);
     ctx.fill();
-    ctx.strokeStyle = `rgba(225, 245, 255, ${0.55 * warn})`;
-    ctx.lineWidth = Math.max(1.5, R * 0.025);
-    ctx.beginPath();
-    ctx.arc(b.x, b.y, R * 0.98, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(225, 245, 255, ${0.6 + 0.3 * near})`;
+    ctx.lineWidth = Math.max(2, R * 0.022);
     ctx.stroke();
+    ctx.lineCap = 'round';
+    for (let k = 0; k < 4; k++) {
+      const a = t * (k % 2 ? -0.35 : 0.5) + k * 1.9;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.35 - 0.05 * k})`;
+      ctx.lineWidth = R * (0.03 - 0.004 * k);
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, R * (0.93 - 0.05 * k), a, a + 0.5);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -1681,7 +1690,7 @@ export class OriginStage implements PlayableStage {
 
   private drawBossHealth(ctx: CanvasRenderingContext2D, width: number, height: number, scale: number): void {
     const s = this.sim;
-    this.barShow += (((s.bossType === 'toxic' || s.bossType === 'shadow') && s.bossPhase === 'intro' ? 0 : 1) - this.barShow) * Math.min(1, this.frameDt * 2.5);
+    this.barShow += ((s.bossPhase === 'intro' ? 0 : 1) - this.barShow) * Math.min(1, this.frameDt * 2.5);
     const k = this.bossBg * this.barShow;
     if (k < 0.01 || !s.bossType) return;
     this.shownHp += (s.bossHealth - this.shownHp) * Math.min(1, this.frameDt * 5);
@@ -1704,6 +1713,126 @@ export class OriginStage implements PlayableStage {
   }
 
   /**
+   * The Bulwark's waste beam: a thin dashed warning line, then a bright lance, leaving a trail of cellular
+   * waste (brownish flecks and blobs drifting apart) that fades.
+   */
+  private drawWasteBeam(ctx: CanvasRenderingContext2D, x: number, y: number, a: number, len: number, t: number, seed: number): void {
+    const c = this.sim.config;
+    const b = this.sim.boss;
+    if (t < 0 || !b) return;
+    const scale = this.uiScale;
+    const w = c.beamWidth * this.sim.main.radius * this.view;
+    const from = b.radius * this.view * c.shieldReach;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(a);
+    ctx.lineCap = 'round';
+    if (t < c.beamWarn) {
+      const u = t / c.beamWarn;
+      ctx.fillStyle = `rgba(200, 170, 110, ${0.04 + 0.1 * u})`;
+      ctx.fillRect(from, -w / 2, len, w);
+      ctx.setLineDash([6 * scale, 10 * scale]);
+      ctx.lineDashOffset = -this.time * 90 * scale;
+      ctx.strokeStyle = `rgba(240, 215, 160, ${0.25 + 0.6 * u})`;
+      ctx.lineWidth = Math.max(1, 1.5 * scale);
+      ctx.beginPath();
+      ctx.moveTo(from, 0);
+      ctx.lineTo(from + len, 0);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+    const after = t - c.beamWarn - c.beamFire;
+    const fade = after < 0 ? 1 : Math.max(0, 1 - after / c.beamTrail);
+    if (after < 0) {
+      for (const [wide, colour] of [[2.2, 'rgba(105, 85, 40, 0.3)'], [1, 'rgba(160, 135, 70, 0.75)'], [0.3, 'rgba(245, 235, 180, 0.9)']] as const) {
+        ctx.strokeStyle = colour;
+        ctx.lineWidth = w * wide;
+        ctx.beginPath();
+        ctx.moveTo(from, 0);
+        ctx.lineTo(from + len, 0);
+        ctx.stroke();
+      }
+    } else {
+      // The sagging thread of waste left behind.
+      ctx.strokeStyle = `rgba(150, 120, 70, ${0.4 * fade})`;
+      ctx.lineWidth = w * 0.3 * fade;
+      ctx.beginPath();
+      for (let d = 0; d <= len; d += 24 * scale) ctx.lineTo(from + d, Math.sin(d * 0.03 + seed + this.time * 3) * w * 0.3 * (1 - fade));
+      ctx.stroke();
+    }
+    // Flecks and vesicles of waste, spreading as they fade.
+    const n = Math.min(60, Math.ceil(len / (26 * scale)));
+    for (let k = 0; k < n; k++) {
+      const h = hash01(k * 131 + Math.round(seed * 100));
+      const h2 = hash01(k * 57 + 11 + Math.round(seed * 100));
+      const px = from + ((k + h) / n) * len;
+      const py = (h2 - 0.5) * w * (1.4 + 2.2 * Math.max(0, after));
+      ctx.fillStyle = h > 0.5 ? `rgba(190, 160, 90, ${0.7 * fade})` : `rgba(120, 105, 70, ${0.65 * fade})`;
+      blobPath(ctx, px, py, w * (0.18 + 0.45 * h2 * h2) * (0.5 + 0.5 * fade), k + seed, this.time * 2, 0.25, 10);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /** The Bulwark's guard giants: armour plates that break away as they are worn, a countdown ring, a mark at the edge when off screen. */
+  private drawGuards(ctx: CanvasRenderingContext2D, width: number, height: number, scale: number): void {
+    const s = this.sim;
+    const v = this.view;
+    const TAU = Math.PI * 2;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const e of s.enemies) {
+      if (!e.guard || e.dying) continue;
+      const x = width / 2 + (e.x - this.camX) * v;
+      const y = height / 2 + (e.y - this.camY) * v;
+      const r = e.radius * v;
+      const left = Math.max(0, e.fuse / s.config.guardTime);
+      const urgent = e.fuse < 4 ? 0.5 + 0.5 * Math.sin(this.time * 14) : 0;
+      if (x < -r || y < -r || x > width + r || y > height + r) {
+        const cx = width / 2;
+        const cy = height / 2;
+        const k = Math.min((cx - 18 * scale) / Math.max(1e-6, Math.abs(x - cx)), (cy - 18 * scale) / Math.max(1e-6, Math.abs(y - cy)));
+        ctx.save();
+        ctx.translate(cx + (x - cx) * k, cy + (y - cy) * k);
+        ctx.rotate(Math.atan2(y - cy, x - cx));
+        ctx.fillStyle = `rgba(215, 235, 255, ${0.55 + 0.4 * urgent})`;
+        const q = (9 + 4 * urgent) * scale;
+        ctx.beginPath();
+        ctx.moveTo(q, 0);
+        ctx.lineTo(-q, q * 0.75);
+        ctx.lineTo(-q * 0.4, 0);
+        ctx.lineTo(-q, -q * 0.75);
+        ctx.fill();
+        ctx.restore();
+        continue;
+      }
+      const plates = Math.ceil((Math.max(0, e.hp) / e.maxHp) * 8);
+      for (let k = 0; k < plates; k++) {
+        const a = (k / 8) * TAU + this.time * 0.15 + e.id;
+        ctx.strokeStyle = 'rgba(20, 30, 45, 0.9)';
+        ctx.lineWidth = r * 0.2;
+        ctx.beginPath();
+        ctx.arc(x, y, r * 1.06, a + 0.06, a + TAU / 8 - 0.06);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(190, 215, 240, 0.85)';
+        ctx.lineWidth = r * 0.1;
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+      ctx.lineWidth = Math.max(2, 3 * scale);
+      ctx.beginPath();
+      ctx.arc(x, y, r * 1.32, 0, TAU);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255, ${Math.round(225 - 130 * urgent)}, ${Math.round(150 - 90 * urgent)}, 0.9)`;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 1.32, -Math.PI / 2, -Math.PI / 2 + TAU * left);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /**
    * The bosses' attacks (boss update), in screen space over the dark so they can always be read. Each
    * reads by shape and motion, not colour alone: a closing ring where a glob will land, a band with a gap,
    * eyes and a line before a lunge.
@@ -1718,6 +1847,7 @@ export class OriginStage implements PlayableStage {
     const b0 = s.boss;
     if (b0 && s.bossType === 'shadow') this.drawUmbra(ctx, width, height, scale);
     this.drawMireScreen(ctx, width, height, scale);
+    this.drawGuards(ctx, width, height, scale);
     this.mireDrops.step(this.frameDt);
     this.mireDrops.draw(ctx, sx, sy, v);
     if (s.bossHazards.length === 0) return;
@@ -1729,6 +1859,10 @@ export class OriginStage implements PlayableStage {
         const live = h.t > c.bubbleForm ? 1 : 0;
         const sp = Math.max(1e-6, Math.hypot(h.vx, h.vy));
         drawToxicBubble(ctx, sx(h.x), sy(h.y), h.r * v * (0.3 + 0.7 * on), h.r * 0.017, this.time, live, h.vx / sp, h.vy / sp, scale);
+        continue;
+      }
+      if (h.kind === 'beam') {
+        this.drawWasteBeam(ctx, sx(h.x), sy(h.y), h.a, h.len * v, h.t, h.x * 0.013 + h.a * 7);
         continue;
       }
       if (h.kind === 'spray' && h.dark) {
@@ -1887,28 +2021,6 @@ export class OriginStage implements PlayableStage {
         const bx = sx(b.x);
         const by = sy(b.y);
         const a = Math.atan2(sy(h.y) - by, sx(h.x) - bx);
-        if (s.bossType === 'shielded') {
-          // The Bulwark winding up a charge: a wide lane to you and on past you, chevrons running down it.
-          const len = Math.hypot(sx(h.x) - bx, sy(h.y) - by) * 1.9;
-          const wide = b.radius * v * c.shieldReach * 2;
-          ctx.save();
-          ctx.translate(bx, by);
-          ctx.rotate(a);
-          ctx.fillStyle = `rgba(200, 225, 255, ${0.05 + 0.12 * u})`;
-          ctx.fillRect(0, -wide / 2, len, wide);
-          ctx.strokeStyle = `rgba(225, 240, 255, ${0.2 + 0.5 * u})`;
-          ctx.lineWidth = Math.max(1.5, 2 * scale);
-          const gap = 40 * scale;
-          for (let k = (this.time * 120 * scale) % gap; k < len; k += gap) {
-            ctx.beginPath();
-            ctx.moveTo(k, -wide * 0.3);
-            ctx.lineTo(k + wide * 0.2, 0);
-            ctx.lineTo(k, wide * 0.3);
-            ctx.stroke();
-          }
-          ctx.restore();
-          continue;
-        }
         // The Umbra marking you (owner: stealthy, a split second): a red glint runs to you and flares.
         ctx.lineWidth = Math.max(1, 1.2 * scale);
         ctx.strokeStyle = `rgba(255, 50, 40, ${0.08 + 0.3 * u * (0.6 + 0.4 * Math.sin(this.time * 60))})`;
@@ -2570,7 +2682,14 @@ export class OriginStage implements PlayableStage {
           a.playNoise({ duration: 1.2, gain: 0.08, from: 140, to: 320, filter: 'lowpass', q: 8, attack: 0.2 });
           for (let i = 0; i < 7; i++) a.playTone({ freq: 260 + 90 * i + Math.random() * 60, endFreq: 520 + 120 * i, duration: 0.09, gain: 0.03, delay: 0.15 + i * 0.1 + Math.random() * 0.05, pan: Math.random() * 1.2 - 0.6 });
         }
-        else if (k === 'charge') a.playTone({ freq: 55, endFreq: 90, duration: 0.9, gain: 0.14, type: 'sawtooth' });
+        else if (k === 'beam') {
+          // A wet charging whine, then the lance and its hiss.
+          const w = this.sim.config.beamWarn;
+          a.playTone({ freq: 140, endFreq: 420, duration: w, gain: 0.035, type: 'triangle' });
+          a.playNoise({ duration: w, gain: 0.03, from: 200, to: 900, filter: 'bandpass', q: 5, attack: w * 0.8 });
+          a.playNoise({ duration: 0.5, gain: 0.1, from: 3200, to: 500, filter: 'bandpass', q: 1.5, delay: w });
+          a.playTone({ freq: 220, endFreq: 55, duration: 0.45, gain: 0.1, type: 'sawtooth', delay: w });
+        }
         else if (k === 'lunge' || k === 'flurry') {
           if (this.sim.bossType === 'shadow') {
             // The Umbra marks you: a swelling inhale from where it is, two detuned tones rising into a
@@ -2722,6 +2841,31 @@ export class OriginStage implements PlayableStage {
       case 'stomp': {
         this.shake = Math.max(this.shake, 0.15 + 0.6 * event.near);
         a.playTone({ freq: 55, endFreq: 35, duration: 0.35, gain: 0.08 + 0.2 * event.near });
+        if (this.sim.bossType === 'shielded') {
+          // The Bulwark's footfalls roll away in echoes, and a ring spreads from where it treads.
+          const { pan } = this.heard(event.x, event.y);
+          a.playNoise({ duration: 0.3, gain: 0.05 + 0.08 * event.near, from: 320, to: 60, filter: 'lowpass', pan });
+          for (const [i, g] of [0.45, 0.22, 0.1].entries()) a.playTone({ freq: 52, endFreq: 34, duration: 0.4, gain: (0.04 + 0.16 * event.near) * g, delay: 0.28 * (i + 1), pan: pan * (i % 2 ? -0.6 : 1) });
+          const b = this.sim.boss;
+          if (b && this.sim.bossPhase === 'intro') for (let i = 0; i < 2; i++) this.addRing(event.x, event.y, 1.6, b.radius, b.radius * 9, 0.35 - 0.12 * i, 5 * scale, [190, 225, 255], i * 0.25);
+        }
+        break;
+      }
+      case 'guardSpawn': {
+        const b = this.sim.boss;
+        if (b) this.addRing(event.x, event.y, 0.8, b.radius * 3, b.radius * 0.8, 0.8, 5 * scale, [200, 230, 255]);
+        const { pan } = this.heard(event.x, event.y);
+        a.playNoise({ duration: 0.6, gain: 0.07, from: 120, to: 900, filter: 'bandpass', q: 3, attack: 0.4, pan });
+        a.playTone({ freq: 160, endFreq: 70, duration: 0.5, gain: 0.08, type: 'square', delay: 0.4, pan });
+        break;
+      }
+      case 'guardSlam': {
+        const R = this.sim.main.radius * 14;
+        this.addRing(event.x, event.y, 0.8, R * 0.1, R, 0.8, 9 * scale, [225, 240, 255]);
+        this.shake = 1;
+        this.hurtFlash = Math.max(this.hurtFlash, 0.6);
+        a.playTone({ freq: 90, endFreq: 30, duration: 0.8, gain: 0.25 });
+        a.playNoise({ duration: 0.6, gain: 0.14, from: 1600, to: 80, filter: 'lowpass' });
         break;
       }
       case 'bossFailed': {

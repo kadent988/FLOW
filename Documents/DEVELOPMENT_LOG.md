@@ -179,3 +179,9 @@ Boss update (feel, difficulty, sound); feel, sound, look at full size; most hype
 - Keybinds: new ui/MouseKeys.ts passes a bound button on as a key press (mouse1-mouse4: middle, right, side buttons); left is never a bind. A bound button does only its bind: right click bound means no ability on right click; middle click still pauses unless bound elsewhere. Not active in the plant room.
 - Pots: woven() is stakes and weavers going over and under, coils are stitched rope; wood() cuts through tree rings (grain()), barrel planks with gaps and riveted hoops, rounder barrel and bowl outlines. Woven lathe 240 x 264.
 - npm test 588 pass; browser: all five pots seen, binding right click and side button 1, pausing and resuming with it (side button simulated). Boss trigger tested in the sim only. Real side buttons, FLOW.exe and the boss fight not playtested.
+
+### 235. 2026-12-14 the Bulwark hunts; the Umbra eased (0.101.0)
+- Intro: wanders at wanderSpeed 90, heals bulwarkHeal 0.012/s up to 1.5 (bar shows a share), then rushes; echoing stomps and rings; bar hidden until found. Bubble (shieldReach 2) repels in keepOut, no longer kills.
+- Attack phase: three guard giants (Enemy.guard, stationary, plates, countdown, edge arrows; slam + knock + wither; 16 nutrients each) end the phase; waste beams alternate with the shockwave; charge removed.
+- Umbra: dart 1600, warn 0.75, lead 0.35, homing 1.2, lungeEvery 1.8, flurryGap 0.8, shift speed 1200, lungeMax 2.2.
+- 591 tests pass; bubble, guards and beams checked in the lab browser. Feel, difficulty and sound not playtested. All numbers proposals.
