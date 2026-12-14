@@ -129,3 +129,11 @@ test('keybinds: saved in lower case, broken ones fall back, and shown by name', 
   store.set('musicKey', 'N');
   assert.equal(store.values.musicKey, 'n');
 });
+
+test('keybinds: mouse buttons, never the left one', async () => {
+  const { keyName, mouseKey } = await import('../dist/ui/Settings.js');
+  assert.equal(mouseKey(0), null);
+  assert.equal(mouseKey(1), 'mouse1');
+  assert.equal(keyName(mouseKey(3)), 'Mouse 4');
+  assert.equal(parseSettings(JSON.stringify({ musicKey: 'mouse4' })).musicKey, 'mouse4');
+});

@@ -17,6 +17,7 @@ import { gameVersion, RunWatch } from '../stages/origin/RunStore.js';
 import { Fullscreen } from '../ui/Fullscreen.js';
 import { Menu } from '../ui/Menu.js';
 import { SettingsStore , isKey } from '../ui/Settings.js';
+import { mouseKeys } from '../ui/MouseKeys.js';
 
 const MAX_FRAME_SECONDS = 0.1;
 
@@ -44,6 +45,7 @@ function start(): void {
   window.addEventListener('pointerdown', () => audio.unlock().catch((err) => reportError(err, 'Audio')), { once: true, capture: true });
   // Settings (log entry 105), applied live and saved; fullscreen on the first click.
   const settings = new SettingsStore();
+  mouseKeys(settings, () => menu.isBinding); // before the other listeners: a bound button does nothing else
   settings.watch((v) => {
     audio.setVolumes(v);
     renderer.resolutionScale = v.resolution;

@@ -390,6 +390,18 @@ test('tiers: the boss comes at the last tier, not before and not on a timer', ()
   assert.equal(s.boss.stage, Math.min(s.config.bossTier, s.config.sizeLevelCap));
 });
 
+test('tiers: the final hybrid calls the boss whatever the tier (owner 2026-12-14)', () => {
+  const s = tieredSim();
+  s.config.bossTier = 99;
+  for (let i = 0; i < 4; i++) assert.ok(s.addToDNA(s.mutationFor(0x51ed0, false)));
+  s.bondDNA();
+  run(s, 0.1);
+  assert.equal(s.boss, null, 'hyper-mutations alone do not');
+  s.bondDNA();
+  run(s, 0.1);
+  assert.ok(s.boss);
+});
+
 test('tiers: the boss is the same size relative to you every time (owner)', () => {
   const ratio = (grow) => {
     const s = tieredSim(3);

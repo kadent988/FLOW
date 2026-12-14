@@ -167,6 +167,11 @@ export class Menu {
     return this.shown;
   }
 
+  /** A keybind row is waiting for its key or mouse button. */
+  get isBinding(): boolean {
+    return this.inSettings && this.binding !== null;
+  }
+
   get inSettings(): boolean {
     return this.shown && this.screen === 'settings';
   }
@@ -743,7 +748,7 @@ export class Menu {
       } else if (isKeySetting(def.key)) {
         // A key cap; while it waits for a key it says so and breathes.
         const waiting = this.binding === def.key;
-        const text = waiting ? 'PRESS A KEY' : keyName(v[def.key]).toUpperCase();
+        const text = waiting ? 'PRESS A KEY OR MOUSE BUTTON' : keyName(v[def.key]).toUpperCase();
         spacing(ctx, 2 * k);
         const tw = ctx.measureText(text).width;
         const pad = 12 * k;

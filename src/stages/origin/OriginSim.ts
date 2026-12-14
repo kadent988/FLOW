@@ -2590,7 +2590,7 @@ export class OriginSim {
   /**
    * Out of time (owner: you lose your mutations and shrink): the DNA, hybrids and mutations go, the meter
    * empties, you drop a level and the world grows back by your last growth step. The boss and its minions
-   * withdraw into the dark; it comes back after bossAfter s more, or when the DNA is full again.
+   * withdraw into the dark; it comes back after bossAfter s more (tiers off), or when the final hybrid forms again.
    */
   private failBoss(b: Enemy): void {
     const c = this.config;
@@ -2634,11 +2634,11 @@ export class OriginSim {
     this.events.push({ type: 'bossFailed', x: b.x, y: b.y, level: this.level });
   }
 
-  /** Whether the boss should come now: at the boss tier (tiers on), else after bossAfter s or the final hybrid. */
+  /** Whether the boss should come now: the final hybrid formed, or the boss tier (tiers on) or bossAfter s (off). */
   get bossDue(): boolean {
     const c = this.config;
-    if (this.tiersOn) return this.tier >= c.bossTier;
-    return this.playTime >= this.bossDueTime || (c.bossOnFinal && this.dna.final !== null);
+    if (c.bossOnFinal && this.dna.final !== null) return true;
+    return this.tiersOn ? this.tier >= c.bossTier : this.playTime >= this.bossDueTime;
   }
 
   /** The boss's size class: fixed at the boss tier with tiers on, so it is the same every run. */

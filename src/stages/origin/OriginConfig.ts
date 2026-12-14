@@ -806,7 +806,7 @@ export interface OriginConfig {
   leviathanScale: number;
   /** Entry 117 (owner): no reorganizing once the final hybrid has formed. */
   noFuseAfterFinal: boolean;
-  /** The final hybrid calls the boss at once (entry 115 proposal; the 30-minute timer still applies). */
+  /** The final hybrid calls the boss at once, with tiers on or off (owner 2026-12-14). */
   bossOnFinal: boolean;
   /** Leviathan: most mass it can hold (1 = a normal main cell; size grows with the square root). */
   leviathanMassMax: number;
@@ -1228,7 +1228,7 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   bossTimeLimit: { toxic: 180, shielded: 180, shadow: 180 }, // boss update: the same for all, longer for the phases (was 150 / 120 / 120)
   bossFailLoseGroup: false,
   bossAfter: 1800, // used only with tiers off
-  bossTier: 99, // owner 2026-12-07: no boss on the last reorganize for now (bosses parked); was 6
+  bossTier: 99, // never by tier: the final hybrid calls the boss (owner 2026-12-14, bossOnFinal); was 6
   bossRelSize: 8, // proposal: 8x your radius
   bossGift: 5,
   bruteCarry: 1,

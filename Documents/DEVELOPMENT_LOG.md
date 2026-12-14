@@ -173,3 +173,9 @@ Boss update (feel, difficulty, sound); feel, sound, look at full size; most hype
 - Flowers: flowerDisc (260 florets, golden spiral, closed middle) oriented along Eye.axis; calyxCup (5 sepals) under each head; both double-sided; bounds recomputed (a stale bound culled heads before). Petals start at 0.75 of the centre's radius; uStreaks on petals, uVeins on fern/flower leaves; petal SSS x0.55, sheen x0.35.
 - npm test 586 pass; browser: Summer, Willow, flowers 0 and 2, ferns, succulent; no console errors. Leaf triangles about 1.9x (thicker leaves, more of them); frame time not measured (pane hidden). Look not playtested by the owner.
 
+### 234. 2026-12-14 mouse keybinds, boss at the final hybrid, wood and woven pots (0.100.0)
+- Branch tree-structure. Owner: "use mouse buttons for keybinds, fix wood and woven pots, make the boss spawn when you get your final hybrid".
+- Boss: bossDue checks bossOnFinal before the tier rule (tiers on used to ignore it, and bossTier 99 meant never). A lost fight clears the DNA, so the next final hybrid calls it again.
+- Keybinds: new ui/MouseKeys.ts passes a bound button on as a key press (mouse1-mouse4: middle, right, side buttons); left is never a bind. A bound button does only its bind: right click bound means no ability on right click; middle click still pauses unless bound elsewhere. Not active in the plant room.
+- Pots: woven() is stakes and weavers going over and under, coils are stitched rope; wood() cuts through tree rings (grain()), barrel planks with gaps and riveted hoops, rounder barrel and bowl outlines. Woven lathe 240 x 264.
+- npm test 588 pass; browser: all five pots seen, binding right click and side button 1, pausing and resuming with it (side button simulated). Boss trigger tested in the sim only. Real side buttons, FLOW.exe and the boss fight not playtested.

@@ -13,7 +13,7 @@ Written 2026-12-09 from a design discussion with the owner. Labels follow the pr
 2. **Music update.** Redo the toxic song (done 0.62.0-0.62.1); write new songs so each boss has two (done 0.63.0: Acid Bloom, The Rampart, The Hush; a third each in 0.65.0: Glowtide, Summit, Lantern); write three boss-fight songs.
 3. **Meta progress update:** the replay and progress layer (sections 2-4).
 4. **Animation, Look and Ability update.** Polish the mutations, hyper-mutations and finals: how they move, how they look, what they do. Paused; audit (archived, `_archive/UPDATE1_AUDIT.md`): 16 of 17 ability events share one ring, ten support-pair hypers have no hand-built parts, continuous abilities give no signal.
-5. **Gameplay update 3: bosses** (the boss fight, boss minions and visuals, every boss beatable from every main). Boss update 0.83.0 (branch `boss-update`): phases, attacks, staging; needs playtest; bosses still parked (`bossTier` 99).
+5. **Gameplay update 3: bosses** (the boss fight, boss minions and visuals, every boss beatable from every main). Boss update 0.83.0 (branch `boss-update`): phases, attacks, staging; needs playtest; since 0.100.0 the final hybrid calls the boss.
 
 **Proposed**
 - Include a balance pass in the Animation, Look and Ability update, using run logs, since 38 hypers will not all be equal.
@@ -40,7 +40,7 @@ Written 2026-12-09 from a design discussion with the owner. Labels follow the pr
 - Does the first story run differ from replays?
 - Skip the opening and intro after the first win?
 - **Endless mode:** owner unsure. Concern: ALONE is already the endless stage. Alternative: a harder "ascension" run after beating the boss.
-- The boss fight itself is parked (log entry 134); it is now on the critical path, since the run builds toward it.
+- The boss fight comes with the final hybrid since 0.100.0 (log entry 234), not playtested; it is on the critical path, since the run builds toward it.
 
 ---
 
@@ -115,7 +115,7 @@ Design: `MUTATIONS.md`. Built so far (0.47.0-0.55.1): Antibody and its pairs, al
 **Confirmed (owner 2026-12-08)**
 - **Hyper-mutations level up to 3** (leaves do not). Owner 2026-12-09: each level is a stat boost chosen per hyper; shown by a ring on the DNA tree. BUILT in 0.60.0-0.61.0 (kills 40/120/300 are my proposal; all hypers have boosts; the lineage lists them). Left: levels are not shown on carriers.
 - **New enemies:** mimic (looks like food, Glow reveals it), spitter (toxin from range), thief (drags a duplicate away, Tendrils answers it). Each arrives in a later reorganize and is first met alone.
-- **Every boss beatable from every main** (routes table in the design doc). The bosses themselves are parked (see section 2).
+- **Every boss beatable from every main** (routes table in the design doc). The bosses come with the final hybrid since 0.100.0.
 - **Fewer, slower enemies**, one encounter in focus. Numbers are in (0.47.0); the owner still confirms the change to the old "always around and clumped" rules in `design/stage-1-origin.md`.
 - Hyper abilities fire automatically; a right-click ability only if one really needs it.
 

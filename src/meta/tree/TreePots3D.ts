@@ -10,7 +10,7 @@
  */
 import * as THREE from 'three';
 import { addLayer, DIALS, repeatsRound, SETS, type LayerDials, type SetId } from './MaterialLibrary.js';
-import { hash, mix, mulc, softDot, vnoise, wrapFbm, wrapNoise } from './TreeLook3D.js';
+import { hash, mix, mulc, softDot, vnoise, vnoise3, wrapFbm, wrapNoise } from './TreeLook3D.js';
 
 type RGB = readonly [number, number, number];
 type Profile = readonly (readonly [number, number])[];
@@ -57,7 +57,8 @@ const SHAPES = {
   trough: [[0, -0.2], [0.17, -0.2], [0.2, -0.19], [0.212, -0.02], [0.22, -0.006], [0.216, 0]],
   basket: [[0, -0.22], [0.15, -0.22], [0.18, -0.21], [0.215, -0.012], [0.222, 0]],
   urn: [[0, -0.28], [0.08, -0.28], [0.11, -0.272], [0.1, -0.24], [0.17, -0.17], [0.195, -0.1], [0.17, -0.03], [0.196, 0]],
-  barrel: [[0, -0.26], [0.17, -0.26], [0.19, -0.25], [0.212, -0.13], [0.205, -0.01], [0.2, 0]],
+  barrel: [[0, -0.26], [0.172, -0.26], [0.18, -0.255], [0.191, -0.225], [0.2, -0.19], [0.206, -0.155], [0.208, -0.125], [0.206, -0.09], [0.201, -0.055], [0.193, -0.02], [0.19, -0.006], [0.186, 0]],
+  turned: [[0, -0.16], [0.11, -0.16], [0.13, -0.156], [0.165, -0.143], [0.196, -0.122], [0.22, -0.096], [0.236, -0.067], [0.245, -0.036], [0.248, -0.012], [0.244, 0]],
   wide: [[0, -0.16], [0.12, -0.16], [0.2, -0.13], [0.245, -0.06], [0.25, -0.01], [0.246, 0]],
   // Terracotta designs (owner 2026-12-11: several distinct pots, not all ribbed). A thick rolled bead of a rim on
   // a plain taper; a soft-bellied pot that draws in under a short neck; a low, wide bonsai dish.
@@ -212,47 +213,101 @@ function metal(bright: RGB, dull: RGB, patina: RGB | null, opts: { spangle?: boo
   };
 }
 
+/**
+ * Woven (owner 2026-12-14: "fix wood and woven pots"; the plait was a flat checkerboard). Basket: upright
+ * stakes with thin round weavers passing in front of one and behind the next. Coil: thick rope rows, each bound
+ * with slanting stitches. Every strand has its own tone and fine fibres along it; gaps between strands are dark.
+ */
 function woven(light: RGB, dark: RGB, coil: boolean): Pot3['surface'] {
   return (a, h, inside) => {
+    const tone = (k: number, n: number): RGB => mix(dark, light, 0.3 + hash(k, n) * 0.6);
+    let c: RGB;
+    let z: number;
     if (coil) {
-      // Coiled rope: rounded rows, each twisted on the diagonal.
-      const row = h * 22;
-      const f = row - Math.floor(row);
-      const round = Math.sin(Math.PI * f);
-      const twist = Math.sin((a * 160 + row * 2.2) * Math.PI) * 0.5 + 0.5;
-      const c = mulc(mix(dark, light, twist * 0.5 + wrapNoise(a, h * 4, 30) * 0.5), 0.6 + round * 0.45);
-      return { c: inside ? mulc(c, 0.6) : c, z: round * 0.8 + twist * 0.2, r: 0.95 };
+      const row = Math.floor(h * 12);
+      const fv = h * 12 - row;
+      const round = Math.sqrt(Math.max(0, 1 - (fv * 2 - 1) ** 2));
+      const st = a * 110 + fv * 0.9 + row * 0.5;
+      const fs = st - Math.floor(st);
+      const stitch = Math.sqrt(Math.max(0, 1 - (fs * 2 - 1) ** 2));
+      const fibre = wrapNoise(a, h * 60, 420);
+      c = mulc(tone(Math.floor(st) % 110, row), (0.35 + round * 0.65) * (0.7 + stitch * 0.3) * (0.88 + fibre * 0.22));
+      z = round * 0.75 + stitch * round * 0.2 + fibre * 0.05;
+    } else {
+      const STAKES = 44; // even, so the over and under meet round the pot
+      const row = Math.floor(h * 20);
+      const fv = h * 20 - row;
+      const col = Math.floor(a * STAKES);
+      const fu = a * STAKES - col;
+      // A weaver bulges out in front of a stake and dips behind the next.
+      const front = Math.sin(Math.PI * fu) * ((col + row) % 2 === 0 ? 1 : -1);
+      const round = Math.sqrt(Math.max(0, 1 - (fv * 2 - 1) ** 2));
+      const weaver = round * (0.62 + front * 0.33);
+      const across = (fu - 0.5) / 0.3;
+      const stake = Math.abs(across) < 1 ? Math.sqrt(1 - across * across) * 0.6 : 0;
+      const onTop = weaver >= stake;
+      z = Math.max(weaver, stake);
+      const fibre = onTop ? wrapNoise(a, h * 150, 60) : wrapNoise(a, h * 10, 500);
+      c = mulc(onTop ? tone(row, 5) : tone(col, 9), (0.28 + z * 0.8) * (0.86 + fibre * 0.26));
     }
-    const col = Math.floor(a * 40);
-    const row = Math.floor(h * 13);
-    const fu = a * 40 - col;
-    const fv = h * 13 - row;
-    const over = (col + row) % 2 === 0;
-    const round = Math.sin(Math.PI * (over ? fv : fu));
-    const fibre = 0.86 + wrapNoise(a, h * 3, 40) * 0.26;
-    const c = mulc(over ? light : dark, fibre * (0.7 + round * 0.4));
-    return { c: inside ? mulc(c, 0.6) : c, z: (over ? 0.6 : 0.3) + round * 0.35, r: 0.95 };
+    return { c: inside ? mulc(c, 0.6) : c, z, r: 0.82 };
   };
 }
 
-/** Wood: staves with grain and dark joints and two iron hoops, or a turned bowl with grain round it. */
+/**
+ * Grain from the tree's own rings (owner 2026-12-14: the regular stripes looked printed): the surface cuts through
+ * rings round a pith `d` metres away, so arches, close lines and end grain come by themselves. Along the wood (w)
+ * everything is long and slow; fine pores run with it.
+ */
+function grain(d: number, u: number, v: number, w: number, spacing: number): { late: number; pore: number; patch: number } {
+  const warp = (vnoise3(u * 18, v * 18, w * 5) - 0.5) * 0.02 + (vnoise3(u * 70 + 9, v * 70, w * 9) - 0.5) * 0.003;
+  const ring = (d + warp) / spacing;
+  const f = ring - Math.floor(ring);
+  // Pale early wood darkening slowly to a thin late line, then a soft step back; no two rings as strong.
+  const late = f * f * f * (1 - Math.max(0, f - 0.88) / 0.12) * (0.45 + hash(Math.floor(ring), 4) * 0.55);
+  const pore = Math.max(0, vnoise3(u * 620, v * 620, w * 34) - 0.62) * 2.2;
+  return { late, pore, patch: vnoise3(u * 12 + 4, v * 12, w * 3) };
+}
+
+/** Wood: a barrel of separate planks held by two iron hoops, or a bowl turned from one block. */
 function wood(light: RGB, dark: RGB, staves: boolean): Pot3['surface'] {
   return (a, h, inside) => {
     if (staves) {
-      if (!inside && (Math.abs(h - 0.18) < 0.035 || Math.abs(h - 0.82) < 0.035)) {
-        const rust = wrapNoise(a, h * 20, 20);
-        return { c: mix([52, 52, 54], [120, 72, 44], Math.max(0, rust - 0.6) * 2), z: 0.9, r: 0.55, m: rust > 0.6 ? 0.3 : 0.85 };
+      const hoop = Math.min(Math.abs(h - 0.17), Math.abs(h - 0.83)) / 0.035;
+      if (!inside && hoop < 1) {
+        const rust = wrapFbm(a, h * 12, 14);
+        const k = Math.max(0, rust - 0.5) * 2;
+        // Rounded over at its edges; a rivet every eighth of the way round.
+        const du = (((a * 8) % 1) - 0.5) / 8 / 0.0045;
+        const rivet = Math.max(0, 1 - du * du - (hoop / 0.45) ** 2);
+        const edge = Math.min(1, (1 - hoop) / 0.25);
+        return { c: mulc(mix([104, 102, 100], [124, 78, 50], Math.min(1, k)), 0.6 + edge * 0.4), z: 0.72 + edge * 0.12 + Math.sqrt(rivet) * 0.16, r: 0.5 + k * 0.35, m: 0.75 * (1 - Math.min(1, k)) };
       }
       const s = a * 18;
-      const f = s - Math.floor(s);
-      const joint = f < 0.03 || f > 0.97;
-      const grain = Math.sin((f * 30 + vnoise(Math.floor(s) * 7 + h * 3, h * 2) * 8) * Math.PI) * 0.5 + 0.5;
-      const c = joint ? mulc(dark, 0.5) : mix(dark, light, grain * 0.5 + hash(Math.floor(s), 3) * 0.5);
-      return { c: inside ? mulc(c, 0.6) : c, z: joint ? 0.1 : 0.55 + grain * 0.15, r: 0.7 };
+      const id = Math.floor(s);
+      const f = s - id;
+      const own = hash(id, 3);
+      // A flat-sawn plank: its rings' pith behind it, a little to one side and tilted along its length.
+      const x = (f - 0.5) * 0.07 + (hash(id, 5) - 0.5) * 0.06;
+      const w = h * 0.26 + id * 3.1;
+      const back = 0.03 + hash(id, 7) * 0.03 + (h - 0.5) * (hash(id, 8) - 0.5) * 0.05;
+      const g = grain(Math.hypot(x, back), x + id, back, w, 0.0055);
+      // Planks rounded at their edges, a narrow dark gap between.
+      const gap = Math.min(1, Math.min(f, 1 - f) / 0.045);
+      let c = mix(light, dark, Math.min(1, g.late * 0.75 + g.patch * 0.3 + own * 0.25));
+      c = mulc(c, (1 - g.pore * 0.22) * (0.88 + own * 0.16) * (0.25 + 0.75 * Math.sqrt(gap)));
+      // Iron stains the oak just under each hoop.
+      if (!inside) c = mulc(c, 1 - 0.3 * Math.exp(-(hoop - 1) * 1.6));
+      return { c: inside ? mulc(c, 0.6) : c, z: 0.2 + 0.4 * Math.sqrt(gap) - g.late * 0.05 - g.pore * 0.08, r: 0.72 + g.pore * 0.1 };
     }
-    const grain = Math.sin((h * 50 + wrapFbm(a, h * 2, 3) * 6) * Math.PI) * 0.5 + 0.5;
-    const c = mix(dark, light, grain * 0.55 + wrapNoise(a, h * 5, 8) * 0.45);
-    return { c: inside ? mulc(c, 0.6) : c, z: 0.5 + grain * 0.2, r: 0.45 };
+    const t = a * Math.PI * 2;
+    const R = 0.12 + 0.125 * Math.min(1, Math.sqrt(Math.max(0, h)));
+    const x = Math.cos(t) * R;
+    const y = h * 0.16;
+    const g = grain(Math.hypot(x + 0.05, y + 0.12), x, y, Math.sin(t) * R, 0.009);
+    let c = mix(light, dark, Math.min(1, g.late * 0.8 + g.patch * 0.45));
+    c = mulc(c, 1 - g.pore * 0.2);
+    return { c: inside ? mulc(c, 0.6) : c, z: 0.5 - g.late * 0.06 - g.pore * 0.08, r: 0.5 + g.pore * 0.15 };
   };
 }
 
@@ -309,7 +364,7 @@ export const POTS3: readonly Pot3[] = [
   pot('Woven', 'Basket', SHAPES.basket, woven([206, 168, 112], [142, 106, 64], false), { lip: 0.02, depth: 0.03, bump: 2.4 }),
   pot('Woven', 'Seagrass coil', SHAPES.bowl, woven([182, 170, 120], [112, 100, 64], true), { lip: 0.024, depth: 0.03, bump: 2.4 }),
   pot('Wood', 'Oak barrel', SHAPES.barrel, wood([196, 150, 100], [118, 80, 50], true), { lip: 0.018, bump: 1.4 }),
-  pot('Wood', 'Teak bowl', SHAPES.wide, wood([176, 112, 66], [104, 60, 34], false), { lip: 0.02, depth: 0.03, bump: 0.8 }),
+  pot('Wood', 'Teak bowl', SHAPES.turned, wood([176, 112, 66], [104, 60, 34], false), { lip: 0.02, depth: 0.03, bump: 0.8 }),
   // Ten more (owner 2026-12-10). Added at the end so saved pot numbers keep pointing at the same pot.
   pot('Terracotta', 'Rose clay', SHAPES.bowl, clay([176, 104, 88], [222, 156, 136], 0.7), { lip: 0.022, depth: 0.03, bump: 1 }),
   pot('Terracotta', 'Dark fired', SHAPES.straight, clay([112, 62, 46], [156, 96, 70], 0.3), { lip: 0.018, bump: 1 }),
@@ -362,7 +417,7 @@ export function potMesh(p: Pot3): PotBuilt {
   for (let i = 1; i < raw.length; i++) lens.push(lens[i - 1]! + Math.hypot(raw[i]![0] - raw[i - 1]![0], raw[i]![1] - raw[i - 1]![1]));
   const total = lens[lens.length - 1]!;
   const outsideEnd = lens[under.length - 1]! / total;
-  const N = 120;
+  const N = p.family === 'Woven' ? 240 : 120; // enough rings to round every woven row
   const pts: THREE.Vector2[] = [];
   for (let k = 0; k <= N; k++) {
     const s = (k / N) * total;
@@ -533,7 +588,7 @@ export interface PotBuilt { mesh: THREE.Mesh; soilY: number; soilR: number; foot
 
 function finishPot(p: Pot3, pts: THREE.Vector2[], mat: THREE.Material, soilY: number, inR: number, footY: number, rimR: number, outsideEnd: number, inner: (y: number, r: number) => number, topR: number): PotBuilt {
   // Woven pots get more segments round, so the weave can stand out of the wall.
-  const segs = p.family === 'Woven' ? 320 : 144;
+  const segs = p.family === 'Woven' ? 264 : 144;
   const geo = new THREE.LatheGeometry(pts, segs);
   const relief = RELIEF[p.family] ?? 0;
   if (relief > 0) {

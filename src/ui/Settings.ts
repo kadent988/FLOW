@@ -24,7 +24,7 @@ export interface Settings {
    * picture printed as a cyanotype, like the menu covers (ORIGIN and ALONE).
    */
   style: VisualStyle;
-  /** Keybinds (owner 2026-12-11): the key that opens the pause menu (Escape always does too) and the music key, as KeyboardEvent.key in lower case. */
+  /** Keybinds (owner 2026-12-11): the key that opens the pause menu (Escape always does too) and the music key, as KeyboardEvent.key in lower case, or a mouse button (mouseKey). */
   pauseKey: string;
   musicKey: string;
   /** The lab's pause key (frees the mouse for its panels). */
@@ -35,9 +35,12 @@ export type KeySettingKey = 'pauseKey' | 'musicKey' | 'labPauseKey';
 export const KEY_SETTINGS: readonly KeySettingKey[] = ['pauseKey', 'musicKey', 'labPauseKey'];
 export const isKeySetting = (k: string): k is KeySettingKey => (KEY_SETTINGS as readonly string[]).includes(k);
 
+/** A mouse button as a keybind (owner 2026-12-14); none for the left button, which plays the game. */
+export const mouseKey = (button: number): string | null => (button >= 1 && button <= 4 ? `mouse${button}` : null);
+
 /** The name a key shows on screen. */
 export function keyName(key: string): string {
-  const names: Record<string, string> = { escape: 'Esc', ' ': 'Space', arrowup: 'Up', arrowdown: 'Down', arrowleft: 'Left', arrowright: 'Right' };
+  const names: Record<string, string> = { escape: 'Esc', ' ': 'Space', arrowup: 'Up', arrowdown: 'Down', arrowleft: 'Left', arrowright: 'Right', mouse1: 'Middle click', mouse2: 'Right click', mouse3: 'Mouse 4', mouse4: 'Mouse 5' };
   return names[key] ?? (key.length === 1 ? key.toUpperCase() : key[0]!.toUpperCase() + key.slice(1));
 }
 

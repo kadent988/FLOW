@@ -25,6 +25,7 @@ import { Fullscreen, isDesktop } from './ui/Fullscreen.js';
 import { Menu } from './ui/Menu.js';
 import { overlayOpen } from './ui/Overlay.js';
 import { SettingsStore , isKey } from './ui/Settings.js';
+import { mouseKeys } from './ui/MouseKeys.js';
 import { setLook } from './core/rendering/Style.js';
 import { TuningPanel } from './ui/TuningPanel.js';
 
@@ -177,6 +178,7 @@ function start(): void {
 
   // Settings (log entry 105): volumes, resolution, mouse speed and fullscreen, applied live and saved.
   const settings = new SettingsStore();
+  mouseKeys(settings, () => menu.isBinding); // before the other listeners: a bound button does nothing else
   settings.watch((v) => {
     audio.setVolumes(v);
     renderer.resolutionScale = v.resolution;

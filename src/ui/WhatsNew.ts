@@ -12,6 +12,17 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.100.0',
+    date: '2026-12-14',
+    title: 'The boss, mouse keybinds, wood and wicker',
+    notes: [
+      'The boss comes as soon as your final hybrid forms.',
+      'Keybinds in Settings take mouse buttons: middle, right and the two side buttons.',
+      'Woven pots are really woven: strands pass over and under, and coiled baskets are bound rope.',
+      'Wooden pots have real ring grain: the barrel is made of separate planks with riveted hoops, and the teak bowl is round.',
+    ],
+  },
+  {
     version: '0.99.0',
     date: '2026-12-11',
     title: 'Plant room: plants that sit in their pots',
