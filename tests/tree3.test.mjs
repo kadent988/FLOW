@@ -1,14 +1,15 @@
+import * as THREE from 'three';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GROWTH, maturity, pointsFor, pointsForProgress } from '../dist/meta/tree/TreeGrowth.js';
-import { BRANCHES, buildArchitecture, limbsAt, PLANTS, SHAPES } from '../dist/meta/tree/TreeBranches.js';
-import { leavesAt } from '../dist/meta/tree/TreeLeaves.js';
+import { buildArchitecture, limbsAt, PLANTS } from '../dist/meta/tree/TreeBranches.js';
+import { houseplantAt } from '../dist/meta/tree/Houseplants.js';
 import { addRun, loadText, newRecord, progressOf, saveText, treeAt, withProgress } from '../dist/meta/tree/TreeRecord.js';
 
 const PLAIN = { finished: true, boss: false, finds: 0 };
-const SET = { seed: 5, plant: 'tree', density: 1, shape: 'round', leafDensity: 1 };
+const SET = { seed: 5, plant: 'money' };
 const runs = (n, o = PLAIN, seed = 5) => {
-  let r = newRecord(seed);
+  let r = withProgress(newRecord(seed), 0);
   for (let i = 0; i < n; i++) r = addRun(r, o);
   return r;
 };
@@ -24,94 +25,58 @@ test('growth: progress and points are inverses', () => {
   for (const p of [0, 0.1, 0.37, 0.8, 1]) assert.ok(Math.abs(maturity(pointsForProgress(p)) - p) < 1e-9, String(p));
 });
 
-test('branches: the same settings always build the same tree', () => {
-  assert.deepEqual(buildArchitecture(SET), buildArchitecture(SET));
-  assert.notDeepEqual(buildArchitecture(SET), buildArchitecture({ ...SET, seed: 6 }));
-});
-
-test('branches: branches come out of branches, at every depth, within the cap, for every shape', () => {
-  for (const shape of SHAPES) {
-    for (const density of [0.4, 1, 2]) {
-      const arch = buildArchitecture({ ...SET, shape, density });
-      assert.ok(arch.length <= BRANCHES.maxLimbs, shape);
-      assert.ok(arch.some((l) => l.depth >= 3), `${shape} ${density} reaches depth 3`);
-      for (const l of arch) {
-        if (l.parent < 0) continue;
-        const parent = arch[l.parent];
-        assert.equal(l.depth, parent.depth + 1);
-        // A child starts after its parent, from the part of the parent already grown.
-        assert.ok(l.birth > parent.birth, 'born after its parent');
-        assert.ok(l.radius <= parent.radius, 'never thicker than its parent');
-      }
-      assert.ok(Math.max(...arch.map((l) => l.birth + l.grow)) <= BRANCHES.done + 1e-9, 'all grown by the end');
-    }
-  }
-  assert.ok(buildArchitecture({ ...SET, density: 2 }).length > buildArchitecture({ ...SET, density: 0.5 }).length, 'density adds branches');
-});
-
-test('branches: nothing at 0; limbs emerge at different times, extend and thicken as progress rises', () => {
+test('money tree: three plaited trunks that grow, thicken and are the same every time', () => {
   const arch = buildArchitecture(SET);
+  assert.deepEqual(arch, buildArchitecture(SET));
+  assert.notDeepEqual(arch, buildArchitecture({ ...SET, seed: 6 }));
+  assert.equal(arch.length, 5);
   assert.equal(limbsAt(arch, 0).length, 0);
-  let lastCount = 0;
-  let last = new Map();
-  for (let p = 0.02; p <= 1.0001; p += 0.02) {
-    const views = limbsAt(arch, p);
-    assert.ok(views.length >= lastCount, 'limbs never vanish');
-    for (const v of views) {
-      const before = last.get(v.limb.id);
-      if (before) {
-        assert.ok(v.grown >= before.grown - 1e-9, 'extends');
-        assert.ok(v.radii[0] >= before.r - 1e-9, 'thickens');
-      }
-      last.set(v.limb.id, { grown: v.grown, r: v.radii[0] });
-    }
-    lastCount = views.length;
+  const young = limbsAt(arch, 0.2);
+  const old = limbsAt(arch, 1);
+  assert.ok(young[0].grown < old[0].grown && young[0].radii[0] < old[0].radii[0]);
+  // The green shoots are the trunks running on, and every leaf stalk starts on one of them.
+  const toPath = (p) => Math.min(...arch.flatMap((l) => l.path.slice(1).map((b, i) => {
+    const a = l.path[i];
+    const d = b.map((v, k) => v - a[k]);
+    const t = Math.max(0, Math.min(1, d.reduce((s, v, k) => s + v * (p[k] - a[k]), 0) / d.reduce((s, v) => s + v * v, 0)));
+    return Math.hypot(...d.map((v, k) => p[k] - a[k] - v * t));
+  })));
+  const stalks = houseplantAt('money', 5, 1).small.stems.filter((s) => s.c0[1] === 0.54);
+  assert.ok(stalks.length >= 15);
+  for (const s of stalks) assert.ok(toPath(s.points[0]) < 1e-6);
+  // As a real one grows: leaves low on the young stems, shed by the time the braid is wood.
+  const low = (p) => houseplantAt('money', 5, p).small.stems.filter((s) => s.c0[1] === 0.54 && s.points[0][1] < 0.15).length;
+  assert.ok(low(0.2) > 0 && low(1) === 0);
+  // Only the money tree has wood.
+  for (const plant of PLANTS.filter((p) => p !== 'money' && p !== 'ficus' && p !== 'mandrake' && p !== 'snapjaw')) assert.deepEqual(buildArchitecture({ seed: 5, plant }), []);
+});
+
+test('houseplants: each grows from nothing, keeps gaining leaves, is deterministic, faces square to its blades', () => {
+  for (const plant of ['aloe', 'sedum', 'snake', 'zebra', 'money', 'lily', 'aglaonema', 'ficus', 'japanlily', 'sprout', 'mandrake', 'snapjaw']) {
+    const count = (p) => {
+      const h = houseplantAt(plant, 5, p);
+      return h.blades.length + h.small.leaves.length;
+    };
+    assert.equal(count(0), 0, plant);
+    assert.ok(count(0.1) > 0 && count(1) > count(0.1), plant);
+    const grown = houseplantAt(plant, 5, 1);
+    assert.deepEqual(grown, houseplantAt(plant, 5, 1), plant);
+    assert.ok(grown.blades.length < 14000 && grown.small.leaves.length <= 1400 && grown.small.petals.length <= 420, plant);
+    for (const l of grown.blades) assert.ok(Math.abs(l.dir[0] * l.up[0] + l.dir[1] * l.up[1] + l.dir[2] * l.up[2]) < 1e-6, plant);
   }
-  const mid = limbsAt(arch, 0.3);
-  assert.ok(mid.length > 1 && mid.length < arch.length, 'part way: some limbs, not all');
-  assert.equal(limbsAt(arch, 1).length, arch.length);
-});
-
-test('leaves: a sapling already has leaves; buds come before leaves', () => {
-  const arch = buildArchitecture(SET);
-  const sapling = leavesAt(arch, SET, 0.05);
-  assert.ok(sapling.some((l) => l.kind === 'leaf'), 'leaves on the sapling');
-  assert.ok(sapling.some((l) => l.kind === 'bud'), 'a growing bud');
-  for (const l of leavesAt(arch, SET, 0.5)) {
-    assert.ok(l.unfold >= 0 && l.unfold <= 1);
-    if (l.kind === 'bud') assert.equal(l.unfold, 0);
+  assert.ok(houseplantAt('lily', 5, 1).small.petals.length >= 3, 'the lily flowers');
+  assert.equal(houseplantAt('lily', 5, 0.4).small.petals.length, 0, 'not while young');
+  // Burro's tail goes over whatever rim it is given and hangs below it.
+  const rim = { r: 0.2, y: 0.05 };
+  for (const st of houseplantAt('sedum', 5, 1, rim).small.stems) {
+    const end = st.points.at(-1);
+    assert.ok(Math.hypot(end[0], end[2]) > rim.r && end[1] < rim.y);
   }
-});
-
-test('leaves: the old wood sheds, the outer shoots keep theirs, leaf density counts', () => {
-  const arch = buildArchitecture(SET);
-  const grown = leavesAt(arch, SET, 1);
-  // Leaves sitting on the trunk's lower half (within a hair of its path).
-  const trunk = arch[0].path.slice(0, Math.ceil(arch[0].path.length / 2));
-  const nearTrunk = (p) => trunk.some((a, i) => {
-    const b = trunk[i + 1];
-    if (!b) return false;
-    const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-    const len2 = d[0] ** 2 + d[1] ** 2 + d[2] ** 2;
-    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1] + (p[2] - a[2]) * d[2]) / len2));
-    return Math.hypot(p[0] - a[0] - d[0] * t, p[1] - a[1] - d[1] * t, p[2] - a[2] - d[2] * t) < 1e-6;
-  });
-  const trunkLeaves = (p) => leavesAt(arch, SET, p).filter((l) => l.kind === 'leaf' && nearTrunk(l.p)).length;
-  assert.ok(trunkLeaves(0.35) > 3, 'the young trunk is in leaf: ' + trunkLeaves(0.35));
-  assert.equal(trunkLeaves(1), 0, 'the old trunk is bare');
-  assert.ok(grown.filter((l) => l.kind === 'leaf').length > 200, 'a full crown');
-  assert.ok(leavesAt(arch, { ...SET, leafDensity: 2 }, 1).length > leavesAt(arch, { ...SET, leafDensity: 0.5 }, 1).length);
-});
-
-test('leaves: discoveries hang catkins', () => {
-  const arch = buildArchitecture(SET);
-  assert.equal(leavesAt(arch, SET, 1, 0).filter((l) => l.kind === 'catkin').length, 0);
-  assert.equal(leavesAt(arch, SET, 1, 12).filter((l) => l.kind === 'catkin').length, 12);
 });
 
 test('record: save and restore round-trips, and bad saves are refused or cleaned', () => {
   const base = runs(20);
-  const r = withProgress({ ...base, pot: 3, backdrop: 'cyanotype', pots: [...base.pots, 'pot:Metal/Brass'], saplings: [{ ...base.saplings[0], kind: 'cane-0', colouring: 0, settings: { seed: 9, plant: 'cane', density: 1.4, shape: 'weeping', leafDensity: 0.7 } }] }, 0.42);
+  const r = withProgress({ ...base, pot: 3, backdrop: 'cyanotype', pots: [...base.pots, 'pot:Metal/Brass'], saplings: [{ ...base.saplings[0], kind: 'snake-0', colouring: 0, settings: { seed: 9, plant: 'snake' } }] }, 0.42);
   const back = loadText(saveText(r));
   assert.deepEqual(back, r);
   assert.ok(Math.abs(progressOf(back) - 0.42) < 1e-9);
@@ -120,30 +85,19 @@ test('record: save and restore round-trips, and bad saves are refused or cleaned
   assert.equal(loadText('not json'), null);
   assert.equal(loadText('{"settings":{}}'), null);
   assert.equal(loadText('{"saplings":[]}'), null);
-  const odd = loadText(JSON.stringify({ saplings: [{ settings: { seed: 3, density: 99, shape: 'cube' }, points: -5 }, 'junk'], current: 9 })).saplings[0];
-  assert.equal(odd.settings.density, 2);
-  // A save from before species (no version) takes its species' shape: the willow weeps.
-  assert.equal(odd.settings.shape, 'weeping');
-  assert.equal(odd.settings.plant, 'tree');
+  const odd = loadText(JSON.stringify({ saplings: [{ settings: { seed: 3 }, points: -5 }, 'junk'], current: 9 })).saplings[0];
+  assert.equal(odd.kind, 'money-0');
   assert.equal(odd.points, 0);
-  assert.equal(odd.kind, 'tree-0');
+  assert.equal(loadText(saveText({ ...r, soil: 'stones' })).soil, 'stones');
+  assert.equal(loadText(saveText({ ...r, soil: 'lava' })).soil, 'earth');
 });
 
-test('plants: every kind grows, has leaves as a seedling and when grown, and is deterministic', () => {
-  for (const plant of PLANTS.filter((p) => p !== 'succulent' && p !== 'fern' && p !== 'flower')) {
-    const s = { ...SET, plant };
-    const arch = buildArchitecture(s);
-    assert.deepEqual(arch, buildArchitecture(s), plant);
-    assert.ok(arch.length >= 1 && arch.length <= BRANCHES.maxLimbs, plant);
-    assert.ok(leavesAt(arch, s, 0.08).some((l) => l.kind === 'leaf'), `${plant} seedling in leaf`);
-    assert.ok(leavesAt(arch, s, 1).filter((l) => l.kind === 'leaf').length > 8, `${plant} grown in leaf`);
-  }
-  // A cane plant is a clump of stems from the soil; a fig is one stem with at most a few branches.
-  const canes = buildArchitecture({ ...SET, plant: 'cane' });
-  assert.ok(canes.filter((l) => l.parent < 0).length >= 3 && canes.every((l) => l.depth === 0));
-  const fig = buildArchitecture({ ...SET, plant: 'fiddle' });
-  assert.equal(fig.filter((l) => l.parent < 0).length, 1);
-  assert.ok(fig.length <= 6);
+test('saves from before the trees went: trees become one money tree with the most growth; old flowers keep their colour family', () => {
+  const sap = (plant, colouring, points) => ({ colouring, points, settings: { seed: points + 1, plant } });
+  const old = loadText(JSON.stringify({ v: 3, saplings: [sap('tree', 2, 90), sap('cane', 0, 10), sap('flower', 2, 30), sap('succulent', 4, 5)], current: 2 }));
+  assert.deepEqual(old.saplings.map((s) => s.kind), ['money-0', 'flower-3', 'succulent-0']);
+  assert.equal(old.saplings[0].points, 90);
+  assert.equal(old.saplings[old.current].kind, 'flower-3', 'the poppy on display is now a red zinnia, still on display');
 });
 
 test('succulent: leaves appear one by one from the centre, then lengthen, widen, uncurl and lean out', async () => {
@@ -277,17 +231,18 @@ test('flowering plant: buds nod then lift and open; flowers fade and drop; buds 
   assert.deepEqual(flowerAt(S, 4, 0.6), flowerAt(S, 4, 0.6));
 });
 
-test('saplings: a new player has a willow tree at 0% and the classic terracotta pot; runs grow the one on display', async () => {
+test('saplings: a new player has a grown money tree, the classic pot and Kaden’s Pot; runs grow the one on display', async () => {
   const { SAPLING_KINDS, STARTER_POT, potId, unlockPots, cleanPots, COLOURING_NAMES } = await import('../dist/meta/tree/PlantChoices.js');
   const { newRecord, loadText, saveText, giveSapling, chooseSapling, currentSapling, ownsSapling } = await import('../dist/meta/tree/TreeRecord.js');
-  const r = newRecord(5);
+  const fresh = newRecord(5);
+  assert.equal(progressOf(fresh), 1, 'starts fully grown');
+  const r = withProgress(fresh, 0); // to watch it grow
   assert.equal(r.saplings.length, 1);
-  const willow = currentSapling(r);
-  assert.equal(willow.kind, 'tree-0');
-  assert.equal(willow.settings.plant, 'tree');
-  assert.equal(COLOURING_NAMES.tree[willow.colouring], 'Willow');
-  assert.equal(progressOf(r), 0, 'starts at 0%');
-  assert.deepEqual(r.pots, [STARTER_POT]);
+  const first = currentSapling(r);
+  assert.equal(first.kind, 'money-0');
+  assert.equal(first.settings.plant, 'money');
+  assert.equal(COLOURING_NAMES.money[first.colouring], 'Money tree');
+  assert.deepEqual(r.pots, [STARTER_POT, "pot:Woven/Kaden's Pot"]);
   assert.equal(STARTER_POT, potId('Terracotta', 'Classic'));
   // Every kind has a unique key and a name; every plant has at least one.
   assert.equal(new Set(SAPLING_KINDS.map((k) => k.key)).size, SAPLING_KINDS.length);
@@ -302,22 +257,22 @@ test('saplings: a new player has a willow tree at 0% and the classic terracotta 
   assert.equal(g.saplings[1].settings.plant, 'fern');
   const before = g.saplings[0].points;
   g = addRun(chooseSapling(g, 1), PLAIN);
-  assert.equal(g.saplings[0].points, before, 'the willow did not grow while the fern was shown');
+  assert.equal(g.saplings[0].points, before, 'the money tree did not grow while the fern was shown');
   assert.ok(g.saplings[1].points > 0);
   assert.equal(chooseSapling(g, 0).saplings[0].points, before, 'switching back keeps its growth');
   // Pots.
-  assert.deepEqual(unlockPots(r.pots, 'pot:Metal/Brass', 'pot:Metal/Brass'), [STARTER_POT, 'pot:Metal/Brass']);
-  assert.deepEqual(cleanPots(['x', 7, 'pot:Metal/Brass']), [STARTER_POT, 'pot:Metal/Brass']);
+  assert.deepEqual(unlockPots(r.pots, 'pot:Metal/Brass', 'pot:Metal/Brass'), [STARTER_POT, "pot:Woven/Kaden's Pot", 'pot:Metal/Brass']);
+  assert.deepEqual(cleanPots(['x', 7, 'pot:Metal/Brass']), [STARTER_POT, "pot:Woven/Kaden's Pot", 'pot:Metal/Brass']);
   const back = loadText(saveText({ ...g, pots: unlockPots(g.pots, 'pot:Metal/Zinc') }));
   assert.equal(back.saplings.length, 2);
   assert.equal(back.current, 1);
-  assert.deepEqual(back.pots, [STARTER_POT, 'pot:Metal/Zinc']);
-  // An older save (one plant) becomes one sapling with its growth and colouring.
-  const old = loadText(JSON.stringify({ settings: { seed: 3, plant: 'succulent' }, points: 40, succulentPalette: 2 }));
+  assert.deepEqual(back.pots, [STARTER_POT, "pot:Woven/Kaden's Pot", 'pot:Metal/Zinc']);
+  // An older save (one plant) becomes one sapling with its growth.
+  const old = loadText(JSON.stringify({ settings: { seed: 3, plant: 'fern' }, points: 40, colourings: { fern: 2 } }));
   assert.equal(old.saplings.length, 1);
-  assert.equal(old.saplings[0].kind, 'succulent-2');
+  assert.equal(old.saplings[0].kind, 'fern-2');
   assert.equal(old.saplings[0].points, 40);
-  assert.deepEqual(old.pots, [STARTER_POT]);
+  assert.deepEqual(old.pots, [STARTER_POT, "pot:Woven/Kaden's Pot"]);
 });
 
 test('room music: three songs to start, the rest locked, saves cleaned', async () => {
@@ -342,54 +297,29 @@ test('room music: three songs to start, the rest locked, saves cleaned', async (
   assert.deepEqual(loadText(JSON.stringify(old)).songs, [...STARTER_SONGS]);
 });
 
-test('species: each sapling kind has its own form, new saplings and old saves take it, unknown kinds fall back', async () => {
+test('species: the named plants are all there; rosettes, ferns and flowers have their own rows', async () => {
   const { SPECIES, speciesOf } = await import('../dist/meta/tree/Species.js');
   const { newSapling } = await import('../dist/meta/tree/TreeRecord.js');
   const { SAPLING_KINDS } = await import('../dist/meta/tree/PlantChoices.js');
-  for (const k of SAPLING_KINDS.filter((k) => ['tree', 'succulent', 'fern', 'flower'].includes(k.plant))) assert.ok(SPECIES.some((s) => s.key === k.key), k.key);
-  assert.equal(newSapling('tree-0', 4).settings.shape, 'weeping');
-  assert.equal(newSapling('tree-3', 4).settings.shape, 'spreading');
-  assert.equal(newSapling('succulent-4', 4).rosette.form, 'tower');
-  assert.equal(speciesOf('cane-0').archetype, 'branching');
-  assert.equal(speciesOf('fern-9').archetype, 'fern');
-  // Old save (version 2): the willow keeps its growth and seed but weeps now.
-  const old = JSON.parse(saveText(runs(5)));
-  old.v = 2;
-  const back = loadText(JSON.stringify(old));
-  assert.equal(back.saplings[0].settings.shape, 'weeping');
-  assert.equal(back.saplings[0].points, old.saplings[0].points);
+  const names = SAPLING_KINDS.map((k) => k.name).join(', ');
+  for (const n of ['Aloe vera', 'Echeveria serrana', 'Sedum morganianum', 'Snake plant', 'Zebra plant', 'Money tree', 'Peace lily', 'Aglaonema', 'Ginseng ficus', 'Japanese peace lily', 'Sprout', 'Mandrake', 'Snapjaw', 'cosmos', 'zinnia', 'tulip']) assert.ok(names.includes(n), n);
+  for (const k of SAPLING_KINDS.filter((k) => ['succulent', 'fern', 'flower'].includes(k.plant))) assert.ok(SPECIES.some((s) => s.key === k.key), k.key);
+  assert.equal(newSapling('succulent-0', 4).rosette.leaves, speciesOf('succulent-0').rosette.leaves);
+  assert.deepEqual(speciesOf('money-0'), { key: 'money-0' });
 });
 
 test('species: silhouettes differ, not only colours', async () => {
   const { speciesOf } = await import('../dist/meta/tree/Species.js');
   const { fernAt, flowerAt } = await import('../dist/meta/tree/SmallPlants.js');
   const { ROSETTE_DEFAULTS } = await import('../dist/meta/tree/Rosette.js');
-  // Willow leaves hang; the jade's stand out.
-  const tree = (c) => { const sp = speciesOf('tree-' + c); const s = { ...SET, shape: sp.branch.shape }; return leavesAt(buildArchitecture(s, sp), s, 1, 0, sp).filter((l) => l.kind === 'leaf'); };
-  const meanY = (ls) => ls.reduce((a, l) => a + l.dir[1], 0) / ls.length;
-  assert.ok(meanY(tree(0)) < meanY(tree(3)) - 0.2, 'willow hangs');
-  // A Boston fern has many more, narrower leaflets than a maidenhair; a poppy has four petals, a cosmos eight.
+  // A Boston fern has many more, narrower leaflets than a maidenhair.
   const fern = (c) => fernAt(ROSETTE_DEFAULTS, 5, 1, speciesOf('fern-' + c)).leaves;
   assert.ok(fern(1).length > fern(0).length);
   assert.ok(fern(1)[40].width / fern(1)[40].length < fern(0)[40].width / fern(0)[40].length);
-  const petals = (c) => flowerAt(ROSETTE_DEFAULTS, 5, 0.5, speciesOf('flower-' + c)).petals.length / Math.max(1, flowerAt(ROSETTE_DEFAULTS, 5, 0.5, speciesOf('flower-' + c)).eyes.length);
-  assert.ok(petals(2) <= 4 && petals(0) > 6);
-});
-
-test('scaffold tree (Summer): a leader, three or four main limbs from one stretch, thinner than the trunk', async () => {
-  const { speciesOf } = await import('../dist/meta/tree/Species.js');
-  const sp = speciesOf('tree-2');
-  assert.equal(sp.branch.structure, 'scaffold');
-  for (const seed of [1, 5, 77, 9137]) {
-    const limbs = buildArchitecture({ ...SET, seed }, sp);
-    assert.deepEqual(limbs, buildArchitecture({ ...SET, seed }, sp), 'deterministic');
-    const trunk = limbs.filter((l) => l.depth === 0);
-    assert.equal(trunk.length, 1);
-    const mains = limbs.filter((l) => l.parent === 0 && l.attach < 0.75);
-    assert.ok(mains.length >= 3, `seed ${seed}: ${mains.length} main limbs`);
-    for (const l of limbs.filter((l) => l.depth === 1)) assert.ok(l.radius < trunk[0].radius * 0.8);
-    assert.ok(limbs.length <= BRANCHES.maxLimbs);
-  }
+  // A zinnia is layered, a cosmos is one ring of eight, a tulip a closed cup of six.
+  const flower = (c) => flowerAt(ROSETTE_DEFAULTS, 5, 0.5, speciesOf('flower-' + c));
+  const petals = (c) => flower(c).petals.length / Math.max(1, flower(c).eyes.length);
+  assert.ok(petals(7) <= 6 && petals(0) > 6 && petals(3) > petals(0) * 2, [petals(0), petals(3), petals(7)].join(' '));
 });
 
 test('material library: seamless wrap sampling and whole repeats round a stem', async () => {
@@ -401,23 +331,6 @@ test('material library: seamless wrap sampling and whole repeats round a stem', 
   assert.equal(repeatsRound(0.2, 0.09), 2);
 });
 
-test('branches keep clear of structural wood: no limb of depth <= 2 runs through another', async () => {
-  const { speciesOf } = await import('../dist/meta/tree/Species.js');
-  const { Clearance } = await import('../dist/meta/tree/TreeBranches.js');
-  for (const key of ['tree-0', 'tree-1', 'tree-2', 'tree-4']) {
-    const sp = speciesOf(key);
-    for (const seed of [5, 77]) {
-      const limbs = buildArchitecture({ ...SET, seed, shape: sp.branch.shape }, sp);
-      // Rebuilt in order, every limb passes the same test it was grown under.
-      const room = new Clearance();
-      for (const l of limbs) {
-        if (l.parent >= 0) assert.ok(!room.blocked(l.path, l.radius, limbs[l.parent]), `${key} seed ${seed} limb ${l.id}`);
-        room.add(l);
-      }
-    }
-  }
-});
-
 test('ground: parts sink neither into the soil nor through the pot wall; blades turn up to clear', async () => {
   const { clearOf, clearBlade } = await import('../dist/meta/tree/Ground.js');
   const b = { rimTop: 0.03, soil: () => 0.01, inner: () => 0.08, outer: () => 0.09, floor: -0.1 };
@@ -426,6 +339,83 @@ test('ground: parts sink neither into the soil nor through the pot wall; blades 
   assert.ok(Math.abs(w[0] - 0.0915) < 1e-9);
   assert.deepEqual(clearOf(b, [0.2, -0.2, 0]), [0.2, -0.0985, 0]);
   assert.deepEqual(clearOf(b, [0.05, 0.05, 0]), [0.05, 0.05, 0]);
+  // A broad leaf hanging over the lip: its tip is clear outside, its middle is not, until it is lifted.
+  const { bladeHits, clearStem } = await import('../dist/meta/tree/Ground.js');
+  const over = [0.05, 0.03, 0];
+  const hang = [0.8, -0.6, 0];
+  const shape = { up: [0.6, 0.8, 0], half: 0.2, drop: 0.1 };
+  assert.ok(bladeHits(b, over, hang, 0.14, shape));
+  assert.ok(!bladeHits(b, over, clearBlade(b, over, hang, 0.14, shape), 0.14, shape));
+  assert.ok(clearStem(b, [[0, 0, 0], [0.04, 0.02, 0], [0.12, b.rimTop - 0.01, 0]])[2][1] > b.rimTop);
   const d = clearBlade(b, [0, 0.012, 0], [1, -0.3, 0].map((x) => x / Math.hypot(1, 0.3)), 0.05);
   assert.ok(0.012 + d[1] * 0.05 >= 0.0114);
+});
+
+test("pots: Kaden's Pot and three mosaics are there, their names survive a save, the new patterns differ", async () => {
+  const { POTS3 } = await import('../dist/meta/tree/TreePots3D.js');
+  const { potId, cleanPots } = await import('../dist/meta/tree/PlantChoices.js');
+  const kaden = POTS3.find((p) => p.name === "Kaden's Pot");
+  assert.ok(cleanPots([potId(kaden.family, kaden.name)]).includes("pot:Woven/Kaden's Pot"));
+  for (const p of POTS3) assert.ok(cleanPots([potId(p.family, p.name)]).includes(potId(p.family, p.name)), p.name);
+  const mosaics = POTS3.filter((p) => /mosaic/i.test(p.name));
+  assert.equal(mosaics.length, 4);
+  // The very rare ones: Kaden's Pot and the two legendary pots, never the starter.
+  assert.deepEqual(POTS3.filter((p) => p.rarity).map((p) => p.name), ["Kaden's Pot", 'Little Universe', 'Living Current', "Evan's Pot", 'Old boot', 'Ember Heart']);
+  assert.equal(POTS3[0].rarity, undefined);
+  const paint = (p) => Array.from({ length: 200 }, (_, i) => p.surface((i % 20) / 20 + 0.01, Math.floor(i / 20) / 10 + 0.05, false).c.join()).join();
+  assert.equal(new Set(mosaics.map(paint)).size, 4);
+});
+
+test('the Snapjaw has a varied routine: long shut, long open, no jumps', async () => {
+  const { act } = await import('../dist/meta/tree/Snapjaw.js');
+  const all = Array.from({ length: 6000 }, (_, i) => act(i * 0.05, 3));
+  assert.ok(all.every((a) => a.shut >= -0.2 && a.shut <= 1));
+  for (let i = 1; i < all.length; i++) assert.ok(Math.abs(all[i].shut - all[i - 1].shut) < 0.45, 'jump at ' + i);
+  assert.ok(all.filter((a) => a.shut > 0.9).length > 600 && all.filter((a) => a.shut < 0.15).length > 600);
+  assert.ok(all.some((a) => a.lick > 0.9));
+  assert.notEqual(act(10, 3).yaw, act(10, 4).yaw);
+});
+
+test('novelty pots: things are fixed to the belly, not sunk inside it', async () => {
+  const { wallAt } = await import('../dist/meta/tree/NoveltyPots.js');
+  const belly = [[0, -0.3], [0.1, -0.3], [0.24, -0.15], [0.19, 0]];
+  assert.ok(Math.abs(wallAt(belly, -0.15) - 0.24) < 1e-9);
+  assert.ok(wallAt(belly, -0.075) > 0.21);
+});
+
+test('flowers keep their own room: open heads do not grow into each other', async () => {
+  const { flowerAt } = await import('../dist/meta/tree/SmallPlants.js');
+  const { ROSETTE_DEFAULTS } = await import('../dist/meta/tree/Rosette.js');
+  const { speciesOf } = await import('../dist/meta/tree/Species.js');
+  for (let c = 0; c < 12; c++) {
+    const sp = speciesOf('flower-' + c);
+    for (const seed of [1, 5, 77, 9137]) {
+      for (const p of [0.5, 0.7, 1]) {
+        const { eyes } = flowerAt({ ...ROSETTE_DEFAULTS, leaves: 60 }, seed, p, sp);
+        const open = eyes.filter((e) => e.stage >= 0.8);
+        for (let i = 0; i < open.length; i++) {
+          for (let j = i + 1; j < open.length; j++) {
+            const d = Math.hypot(...open[i].pos.map((v, k) => v - open[j].pos[k]));
+            assert.ok(d > sp.flower.petal * 1.4, `flower-${c} seed ${seed} at ${p}: heads ${d.toFixed(3)} apart`);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('bent pots keep their inner wall clear of the soil', async () => {
+  const { POTS3 } = await import('../dist/meta/tree/TreePots3D.js');
+  const v = new THREE.Vector3();
+  for (const p of POTS3.filter((q) => q.warp)) {
+    const inner = p.outer.at(-1)[0] - p.lip;
+    for (let k = 0; k < 64; k++) {
+      for (const y of [-0.004, -p.depth, -p.depth - 0.012]) {
+        const a = (k / 64) * Math.PI * 2;
+        v.set(Math.cos(a) * inner, y, Math.sin(a) * inner);
+        p.warp(v, p.outer[0][1]);
+        assert.ok(Math.hypot(v.x, v.z) > inner - 0.008, `${p.name} at ${k}, ${y}`);
+      }
+    }
+  }
 });

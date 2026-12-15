@@ -128,7 +128,7 @@ export function partCount(s: RosetteSettings, lo: number, hi: number): number {
 }
 
 /** Trace a path from `start` in the vertical plane of `out` (horizontal): `angle(t)` is the lean from upright. */
-function trace(start: V3, out: V3, length: number, segs: number, angle: (t: number) => number): { points: V3[]; dirs: V3[] } {
+export function trace(start: V3, out: V3, length: number, segs: number, angle: (t: number) => number): { points: V3[]; dirs: V3[] } {
   const points: V3[] = [start];
   const dirs: V3[] = [];
   let p = start;
@@ -277,7 +277,45 @@ export const FLOWER = {
 };
 
 /** A flowering species' rules, filled in from the usual ones (Species.ts); petals 0: from the plumpness setting. */
-const FLOWER_RULES: Required<FlowerRules> = { height: FLOWER.height, petal: FLOWER.petal, petals: 0, petalWidth: 0.72, petalPoint: 0.05, cup: 0.5, open: 0.95, stems: [3, 10], nod: 2, basal: FLOWER.basal, leafLength: 0.085, leafWidth: 0.19, leafWave: 0.75 };
+const FLOWER_RULES: Required<FlowerRules> = { whorls: 1, stemLeaves: true, height: FLOWER.height, petal: FLOWER.petal, petals: 0, petalWidth: 0.72, petalPoint: 0.05, cup: 0.5, open: 0.95, stems: [3, 10], nod: 2, basal: FLOWER.basal, leafLength: 0.085, leafWidth: 0.19, leafWave: 0.75 };
+
+/** A flower stem's choice of where to go: how tall, which way, how far it leans. */
+interface Aim { height: number; az: number; lean: number }
+
+/**
+ * Where each flower stem goes (owner 2026-12-14: flowers grew into each other). Stems are placed one after
+ * another; each takes the first of a set of tries whose grown head and stem keep clear of those already there.
+ * Worked out for the grown plant, so nothing moves as it grows.
+ */
+function flowerAims(s: RosetteSettings, seed: number, R: Required<FlowerRules>, n: number): Aim[] {
+  const head = R.petal * s.length * 1.15;
+  const placed: V3[][] = [];
+  const aims: Aim[] = [];
+  for (let k = 0; k < n; k++) {
+    const r = mulberry32(seed * 877 + k * 113 + 9);
+    let best: { aim: Aim; path: V3[]; score: number } | undefined;
+    for (let t = 0; t < 400 && !(best && best.score >= 0); t++) {
+      // The longer it looks, the further out it may reach.
+      const height = R.height * s.length * (0.6 + r() * (0.75 + t * 0.002));
+      const az = k * GOLDEN * 1.3 + r() * 0.6 + (t ? (r() - 0.5) * 5 : 0);
+      const lean = (0.12 + r() * (0.4 + Math.min(0.55, t * 0.004))) * s.openness;
+      const path = trace([Math.cos(az) * 0.008, 0, Math.sin(az) * 0.008], [Math.cos(az), 0, Math.sin(az)], height, 24, (u) => lean * (1 - 0.6 * u)).points;
+      const tip = path[path.length - 1]!;
+      let score = Infinity;
+      for (const other of placed) {
+        const top = other[other.length - 1]!;
+        score = Math.min(score, Math.hypot(tip[0] - top[0], tip[1] - top[1], tip[2] - top[2]) - head * 2);
+        // Neither stem runs through the other's head.
+        for (const q of path) score = Math.min(score, Math.hypot(q[0] - top[0], q[1] - top[1], q[2] - top[2]) - head);
+        for (const q of other) score = Math.min(score, Math.hypot(q[0] - tip[0], q[1] - tip[1], q[2] - tip[2]) - head);
+      }
+      if (!best || score > best.score) best = { aim: { height, az, lean }, path, score };
+    }
+    placed.push(best!.path);
+    aims.push(best!.aim);
+  }
+  return aims;
+}
 
 /** The flowering plant at a progress (0..1), in its species' form. */
 export function flowerAt(s: RosetteSettings, seed: number, progress: number, sp?: SpeciesDef): SmallPlantView {
@@ -322,6 +360,7 @@ export function flowerAt(s: RosetteSettings, seed: number, progress: number, sp?
   // Flower stems.
   const n = partCount(s, R.stems[0], R.stems[1]);
   const petalsPer = R.petals || Math.max(4, Math.min(9, Math.round(4 + s.plumpness * 2.5)));
+  const aims = flowerAims(s, seed, R, n);
   for (let k = 0; k < n; k++) {
     const birth = FLOWER.stemsFrom + (k / n) * (FLOWER.stemsTo - FLOWER.stemsFrom);
     if (progress <= birth) break;
@@ -330,12 +369,13 @@ export function flowerAt(s: RosetteSettings, seed: number, progress: number, sp?
     const g = ease(life / FLOWER.grown);
     const open = smooth((life - FLOWER.grown * 0.7) / (FLOWER.opened - FLOWER.grown * 0.7));
     const fade = smooth((life - FLOWER.fades) / (FLOWER.dropped - FLOWER.fades));
-    const H = R.height * s.length * (0.7 + r() * 0.55) * (0.15 + 0.85 * g);
-    const az = k * GOLDEN * 1.3 + r() * 0.6;
+    const aim = aims[k]!;
+    const H = aim.height * (0.15 + 0.85 * g);
+    const az = aim.az;
     const out: V3 = [Math.cos(az), 0, Math.sin(az)];
-    const lean = (0.2 + r() * 0.35) * s.openness;
+    const lean = aim.lean;
     // A bud nods on its stem; the head lifts as it opens; a spent head droops again.
-    const nod = (1 - open) * R.nod * g + fade * 0.9;
+    const nod = (1 - open) * R.nod * g * 0.8 + fade * 0.6;
     const angle = (t: number): number => lean * (1 - 0.6 * t) + nod * smooth((t - 0.8) / 0.2);
     const path = trace(scale(out, 0.008), out, H, 24, angle);
     const dryStem = fade * 0.8;
@@ -347,7 +387,7 @@ export function flowerAt(s: RosetteSettings, seed: number, progress: number, sp?
       c1: [0.42 + dryStem * 0.2, 0.56 - dryStem * 0.1, 0.3],
     });
     // One or two small leaves on the stem.
-    for (const [t, sd] of [[0.32, 1], [0.55, -1]] as const) {
+    for (const [t, sd] of R.stemLeaves ? ([[0.32, 1], [0.55, -1]] as const) : []) {
       if (t > 0.45 && r() < 0.4) continue;
       const at = along(path, t);
       const sideways: V3 = [-out[2] * sd, 0, out[0] * sd];
@@ -366,23 +406,26 @@ export function flowerAt(s: RosetteSettings, seed: number, progress: number, sp?
       const e1 = norm(cross(A, ref));
       const e2 = cross(A, e1);
       const spin = r() * Math.PI * 2;
-      for (let j = 0; j < petalsPer; j++) {
+      const total = petalsPer * R.whorls;
+      for (let j = 0; j < total; j++) {
+        // Inner rings are shorter, more upright and turned between the outer ring's petals.
+        const ring = Math.floor(j / petalsPer);
         const rr = r();
         // Petals drop one by one as the flower fades.
-        if (fade > 0.35 + (j / petalsPer) * 0.6) continue;
-        const a = spin + (j / petalsPer) * Math.PI * 2 + (rr - 0.5) * 0.25;
+        if (fade > 0.35 + (j / total) * 0.6) continue;
+        const a = spin + ((j + ring * 0.5) / petalsPer) * Math.PI * 2 + (rr - 0.5) * 0.25;
         const out2 = add(scale(e1, Math.cos(a)), e2, Math.sin(a));
         // Lean from the flower's axis: a closed bud, open, then curling back as it fades. Every other petal sits
         // a touch higher and more upright, so they overlap like a real corolla.
-        const tau = 0.18 + R.open * open + fade * 0.8 + (rr - 0.5) * 0.12 - (j % 2) * 0.07 * open;
+        const tau = 0.18 + R.open * open * (1 - ring * 0.28) + fade * 0.8 + (rr - 0.5) * 0.12 - (j % 2) * 0.17 * open;
         const dir = norm(add(scale(A, Math.cos(tau)), out2, Math.sin(tau)));
         petals.push({
           // From the rim of the centre, just under it (the centre sits in the petals, not below them).
-          pos: add(add(tip, A, 0.0015 + (j % 2) * 0.0008), out2, eyeR * 0.75),
+          pos: add(add(tip, A, 0.0015 + (j % 2) * 0.0008 + ring * 0.0022), out2, eyeR * 0.75),
           along: dir,
           up: faceUp(dir, A),
-          length: pl * (0.92 + rr * 0.16),
-          width: pl * R.petalWidth * (0.9 + r() * 0.2),
+          length: pl * (0.92 + rr * 0.16) * (1 - ring * 0.22),
+          width: pl * Math.min(R.petalWidth, 5.2 / petalsPer) * (0.9 + r() * 0.2),
           thickness: pl * 0.03,
           // Cupped flowers keep their petals curved up into a bowl.
           curl: 1.4 * (1 - open) + (0.2 + R.cup * 0.7) * open - fade * 0.25,

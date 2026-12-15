@@ -194,7 +194,7 @@ export type BossHazard =
   | { kind: 'spray'; x: number; y: number; fromX: number; fromY: number; r: number; t: number; fall?: number; dark?: boolean; linger?: number }
   | { kind: 'wave'; x: number; y: number; gap: number; t: number }
   /** The Bulwark's waste beam: from (x, y) at angle a, len long; warns, fires, then fades as a waste trail. */
-  | { kind: 'beam'; x: number; y: number; a: number; len: number; t: number }
+  | { kind: 'beam'; volley: { kills: number }; x: number; y: number; a: number; len: number; t: number }
   | { kind: 'lunge'; x: number; y: number; dx: number; dy: number; t: number }
   /** The Mire's toxic bubble drifting across the screen (harmless while it forms). */
   | { kind: 'bubble'; x: number; y: number; vx: number; vy: number; r: number; t: number; life: number };
@@ -560,6 +560,8 @@ export class OriginSim {
   bossDueTime = 0;
   /** The boss has been beaten (owner 2026-12-07: that ends ORIGIN, at the next reorganize, the player's moment). */
   bossBeaten = false;
+  /** Out of time against the boss: like beating it, the next reorganize ends the run (owner 2026-12-14). */
+  bossLost = false;
   /** The boss has reached you (its phases run from then on). */
   bossFound = false;
   /** Boss update (owner 2026-12-10): the phase every boss repeats, and seconds into it. */
@@ -587,6 +589,8 @@ export class OriginSim {
   /** The Mire's toxic ring in an attack phase (world: centre, outer and inner radius, age), and whether you touched this one. */
   mireRing: { x: number; y: number; r: number; inner: number; t: number } | null = null;
   private ringTouched = false;
+  /** The Bulwark's wall, up through each attack phase: nothing of yours gets out, and it stays in. */
+  arena: { x: number; y: number; r: number } | null = null;
   /** The Mire has surfaced and is building itself (its intro), at its seat. */
   private mireUp = false;
   /** How deep in the Mire's sludge you are (0..1, eased): past its ring's rim you are slow and heavy (owner). */
@@ -841,6 +845,7 @@ export class OriginSim {
     this.playTime = 0;
     this.bossDueTime = this.config.bossAfter;
     this.bossBeaten = false;
+    this.bossLost = false;
     this.bossHazards = [];
     this.growthSteps = [];
     this.bossType = null;
@@ -2363,6 +2368,11 @@ export class OriginSim {
     this.fxVersion++;
   }
 
+  /** Does any of your cells carry glow (the mutation, a hyper made with it, or a Lantern swarm)? */
+  get hasGlow(): boolean {
+    return this.cells.some((c) => c.state !== 'dying' && (c.mutation?.kind === 'glow' || !!c.mutation?.pair?.includes('glow') || c.hybrid === 'lantern'));
+  }
+
   hasHybrid(k: HybridKind): boolean {
     return this.hybrids.includes(k);
   }
@@ -2655,6 +2665,7 @@ export class OriginSim {
     this.bossSpawned = false;
     this.boss = null;
     this.bossDueTime = this.playTime + c.bossAfter;
+    this.bossLost = true;
     this.events.push({ type: 'bossFailed', x: b.x, y: b.y, level: this.level });
   }
 
@@ -2691,17 +2702,15 @@ export class OriginSim {
     return 1 / Math.max(1, this.phaseWave * c.bossCycles);
   }
 
-  /** How many minions one minion phase splits off: the Mire's waves together, else bossWave. */
+  /** How many minions one minion phase splits off: its waves together. */
   get phaseWave(): number {
-    const c = this.config;
-    const waves = this.typeWaves;
-    return waves ? waves.reduce((a, w) => a + w.count, 0) : c.bossWave;
+    return this.typeWaves.reduce((a, w) => a + w.count, 0);
   }
 
-  /** The boss's minion waves, if it sends them in waves (the Mire, the Umbra). */
-  private get typeWaves(): OriginConfig['mireWaves'] | null {
+  /** The boss's minion waves (the Bulwark's are the Mire's: owner, small first and ramping up). */
+  private get typeWaves(): OriginConfig['mireWaves'] {
     const c = this.config;
-    return this.bossType === 'toxic' ? c.mireWaves : this.bossType === 'shadow' ? c.umbraWaves : null;
+    return this.bossType === 'shadow' ? c.umbraWaves : c.mireWaves;
   }
 
   /** ORIGIN 0.9: one of the three types, random unless given. */
@@ -2775,7 +2784,7 @@ export class OriginSim {
 
   private updateBoss(dt: number): void {
     const c = this.config;
-    if (!this.bossSpawned && !this.bossBeaten && this.bossDue) this.spawnBoss();
+    if (!this.bossSpawned && !this.bossBeaten && !this.bossLost && this.bossDue) this.spawnBoss();
     this.stepDoom(dt);
     const b = this.boss;
     // The shadow boss darkens the level while it lives (eased in and out).
@@ -2841,15 +2850,7 @@ export class OriginSim {
       return;
     }
     this.stepGiants(dt);
-    if (this.typeWaves) this.budWaves(b, this.typeWaves);
-    else {
-      // A minion every bossBudEvery s until the wave is out, or it has nothing left to split off.
-      const want = Math.min(c.bossWave, Math.floor(this.bossPhaseTime / c.bossBudEvery) + 1);
-      while (this.phaseBudded < want && this.bossHp > 1e-6) {
-        const bodies = this.bossBodies;
-        this.bud(bodies[this.phaseBudded % bodies.length] ?? b);
-      }
-    }
+    this.budWaves(b, this.typeWaves);
     if (this.phaseHadGroup && this.duplicateCount === 0) {
       this.regather(b);
       return;
@@ -2922,7 +2923,7 @@ export class OriginSim {
       const e = this.spawnGiant(m.x + Math.cos(a) * half * c.guardRing, m.y + Math.sin(a) * half * c.guardRing, (m.radius / this.scale) * c.guardSize);
       e.guard = true;
       e.hp = e.maxHp = c.guardHp;
-      e.fuse = c.guardTime + i * c.guardStagger;
+      e.fuse = c.guardTime;
       this.events.push({ type: 'guardSpawn', x: e.x, y: e.y });
     }
     this.giftDuplicates(c.bossGift - this.duplicateCount);
@@ -2934,6 +2935,10 @@ export class OriginSim {
     const c = this.config;
     const m = this.main;
     for (const e of this.guards) {
+      if (e.attackers === 0) {
+        e.fuse = c.guardTime; // it only counts down while you attack it
+        continue;
+      }
       e.fuse -= dt;
       if (e.fuse > 0) continue;
       e.fuse = c.guardTime;
@@ -2969,6 +2974,7 @@ export class OriginSim {
     this.mireSplits = 0;
     this.mireRing = null;
     this.ringTouched = false;
+    this.arena = null;
     this.mireUp = false;
     this.sludge = 0;
   }
@@ -3072,7 +3078,14 @@ export class OriginSim {
       this.mireRing ??= { x: b.x, y: b.y, r: r * (1 + c.ringBand), inner: r, t: 0 }; // made once, kept all fight
       this.ringTouched = false;
     }
-    if (phase === 'attack' && this.bossType === 'shielded') this.spawnGuards();
+    this.arena = null;
+    if (phase === 'attack' && this.bossType === 'shielded') {
+      // Only the boss's own are in the arena (owner: hunters from before the fight kept turning up).
+      this.enemies = this.enemies.filter((e) => e.kind === 'prey' || e.kind === 'boss' || e.minion);
+      const r = (Math.min(this.viewHalfW, this.viewHalfH) * this.scale * c.bulwarkRing) / Math.max(0.2, this.viewZoom);
+      this.arena = { x: this.main.x, y: this.main.y, r };
+      this.spawnGuards();
+    }
     if (phase === 'minions') {
       // The ring stays the whole fight (owner).
       // The attack is over: nothing in the air kills the new duplicates; the Mire's spills stay on the ground (owner).
@@ -3234,14 +3247,15 @@ export class OriginSim {
       // The Bulwark stamps out a shockwave with one gap, near you but rarely on you: get to the gap.
       this.attackTimer = c.waveEvery;
       const d = Math.max(1, Math.hypot(m.x - b.x, m.y - b.y));
-      const off = (this.rng() - 0.5) * 3 * c.waveGap * m.radius;
+      const off = (this.rng() - 0.5) * 1.2 * c.waveGap * m.radius;
       this.bossHazards.push({ kind: 'wave', x: b.x, y: b.y, gap: toYou + off / d, t: 0 });
       this.events.push({ type: 'stomp', x: b.x, y: b.y, near: 1 });
     } else if (kind === 'beam') {
       // Waste beams (owner): a volley at random angles within the half circle that faces you, not aimed at you.
       this.attackTimer = c.beamEvery;
       const len = this.viewDiag() * 1.4;
-      for (let i = 0; i < c.beamCount; i++) this.bossHazards.push({ kind: 'beam', x: b.x, y: b.y, a: toYou + (this.rng() - 0.5) * Math.PI, len, t: -0.2 * this.rng() });
+      const volley = { kills: 0 };
+      for (let i = 0; i < c.beamCount; i++) this.bossHazards.push({ kind: 'beam', volley, x: b.x, y: b.y, a: toYou + (this.rng() - 0.5) * Math.PI, len, t: -0.2 * this.rng() });
     } else if (kind === 'flurry') {
       // The Umbra's flurry (owner: stealthy, quick lunges): flurryCount lunges, flitting between each.
       if (this.bossHazards.some((h) => h.kind === 'lunge')) return;
@@ -3275,21 +3289,6 @@ export class OriginSim {
   private dash(b: Enemy, speed: number, past: number, dt: number): boolean {
     const lunge = this.bossHazards.find((h) => h.kind === 'lunge');
     if (!lunge || (lunge.dx === 0 && lunge.dy === 0)) return false;
-    const m = this.main;
-    const ahead = (m.x - b.x) * lunge.dx + (m.y - b.y) * lunge.dy;
-    if (this.bossType === 'shadow' && ahead > b.radius) {
-      // It bends toward you as it comes (umbraHoming rad/s), until it is past you: a straight line is not enough.
-      const want = Math.atan2(m.y - b.y, m.x - b.x);
-      const now = Math.atan2(lunge.dy, lunge.dx);
-      let turn = want - now;
-      turn = Math.atan2(Math.sin(turn), Math.cos(turn));
-      const a = now + Math.max(-1, Math.min(1, turn / (this.config.umbraHoming * dt))) * this.config.umbraHoming * dt;
-      lunge.dx = Math.cos(a);
-      lunge.dy = Math.sin(a);
-      // Measure "past" from where you are, so it carries on through and off screen after you.
-      lunge.x = b.x + lunge.dx * ahead;
-      lunge.y = b.y + lunge.dy * ahead;
-    }
     b.vx = lunge.dx * speed;
     b.vy = lunge.dy * speed;
     b.x += b.vx * dt;
@@ -3353,7 +3352,13 @@ export class OriginSim {
           const uy = Math.sin(h.a);
           for (const p of live) {
             const along = Math.max(0, Math.min(h.len, (p.x - h.x) * ux + (p.y - h.y) * uy));
-            if (Math.hypot(p.x - h.x - ux * along, p.y - h.y - uy * along) < c.beamWidth * m.radius * 0.5 + p.radius * 0.5) this.hazardHit(p);
+            if (Math.hypot(p.x - h.x - ux * along, p.y - h.y - uy * along) < c.beamWidth * m.radius * 0.5 + p.radius * 0.5) {
+              if (!p.isMain) {
+                if (p.state === 'dying' || h.volley.kills >= c.beamKills) continue;
+                h.volley.kills++;
+              }
+              this.hazardHit(p);
+            }
           }
         }
         return h.t < c.beamWarn + c.beamFire + c.beamTrail;
@@ -3480,6 +3485,7 @@ export class OriginSim {
     b.vy += (wantY - b.vy) * blend;
     b.x += b.vx * dt;
     b.y += b.vy * dt;
+    this.keepInArena(b, b.radius);
   }
 
   /**
@@ -3555,26 +3561,35 @@ export class OriginSim {
     }
     if (!b.orbiting) this.umbraAngle = Math.atan2(b.y - m.y, b.x - m.x);
     b.orbiting = true;
-    // It flits round you in the fog (owner): every so often it darts to a new place, quickly.
+    // It flits round you in the fog (owner): every so often it moves to a new place. In its intro it never
+    // stops: it wanders along the screen's edge, slipping in and out of frame, and leaves it before the fight.
+    const stalking = this.bossPhase === 'intro';
     const winding = this.bossHazards.some((h) => h.kind === 'lunge');
     this.shiftAt -= dt;
-    if (this.shiftAt <= 0 && !winding) {
-      // Stalking (its intro) it sweeps across your screen and off again (owner); fighting, it slides round
-      // just off the screen's edge, out of sight.
-      const step = this.bossPhase === 'intro' ? Math.PI - 0.5 - 0.5 * this.rng() : 0.3 + 0.6 * this.rng();
-      this.umbraAngle += step * (this.rng() < 0.5 ? -1 : 1);
+    if (stalking) this.umbraAngle += c.umbraCircle * dt;
+    else if (this.shiftAt <= 0 && !winding) {
+      this.umbraAngle += (0.3 + 0.6 * this.rng()) * (this.rng() < 0.5 ? -1 : 1);
       this.shiftAt = c.umbraShift * (0.6 + 0.8 * this.rng());
       this.events.push({ type: 'umbraShift', x: b.x, y: b.y });
     }
+    const cos = Math.cos(this.umbraAngle);
+    const sin = Math.sin(this.umbraAngle);
     // In its minion phase it follows at the very edge of the screen, in the dark (owner).
-    const lurk = this.umbraLurk * (this.bossPhase === 'minions' ? c.umbraEdge : 1);
-    const tx = m.x + Math.cos(this.umbraAngle) * lurk;
-    const ty = m.y + Math.sin(this.umbraAngle) * lurk;
+    let lurk = this.umbraLurk * (this.bossPhase === 'minions' ? c.umbraEdge : 1);
+    if (stalking) {
+      // How far out, x the screen's edge: always close to it, a little in, a little out; then right out to end it.
+      const swing = 1 + 0.22 * Math.cos(this.bossPhaseTime * c.umbraSwoop);
+      const leave = Math.max(0, Math.min(1, (this.bossPhaseTime - (c.umbraIntro - c.umbraLeave)) / c.umbraLeave));
+      const half = ((swing + (2 - swing) * Math.min(1, leave * 2)) * this.scale) / Math.max(0.2, this.viewZoom);
+      lurk = Math.min((this.viewHalfW * half) / Math.max(1e-6, Math.abs(cos)), (this.viewHalfH * half) / Math.max(1e-6, Math.abs(sin)));
+    }
+    const tx = m.x + cos * lurk;
+    const ty = m.y + sin * lurk;
     const dx = tx - b.x;
     const dy = ty - b.y;
     const dd = Math.max(1e-6, Math.hypot(dx, dy));
     // Fast, with all of your speed too: you cannot outrun it.
-    const want = Math.min(c.umbraShiftSpeed * this.scale, dd * 6);
+    const want = Math.min((stalking ? c.umbraStalkSpeed : c.umbraShiftSpeed) * this.scale, dd * 6);
     const blend = 1 - Math.exp(-8 * dt);
     b.vx += ((dx / dd) * want + m.vx - b.vx) * blend;
     b.vy += ((dy / dd) * want + m.vy - b.vy) * blend;
@@ -3787,16 +3802,43 @@ export class OriginSim {
       const dx = p.x - b.x;
       const dy = p.y - b.y;
       const d = Math.hypot(dx, dy);
-      if (d >= min) return;
-      const nx = d > 1e-6 ? dx / d : 1;
-      const ny = d > 1e-6 ? dy / d : 0;
-      p.x = b.x + nx * min;
-      p.y = b.y + ny * min;
-      const into = p.vx * nx + p.vy * ny;
-      if (into < 0) {
-        p.vx -= into * nx * 1.6; // it bounces you off
-        p.vy -= into * ny * 1.6;
+      if (d < min) {
+        const nx = d > 1e-6 ? dx / d : 1;
+        const ny = d > 1e-6 ? dy / d : 0;
+        p.x = b.x + nx * min;
+        p.y = b.y + ny * min;
+        const into = p.vx * nx + p.vy * ny;
+        if (into < 0) {
+          // It bounces you off: the main cell is thrown back and eases out of it, a duplicate just rebounds.
+          const k = cell.isMain ? 1 : 1.6;
+          p.vx -= into * nx * k;
+          p.vy -= into * ny * k;
+        }
+        if (cell.isMain) {
+          this.knockX = nx * this.config.bubbleBounce * this.scale;
+          this.knockY = ny * this.config.bubbleBounce * this.scale;
+        }
       }
+    }
+    this.keepInArena(p, cell.radius); // last: the bubble never pushes you through the wall
+  }
+
+  private keepInArena(p: { x: number; y: number; vx: number; vy: number }, radius: number): void {
+    const a = this.arena;
+    if (!a) return;
+    const dx = p.x - a.x;
+    const dy = p.y - a.y;
+    const d = Math.hypot(dx, dy);
+    const max = Math.max(0, a.r - radius);
+    if (d <= max || d < 1e-6) return;
+    const nx = dx / d;
+    const ny = dy / d;
+    p.x = a.x + nx * max;
+    p.y = a.y + ny * max;
+    const out = p.vx * nx + p.vy * ny;
+    if (out > 0) {
+      p.vx -= out * nx;
+      p.vy -= out * ny;
     }
   }
 
@@ -6268,7 +6310,7 @@ export class OriginSim {
 
   private updateReadiness(dt: number): void {
     const c = this.config;
-    const ready = this.bossBeaten || (this.aliveCount >= 2 && this.extraEaten >= this.reorganizeNeed && this.mutationReady && !(c.noFuseAfterFinal && this.dna.final));
+    const ready = this.bossBeaten || this.bossLost || (this.aliveCount >= 2 && this.extraEaten >= this.reorganizeNeed && this.mutationReady && !(c.noFuseAfterFinal && this.dna.final));
     if (ready && !this.groupReady) this.events.push({ type: 'ready' });
     this.groupReady = ready;
     this.readyTime = ready ? this.readyTime + dt : 0;
@@ -6281,7 +6323,7 @@ export class OriginSim {
     }
     // Slow fallback so no one gets stuck with a huge, starving group. Not after the boss: that reorganize
     // ends ORIGIN, and the end is the player's moment.
-    if (!this.bossBeaten && this.readyTime >= c.autoFuseDelay) this.startFuse(true);
+    if (!this.bossBeaten && !this.bossLost && this.readyTime >= c.autoFuseDelay) this.startFuse(true);
   }
 
   /** Holding the button charges a reorganize; letting go relaxes it. */
@@ -6380,6 +6422,10 @@ export class OriginSim {
         h.r *= f;
       }
       if (h.kind === 'bubble') h.r *= f;
+    }
+    if (this.arena) {
+      at(this.arena);
+      this.arena.r *= f;
     }
     const R = this.mireRing;
     if (R) {
@@ -6569,7 +6615,7 @@ export class OriginSim {
       this.clumpNow();
       this.settling = SETTLE_AFTER_FUSE;
     }
-    const final = this.banked >= this.config.goal || this.bossBeaten;
+    const final = this.banked >= this.config.goal || this.bossBeaten || this.bossLost;
     this.phase = final ? 'complete' : 'playing';
     this.events.push({ type: 'fuse', x: mainCell.x, y: mainCell.y, count, value, level: this.level, banked: this.banked, final, genes: written, hybrids: newHybrids, finalHybrid: step.final?.name ?? null, crossed });
   }

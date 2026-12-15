@@ -56,15 +56,12 @@ export interface SucculentPalette {
   farinaColour: RGB;
 }
 
+/** The fleshy plants' colours, one each: echeveria serrana (blue-green, red-edged), aloe vera, burro's tail. */
 export const SUCCULENT_PALETTES: readonly SucculentPalette[] = [
-  { name: 'Lola', base: [222, 230, 200], body: [150, 178, 170], tip: [226, 146, 156], under: [198, 210, 198], sss: [255, 196, 170], farina: 0.75, farinaColour: [214, 226, 240] },
-  { name: 'Elegans', base: [216, 234, 222], body: [138, 188, 186], tip: [232, 186, 166], under: [200, 220, 214], sss: [230, 255, 214], farina: 0.9, farinaColour: [220, 236, 246] },
-  { name: 'Perle', base: [206, 206, 184], body: [154, 132, 164], tip: [214, 124, 158], under: [184, 172, 190], sss: [255, 170, 190], farina: 0.7, farinaColour: [226, 214, 240] },
-  { name: 'Green rose', base: [222, 236, 170], body: [112, 168, 92], tip: [204, 112, 90], under: [180, 206, 150], sss: [214, 255, 140], farina: 0.15, farinaColour: [220, 236, 210] },
-  { name: 'Ruby', base: [212, 190, 140], body: [178, 82, 92], tip: [132, 32, 54], under: [196, 134, 134], sss: [255, 120, 100], farina: 0.45, farinaColour: [236, 210, 226] },
-  { name: 'Sunset', base: [226, 230, 160], body: [176, 184, 92], tip: [236, 112, 60], under: [204, 208, 150], sss: [255, 200, 110], farina: 0.3, farinaColour: [236, 236, 214] },
+  { name: 'Echeveria', base: [214, 228, 190], body: [122, 168, 142], tip: [178, 62, 66], under: [178, 196, 172], sss: [255, 180, 150], farina: 0.45, farinaColour: [218, 232, 236] },
+  { name: 'Aloe', base: [176, 196, 128], body: [96, 142, 84], tip: [138, 156, 86], under: [126, 164, 100], sss: [220, 255, 140], farina: 0.2, farinaColour: [222, 236, 224] },
+  { name: 'Sedum', base: [198, 216, 178], body: [146, 184, 158], tip: [182, 188, 154], under: [166, 196, 170], sss: [225, 255, 180], farina: 0.9, farinaColour: [214, 232, 240] },
 ];
-
 
 /** Fern greens (proposals): the young fronds are paler, the leaflets thin enough to glow when backlit. */
 export const FERN_PALETTES: readonly SucculentPalette[] = [
@@ -81,13 +78,31 @@ export interface FlowerPalette {
   seedHead: RGB;
 }
 
+const petal = (name: string, base: RGB, body: RGB, tip: RGB, eye: RGB, seedHead: RGB = [112, 96, 62]): FlowerPalette => ({
+  petal: { name, base, body, tip, under: [(body[0] + 255) / 2, (body[1] + 255) / 2, (body[2] + 255) / 2], sss: [255, (body[1] + 200) / 2, (body[2] + 160) / 2], farina: 0.18, farinaColour: [255, 244, 240] },
+  eye,
+  seedHead,
+});
+
+/** In the order of the flowers' colourings (PlantChoices): cosmos, zinnias, tulips, in colours they come in. */
 export const FLOWER_PALETTES: readonly FlowerPalette[] = [
-  { petal: { name: 'Cosmos', base: [252, 236, 240], body: [236, 150, 188], tip: [214, 104, 154], under: [240, 196, 214], sss: [255, 170, 200], farina: 0.25, farinaColour: [255, 236, 244] }, eye: [236, 186, 60], seedHead: [120, 96, 60] },
-  { petal: { name: 'Anemone', base: [250, 250, 244], body: [246, 244, 236], tip: [232, 226, 232], under: [236, 236, 228], sss: [255, 250, 230], farina: 0.3, farinaColour: [255, 255, 250] }, eye: [48, 44, 60], seedHead: [86, 82, 76] },
-  { petal: { name: 'Poppy', base: [250, 196, 120], body: [240, 112, 72], tip: [226, 84, 60], under: [244, 150, 110], sss: [255, 140, 80], farina: 0.15, farinaColour: [255, 220, 200] }, eye: [60, 50, 40], seedHead: [150, 160, 110] },
-  { petal: { name: 'Violet', base: [236, 226, 246], body: [150, 120, 206], tip: [116, 88, 180], under: [196, 180, 226], sss: [200, 170, 255], farina: 0.25, farinaColour: [240, 236, 255] }, eye: [244, 210, 90], seedHead: [110, 96, 80] },
-  { petal: { name: 'Buttercup', base: [255, 244, 170], body: [252, 214, 70], tip: [244, 190, 40], under: [244, 226, 150], sss: [255, 230, 110], farina: 0.1, farinaColour: [255, 250, 220] }, eye: [180, 150, 40], seedHead: [120, 120, 70] },
+  petal('Pink cosmos', [252, 224, 236], [234, 140, 186], [216, 108, 162], [238, 188, 50]),
+  petal('White cosmos', [252, 250, 240], [248, 244, 238], [236, 228, 230], [238, 188, 50]),
+  petal('Crimson cosmos', [190, 60, 110], [190, 34, 96], [164, 24, 82], [234, 176, 40]),
+  petal('Red zinnia', [150, 30, 30], [212, 40, 40], [230, 70, 50], [236, 190, 40]),
+  petal('Orange zinnia', [214, 90, 20], [244, 132, 30], [252, 164, 52], [190, 110, 30]),
+  petal('Pink zinnia', [176, 48, 110], [230, 90, 150], [244, 136, 178], [236, 184, 48]),
+  petal('Yellow zinnia', [224, 156, 20], [250, 204, 40], [254, 226, 92], [170, 110, 30]),
+  petal('Red tulip', [240, 190, 60], [204, 28, 36], [220, 44, 44], [52, 40, 40], [132, 150, 90]),
+  petal('Yellow tulip', [206, 190, 70], [250, 208, 36], [254, 222, 70], [120, 104, 30], [132, 150, 90]),
+  petal('Pink tulip', [252, 244, 236], [238, 134, 166], [228, 98, 140], [70, 56, 60], [132, 150, 90]),
+  petal('Purple tulip', [200, 184, 220], [108, 50, 130], [88, 36, 110], [46, 34, 52], [132, 150, 90]),
+  petal('White tulip', [226, 232, 180], [248, 246, 232], [252, 250, 242], [120, 130, 60], [132, 150, 90]),
 ];
+
+/** A peace lily's white hood and a zebra plant's yellow bracts (drawn as petals). */
+export const LILY_SPATHE: SucculentPalette = { name: 'Spathe', base: [208, 226, 176], body: [250, 250, 244], tip: [236, 242, 222], under: [236, 242, 226], sss: [240, 255, 210], farina: 0.15, farinaColour: [255, 255, 250] };
+export const ZEBRA_BRACT: SucculentPalette = { name: 'Bract', base: [190, 180, 40], body: [248, 204, 36], tip: [240, 140, 40], under: [230, 200, 80], sss: [255, 220, 90], farina: 0.1, farinaColour: [255, 244, 200] };
 
 /** The flowering plant's leaves. */
 export const FLOWER_LEAVES: SucculentPalette = { name: 'Leaves', base: [176, 200, 120], body: [84, 134, 70], tip: [110, 150, 80], under: [140, 170, 116], sss: [200, 250, 130], farina: 0.08, farinaColour: [220, 236, 210] };
@@ -347,7 +362,11 @@ function patchSucculent(material: THREE.Material, colours: LeafColours): void {
           float sideVein = smoothstep(0.9, 1.0, vd) * smoothstep(0.04, 0.12, sAc) * (1.0 - smoothstep(0.85, 1.0, sAc));
           float rib = exp(-pow(vLeaf.y / 0.05, 2.0));
           col = mix(col, col * vec3(1.12, 1.15, 1.02) + 0.02, uVeins * (rib * 0.7 + sideVein * 0.35) * step(0.0, sTop));
-          col *= 1.0 + uVeins * (sNoise(vec2(sU * 40.0, vLeaf.y * 40.0)) - 0.5) * 0.08;
+          col *= 1.0 + uVeins * (sNoise(vec2(sU * 40.0, vLeaf.y * 40.0)) - 0.5) * 0.14;
+          // A net of fine veins, and soft pale and dark patches, each leaf its own.
+          float fine = 1.0 - smoothstep(0.0, 0.07, abs(sNoise(vec2(sU * 17.0 + vInfo.z * 9.0, vLeaf.y * 11.0)) - 0.5));
+          col = mix(col, col * 1.18 + 0.012, uVeins * fine * 0.45);
+          col *= 1.0 + uVeins * (sNoise(vec2(sU * 5.0 + vInfo.z * 31.0, vLeaf.y * 4.0)) - 0.5) * 0.28;
           // A blush at the tip and creeping up the edges.
           float blush = smoothstep(0.6, 1.0, sU) * 0.7 + smoothstep(0.72, 1.0, sAc) * smoothstep(0.4, 0.95, sU) * 0.4;
           blush *= uBlush * (0.75 + vInfo.z * 0.5);

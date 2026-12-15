@@ -185,3 +185,205 @@ Boss update (feel, difficulty, sound); feel, sound, look at full size; most hype
 - Attack phase: three guard giants (Enemy.guard, stationary, plates, countdown, edge arrows; slam + knock + wither; 16 nutrients each) end the phase; waste beams alternate with the shockwave; charge removed.
 - Umbra: dart 1600, warn 0.75, lead 0.35, homing 1.2, lungeEvery 1.8, flurryGap 0.8, shift speed 1200, lungeMax 2.2.
 - 591 tests pass; bubble, guards and beams checked in the lab browser. Feel, difficulty and sound not playtested. All numbers proposals.
+
+### 236. 2026-12-14 the Bulwark walls you in; wider, rarer shockwaves (0.102.0)
+- Branch tree-structure. Owner: outer ring so you cannot leave (at least in the attack phase), much larger openings, rings slightly less frequent.
+- OriginSim.arena: solid wall (bulwarkRing 2.64 x half the shorter side, centred on you as the phase starts); keepOut holds your cells, the Bulwark stays inside; gone in the minion phase.
+- waveGap 9 -> 22 main radii, waveEvery 1.5 -> 2. The gap still lands as far from you as before. Numbers are proposals.
+- 592 tests pass; wall and wide ring seen in the lab browser, no console errors. Feel not playtested.
+
+### 237. 2026-12-14 more room against the Bulwark (0.103.0)
+- Owner: wall further out, bigger ring gaps that are never impossible, rings less frequent, giant timers start on attack.
+- bulwarkRing 2.64 -> 3.2, waveGap 22 -> 40, waveEvery 2 -> 4. A guard counts down only once hurt; guardStagger removed. Numbers are proposals.
+- Tests pass, FLOW.exe built; not played.
+
+### 238. 2026-12-14 Bulwark fairness (0.103.1)
+- Owner: wall further back, a laser kills 2 duplicates at most, giants seemed to explode at random.
+- bulwarkRing 3.2 -> 4.2; beamKills 2 per volley; guard countdown runs only while attackers > 0, else resets. The random deaths were likely the old countdown running on after one touch (slam withers 3 wherever they are).
+- Duplicates pressed on a giant still die from fighting it. Not playtested.
+
+### 239. 2026-12-14 Bulwark bounce, waves, clean arena (0.103.2)
+- Owner: smooth bubble bounce, hunters spawning, minions should start small and ramp up, more nutrients from giants.
+- Main cell gets a decaying knock (bubbleBounce 900) off the bubble. Attack phase clears everything but prey, boss and minions. Bulwark uses mireWaves; the old bossWave/bossBudEvery path is gone. guardNutrients 16 -> 32.
+- Tests pass; not playtested.
+
+### 240. 2026-12-14 the Bulwark's new look and footfalls (0.104.0)
+- Owner: cooler, more unique Bulwark; new attack, ring and giant visuals; stomp sounds while hunting.
+- New BulwarkArt.ts (canvas): body, bubble, wall, shockwave, guards; the boss and guards are no longer drawn as cells. Beam restyled. Stomp got mid-frequency layers (the old tones were below most speakers).
+- Look and sound not playtested.
+
+### 241. 2026-12-14 the Bulwark as an armoured cell (0.105.0)
+- Owner: keep the spikes and scales but make it look like a cell, and match its abilities to that.
+- BulwarkArt.ts redrawn with wobbling membranes (MireFx blobPath), rounded scales and curved thorns: body, bubble, wall, shockwave, guards.
+- Beam now in its own blue (was amber waste; proposal), rippling edges, curved direction marks.
+- Seen in the lab; not playtested.
+
+### 242. 2026-12-14 the Mire's new look (0.106.0)
+- Owner: change how the Mire looks, after the Bulwark redraw. Design is a proposal.
+- drawMireBody in MireFx.ts: lumpy membrane, drip tails, boils, churning sludge, three nuclei, sores by damage; drawn for every split body, no longer as a cell. Attacks, minions and ground unchanged.
+- Seen in the lab (one body; splits and death not seen there); not playtested.
+
+### 243. 2026-12-14 glow against the Umbra; its new look (0.107.0)
+- Owner: any glow mutation lets you see much better in the Umbra fight; update its look.
+- OriginSim.hasGlow (glow, a hyper made with it, Lantern): sight x glowSight 2.4, duplicates' light 0.7 (was 0.45), fog 0.8, and its body shows from far off. Numbers are proposals.
+- New UmbraArt.ts: shadow cell, wisps, violet rim, maw on the lunge warning; dying uses it too. Minions unchanged.
+- Seen in the lab with and without glow; not playtested.
+
+### 244. 2026-12-14 the Umbra darkened (0.107.1)
+- Owner: far too visible; it must not glow and be almost impossible to see; glow only helps you see it.
+- UmbraArt: violet rim, smoke and bright maw replaced with black and very faint edges; second eye pair removed. Glow no longer makes it solid from across the screen.
+- Not playtested.
+
+### 245. 2026-12-14 the Umbra lurks (0.108.0)
+- Owner: still sort of glows; very very hard to see; the intro too obvious, lurk near the screen edge.
+- Intro: creeps just inside the screen edge (umbraCreepSpeed 260, umbraCreepEvery 1.6) instead of sweeping across; no shift or whisper sounds, quieter arrival drone. Numbers are proposals.
+- No edge light without glow (very faint with it); eye halo only as it marks you, eyes barely open while stalking; fainter lunge line and edge glint (less warning: check fairness).
+- 594 tests pass; seen in the lab. Not playtested.
+
+### 246. 2026-12-14 the Umbra swoops; straight lunges (0.109.0)
+- Owner: no turning toward you in the lunge; longer intro, always moving, swooping in and out of frame, out of it before name and bar appear.
+- Homing removed (umbraHoming gone), lunge still leads you; body and eyes face where it is going while stalking and lunging.
+- Intro 9 -> 13 s: circles at umbraCircle 0.5 rad/s, swoops (umbraSwoop 1.5), leaves over umbraLeave 2.5 s. Numbers are proposals. Not playtested.
+
+### 247. 2026-12-14 the Umbra keeps to the edge (0.109.1)
+- Owner: no coming toward you and backing away in the intro; always moving, near the screen edge; 99% invisible but for very slightly glowing eyes.
+- Swing 0.45 -> 0.22 of the edge, circle 0.55 rad/s. Body alpha without glow 0.06-0.08 (glow 0.45-0.85); eyes faint and steady, tiny halo. Not playtested.
+
+### 248. 2026-12-14 plant room: fuller trees, leaf textures, flower spacing, ten pots (0.110.0)
+- Owner: better leaf textures, flowers grow into each other, massively upgrade the trees, about ten more pots. All designs are proposals.
+- Flowers: flowerAims gives each stem a height, direction and lean that keep heads and stems apart (tested); petals narrower when many, two clearer whorls.
+- Trees: every tree species uses the scaffold structure, scaled by its shape; 4-5 main limbs from low down, more twigs, about 4000 leaves (was about 800); ridged surface roots.
+- Leaves: 512x1024 blade paint with a fine vein net and spots, alternating side veins, per-leaf browning in the shader; lighter blade meshes. Ten pots added at the end of POTS3 (family Fluted is new).
+- npm test 595 pass (1 new); browser: trees, flowers, pots, leaf close-up, no console errors; a tree rebuild about 9 ms. Frame rate, FLOW.exe and the look not playtested.
+
+### 249. 2026-12-14 plant room: trees removed, named houseplants, Kaden's Pot (0.111.0)
+- Owner: remove the trees, add smaller named species (aloe vera, echeveria serrana, sedum morganianum, snake, zebra, money tree, peace lily; cosmos, zinnias, tulips), Kaden's Pot from a photo, two more mosaics.
+- New `Houseplants.ts`; tree growth, `TreeLeaves`, catkins and falling leaves deleted. Ferns kept (proposal). Starter is the money tree (proposal).
+- Save v4: tree-like plants become one money tree (most growth wins); old flower colours map to cosmos/zinnia/tulip.
+- Three pots appended to POTS3 (locked like the others). npm test 590 pass; browser: every species, flowers, new pots, no console errors. Look, feel, frame rate and the exe not playtested.
+
+### 250. 2026-12-14 plant room: money tree and Kaden's Pot from photos, stone soil, legendary pots (0.112.0)
+- Owner: four more photos (their money tree is ailing, so draw it fuller); a little-stones soil; fix the diamond mosaic; two very rare legendary pots with something special; Kaden's Pot locked and very rare.
+- Kaden's Pot: taller shape, finer herringbone weave, braided band, V stitch, black liner and button. Money tree: five braided trunks with swollen feet, green tie, dry sticks, shoots, long-stalked hands of drooping leaflets.
+- `Pot3.rarity` and `Pot3.live` (moving parts); legendary: Little Universe (stars, gold ring, moon), Living Current (flowing light veins, rising motes). Designs are proposals. Soil choice saved, free from the start (proposal).
+- Rarity is a label only: nothing in the game unlocks pots yet.
+- npm test 590 pass; browser: money tree, pots, stones, chooser labels, no console errors. Look in motion, frame rate and the exe not playtested.
+
+### 251. 2026-12-14 plant room: flush rim, closer trunks, joinless branches (0.112.1)
+- Owner: drops decided later; keep their lab slider values; Kaden's Pot band must not stick out; trunks closer; branches smoothly joined.
+- DIALS defaults: soil (tile .14, normal 1.32, rough 1.63, displace .0041), soil stones (tile .108, normal 1.43, rough 1.3), moss tile .11, particles 90%.
+- Money tree shoots are now the trunk paths running on (`Limb.shoot`), browning to green along the wood; leaf stalks leave along them.
+- npm test 590 pass; browser: money tree and pot, no console errors. Exe not launched.
+
+### 252. 2026-12-14 plant room: money tree growth, handmade Kaden's Pot (0.112.2)
+- Owner: tree slightly shorter, no green bands (read as the tie on the trunk, not the pot's band), growth like a real money tree; pot shorter and less perfect.
+- Growth: braid 0.37 high; hands open at the tips (small, pale, upright to spread, dark, hanging); juvenile leaves on the young stems shed; trunk feet swell with age; dry sticks only once grown.
+- Kaden's Pot: height 0.38 to 0.34, wobble 0.042, sagging rows, uneven strands and stitch, stray fibres.
+- npm test 590 pass; browser: six growth stages and pot close-up, no console errors. Exe not launched.
+
+### 253. 2026-12-14 plant room: aglaonema, Evan's Pot (0.113.0)
+- Owner: add the pot in the photo as Evan's Pot, and aglaonema as a plant.
+- Aglaonema: five canes, leaves unfurl from a spear and are pushed out and down; painted silver chevron blade.
+- Evan's Pot: ringed gloss black, grey lip, black nursery pot, white three-cornered saucer (`Pot3.soil` sets a smaller soil). Very rare and locked, like Kaden's (proposal).
+- npm test 590 pass; browser: plant and pot from the front and above, no console errors. Exe not launched.
+
+### 254. 2026-12-14 plant room: ginseng ficus bonsai, Evan's Pot smoothed (0.114.0)
+- Owner: top of Evan's Pot too textured (the bottom looked better); add the bonsai in the photo (pot not asked for).
+- Evan's Pot: ripples and photographed grain removed (`Pot3.bare`), softer rings.
+- Ficus: three fat twisting roots, neck, six boughs (`ficusWood`), twigs of small glossy oval leaves; young leaves paler.
+- npm test 590 pass; browser: plant and pot full grown, no console errors; young stages checked by leaf counts only. Exe not launched.
+
+### 255. 2026-12-14 plant room: square pots, ginseng trunk, taller aglaonema (0.115.0)
+- Owner: side photo of the aglaonema; bonsai trunks must look much better; add square pots.
+- Trunk: one swollen body and three side roots, each with its own thickness profile (`Limb.profile`), smooth ringed skin.
+- Square pots: the round lathe pushed into a soft square (`Pot3.square`, `squareAt`); wall, soil, leaf clearance and the burro's tail follow it.
+- npm test 590 pass; browser: cube and two square pots, bonsai, aglaonema, burro's tail on a square rim, no console errors. Exe not launched.
+
+### 256. 2026-12-14 plant room: navy hollow Evan's Pot, leaf and pot collisions (0.115.1)
+- Owner: Evan's Pot dark navy, soil only in the inner pot; leaves must not go through pot lips.
+- Evan's Pot: navy glaze, deep hollow, `Pot3.liner` holds the soil and its lip is the plant's rim.
+- Collisions: the whole blade (midrib, margins, droop) is checked, not only the tip; stems lift over the lip; tiny leaflets shrink.
+- npm test 590 pass; browser: 11 plants in 6 pots, 1 of 17,384 leaves still touches by the same measure (wind sway not measured). Exe not launched.
+
+### 257. 2026-12-14 plant room: mandrake, sprout, old boot, Japanese peace lily (0.116.0)
+- Owner: smoother aglaonema stalks; the boot and plant from WALL-E, the mandrake from Harry Potter, the Japanese peace lily from Hot Fuzz.
+- Own designs, no film names or likenesses (Steam): a mandrake from folklore, "Old boot" (`Boot.ts`) and "Sprout"; the peace lily is a real plant.
+- Aglaonema: canes are one curve; stalks leave along it (rounder tubes).
+- Old boot very rare and locked (proposal).
+- npm test 590 pass; browser: the four new things and aglaonema full grown, no console errors; young stages by tests only. Exe not launched.
+
+### 258. 2026-12-14 plant room: sculpted mandrake and boot (0.117.0)
+- Owner: mandrake and boot to look much better; peace lily flower not as tall.
+- `Mandrake.ts`: displaced root with face, vertex-painted skin, tube roots for crown, arms, fingers and hairs (own design).
+- `Boot.ts`: one lofted leather upper, layered sole, seams, eyelets, laces; `Sculpt.ts` shared noise, grids, grain.
+- Japanese peace lily stalk 0.44 to 0.25.
+- npm test 590 pass; browser: all three full grown, no console errors; mandrake young stages and frame rate not checked. Exe not launched.
+
+### 259. 2026-12-14 plant room: Snapjaw, rootier mandrake, reshaped boot (0.118.0)
+- Owner sent boot reference photos; asked for more mandrake texture, better arms/hands, and the man-eater from a film.
+- Snapjaw is our own design (no film names or branding, Steam rights risk): `Snapjaw.ts`, ruff leaves in `Houseplants.ts`.
+- Mandrake: warts, pits and fibres; braided root arms with forking fingers; roots over the soil. Face kept quieter so it reads.
+- `Boot.ts` reshaped to the photos; root tube builder moved to `Sculpt.ts`.
+- npm test 590 pass; browser: all three, no console errors. Build time of the denser models and frame rate not measured; exe not launched.
+
+### 260. 2026-12-14 plant room: moving Snapjaw, leather boot, three legendary pots (0.119.0)
+- Owner: boot less boxy and leathery; Snapjaw head to move, close its mouth, have a tongue; three more legendary pots.
+- `Snapjaw.ts`: jaws and tongue are separate meshes posed from `bite(t)` (tested); `TreeDemo3D` ticks the creature.
+- `Boot.ts`: rounder cross-section and plan, ankle waist, pebbled leather, stitches.
+- Ember Heart, Koi Pond, Winter Heart added at the end of the pot list (designs are proposals).
+- npm test 591 pass; browser: boot, open and shut jaws, three pots, no console errors. Frame rate not measured; exe not launched.
+
+### 261. 2026-12-14 plant room: ten novelty pots, varied Snapjaw (0.120.0)
+- Owner: keep Ember Heart only; boot looks worse (find a model online); ten funny pots; better Snapjaw motion.
+- `NoveltyPots.ts`: the ten, modelled parts round a lathe pot (which ten and their animations are proposals; rarity undecided).
+- `Snapjaw.ts`: `act(t, seed)` shuffles seven moods (tested); tongue shortened into the mouth.
+- Boot: stitching removed. No free boot model downloadable without an account (Sketchfab CC BY options need the owner).
+- npm test 592 pass; browser: all ten pots and jaw stills, no console errors. Motion and frame rate not judged; exe not launched.
+
+### 262. 2026-12-14 plant room: six pots from the owner's photos (0.121.0)
+- Owner: remove the novelty pots but the tin robot; add the pots in the reference photos.
+- Added Carved lilac, Rainbow mosaic, Smiley rocker, Takeout box, Split slats, Brass on a stand (names are proposals; rarity undecided).
+- `Pot3` gained `floor` (saucer, stand, chair below the pot) and `crown` (flaps leaves must clear).
+- Maker's mark and pagoda are our own drawings. The red stool under the mosaic pot was not built.
+- npm test 592 pass; browser: all six, no console errors. Exe not launched.
+
+### 263. 2026-12-14 plant room: pot fixes against the photos (0.122.0)
+- Owner: carved and brass pots more like the photos, takeout collisions, split slats and chair shapes, no mosaic saucer.
+- Carved: narrow smooth grooves, lilac/buff, clotted aqua, hand-built wobble and foot notch (`Pot3.hand`).
+- Brass: its own painted surroundings to reflect, deeper pot, taller stand, moss top.
+- Takeout: chopsticks moved to the back corner; `clearStem` lifts the segment before a wall crossing too.
+- Slats and smiley set `Pot3.girth` so leaves go round the parts that bulge.
+- npm test 592 pass; browser stills and a leaf/chopstick overlap count of 0 on 13 plants. Exe not launched.
+
+### 264. 2026-12-14 plant room: fixes and eleven pots from the owner's picture (0.123.0)
+- Fixes: brass moss removed; carved pot grainy, no dots; slat ends bevelled into the gap; soil, stones and crumbs keep inside square walls (`soilGroup`).
+- New in `PicturePots.ts`: ten pots from the picture plus a gardening boot from the list. Names are proposals, rarity undecided.
+- `Pot3.warp` bends the lathe (replaces `hand`), `Pot3.dress` changes its material (glass, facets).
+- The Stack follows the picture (rings), not the list's three bowls.
+- npm test 593 pass; browser stills; 11 pots x 8 plants built without errors. Exe not launched.
+
+### 265. 2026-12-14 plant room: eight pot fixes and no nautilus (0.124.0)
+- Owner: a real rubber boot, flatter crater top, much better cat, less tilted tin, wider glass bubble, straight rings, no nautilus, no ruffle clipping, hollow without moss on top.
+- Boot and cat ears are the lathe itself bent (`booted`, `eared`), so each is one surface.
+- Bubble: `Pot3.shell` draws no inner wall; soil sits low under water, with a window ring.
+- Soil on bent pots now finds the wall height that ends up at soil level (it showed through the ruffle).
+- npm test 593 pass; browser stills; 8 pots x 8 plants built without errors. Exe not launched.
+
+### 266. 2026-12-14 rewards for playing, no HUNT transition, crater edges (0.125.0)
+- Owner: a finished run (boss beaten or failed) gives a random reward right after you reorganize; the beating song unlocks; cooler pots rarer; HUNT transition removed.
+- `meta/tree/Rewards.ts`: tiers and odds 55/27/13/4/1 (proposals). Losing now ends the run too (`OriginSim.bossLost`); the card leads to the title (proposal).
+- Lab runs reward the lab room, never the player's. `FishTransition.ts` is kept but unused.
+- Crater: eased face joins and smooth normals instead of flat shading.
+- npm test 598 pass; browser: one won and one lost run, plant room showed both. Exe not launched.
+- Open: runs do not yet grow the plant on display (only the lab calls `addRun`); route into HUNT.
+
+### 267. 2026-12-14 finished runs grow the plant (0.126.0)
+- Owner yes: `claimRunReward` also calls `addRun` for the plant on display (won: 2.5 points, lost: 1; about 200 runs to full).
+- A seed won that run starts at 0%. Lab runs grow the lab plant only.
+- npm test pass; exe built, not launched.
+
+### 268. 2026-12-14 starting collection (0.127.0)
+- Owner: start with only the classic pot and Kaden's Pot, and a 100% money tree.
+- Kaden's Pot is added to existing saves too and can no longer drop; growth of existing saves is unchanged.
+- Starting songs, backdrops and soils unchanged. A full money tree does not grow further from runs.
+- npm test 598 pass; exe built, not launched.

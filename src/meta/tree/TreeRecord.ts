@@ -6,13 +6,13 @@
  * its own from 0%. The one on display is the one that runs grow; the player can switch at any time. Pots are
  * unlocked separately and can be changed at any time.
  */
-import { buildArchitecture, limbsAt, PLANTS, SHAPES, type Limb, type LimbView, type Plant, type Shape, type TreeSettings } from './TreeBranches.js';
+import { buildArchitecture, limbsAt, PLANTS, type Limb, type LimbView, type Plant, type TreeSettings } from './TreeBranches.js';
 import { maturity, pointsFor, pointsForProgress, type RunOutcome } from './TreeGrowth.js';
-import { leavesAt, type LeafView } from './TreeLeaves.js';
+import { houseplantAt, type LeafView, type Rim } from './Houseplants.js';
 import { cleanRosette, ROSETTE_DEFAULTS, rosetteAt, type RosetteLeaf, type RosetteSettings } from './Rosette.js';
 import { fernAt, flowerAt, type SmallPlantView } from './SmallPlants.js';
 import { speciesFor, speciesOf } from './Species.js';
-import { BACKDROPS, cleanPots, cleanSongs, kindOf, ROOM_SONGS, STARTER_POT, STARTER_SAPLING, STARTER_SONGS, type Backdrop, type RoomSong } from './PlantChoices.js';
+import { BACKDROPS, cleanPots, cleanSongs, kindOf, ROOM_SONGS, STARTER_POTS, STARTER_SAPLING, STARTER_SONGS, type Backdrop, type RoomSong , SOILS, type Soil } from './PlantChoices.js';
 
 /** One owned sapling: its kind (PlantChoices), its plant (type, seed, shape), colouring, form, and growth. */
 export interface Sapling {
@@ -34,29 +34,36 @@ export interface TreeRecord {
   pot: number;
   pots: string[];
   backdrop: Backdrop;
+  /** What the pot is topped with. */
+  soil: Soil;
   /** The song playing in the room (null: silence), and the songs owned. */
   song: RoomSong | null;
   songs: RoomSong[];
 }
 
-/** 3: saplings take their species' shape and rosette (older saves are moved over on load). */
-export const SAVE_VERSION = 3;
+/** 4: the trees are gone and the species are named ones (older saves are moved over on load). */
+export const SAVE_VERSION = 4;
 
-/** A new sapling of a kind, at 0% growth, in its species' shape and proportions. */
+/** Where the player's plant room is saved, and the lab's (kept apart, so testing never changes the player's). */
+export const ROOM_KEY = 'flow.tree3d.v1';
+export const LAB_ROOM_KEY = 'flow.tree3d.lab';
+
+/** A new plant of a kind, at 0% growth, in its species' proportions. */
 export function newSapling(kind: string, seed: number): Sapling {
   const k = kindOf(kind) ?? kindOf(STARTER_SAPLING)!;
   const sp = speciesOf(k.key);
   return {
     kind: k.key,
-    settings: { seed, plant: k.plant, density: 1, shape: sp.branch?.shape ?? 'round', leafDensity: 1 },
+    settings: { seed, plant: k.plant },
     colouring: k.colouring,
-    rosette: { ...ROSETTE_DEFAULTS, ...sp.rosette, form: sp.form ?? k.form ?? ROSETTE_DEFAULTS.form },
+    rosette: { ...ROSETTE_DEFAULTS, ...sp.rosette },
     points: 0,
   };
 }
 
+/** A new player's room: a fully grown money tree (owner 2026-12-14), the only plant owned. */
 export function newRecord(seed: number): TreeRecord {
-  return { saplings: [newSapling(STARTER_SAPLING, seed)], current: 0, runs: 0, bosses: 0, finds: 0, pot: 0, pots: [STARTER_POT], backdrop: 'studio', song: STARTER_SONGS[0]!, songs: [...STARTER_SONGS] };
+  return { saplings: [{ ...newSapling(STARTER_SAPLING, seed), points: pointsForProgress(1) }], current: 0, runs: 0, bosses: 0, finds: 0, pot: 0, pots: [...STARTER_POTS], backdrop: 'studio', soil: 'earth', song: STARTER_SONGS[0]!, songs: [...STARTER_SONGS] };
 }
 
 export function currentSapling(r: TreeRecord): Sapling {
@@ -102,32 +109,21 @@ export function saveText(r: TreeRecord): string {
 
 const num = (v: unknown, lo: number, hi: number, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d);
 
-/** A sapling from before species (save version < 3): its shape and rosette become its species' own. */
-function toSpecies(s: Sapling): Sapling {
-  const fresh = newSapling(s.kind, s.settings.seed);
-  return { ...s, settings: { ...s.settings, shape: fresh.settings.shape }, rosette: fresh.rosette };
-}
+/** Where an older save's flower colouring went (cosmos, anemone, poppy, violet, buttercup). */
+const OLD_FLOWERS = [0, 1, 3, 10, 8];
 
-function cleanSapling(raw: unknown): Sapling | null {
+/** A saved plant read back; `v` is the save's version. A plant that is gone (a tree) becomes a money tree. */
+function cleanSapling(raw: unknown, v: number): Sapling | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const o = raw as Record<string, unknown>;
   const s = (typeof o.settings === 'object' && o.settings !== null ? o.settings : {}) as Record<string, unknown>;
   if (typeof s.seed !== 'number' || !Number.isFinite(s.seed)) return null;
-  const plant = PLANTS.includes(s.plant as Plant) ? (s.plant as Plant) : 'tree';
-  const colouring = Math.floor(num(o.colouring, 0, 99, 0));
-  return {
-    kind: typeof o.kind === 'string' && kindOf(o.kind) ? o.kind : kindOf(`${plant}-${colouring}`) ? `${plant}-${colouring}` : STARTER_SAPLING,
-    settings: {
-      seed: Math.floor(s.seed),
-      plant,
-      density: num(s.density, 0.4, 2, 1),
-      shape: SHAPES.includes(s.shape as Shape) ? (s.shape as Shape) : 'round',
-      leafDensity: num(s.leafDensity, 0.3, 2, 1),
-    },
-    colouring,
-    rosette: cleanRosette(o.rosette),
-    points: num(o.points, 0, 1e7, 0),
-  };
+  const plant = PLANTS.includes(s.plant as Plant) ? (s.plant as Plant) : 'money';
+  let colouring = Math.floor(num(o.colouring, 0, 99, 0));
+  if (v < 4 && plant === 'flower') colouring = OLD_FLOWERS[colouring] ?? 0;
+  const kind = kindOf(`${plant}-${colouring}`) ? `${plant}-${colouring}` : `${plant}-0`;
+  const fresh = newSapling(kind, Math.floor(s.seed));
+  return { ...fresh, rosette: v < 4 ? fresh.rosette : cleanRosette(o.rosette), points: num(o.points, 0, 1e7, 0) };
 }
 
 /** A saved record read back; anything missing or out of range falls back to safe values. Null if unusable. */
@@ -141,49 +137,56 @@ export function loadText(text: string | null): TreeRecord | null {
   }
   if (typeof raw !== 'object' || raw === null) return null;
   const o = raw as Record<string, unknown>;
+  const v = typeof o.v === 'number' ? o.v : 0;
   let saplings: Sapling[];
-  if (Array.isArray(o.saplings)) saplings = o.saplings.map(cleanSapling).filter((s): s is Sapling => s !== null);
+  if (Array.isArray(o.saplings)) saplings = o.saplings.map((s) => cleanSapling(s, v)).filter((s): s is Sapling => s !== null);
   else {
-    // An older save (one plant): it becomes the player's one sapling, keeping its growth and colouring.
+    // An older save (one plant): it becomes the player's one plant, keeping its growth and colouring.
     const plant = (o.settings as Record<string, unknown> | undefined)?.plant;
     const cols = (o.colourings ?? {}) as Record<string, unknown>;
     const colouring = typeof plant === 'string' && typeof cols[plant] === 'number' ? cols[plant] : plant === 'succulent' ? o.succulentPalette : o.palette;
-    const one = cleanSapling({ ...o, colouring });
+    const one = cleanSapling({ ...o, colouring }, v);
     saplings = one ? [one] : [];
   }
   if (saplings.length === 0) return null;
-  if (typeof o.v !== 'number' || o.v < 3) saplings = saplings.map(toSpecies);
+  // Several old plants can land on one kind: keep the most grown, and keep the one that was on display shown.
+  const shown = saplings[Math.floor(num(o.current, 0, saplings.length - 1, 0))]!.kind;
+  const byKind = new Map<string, Sapling>();
+  for (const s of saplings) if (s.points >= (byKind.get(s.kind)?.points ?? -1)) byKind.set(s.kind, s);
+  saplings = [...byKind.values()];
   return {
     saplings,
-    current: Math.floor(num(o.current, 0, saplings.length - 1, 0)),
+    current: saplings.findIndex((s) => s.kind === shown),
     runs: Math.floor(num(o.runs, 0, 1e6, 0)),
     bosses: Math.floor(num(o.bosses, 0, 1e6, 0)),
     finds: Math.floor(num(o.finds, 0, 1e6, 0)),
     pot: Math.floor(num(o.pot, 0, 99, 0)),
     pots: cleanPots(o.pots),
     backdrop: BACKDROPS.includes(o.backdrop as Backdrop) ? (o.backdrop as Backdrop) : 'studio',
+    soil: SOILS.includes(o.soil as Soil) ? (o.soil as Soil) : 'earth',
     ...songsOf(o),
   };
 }
 
 export interface TreeView {
   limbs: LimbView[];
+  /** Thin painted leaves (the houseplants'). */
   leaves: LeafView[];
-  /** A succulent's rosette (empty for other plants). */
+  /** The echeveria's rosette (empty for other plants). */
   rosette: RosetteLeaf[];
-  /** A fern's or flowering plant's leaves, petals and stems (empty for other plants). */
+  /** Fleshy leaves, petals and stems. */
   small: SmallPlantView;
 }
 
-/** The sapling on display at a progress (the architecture can be passed in when already built). */
-export function treeAt(r: TreeRecord, progress = progressOf(r), arch?: readonly Limb[]): TreeView {
+/** The plant on display at a progress (the architecture can be passed in when already built). */
+export function treeAt(r: TreeRecord, progress = progressOf(r), arch?: readonly Limb[], rim?: Rim): TreeView {
   const s = currentSapling(r);
   const p = s.settings.plant;
   const sp = speciesFor(s);
   const rosette = p === 'succulent' ? rosetteAt(s.rosette, s.settings.seed, progress) : [];
-  const small = p === 'fern' ? fernAt(s.rosette, s.settings.seed, progress, sp) : p === 'flower' ? flowerAt(s.rosette, s.settings.seed, progress, sp) : { leaves: [], petals: [], eyes: [], stems: [] };
-  const limbs = arch ?? buildArchitecture(s.settings, sp);
-  return { limbs: limbsAt(limbs, progress), leaves: leavesAt(limbs, s.settings, progress, r.finds, sp), rosette, small };
+  const house = houseplantAt(p, s.settings.seed, progress, rim);
+  const small = p === 'fern' ? fernAt(s.rosette, s.settings.seed, progress, sp) : p === 'flower' ? flowerAt(s.rosette, s.settings.seed, progress, sp) : house.small;
+  return { limbs: limbsAt(arch ?? buildArchitecture(s.settings), progress), leaves: house.blades, rosette, small };
 }
 
 /** A save's music: owned songs cleaned; the song playing must be owned (an old save starts on the first). */

@@ -13,7 +13,7 @@
 | `stages/hunt/` | `HuntSim`, `HuntStage`, `HuntConfig`, `HuntSeabed`, painted ocean and fish |
 | `stages/alone/` | `AloneSim`, `AloneStage`, `AloneInk`, `AloneReset` |
 | `stages/{sandbox,painter}/` | handling test bed, fish and cell designers |
-| `meta/tree/` | the plant room (three.js): `TreeBranches`/`TreeLeaves`/`SmallPlants`/`Rosette` (pure growth rules), `Species`, `TreeRecord` (save), `TreeDemo3D` (room, lab), `TreeLook3D`/`TreePots3D`/`SucculentLook3D` (looks), `MaterialLibrary` (photographed PBR sets in `assets/materials/`, Poly Haven CC0, layered under the procedural look; `DIALS`) |
+| `meta/tree/` | the plant room (three.js): `TreeBranches`/`Houseplants`/`SmallPlants`/`Rosette` (pure growth rules), `Species`, `TreeRecord` (save), `Rewards` (what a finished run unlocks, pure), `TreeDemo3D` (room, lab), `TreeLook3D`/`TreePots3D`/`SucculentLook3D` (looks), `NoveltyPots`/`PicturePots` (pots with modelled or bent parts), `MaterialLibrary` (photographed PBR sets in `assets/materials/`, Poly Haven CC0, layered under the procedural look; `DIALS`) |
 | `ui/` | `Menu`/`MenuLayout`, `Settings`, `WhatsNew`, `LineageView`, `StageArt`, `TuningPanel`; `titles/`: the title looks (`TitleKit`, one file each, `Titles` lists them) |
 | `tests/` | `node:test` files named by area, run against `dist/` |
 | `scripts/`, `desktop/` | dev server, exe builds, Electron shell |

@@ -12,6 +12,319 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.127.0',
+    date: '2026-12-14',
+    title: 'A new plant room starts simple',
+    notes: ['You start with a fully grown money tree, the classic pot and Kaden\'s Pot. Everything else is won by playing.'],
+  },
+  {
+    version: '0.126.0',
+    date: '2026-12-14',
+    title: 'Your plant grows',
+    notes: ['Every finished run now grows the plant on display in your plant room, more if you beat the boss.'],
+  },
+  {
+    version: '0.125.0',
+    date: '2026-12-14',
+    title: 'Rewards for playing',
+    notes: [
+      'Beating the boss or running out of time now ends the run: reorganize, and you win a new pot or seed for your plant room.',
+      'Beating a boss also unlocks the song you beat it to.',
+      'The cooler pots and plants are rarer.',
+      'The move into HUNT is gone for now: after the reward card, a click returns to the title.',
+      'The Crater pot has clean edges.',
+    ],
+  },
+  {
+    version: '0.124.0',
+    date: '2026-12-14',
+    title: 'Plant room: better pots',
+    notes: [
+      'Garden wellie, Stone cat, Crater, Glass bubble and Mossy hollow are remade to look closer to the picture.',
+      'Stacked rings sit straight, the Old tin barely leans, and soil no longer pokes through the Wonky ruffle.',
+      'The Pearl nautilus is removed.',
+    ],
+  },
+  {
+    version: '0.123.0',
+    date: '2026-12-14',
+    title: 'Plant room: eleven more pots',
+    notes: [
+      'New pots: Mossy hollow, Pearl nautilus, Stacked rings, Wonky ruffle, Glass bubble, Old tin, Stone cat, Crater, Rose hourglass, Concrete column and Garden wellie.',
+      'Carved lilac has a grainy clay instead of spots; the Split slats slope in at the gap.',
+      'Soil no longer shows through the Takeout box or other square pots; the Brass pot has no moss.',
+    ],
+  },
+  {
+    version: '0.122.0',
+    date: '2026-12-14',
+    title: 'Plant room: closer to the photos',
+    notes: [
+      'Carved lilac and Brass on a stand are remade to match their photos.',
+      'Smiley rocker and Split slats have new shapes; the Rainbow mosaic has no saucer.',
+      'Chopsticks and stems no longer go through the Takeout box plants and flaps.',
+    ],
+  },
+  {
+    version: '0.121.0',
+    date: '2026-12-14',
+    title: 'Plant room: six new pots',
+    notes: [
+      'New pots: Carved lilac, Rainbow mosaic on its saucer, Smiley rocker (remade), Takeout box, Split slats and Brass on a stand.',
+      'The other novelty pots are removed; the Tin robot stays.',
+    ],
+  },
+  {
+    version: '0.120.0',
+    date: '2026-12-14',
+    title: 'Plant room: ten funny pots, a livelier Snapjaw',
+    notes: [
+      'New pots: Smiley rocker, Ugly frog, Castle keep, Giant teacup, Sleepy cat, Porcelain throne, Rubber duck, Snail mail, Octopus and Tin robot.',
+      'The Snapjaw now rests shut or hangs open for a while, snaps, chews, yawns and licks, in no fixed order, its tongue in its mouth.',
+      'The old boot is plain leather again, without the pale stitching.',
+      'Koi Pond and Winter Heart are removed; Ember Heart stays.',
+    ],
+  },
+  {
+    version: '0.119.0',
+    date: '2026-12-14',
+    title: 'Plant room: a living Snapjaw and three legendary pots',
+    notes: [
+      'The Snapjaw looks about, breathes, snaps its mouth shut every few seconds, and has a tongue.',
+      'The old boot is rounder, in pebbled leather with stitched seams.',
+      'Three legendary pots: Ember Heart, Koi Pond and Winter Heart.',
+    ],
+  },
+  {
+    version: '0.118.0',
+    date: '2026-12-14',
+    title: 'Plant room: the Snapjaw, and a rootier mandrake',
+    notes: [
+      'New plant: the Snapjaw, a man-eating flytrap with two thorned jaws, a young one beside it and ragged dark leaves.',
+      'The mandrake is rougher and rootier, with twisted root arms that fray into many-fingered hands.',
+      'The old boot is reshaped: a high round toe, a slumped leg with a wavy mouth, a flat sole with a heel and long trailing laces.',
+    ],
+  },
+  {
+    version: '0.117.0',
+    date: '2026-12-14',
+    title: 'Plant room: the mandrake and the boot, remade',
+    notes: [
+      'The mandrake is newly sculpted: a wrinkled wailing face, gnarled crown roots, crooked arms and root hairs.',
+      'The old boot is newly made: one leather boot with stitched seams, laces, eyelets and a lugged sole.',
+      "The Japanese peace lily's flower sits lower.",
+    ],
+  },
+  {
+    version: '0.116.0',
+    date: '2026-12-14',
+    title: 'Plant room: a mandrake, a sprout and an old boot',
+    notes: [
+      'New plants: a mandrake with a sleepy face, a lone sprout and a Japanese peace lily.',
+      'New pots: a very rare old boot and a squat terracotta urn.',
+      "The aglaonema's stalks now grow smoothly out of its canes.",
+    ],
+  },
+  {
+    version: '0.115.1',
+    date: '2026-12-14',
+    title: "Plant room: leaves stay out of the pots",
+    notes: [
+      "Evan's Pot is dark navy and hollow: only the pot inside it holds soil.",
+      'Leaves and stalks on every plant now rest over the lips of pots instead of passing through them.',
+    ],
+  },
+  {
+    version: '0.115.0',
+    date: '2026-12-14',
+    title: 'Plant room: square pots, a better bonsai',
+    notes: [
+      'Five square pots: a concrete cube, a terracotta planter, white and navy glazes and a wooden box.',
+      "The bonsai's trunk is new: fat, smooth ginseng roots with finely ringed skin.",
+      'The aglaonema grows taller and airier, on long stalks.',
+    ],
+  },
+  {
+    version: '0.114.0',
+    date: '2026-12-14',
+    title: "Plant room: ginseng ficus bonsai, smoother Evan's Pot",
+    notes: [
+      'A new plant: a ginseng ficus bonsai, with fat twisting roots and a broad crown of glossy leaves.',
+      "Evan's Pot has a smoother glaze, with even rings from top to bottom.",
+    ],
+  },
+  {
+    version: '0.113.0',
+    date: '2026-12-14',
+    title: "Plant room: aglaonema and Evan's Pot",
+    notes: [
+      'A new plant: aglaonema, with broad silver-feathered leaves that unfurl from its middle.',
+      "A new very rare pot: Evan's Pot, ringed black glaze with its white saucer and inner pot.",
+    ],
+  },
+  {
+    version: '0.112.2',
+    date: '2026-12-14',
+    title: 'Plant room: how a money tree grows',
+    notes: [
+      'The money tree is a little shorter and grows like a real one: young green stems plait and turn to wood, low leaves drop, and new leaves open and spread at the tips.',
+      'Its green tie is gone.',
+      "Kaden's Pot is a little shorter and more handmade: uneven rows, a wandering stitch and loose fibres.",
+    ],
+  },
+  {
+    version: '0.112.1',
+    date: '2026-12-14',
+    title: 'Plant room: a neater money tree',
+    notes: [
+      "The money tree's trunks sit closer together and run smoothly into their green branches.",
+      "The green band on Kaden's Pot lies flush.",
+      'Soil, soil stones and moss have a richer texture.',
+    ],
+  },
+  {
+    version: '0.112.0',
+    date: '2026-12-14',
+    title: 'Plant room: legendary pots, a truer money tree',
+    notes: [
+      'The money tree is rebuilt: a loose braid of swollen trunks, a green tie and long drooping leaflets.',
+      "Kaden's Pot has its true shape and weave, and is one of the very rare pots.",
+      'Two legendary pots to find: Little Universe and Living Current. Both move and glow.',
+      'Little stones can top the soil (under Style).',
+      'The diamond mosaic is redrawn.',
+    ],
+  },
+  {
+    version: '0.111.0',
+    date: '2026-12-14',
+    title: "Plant room: named houseplants, Kaden's Pot",
+    notes: [
+      'The trees are gone. In their place: aloe vera, echeveria serrana, burro\'s tail, snake plant, zebra plant, peace lily and a braided money tree.',
+      'The flowers are now cosmos, zinnias and tulips, each in its own colours.',
+      'Every player starts with the money tree. A tree you had grown becomes your money tree, with its growth kept.',
+      "New pots: Kaden's Pot, a wave mosaic and a diamond mosaic.",
+    ],
+  },
+  {
+    version: '0.110.0',
+    date: '2026-12-14',
+    title: 'Plant room: fuller trees, ten new pots',
+    notes: [
+      'Trees are rebuilt: layered branches, far fuller crowns and roots spreading into the soil.',
+      'Leaves show fine veins, spots and dry edges, each a little different.',
+      'Flowers now stand clear of one another.',
+      'Ten new pots: terrazzo, two marbles, sgraffito, banded stoneware, tenmoku, mosaic, kintsugi, jade flutes and hammered bronze.',
+    ],
+  },
+  {
+    version: '0.109.1',
+    date: '2026-12-14',
+    title: 'Eyes at the edge',
+    notes: ['The Umbra keeps to the edge of your screen as it arrives, and is all but invisible: watch for its faint eyes.'],
+  },
+  {
+    version: '0.109.0',
+    date: '2026-12-14',
+    title: 'The Umbra circles',
+    notes: [
+      'Its lunge is a straight line now: it no longer turns after you.',
+      'A longer arrival: it wheels in the background, swooping in and out of view, and is gone as its name appears.',
+    ],
+  },
+  {
+    version: '0.108.0',
+    date: '2026-12-14',
+    title: 'Something at the edge',
+    notes: [
+      'The Umbra now lurks: it creeps silently along the edge of your screen before it strikes.',
+      'It is far harder to see. Its eyes only show plainly as it marks you.',
+    ],
+  },
+  {
+    version: '0.107.1',
+    date: '2026-12-14',
+    title: 'The Umbra back in the dark',
+    notes: ['The Umbra no longer glows: it is nearly impossible to see. Glow lets you make out its dark shape.'],
+  },
+  {
+    version: '0.107.0',
+    date: '2026-12-14',
+    title: 'A light against the Umbra',
+    notes: [
+      'With any glow among your cells you see much further in the Umbra fight, and see it coming.',
+      'A new body for the Umbra: a ragged cell of shadow with trailing wisps and a maw that gapes before it lunges.',
+    ],
+  },
+  {
+    version: '0.106.0',
+    date: '2026-12-14',
+    title: 'The Mire oozes',
+    notes: [
+      'A new body for the Mire: a lumpy toxic cell with boils that burst, dripping tails and three watching nuclei.',
+      'It breaks into open sores as you wear it down.',
+    ],
+  },
+  {
+    version: '0.105.0',
+    date: '2026-12-14',
+    title: 'The Bulwark is a living cell',
+    notes: [
+      'The Bulwark is an armoured cell again: a soft membrane grown over with scales and thorns.',
+      'Its shield, wall, shockwaves, beams and giants are made of the same living stuff.',
+    ],
+  },
+  {
+    version: '0.104.0',
+    date: '2026-12-14',
+    title: 'The Bulwark, rebuilt',
+    notes: [
+      'A new body: a fortress of rock plates crowned with crystal, cracking with light as it weakens.',
+      'A faceted shield, a wall of standing stone, shockwaves of thrown rock and jagged beams.',
+      'Its giants are stone sentinels.',
+      'You can now hear it stomping as it hunts you.',
+    ],
+  },
+  {
+    version: '0.103.2',
+    date: '2026-12-14',
+    title: 'The Bulwark, smoother',
+    notes: [
+      'Its bubble bounces you away smoothly.',
+      'Hunters from before the fight no longer turn up in the arena.',
+      'Its minions come in waves: small ones first, then bigger.',
+      'Each giant spills twice the nutrients.',
+    ],
+  },
+  {
+    version: '0.103.1',
+    date: '2026-12-14',
+    title: 'Fairer Bulwark',
+    notes: [
+      'The wall sits further out again.',
+      'One volley of waste beams kills two duplicates at most.',
+      'A giant counts down only while you are attacking it, and starts over when you let go.',
+    ],
+  },
+  {
+    version: '0.103.0',
+    date: '2026-12-14',
+    title: 'Room to fight the Bulwark',
+    notes: [
+      'The wall sits further out.',
+      'Its shockwave rings have far bigger openings and come half as often.',
+      'A giant starts its countdown only once you attack it.',
+    ],
+  },
+  {
+    version: '0.102.0',
+    date: '2026-12-14',
+    title: 'The Bulwark walls you in',
+    notes: [
+      'In its attack phase a wall rings the fight. You cannot leave until the three giants are dead.',
+      'Its shockwave rings have much wider openings and come a little less often.',
+    ],
+  },
+  {
     version: '0.101.0',
     date: '2026-12-14',
     title: 'The Bulwark hunts you',

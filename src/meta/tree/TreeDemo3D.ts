@@ -5,12 +5,12 @@
  * leaf density. Later passes: a full crown and stylised light; then kinds of plant, a studio with soft window
  * light and floor shadows, detailed leaves, many pots). Opened from the lab. Every look here is a proposal.
  *
- * The rules are in TreeGrowth / TreeBranches / TreeLeaves / TreeRecord (pure); the look in TreeLook3D and
+ * The rules are in TreeBranches / Houseplants / SmallPlants / TreeRecord (pure); the look in TreeLook3D and
  * TreePots3D.
  */
 import * as THREE from 'three';
-import { along as alongLimb, buildArchitecture, PLANTS, SHAPES, type Limb, type Plant, type Shape } from './TreeBranches.js';
-import { addRun, chooseSapling, currentSapling, giveSapling, loadText, newRecord, progressOf, saveText, treeAt, withProgress, withSapling, type Sapling, type TreeRecord, type TreeView } from './TreeRecord.js';
+import { along as alongLimb, buildArchitecture, PLANTS, type Limb, type Plant } from './TreeBranches.js';
+import { LAB_ROOM_KEY as LAB_KEY, ROOM_KEY as SAVE_KEY, addRun, chooseSapling, currentSapling, giveSapling, loadText, newRecord, progressOf, saveText, treeAt, withProgress, withSapling, type Sapling, type TreeRecord, type TreeView } from './TreeRecord.js';
 import { maturity } from './TreeGrowth.js';
 import { CURSOR, CURSOR_OVER, markOverlay } from '../../ui/Overlay.js';
 import { SONG_TITLES } from '../../core/audio/PocketSongs.js';
@@ -26,19 +26,21 @@ export interface RoomHost {
 }
 import type { Vec3 } from './TreeGrowth.js';
 import { addLayer, DIALS, heightField, onHeightsLoaded, PARTICLES, repeatsRound, SETS, type LayerDials } from './MaterialLibrary.js';
-import { BACKDROP_LOOKS, colourCove, contactShadow, environmentScene, leafGeometry, leafTextures, PALETTES3, PLANT_LOOKS, soilGroup, softSprite, stemTextures, STUDIO, studioCove, swaying, WIND, type Palette3, type PlantLook } from './TreeLook3D.js';
-import { outerRadiusAt, POT_FAMILIES, POTS3, potMesh } from './TreePots3D.js';
-import { clearBlade, clearOf, type Bowl } from './Ground.js';
-import { leanTowards, settle, SUCCULENT_FORMS, succulentStem, type LeafMotion, type RosetteLeaf, type RosetteSettings, type SucculentForm, FORM_SHAPES } from './Rosette.js';
-import { applySucculentPalette, FERN_PALETTES, FLOWER_LEAVES, FLOWER_PALETTES, SUCCULENT_FX, SUCCULENT_PALETTES, SucculentMesh, succulentMaterials, type SucculentPalette } from './SucculentLook3D.js';
+import { BACKDROP_LOOKS, bladeExtent, colourCove, contactShadow, environmentScene, leafGeometry, leafTextures, PLANT_LOOKS, soilGroup, softSprite, stemTextures, STUDIO, studioCove, swaying, WIND, type Palette3, type PlantLook } from './TreeLook3D.js';
+import { outerRadiusAt, POT_FAMILIES, POTS3, potMesh, squareAt } from './TreePots3D.js';
+import type { V3 } from './SmallPlants.js';
+import { mandrakeMesh } from './Mandrake.js';
+import { snapjawMesh } from './Snapjaw.js';
+import type { Rim } from './Houseplants.js';
+import { bladeHits, clearBlade, clearOf, clearStem, type Bowl } from './Ground.js';
+import { leanTowards, settle, succulentStem, type LeafMotion, type RosetteLeaf, type RosetteSettings, FORM_SHAPES } from './Rosette.js';
+import { applySucculentPalette, FERN_PALETTES, FLOWER_LEAVES, FLOWER_PALETTES, LILY_SPATHE, ZEBRA_BRACT, SUCCULENT_FX, SUCCULENT_PALETTES, SucculentMesh, succulentMaterials, type SucculentPalette } from './SucculentLook3D.js';
 import { rosetteInstances, type LeafInstance, type StemPath } from './SmallPlants.js';
-import { BACKDROPS, kindOf, potId, SAPLING_KINDS, unlockPots, type Backdrop } from './PlantChoices.js';
+import { potTier } from './Rewards.js';
+import { BACKDROPS, COLOURING_NAMES, kindOf, potId, SAPLING_KINDS, SOIL_NAMES, SOILS, unlockPots, type Backdrop, type Soil } from './PlantChoices.js';
 import { POST, PostFX, type PostKey } from './PostFX3D.js';
 import { speciesFor, type SpeciesDef } from './Species.js';
 
-/** The player's plant room, and the lab's plant testing (kept apart, so testing never changes the player's plant). */
-const SAVE_KEY = 'flow.tree3d.v1';
-const LAB_KEY = 'flow.tree3d.lab';
 /** The closest the camera comes (a share of the distance that frames the whole plant and pot). */
 const ZOOM_MIN = 0.72;
 /** How grown a 0% sapling looks in the player's room. */
@@ -46,23 +48,9 @@ const SPROUT = 0.05;
 /** The look settings (effects and their strengths), kept apart from the plant's save. */
 const FX_KEY = 'flow.tree3d.fx2';
 const MAX_LEAVES = 14000;
-const MAX_CATKINS = 80;
-const MAX_FALLERS = 40;
 
 type RGB = readonly [number, number, number];
 const col = (c: RGB): THREE.Color => new THREE.Color().setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace);
-
-interface Faller {
-  p: THREE.Vector3;
-  v: THREE.Vector3;
-  q: THREE.Quaternion;
-  spin: THREE.Vector3;
-  size: number;
-  color: THREE.Color;
-  life: number;
-  /** Seconds lying on the floor (they fade out there). */
-  landed: number;
-}
 
 type Shown = HTMLElement & { show?: () => void };
 
@@ -85,11 +73,6 @@ export class TreeDemo3D {
   private readonly leafMat: THREE.MeshStandardMaterial;
   private readonly leafAttr: THREE.InstancedBufferAttribute;
   private readonly crownAttr: THREE.InstancedBufferAttribute;
-  private readonly catkins: THREE.InstancedMesh;
-  private readonly fallMesh: THREE.InstancedMesh;
-  private readonly fallMat: THREE.MeshStandardMaterial;
-  private readonly fallAttr: THREE.InstancedBufferAttribute;
-  private readonly fallCrown: THREE.InstancedBufferAttribute;
   private readonly dust: THREE.Points[] = [];
   private readonly fill: THREE.DirectionalLight;
   private readonly hemi: THREE.HemisphereLight;
@@ -121,9 +104,9 @@ export class TreeDemo3D {
   private auto = false;
   /** Progress per second for the auto-grow and the easing after runs. */
   private speed = 0.02;
-  private fallers: Faller[] = [];
   private footY = -0.25;
   private rimR = 0.2;
+  private creature?: THREE.Object3D;
   /** The pot and soil as the plant sees them, so no part of it goes into either. */
   private bowl: Bowl | undefined;
   private yaw = 0.5;
@@ -171,7 +154,7 @@ export class TreeDemo3D {
     this.record = saved ?? newRecord(1 + Math.floor(Math.random() * 1e6));
     this.loadFx();
     this.shown = progressOf(this.record);
-    this.arch = buildArchitecture(this.sap.settings, this.species());
+    this.arch = buildArchitecture(this.sap.settings);
 
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
@@ -242,27 +225,6 @@ export class TreeDemo3D {
     this.leaves.castShadow = this.leaves.receiveShadow = true;
     this.leaves.count = 0;
 
-    // Catkins (one per discovery, on the tree): soft hanging tassels.
-    const cat = swaying('leaf', { roughness: 1 });
-    const cg = new THREE.CapsuleGeometry(0.11, 0.7, 4, 8);
-    cg.translate(0, 0.46, 0);
-    cg.setAttribute('aLeaf', new THREE.InstancedBufferAttribute(new Float32Array(MAX_CATKINS * 4).map((_, i) => (i % 4 === 0 ? 1 : 0)), 4));
-    cg.setAttribute('aCrown', new THREE.InstancedBufferAttribute(new Float32Array(MAX_CATKINS * 4).map((_, i) => (i % 4 === 1 ? 1 : 0)), 4));
-    this.catkins = new THREE.InstancedMesh(cg, cat.material, MAX_CATKINS);
-    this.catkins.customDepthMaterial = cat.depth;
-    this.catkins.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_CATKINS * 3), 3);
-    this.catkins.castShadow = true;
-    this.catkins.count = 0;
-
-    // Falling leaves (in world space: they drift on their own, then lie on the floor a while).
-    this.fallAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAX_FALLERS * 4), 4);
-    this.fallCrown = new THREE.InstancedBufferAttribute(new Float32Array(MAX_FALLERS * 4).map((_, i) => (i % 4 === 1 ? 1 : 0)), 4);
-    const fall = swaying('leaf', { side: THREE.FrontSide, roughness: 0.7 });
-    this.fallMat = fall.material;
-    this.fallMesh = new THREE.InstancedMesh(new THREE.BufferGeometry(), this.fallMat, MAX_FALLERS);
-    this.fallMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_FALLERS * 3), 3);
-    this.fallMesh.castShadow = true;
-    this.fallMesh.count = 0;
 
     const succ = succulentMaterials();
     this.succMat = succ.material;
@@ -272,7 +234,7 @@ export class TreeDemo3D {
 
     const pet = succulentMaterials();
     this.petalMat = pet.material;
-    this.petals = new SucculentMesh(pet.material, pet.depth, 120);
+    this.petals = new SucculentMesh(pet.material, pet.depth, 420);
     this.eyes.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(24 * 3), 3);
     this.eyes.count = 0;
     this.eyes.castShadow = this.eyes.receiveShadow = true;
@@ -281,9 +243,9 @@ export class TreeDemo3D {
     this.calyx.castShadow = this.calyx.receiveShadow = true;
     this.smallStems.castShadow = this.smallStems.receiveShadow = true;
     this.succStem.castShadow = this.succStem.receiveShadow = true;
-    this.tree.add(this.wood, this.leaves, this.catkins, this.succ.mesh, this.fronds.mesh, this.succStem, this.petals.mesh, this.eyes, this.calyx, this.smallStems);
+    this.tree.add(this.wood, this.leaves, this.succ.mesh, this.fronds.mesh, this.succStem, this.petals.mesh, this.eyes, this.calyx, this.smallStems);
     this.world.add(this.potGroup, this.tree);
-    this.scene.add(this.world, this.fallMesh);
+    this.scene.add(this.world);
 
     // A little dust in the window light.
     // Many fine motes and a few larger, all faint (owner 2026-12-09: more, more subtle).
@@ -392,11 +354,8 @@ export class TreeDemo3D {
     this.saveFx();
   }
 
-  /** The plant's look, with its species' blade and leaf length. */
   private look(): PlantLook {
-    const base = PLANT_LOOKS[this.sap.settings.plant] ?? PLANT_LOOKS.tree;
-    const sp = this.species();
-    return { ...base, leaf: sp.blade ?? base.leaf, leafLength: sp.leafLength ?? base.leafLength };
+    return PLANT_LOOKS[this.sap.settings.plant];
   }
 
   private species(): SpeciesDef {
@@ -417,7 +376,7 @@ export class TreeDemo3D {
   }
 
   private palette(): Palette3 {
-    return this.look().palette ?? PALETTES3[this.sap.colouring] ?? PALETTES3[0]!;
+    return this.look().palette;
   }
 
   /** The current plant's colouring (an index into its own list), and choosing one. */
@@ -425,15 +384,20 @@ export class TreeDemo3D {
     return this.sap.colouring;
   }
 
-  /** A new colouring is a new species: the lab takes on its shape and rosette too. */
+  /** A new colouring is a new species: the lab takes on its rosette too. */
   private setColour(i: number): void {
     this.record = withSapling(this.record, { colouring: i });
     const sp = this.species();
-    if (sp.branch?.shape) this.record = withSapling(this.record, { settings: { ...this.sap.settings, shape: sp.branch.shape } });
-    if (sp.rosette || sp.form) this.record = withSapling(this.record, { rosette: { ...this.sap.rosette, ...sp.rosette, form: sp.form ?? this.sap.rosette.form } });
-    this.arch = buildArchitecture(this.sap.settings, sp);
+    if (sp.rosette) this.record = withSapling(this.record, { rosette: { ...this.sap.rosette, ...sp.rosette } });
+    this.arch = buildArchitecture(this.sap.settings);
     this.dirty = true;
     this.applyPlant();
+  }
+
+  private setSoil(k: Soil): void {
+    this.record = { ...this.record, soil: k };
+    this.buildPot();
+    this.dirty = true;
   }
 
   private setBackdrop(b: Backdrop): void {
@@ -471,15 +435,15 @@ export class TreeDemo3D {
     const icons = document.createElement('div');
     icons.style.cssText = 'display:flex;gap:14px;pointer-events:auto';
     wrap.append(box, icons);
-    const TABS = [['sapling', 'Saplings', ICON_SAPLING], ['pot', 'Pots', ICON_POT], ['style', 'Style', ICON_STYLE], ...(this.host.music ? [['music', 'Music', ICON_MUSIC] as const] : [])] as const;
-    const card = (o: { name: string; sub?: string; icon: string; on: boolean; locked: boolean; pick: () => void }): HTMLElement => {
+    const TABS = [['sapling', 'Plants', ICON_SAPLING], ['pot', 'Pots', ICON_POT], ['style', 'Style', ICON_STYLE], ...(this.host.music ? [['music', 'Music', ICON_MUSIC] as const] : [])] as const;
+    const card = (o: { name: string; sub?: string; rarity?: string; icon: string; on: boolean; locked: boolean; pick: () => void }): HTMLElement => {
       const c = document.createElement('button');
       const lit = o.on && !o.locked;
       c.style.cssText = `flex:0 0 auto;width:92px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px 7px;font:inherit;color:#eef3f4;background:${lit ? 'rgba(238,243,244,.16)' : 'transparent'};border:1px ${o.locked ? 'dashed' : 'solid'} rgba(238,243,244,${lit ? 0.85 : o.locked ? 0.2 : 0.3});border-radius:3px;opacity:${o.locked ? 0.45 : 1}`;
-      c.innerHTML = `<span style="height:34px;display:flex;align-items:center">${o.locked ? LOCK_ICON : o.icon}</span><span style="font-size:12px;line-height:1.2;text-align:center">${o.name}</span><span style="font-size:10px;opacity:.65;font-style:italic">${o.locked ? 'Locked' : lit && !o.sub ? 'Chosen' : (o.sub ?? '')}</span>`;
+      c.innerHTML = `<span style="height:34px;display:flex;align-items:center">${o.locked ? LOCK_ICON : o.icon}</span><span style="font-size:12px;line-height:1.2;text-align:center">${o.name}</span><span style="font-size:10px;opacity:.65;font-style:italic">${o.locked ? (o.rarity ? `Locked · ${o.rarity}` : 'Locked') : lit && !o.sub ? 'Chosen' : (o.sub ?? '')}</span>`;
       c.dataset.locked = o.locked ? '1' : '0';
       c.dataset.chosen = lit ? '1' : '0';
-      c.title = o.locked ? `${o.name}: locked (unlocked later)` : o.name;
+      c.title = o.locked ? `${o.name}: ${o.rarity ? `${o.rarity.toLowerCase()}, ` : ''}locked (unlocked later)` : o.name;
       if (o.locked) c.style.setProperty('cursor', CURSOR, 'important');
       else c.addEventListener('click', () => {
         o.pick();
@@ -515,7 +479,7 @@ export class TreeDemo3D {
           cards.push(card({ name: kindOf(sp.kind)?.name ?? PLANT_LOOKS[pl].name, sub: `${grown}% grown`, icon, on: i === this.record.current, locked: false, pick: () => this.showSapling(i) }));
         });
       } else if (this.chooserTab === 'pot') {
-        POTS3.forEach((pot, i) => cards.push(card({ name: pot.name, sub: pot.family, icon: swatch([pot.surface(0.2, 0.8, false).c, pot.surface(0.6, 0.45, false).c, pot.surface(0.9, 0.1, false).c]), on: this.record.pot === i, locked: !has(potId(pot.family, pot.name)), pick: () => {
+        POTS3.forEach((pot, i) => cards.push(card({ name: pot.name, sub: potTier(pot) === 'Common' ? pot.family : potTier(pot), rarity: potTier(pot) === 'Common' ? undefined : potTier(pot), icon: swatch([pot.surface(0.2, 0.8, false).c, pot.surface(0.6, 0.45, false).c, pot.surface(0.9, 0.1, false).c]), on: this.record.pot === i, locked: !has(potId(pot.family, pot.name)), pick: () => {
           this.setPot(i);
           this.refillPots();
         } })));
@@ -530,6 +494,11 @@ export class TreeDemo3D {
         for (const b of BACKDROPS) {
           const l = BACKDROP_LOOKS[b];
           cards.push(card({ name: l.name, icon: swatch([l.floor, l.wall]), on: this.record.backdrop === b, locked: false, pick: () => this.setBackdrop(b) }));
+        }
+        // What the pot is topped with (from the start, a proposal).
+        for (const k of SOILS) {
+          const tones: readonly (readonly [number, number, number])[] = k === 'stones' ? [[196, 188, 172], [112, 108, 104], [172, 146, 118]] : [[96, 76, 60], [60, 48, 40]];
+          cards.push(card({ name: SOIL_NAMES[k], sub: this.record.soil === k ? 'Chosen' : 'Soil', icon: swatch(tones), on: this.record.soil === k, locked: false, pick: () => this.setSoil(k) }));
         }
       }
       strip.replaceChildren(...cards.filter((c) => c.dataset.locked !== '1'), ...cards.filter((c) => c.dataset.locked === '1'));
@@ -600,12 +569,7 @@ export class TreeDemo3D {
         b.style.cssText = `font:inherit;font-size:12px;color:${lit ? '#14222a' : '#eef3f4'};background:${lit ? '#eef3f4' : 'transparent'};border:1px solid rgba(238,243,244,${lit ? 0.9 : 0.3});border-radius:2px;padding:3px 9px;cursor:pointer`;
       }
       const plant = this.sap.settings.plant;
-      shapeBox.style.display = paletteBox.style.display = plant === 'tree' ? '' : 'none';
-      stemBox.style.display = plant === 'succulent' ? 'none' : 'flex';
-      const small = plant === 'succulent' || plant === 'fern' || plant === 'flower';
-      succBox.style.display = small ? 'flex' : 'none';
-      stemBox.style.display = small ? 'none' : 'flex';
-      formRow.style.display = succPal.style.display = plant === 'succulent' ? 'flex' : 'none';
+      succBox.style.display = plant === 'succulent' || plant === 'fern' || plant === 'flower' ? 'flex' : 'none';
       fernPal.style.display = plant === 'fern' ? 'flex' : 'none';
       flowerPal.style.display = plant === 'flower' ? 'flex' : 'none';
       const names = plant === 'fern' ? ['Fronds', 'Spread', 'Frond length', 'Leaflet width', 'Warmth'] : plant === 'flower' ? ['Flowers', 'Spread', 'Height', 'Petals', 'Blush'] : ['Leaves', 'Openness', 'Leaf length', 'Plumpness', 'Blush'];
@@ -678,7 +642,6 @@ export class TreeDemo3D {
         this.record = withProgress(this.record, 0);
         this.shown = 0;
         this.auto = true;
-        this.fallers = [];
         this.dirty = true;
       }),
     ]);
@@ -686,26 +649,18 @@ export class TreeDemo3D {
     row([button('Play a run', () => this.play(1)), button('+10', () => this.play(10)), button('+50', () => this.play(50)), button('Beat a boss', () => this.play(1, true))]);
 
     heading('Plant');
-    row(PLANTS.map((pl) => button(PLANT_LOOKS[pl].name, () => this.setPlant(pl), () => this.sap.settings.plant === pl)));
-    const shapeBox = document.createElement('div');
-    p.append(shapeBox);
-    row(SHAPES.map((s) => button(s[0]!.toUpperCase() + s.slice(1), () => this.setSettings({ shape: s as Shape }), () => this.sap.settings.shape === s)), shapeBox);
-    const stemBox = document.createElement('div');
-    stemBox.style.cssText = 'display:flex;flex-direction:column;gap:8px';
-    p.append(stemBox);
-    slider('Branching', 0.4, 2, () => this.sap.settings.density, (v) => this.setSettings({ density: v }), (v) => v.toFixed(2), stemBox);
-    slider('Leaf density', 0.3, 2, () => this.sap.settings.leafDensity, (v) => this.setSettings({ leafDensity: v }), (v) => v.toFixed(2), stemBox);
-    // The succulent's own shape and colour.
+    row(PLANTS.map((pl) => button(PLANT_LOOKS[pl].name, () => {
+      this.setPlant(pl);
+      this.setColour(0);
+    }, () => this.sap.settings.plant === pl)));
+    // The rosette's, fern's and flowers' own settings and colours.
     const succBox = document.createElement('div');
     succBox.style.cssText = 'display:flex;flex-direction:column;gap:8px';
     p.append(succBox);
-    const formNames: Record<SucculentForm, string> = { rosette: 'Rosette', star: 'Star', tower: 'Tower' };
-    const formRow = row(SUCCULENT_FORMS.map((f) => button(formNames[f], () => this.setRosette({ form: f }), () => this.sap.rosette.form === f)), succBox);
     // One palette choice per record, read by each small plant from its own list.
-    const palRow = (names: string[]): HTMLDivElement => row(names.map((name, i) => button(name, () => this.setColour(i), () => this.colour() === i)), succBox);
-    const succPal = palRow(SUCCULENT_PALETTES.map((x) => x.name));
-    const fernPal = palRow(FERN_PALETTES.map((x) => x.name));
-    const flowerPal = palRow(FLOWER_PALETTES.map((x) => x.petal.name));
+    const palRow = (plant: Plant): HTMLDivElement => row(COLOURING_NAMES[plant].map((name, i) => button(name, () => this.setColour(i), () => this.colour() === i)), succBox);
+    const fernPal = palRow('fern');
+    const flowerPal = palRow('flower');
     const rosLabels: HTMLElement[] = [];
     const ros = (key: Exclude<keyof RosetteSettings, 'form'>, label: string, lo: number, hi: number, fmt: (v: number) => string): void => {
       slider(label, lo, hi, () => this.sap.rosette[key], (v) => this.setRosette({ [key]: key === 'leaves' ? Math.round(v) : v }), fmt, succBox);
@@ -740,16 +695,12 @@ export class TreeDemo3D {
     fillVariants();
     this.refillPots = fillVariants;
 
-    const paletteBox = document.createElement('div');
-    p.append(paletteBox);
-    heading('Leaves', paletteBox);
-    row(PALETTES3.map((pal, i) => button(pal.name, () => this.setColour(i), () => this.colour() === i)), paletteBox);
-
     // The lab can unlock everything (how a player unlocks things is not decided yet), and pick the room.
     heading('Room and unlocks (lab)');
     row(BACKDROPS.map((b) => button(BACKDROP_LOOKS[b].name, () => this.setBackdrop(b), () => this.record.backdrop === b)));
+    row(SOILS.map((k) => button(SOIL_NAMES[k], () => this.setSoil(k), () => this.record.soil === k)));
     row([
-      button('Every sapling and pot', () => {
+      button('Every plant and pot', () => {
         this.record = giveEverything(this.record);
         this.paintChooser();
       }),
@@ -762,14 +713,14 @@ export class TreeDemo3D {
     ]);
     // The player's own plant room (its save, not this one).
     row([
-      button("Player: every sapling and pot", () => {
+      button("Player: every plant and pot", () => {
         const r = loadText(localStorage.getItem(SAVE_KEY)) ?? newRecord(1 + Math.floor(Math.random() * 1e6));
         localStorage.setItem(SAVE_KEY, saveText(giveEverything(r)));
-        this.flash = "The player's room has every sapling and pot.";
+        this.flash = "The player's room has every plant and pot.";
       }),
       button("Player: reset", () => {
         localStorage.removeItem(SAVE_KEY);
-        this.flash = "The player's room is back to the willow and the classic pot.";
+        this.flash = "The player's room is back to the start: a grown money tree, the classic pot and Kaden's Pot.";
       }),
     ]);
 
@@ -819,7 +770,7 @@ export class TreeDemo3D {
       this.dirty = true;
     };
     row([
-      button('Tree · terracotta', () => specimen('tree', 2, 0)),
+      button('Money tree · terracotta', () => specimen('money', 0, 0)),
       button('Fern · glazed', () => specimen('fern', 1, 6)),
       button('Succulent · terracotta', () => specimen('succulent', 0, 32)),
     ]);
@@ -875,7 +826,7 @@ export class TreeDemo3D {
         }
         this.record = r;
         this.shown = progressOf(r);
-        this.arch = buildArchitecture(currentSapling(r).settings, speciesFor(currentSapling(r)));
+        this.arch = buildArchitecture(currentSapling(r).settings);
         this.auto = false;
         this.applyPlant();
         this.buildPot();
@@ -902,16 +853,14 @@ export class TreeDemo3D {
 
   private setPlant(plant: Plant): void {
     this.setSettings({ plant });
-    this.fallers = [];
     this.applyPlant();
   }
 
   /** Put an owned sapling on display: it shows at its own growth, and runs now grow it. */
   private showSapling(i: number): void {
     this.record = chooseSapling(this.record, i);
-    this.arch = buildArchitecture(this.sap.settings, this.species());
+    this.arch = buildArchitecture(this.sap.settings);
     this.shown = progressOf(this.record);
-    this.fallers = [];
     this.motion.clear();
     this.applyPlant();
     this.dirty = true;
@@ -920,7 +869,7 @@ export class TreeDemo3D {
 
   private setSettings(change: Partial<Sapling['settings']>): void {
     this.record = withSapling(this.record, { settings: { ...this.sap.settings, ...change } });
-    this.arch = buildArchitecture(this.sap.settings, this.species());
+    this.arch = buildArchitecture(this.sap.settings);
     this.dirty = true;
   }
 
@@ -983,11 +932,12 @@ export class TreeDemo3D {
       const fl = pick(FLOWER_PALETTES, i);
       applySucculentPalette(FLOWER_LEAVES, this.succMat, this.look3.farina, blush * 0.3);
       applySucculentPalette(fl.petal, this.petalMat, this.look3.farina, blush);
-    } else applySucculentPalette(pick(SUCCULENT_PALETTES, i), this.succMat, this.look3.farina, blush);
+    } else if (plant === 'lily' || plant === 'japanlily' || plant === 'zebra') applySucculentPalette(plant === 'zebra' ? ZEBRA_BRACT : LILY_SPATHE, this.petalMat, this.look3.farina, 0);
+    else applySucculentPalette(pick(SUCCULENT_PALETTES, FLESHY[plant] ?? 0), this.succMat, this.look3.farina, blush);
     // Veined leaves for fern and flowering plant (a succulent's skin has none); streaked petals that glow
     // softly, not a halo.
     const sc = this.succMat.userData.colours as { uVeins: { value: number } };
-    sc.uVeins.value = plant === 'succulent' ? 0 : 1;
+    sc.uVeins.value = plant === 'fern' || plant === 'flower' ? 1 : 0;
     const pc = this.petalMat.userData.colours as { uStreaks: { value: number }; uSSS: { value: THREE.Color } };
     pc.uStreaks.value = 1;
     pc.uSSS.value.multiplyScalar(0.55);
@@ -1005,7 +955,7 @@ export class TreeDemo3D {
   private applyPlant(): void {
     const look = this.look();
     const leafTex = leafTextures(look.leaf);
-    const stem = stemTextures(look.stem);
+    const stem = stemTextures();
     const blade = (attr: THREE.InstancedBufferAttribute, crown: THREE.InstancedBufferAttribute): THREE.BufferGeometry => {
       const g = leafGeometry(look.leaf);
       g.setAttribute('aLeaf', attr);
@@ -1014,9 +964,7 @@ export class TreeDemo3D {
     };
     this.leaves.geometry.dispose();
     this.leaves.geometry = blade(this.leafAttr, this.crownAttr);
-    this.fallMesh.geometry.dispose();
-    this.fallMesh.geometry = blade(this.fallAttr, this.fallCrown);
-    for (const m of [this.leafMat, this.fallMat]) {
+    for (const m of [this.leafMat]) {
       m.map = leafTex.map;
       m.bumpMap = leafTex.bump;
       m.bumpScale = look.leafBump;
@@ -1031,7 +979,7 @@ export class TreeDemo3D {
     this.woodMat.bumpScale = look.stemBump * (1 - DIALS.bark.blend.value);
     this.woodMat.color.copy(col(this.palette().bark));
     this.woodMat.needsUpdate = true;
-    WIND.uCrown.value = look.crown;
+    WIND.uCrown.value = 0;
     WIND.uCurl.value = look.curl;
     this.applyFx();
     this.motion.clear();
@@ -1047,8 +995,8 @@ export class TreeDemo3D {
       });
     }
     const def = POTS3[this.record.pot] ?? POTS3[0]!;
-    const { mesh, soilY, soilR, footY, rimR, wall } = potMesh(def);
-    const soil = soilGroup(soilR, 7 + this.record.pot, (a, y) => wall(a, soilY + y));
+    const { mesh, soilY, soilR, footY, rimR, wall, top } = potMesh(def);
+    const soil = soilGroup(soilR, 7 + this.record.pot, (a, y) => wall(a, soilY + y), this.record.soil);
     soil.position.y = soilY;
     this.potGroup.add(mesh, soil);
     // The plant stands in the soil; the pot stands on the studio floor.
@@ -1059,10 +1007,10 @@ export class TreeDemo3D {
     const lift = soilY + 0.004;
     const soilHeight = soil.userData.heightAt as (x: number, z: number) => number;
     this.bowl = {
-      rimTop: 0.009 - lift,
+      rimTop: top - lift,
       soil: (x, z) => soilHeight(x, z) + soilY - lift,
       inner: (a, y) => wall(a, y + lift),
-      outer: (y) => outerRadiusAt(def.outer, Math.min(0, y + lift)) + 0.004,
+      outer: (y, a = 0) => Math.max(def.girth?.(y + lift) ?? 0, outerRadiusAt(def.outer, Math.min(0, y + lift))) * squareAt(def, a) * (1 + def.wobble * 0.75) + 0.004 + (y + lift > -0.004 ? (def.flare ?? 0) : 0),
       floor: footY - lift,
     };
     this.dirty = true;
@@ -1175,12 +1123,31 @@ export class TreeDemo3D {
     if (this.eyes.instanceColor) this.eyes.instanceColor.needsUpdate = true;
   }
 
+  /** The sculpted body of a mandrake or a Snapjaw (other plants have none). */
+  private buildCreature(progress: number, rim: Rim | undefined): void {
+    if (this.creature) {
+      this.tree.remove(this.creature);
+      this.creature.traverse((o) => (o as Partial<THREE.Mesh>).geometry?.dispose());
+      this.creature = undefined;
+    }
+    const { plant, seed } = this.record.saplings[this.record.current]!.settings;
+    if (progress <= 0 || !rim) return;
+    if (plant === 'mandrake') this.creature = mandrakeMesh(seed, progress, rim);
+    else if (plant === 'snapjaw') this.creature = snapjawMesh(seed, progress);
+    if (this.creature) this.tree.add(this.creature);
+  }
+
   private rebuild(): void {
     const progress = this.drawn();
-    this.view = treeAt(this.record, progress, this.arch);
-    if (this.bowl) groundView(this.view, this.bowl);
+    // The burro's tail needs to know where the rim is, to hang over it.
+    const pot = POTS3[this.record.pot] ?? POTS3[0]!;
+    const rim = this.bowl ? { r: outerRadiusAt(pot.outer, -0.004) + 0.004, y: this.bowl.rimTop, square: (a: number) => squareAt(pot, a) } : undefined;
+    this.view = treeAt(this.record, progress, this.arch, rim);
+    const drawn = PLANT_LOOKS[this.record.saplings[this.record.current]!.settings.plant];
+    if (this.bowl) groundView(this.view, this.bowl, { ...bladeExtent(drawn.leaf), curl: drawn.curl });
     this.buildSucculentStem();
     this.buildSmallPlant();
+    this.buildCreature(progress, rim);
     this.dirty = false;
     const v = this.view;
     const look = this.look();
@@ -1191,7 +1158,6 @@ export class TreeDemo3D {
     const hi = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
     const tmpV = new THREE.Vector3();
     for (const l of v.leaves) {
-      if (l.kind !== 'leaf') continue;
       tmpV.set(l.p[0], l.p[1], l.p[2]);
       lo.min(tmpV);
       hi.max(tmpV);
@@ -1224,7 +1190,7 @@ export class TreeDemo3D {
     const b = new THREE.Vector3();
     const prevT = new THREE.Vector3();
     const tmp = new THREE.Vector3();
-    const woody = look.stem !== 'cane';
+    const woody = true;
     // A green shoot's colour as a multiplier of this plant's bark (vertex colours tint the bark).
     const barkC = col(this.palette().bark);
     const shoot = col([104, 138, 66]);
@@ -1248,22 +1214,32 @@ export class TreeDemo3D {
     const relief = DIALS.bark.displace.value * DIALS.bark.blend.value;
     // One piece of wood (owner 2026-12-11: smooth one-piece joins): a branch's base takes its parent's tone,
     // greenness and bark, and its surface turns to face the way the parent's does, so no seam shows.
-    const toneOf = (l: Limb): number => 0.9 + (((l.id * 0.6180339) % 1) * 0.18);
+    const toneOf = (l: Limb): number => l.profile ? 1 : 0.9 + (((l.id * 0.6180339) % 1) * 0.18);
     const greenOf = (l: Limb): number => (woody ? Math.min(1, Math.max(youthOf(l.birth) ** 2 * 0.95, Math.min(1, Math.max(0, (l.depth - 1.5) / 2.5)) * 0.3)) : 0);
-    const matureOf = (l: Limb): number => (woody ? Math.min(1, Math.max(0, (l.radius - 0.003) / 0.009)) * (1 - youthOf(l.birth)) : 0);
+    // shortcut: a money tree's bark is smooth, so the photographed rough bark only shows faintly.
+    const matureOf = (l: Limb): number => (woody ? Math.min(l.profile ? 0.06 : 0.3, Math.max(0, (l.radius - 0.003) / 0.009)) * (1 - youthOf(l.birth)) : 0);
     const pAxis = new THREE.Vector3();
     const pDir = new THREE.Vector3();
     const rad = new THREE.Vector3();
     for (const lv of v.limbs) {
-      const pts = lv.points;
+      let pts = lv.points;
+      let radii = lv.radii;
+      // Extra rings at the trunk's foot, or the root flare is one straight cone between two points.
+      if (woody && lv.limb.depth === 0 && pts.length > 1) {
+        const [p0, p1] = [pts[0]!, pts[1]!];
+        const len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]);
+        const at = [0.008, 0.018, 0.03, 0.045, 0.065, 0.09].filter((d) => d < len).map((d) => d / len);
+        pts = [p0, ...at.map((k): Vec3 => [p0[0] + (p1[0] - p0[0]) * k, p0[1] + (p1[1] - p0[1]) * k, p0[2] + (p1[2] - p0[2]) * k]), ...pts.slice(1)];
+        radii = [radii[0]!, ...at.map((k) => radii[0]! + (radii[1]! - radii[0]!) * k), ...radii.slice(1)];
+      }
       const par = lv.limb.parent >= 0 ? this.arch[lv.limb.parent] : undefined;
       const pa = par ? alongLimb(par, lv.limb.attach) : undefined;
       if (pa) {
         pAxis.set(pa.p[0], pa.p[1], pa.p[2]);
         pDir.set(pa.d[0], pa.d[1], pa.d[2]);
       }
-      const collar = (lv.radii[0] ?? 0.002) * 6;
-      const sides = lv.limb.depth === 0 ? 24 : lv.limb.depth === 1 ? 12 : lv.limb.depth === 2 ? 7 : 5;
+      const collar = (radii[0] ?? 0.002) * 6;
+      const sides = lv.limb.depth === 0 ? 48 : lv.limb.depth === 1 ? 12 : lv.limb.depth === 2 ? 7 : 5;
       const base = pos.length / 3;
       const reps = repeatsRound(Math.PI * 2 * lv.limb.radius, tile);
       const mature = woody ? Math.min(1, Math.max(0, (lv.limb.radius - 0.003) / 0.009)) : 0;
@@ -1289,9 +1265,7 @@ export class TreeDemo3D {
           const q = pts[i - 1]!;
           along += Math.hypot(pts[i]![0] - q[0], pts[i]![1] - q[1], pts[i]![2] - q[2]);
         }
-        // A tree's trunk flares where it meets the soil.
-        let r = lv.radii[i]!;
-        if (lv.limb.depth === 0 && woody) r *= 1 + 0.6 * Math.max(0, 1 - along / 0.06);
+        let r = radii[i]!;
         // A branch swells into a collar where it leaves its parent, so the joint reads as grown, not stuck on.
         const w = par && woody ? Math.max(0, 1 - along / collar) ** 2 : 0;
         if (lv.limb.depth > 0 && woody) r *= 1 + 0.55 * w;
@@ -1299,9 +1273,10 @@ export class TreeDemo3D {
         let joint = 0;
         for (const j of joins) joint += j.share * Math.exp(-(((along - j.at) / (j.r * 3 + 0.004)) ** 2));
         if (woody) r *= 1 + 0.16 * Math.min(1.5, joint);
-        const baseDark = lv.limb.depth > 0 ? Math.max(0, 1 - along / (lv.radii[0]! * 4)) * 0.4 : 0;
+        const baseDark = lv.limb.depth > 0 ? Math.max(0, 1 - along / (radii[0]! * 4)) * 0.4 : 0;
         // How far this ring is from a round tube: buttresses at the foot, an uneven section, ridges on old wood.
-        const foot = lv.limb.depth === 0 && woody ? Math.max(0, 1 - along / 0.09) ** 2 : 0;
+        // A money tree's feet are smooth bottles (limbsAt swells them), not buttressed roots.
+        const foot = lv.limb.depth === 0 && woody && lv.limb.bulb === undefined ? Math.max(0, 1 - along / 0.09) ** 2 : 0;
         const old = woody ? Math.max(0, 1 - lv.limb.depth / 2) * (1 - youthOf(lv.limb.birth)) : 0;
         const p = pts[i]!;
         const limbTone = par ? toneOf(lv.limb) + (toneOf(par) - toneOf(lv.limb)) * w : toneOf(lv.limb);
@@ -1309,12 +1284,14 @@ export class TreeDemo3D {
         const at = inCrown(p);
         // Junctions sit darker (the crotch of a fork, the base of a branch).
         const shade = Math.min(1, Math.pow(at.depth, 0.7) * look.shade + (woody ? Math.min(1, joint) * 0.22 + baseDark * 0.15 : 0));
-        const ownMask = mature * (1 - youthOf(lv.limb.birth));
-        const ageMask = par ? ownMask + (matureOf(par) - ownMask) * w : ownMask;
+        const ownMask = lv.limb.profile ? matureOf(lv.limb) : mature * (1 - youthOf(lv.limb.birth));
         // Young wood is a green shoot that browns into bark as it ages (a seedling's stem is green all over).
         const youth = youthOf(lv.limb.birth);
         const ownGreen = woody ? Math.min(1, Math.max(youth * youth * 0.95, Math.min(1, Math.max(0, (lv.limb.depth - 1.5) / 2.5)) * 0.3 + (lv.grown < 1 ? (i / Math.max(1, pts.length - 1)) * 0.45 : 0))) : 0;
-        const green = par ? ownGreen + (greenOf(par) - ownGreen) * w : ownGreen;
+        // A money tree's trunk turns gradually green as it runs on into its shoot: no join to see.
+        const turned = lv.limb.shoot === undefined ? 0 : Math.max(0, Math.min(1, (along / lv.limb.length - (lv.limb.shoot - 0.2)) / 0.24));
+        const green = Math.max(par ? ownGreen + (greenOf(par) - ownGreen) * w : ownGreen, turned * turned * (3 - 2 * turned));
+        const ageMask = (par ? ownMask + (matureOf(par) - ownMask) * w : ownMask) * (1 - green);
         for (let k = 0; k <= sides; k++) {
           const ang = (k / sides) * Math.PI * 2;
           const cx = Math.cos(ang);
@@ -1323,11 +1300,16 @@ export class TreeDemo3D {
           const ny = n.y * cx + b.y * sx;
           const nz = n.z * cx + b.z * sx;
           const seed = lv.limb.id * 1.7;
-          const lump = 1 + foot * 0.45 * Math.max(0, Math.cos(ang * 3 + seed)) ** 2 + old * (0.07 * Math.sin(ang * 2 + seed + along * 9) + 0.035 * Math.cos(ang * 9 + seed * 3 + along * 4));
+          // Surface roots: a few uneven ridges running down into the soil.
+          const roots = 0.85 * Math.max(0, Math.cos(ang * 3 + seed + along * 14)) ** 6 + 0.5 * Math.max(0, Math.cos(ang * 5 + seed * 2.3 - along * 22)) ** 10;
+          const lump = 1 + foot * roots + old * (0.07 * Math.sin(ang * 2 + seed + along * 9) + 0.035 * Math.cos(ang * 9 + seed * 3 + along * 4));
           const lu = (k / sides) * reps;
           const lv2 = along / tile;
           const ridge = ridges && relief > 0 ? (ridges.at(lu, 1 - lv2) - 0.5) * relief * ageMask * Math.min(1, r / 0.012) : 0;
-          const rr = r * lump + ridge;
+          // A ginseng root's skin: fine broken rings across it, and paler patches.
+          const ring = lv.limb.profile ? Math.max(0, Math.sin(along * 560 + 2.5 * Math.sin(ang * 3 + seed + along * 40))) ** 6 * Math.max(0, Math.sin(ang * 2 + along * 95 + seed)) : 0;
+          const mottle = lv.limb.profile ? Math.sin(ang * 3 + along * 37 + seed) * Math.sin(ang * 2 - along * 61) * 0.09 : 0;
+          const rr = Math.min(r * lump + ridge - ring * 0.0006, foot > 0 ? this.rimR * 0.78 : Infinity);
           lyrUv.push(lu, lv2);
           lyrMask.push(ageMask);
           const vx = p[0] + nx * rr;
@@ -1345,7 +1327,7 @@ export class TreeDemo3D {
           uv.push(k / sides, along * 3);
           ao.push(shade);
           // Each limb its own tone, and old wood paler on top where the light bleaches it.
-          const tone = (limbTone + Math.max(0, ny) * old * 0.12) * (1 - green) + green;
+          const tone = (limbTone + Math.max(0, ny) * old * 0.12 + mottle - ring * 0.3) * (1 - green) + green;
           colour.push((1 + (gm[0] - 1) * green) * tone, (1 + (gm[1] - 1) * green) * tone, (1 + (gm[2] - 1) * green) * tone);
         }
       }
@@ -1370,63 +1352,42 @@ export class TreeDemo3D {
     this.wood.geometry.dispose();
     this.wood.geometry = g;
 
-    // Leaves, buds and catkins.
+    // The painted leaves.
     const pal = this.palette();
     const shades = pal.leaves.map(col);
     const young = col(pal.young);
-    const bud = col(pal.bud);
-    const old = col(pal.old);
-    const catkin = col(pal.catkin);
-    const top = shades[shades.length - 1]!.clone().lerp(new THREE.Color(1, 0.96, 0.8), 0.2);
     const m = new THREE.Matrix4();
     const c = new THREE.Color();
     const X = new THREE.Vector3();
     const Y = new THREE.Vector3();
     const Z = new THREE.Vector3();
     let nl = 0;
-    let nc = 0;
     const attr = this.leafAttr.array as Float32Array;
     const crown = this.crownAttr.array as Float32Array;
-    const lift = look.crown > 0.5 ? 0.45 : 0.2;
     for (const l of v.leaves) {
+      if (nl >= MAX_LEAVES) break;
       Y.set(l.dir[0], l.dir[1], l.dir[2]);
       Z.set(l.up[0], l.up[1], l.up[2]);
       X.crossVectors(Y, Z).normalize();
-      if (l.kind === 'catkin') {
-        if (nc >= MAX_CATKINS) continue;
-        const s = l.size * 0.9;
-        m.makeBasis(X.multiplyScalar(s), Y.multiplyScalar(s), Z.multiplyScalar(s)).setPosition(l.p[0], l.p[1], l.p[2]);
-        this.catkins.setMatrixAt(nc, m);
-        this.catkins.setColorAt(nc, c.copy(catkin).multiplyScalar(0.85 + l.tint * 0.3));
-        nc++;
-        continue;
-      }
-      if (nl >= MAX_LEAVES) continue;
-      const len = l.size * look.leafLength;
+      const len = l.size;
       m.makeBasis(X.multiplyScalar(len), Y.multiplyScalar(len), Z.multiplyScalar(len)).setPosition(l.p[0], l.p[1], l.p[2]);
       this.leaves.setMatrixAt(nl, m);
-      if (l.kind === 'bud') c.copy(bud);
-      else {
-        const x = l.tint * (shades.length - 1);
-        const k = Math.floor(x);
-        c.copy(shades[k]!).lerp(shades[Math.min(shades.length - 1, k + 1)]!, x - k);
-        // Young leaves are fresher and lighter; ageing ones yellow before they fall.
-        c.lerp(young, (1 - l.unfold) * 0.7);
-        c.lerp(old, l.age * 0.9);
-        // No two leaves quite the same green: a slight shift of hue and lightness each.
-        c.offsetHSL((((l.phase * 0.731) % 1) - 0.5) * 0.025, 0, (((l.phase * 1.913) % 1) - 0.5) * 0.05);
-      }
+      const x = l.tint * (shades.length - 1);
+      const k = Math.floor(x);
+      c.copy(shades[k]!).lerp(shades[Math.min(shades.length - 1, k + 1)]!, x - k);
+      // Young leaves are fresher and lighter.
+      c.lerp(young, (1 - l.unfold) * 0.7);
+      // No two leaves quite the same green: a slight shift of hue and lightness each.
+      c.offsetHSL((((l.phase * 0.731) % 1) - 0.5) * 0.025, 0, (((l.phase * 1.913) % 1) - 0.5) * 0.05);
       const at = inCrown(l.p);
-      // The top of a crown catches the sky a little; leaves out in the light are a touch fresher.
-      if (l.kind === 'leaf' && look.crown > 0.3) c.lerp(top, Math.max(0, at.y) * 0.16);
       this.leaves.setColorAt(nl, c);
       attr[nl * 4] = l.unfold;
       attr[nl * 4 + 1] = l.phase;
-      attr[nl * 4 + 2] = l.asym ?? 0;
-      attr[nl * 4 + 3] = l.wide ?? 0;
+      attr[nl * 4 + 2] = l.asym;
+      attr[nl * 4 + 3] = l.wide;
       // The mass's outward direction here (a little upward, as a dome is lit), and how deep inside it is.
       const ox = at.x / half.x;
-      const oy = at.y / half.y + lift;
+      const oy = at.y / half.y + 0.2;
       const oz = at.z / half.z;
       const ol = Math.hypot(ox, oy, oz) || 1;
       crown[nl * 4] = ox / ol;
@@ -1441,16 +1402,14 @@ export class TreeDemo3D {
     this.leafAttr.needsUpdate = true;
     this.crownAttr.needsUpdate = true;
     this.leaves.computeBoundingSphere();
-    this.catkins.count = nc;
-    this.catkins.instanceMatrix.needsUpdate = true;
-    this.catkins.instanceColor!.needsUpdate = true;
-    this.catkins.computeBoundingSphere();
   }
 
   // --- Per frame -------------------------------------------------------------------------------------
 
   private step(dt: number): void {
     this.time += dt;
+    // The legendary pots move.
+    this.potGroup.traverse((o) => (o.userData.tick as ((t: number) => void) | undefined)?.(this.time));
     WIND.uTime.value = this.time;
     // Growth: the auto-grow raises the record; otherwise the shown plant eases up to it at the growth speed.
     if (this.auto) {
@@ -1472,6 +1431,8 @@ export class TreeDemo3D {
       this.rebuild();
       this.lastBuild = now;
     }
+    // After any rebuild, so a new creature never shows its rest pose for a frame.
+    (this.creature?.userData.tick as ((t: number) => void) | undefined)?.(this.time);
     SUCCULENT_FX.uTime.value = this.time;
     SUCCULENT_FX.uWind.value = WIND.uWind.value;
     this.stepPlantMotion(dt);
@@ -1498,10 +1459,8 @@ export class TreeDemo3D {
       const r = Math.hypot(l.pos[0] + l.along[0] * l.length, l.pos[2] + l.along[2] * l.length);
       if (r > wide) wide = r;
     }
-    const reach = this.look().leafLength;
     for (const l of this.view!.leaves) {
-      if (l.kind !== 'leaf') continue;
-      const len = l.size * reach;
+      const len = l.size;
       const ty = l.p[1] + Math.max(0, l.dir[1]) * len;
       if (ty > top) top = ty;
       const r = Math.hypot(l.p[0] + l.dir[0] * len, l.p[2] + l.dir[2] * len);
@@ -1528,7 +1487,6 @@ export class TreeDemo3D {
       sc.updateProjectionMatrix();
     }
     this.key.target.position.set(0, (h + this.footY) * 0.5, 0);
-    this.stepFallers(dt);
     for (const motes of this.dust) {
       const dp = motes.geometry.getAttribute('position') as THREE.BufferAttribute;
       for (let i = 0; i < dp.count; i++) {
@@ -1542,12 +1500,10 @@ export class TreeDemo3D {
       dp.needsUpdate = true;
     }
     const v = this.view!;
-    const leafCount = v.leaves.filter((l) => l.kind === 'leaf').length;
-    const buds = v.leaves.filter((l) => l.kind === 'bud').length;
     const pot = POTS3[this.record.pot] ?? POTS3[0]!;
     const rosette = v.rosette.length;
     const sm = v.small;
-    const what = this.sap.settings.plant === 'fern' ? `${sm.stems.length} fronds` : this.sap.settings.plant === 'flower' ? `${sm.eyes.length} flowers · ${sm.leaves.length} leaves` : rosette ? `${rosette} leaves` : `${v.limbs.length} stems · ${leafCount} leaves · ${buds} buds`;
+    const what = this.sap.settings.plant === 'fern' ? `${sm.stems.length} fronds` : this.sap.settings.plant === 'flower' ? `${sm.eyes.length} flowers · ${sm.leaves.length} leaves` : `${rosette + v.leaves.length + sm.leaves.length} leaves`;
     this.status.innerHTML = `${this.look().name} · ${Math.round(this.shown * 100)}% grown · ${what}<br>${pot.family}, ${pot.name} · ${this.record.runs} runs · ${this.record.bosses} bosses · ${this.record.finds} finds${this.flash ? `<br><i>${this.flash}</i>` : ''}`;
     this.progressInput.show?.();
     if (this.auto !== this.wasAuto) {
@@ -1590,61 +1546,6 @@ export class TreeDemo3D {
     this.fronds.set([]);
   }
 
-  /** Ageing leaves on the old wood drop now and then, drift down and lie on the floor a while. */
-  private stepFallers(dt: number): void {
-    const v = this.view!;
-    const dropping = v.leaves.filter((l) => l.kind === 'leaf' && l.age > 0.4);
-    const pal = this.palette();
-    const chance = Math.min(3, dropping.length * 0.05 + (pal.name === 'Autumn' ? 0.5 : 0.04));
-    if (this.fallers.length < MAX_FALLERS && Math.random() < chance * dt) {
-      const pool = dropping.length ? dropping : v.leaves.filter((l) => l.kind === 'leaf' && l.unfold >= 1);
-      const from = pool[Math.floor(Math.random() * pool.length)];
-      if (from) {
-        this.fallers.push({
-          p: new THREE.Vector3(from.p[0], from.p[1], from.p[2]).add(this.tree.position),
-          v: new THREE.Vector3((Math.random() - 0.5) * 0.05, -0.07, (Math.random() - 0.5) * 0.05),
-          q: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6)),
-          spin: new THREE.Vector3((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3),
-          size: from.size * this.look().leafLength,
-          color: col(pal.old).lerp(col(pal.leaves[1]!), Math.random() * 0.5),
-          life: 0,
-          landed: 0,
-        });
-      }
-    }
-    const m = new THREE.Matrix4();
-    const dq = new THREE.Quaternion();
-    const flat = new THREE.Quaternion();
-    const floor = this.footY + 0.004;
-    let i = 0;
-    for (const f of this.fallers) {
-      f.life += dt;
-      if (f.p.y > floor) {
-        f.p.x += (f.v.x + Math.sin(this.time * 1.6 + f.life * 2) * 0.04) * dt;
-        f.p.y = Math.max(floor, f.p.y + f.v.y * dt);
-        f.p.z += (f.v.z + Math.cos(this.time * 1.2 + f.life * 2) * 0.04) * dt;
-        dq.setFromEuler(new THREE.Euler(f.spin.x * dt, f.spin.y * dt, f.spin.z * dt));
-        f.q.multiply(dq);
-      } else {
-        // Settle flat on the floor, then fade.
-        f.landed += dt;
-        flat.setFromEuler(new THREE.Euler(-Math.PI / 2, 0, f.life));
-        f.q.slerp(flat, Math.min(1, dt * 6));
-      }
-      const fade = Math.max(0, 1 - Math.max(0, f.landed - 4) / 2);
-      m.compose(f.p, f.q, new THREE.Vector3(f.size * fade, f.size * fade, f.size * fade));
-      this.fallMesh.setMatrixAt(i, m);
-      this.fallMesh.setColorAt(i, f.color);
-      (this.fallAttr.array as Float32Array)[i * 4] = 0.85;
-      i++;
-    }
-    this.fallers = this.fallers.filter((f) => f.landed < 6);
-    this.fallMesh.count = i;
-    this.fallMesh.instanceMatrix.needsUpdate = true;
-    if (this.fallMesh.instanceColor) this.fallMesh.instanceColor.needsUpdate = true;
-    this.fallAttr.needsUpdate = true;
-  }
-
   private render(): void {
     const w = this.canvas.clientWidth;
     const h = this.canvas.clientHeight;
@@ -1685,7 +1586,6 @@ function stemTubes(paths: readonly StemPath[]): THREE.BufferGeometry {
   const pos: number[] = [];
   const col: number[] = [];
   const idx: number[] = [];
-  const SIDES = 5;
   const c0 = new THREE.Color();
   const c1 = new THREE.Color();
   const c = new THREE.Color();
@@ -1698,6 +1598,8 @@ function stemTubes(paths: readonly StemPath[]): THREE.BufferGeometry {
     c0.setRGB(p.c0[0], p.c0[1], p.c0[2], THREE.SRGBColorSpace);
     c1.setRGB(p.c1[0], p.c1[1], p.c1[2], THREE.SRGBColorSpace);
     const base = pos.length / 3;
+    // Thick stalks are seen close: round them.
+    const SIDES = p.r0 >= 0.004 ? 10 : 5;
     nrm.set(1, 0, 0);
     for (let i = 0; i < pts.length; i++) {
       const a = pts[Math.max(0, i - 1)]!;
@@ -1744,15 +1646,27 @@ function giveEverything(r: TreeRecord): TreeRecord {
   return { ...out, pots: unlockPots(out.pots, ...POTS3.map((p) => potId(p.family, p.name))), songs: [...ROOM_SONGS] };
 }
 
-/** A plant's colourings with a few colours each for the swatch (the figs and cane have one, their own). */
+/** The fleshy plants' places in SUCCULENT_PALETTES. */
+const FLESHY: Partial<Record<Plant, number>> = { succulent: 0, aloe: 1, sedum: 2 };
+
+/** A plant's colourings with a few colours each for the swatch. */
 function colourChoices(plant: Plant): { name: string; colours: readonly (readonly [number, number, number])[] }[] {
   const leaf = (p: SucculentPalette) => ({ name: p.name, colours: [p.base, p.body, p.tip] });
+  const one = (...colours: (readonly [number, number, number])[]) => [{ name: COLOURING_NAMES[plant][0]!, colours }];
   switch (plant) {
-    case 'tree': return PALETTES3.map((p) => ({ name: p.name, colours: p.leaves }));
-    case 'succulent': return SUCCULENT_PALETTES.map(leaf);
+    case 'succulent': case 'aloe': case 'sedum': return [leaf(SUCCULENT_PALETTES[FLESHY[plant]!]!)];
+    case 'snake': return one([30, 70, 46], [142, 170, 128], [214, 196, 82]);
+    case 'zebra': return one([20, 66, 40], [226, 232, 196], [240, 200, 50]);
+    case 'money': return one([46, 90, 36], [86, 132, 48], [162, 190, 96]);
+    case 'aglaonema': return one([34, 82, 44], [190, 216, 172], [90, 140, 80]);
+    case 'ficus': return one([22, 68, 26], [60, 120, 40], [186, 150, 112]);
+    case 'japanlily': return one([18, 66, 30], [70, 130, 52], [248, 248, 240]);
+    case 'sprout': return one([86, 140, 40], [150, 200, 70], [200, 230, 120]);
+    case 'mandrake': return one([60, 84, 34], [164, 128, 84], [120, 134, 62]);
+    case 'snapjaw': return one([96, 140, 60], [110, 40, 90], [240, 232, 200]);
+    case 'lily': return one([30, 86, 40], [86, 140, 62], [248, 248, 240]);
     case 'fern': return FERN_PALETTES.map(leaf);
     case 'flower': return FLOWER_PALETTES.map((p) => ({ name: p.petal.name, colours: [p.petal.base, p.petal.body, p.eye] }));
-    default: return [];
   }
 }
 
@@ -1767,14 +1681,20 @@ const svg = (body: string): string => `<svg width="34" height="34" viewBox="0 0 
 /** Line drawings of each plant (proposals). */
 const PLANT_ICONS: Record<Plant, string> = {
   succulent: svg('<path d="M17 27c-4-3-5-8-4-13 2 2 3 6 4 9 1-3 2-7 4-9 1 5 0 10-4 13z"/><path d="M15 26c-4 0-8-3-9-7 3 0 6 2 8 5"/><path d="M19 26c4 0 8-3 9-7-3 0-6 2-8 5"/><path d="M10 29h14"/>'),
+  aloe: svg('<path d="M15 29C13 20 14 12 17 4c3 8 4 16 2 25M14 29C10 24 7 19 5 11c5 4 8 10 10 16M20 29c4-5 7-10 9-18-5 4-8 10-10 16"/><path d="M9 30h16"/>'),
+  sedum: svg('<path d="M9 8h16l-2 7H11z"/><path d="M13 15c-3 4-4 9-4 15M17 15v16M21 15c3 3 4 8 4 13"/><path d="M9 20l2 1M9 25l2 1M17 20l-2 2M17 26l-2 2M24 20l-2 1M25 25l-2 1"/>'),
+  snake: svg('<path d="M13 30C10 22 10 14 11 7c3 6 4 14 4 23M16 30C16 20 17 10 19 3c2 9 1 18 0 27M21 30c0-7 2-13 5-17 0 6-1 12-2 17"/>'),
+  zebra: svg('<path d="M17 31V8"/><path d="M17 24c-6 1-10-2-12-6 6-1 10 1 12 6zM17 24c6 1 10-2 12-6-6-1-10 1-12 6zM17 15c-5 0-8-3-9-6 5 0 8 2 9 6zM17 15c5 0 8-3 9-6-5 0-8 2-9 6z"/><path d="M15 8l2-5 2 5z"/>'),
+  money: svg('<path d="M15 31c4-4-2-7 2-11s-2-5 0-8M19 31c-4-4 2-7-2-11"/><path d="M17 12l-9-3M17 12L9 5M17 12l-2-9M17 12l4-9M17 12l9-6M17 12l9 1"/>'),
+  lily: svg('<path d="M17 31V13"/><path d="M17 14c-6-3-5-9 0-12 5 3 6 9 0 12zM17 12V7"/><path d="M15 31c-6-2-10-7-10-13 6 2 9 6 10 13zM19 31c6-2 10-7 10-13-6 2-9 6-10 13z"/>'),
+  aglaonema: svg('<path d="M17 31V12"/><path d="M17 16c-5-3-5-9 0-13 5 4 5 10 0 13zM17 24c-6 1-12-2-13-8 7 0 11 3 13 8zM17 24c6 1 12-2 13-8-7 0-11 3-13 8z"/><path d="M14 8l3 2 3-2M9 19l4 2M25 19l-4 2"/>'),
+  ficus: svg('<path d="M13 31c-2-5 5-6 2-11M21 31c2-5-5-6-2-11M17 20v-4"/><path d="M8 16c-4-2-3-7 2-7 0-5 7-7 9-3 5-3 10 1 8 5 4 2 2 7-3 6z"/><path d="M9 31h16"/>'),
+  japanlily: svg('<path d="M17 31V14"/><path d="M17 14c-8-3-8-11 0-13 8 2 8 10 0 13zM17 12V6"/><path d="M14 31c-7-1-11-6-11-12 7 1 11 5 11 12zM20 31c7-1 11-6 11-12-7 1-11 5-11 12z"/>'),
+  sprout: svg('<path d="M17 31c0-8-4-10 0-18"/><path d="M17 13c-7 2-12-1-13-6 7-2 11 0 13 6zM17 13c5 1 10-2 11-8-6-1-10 2-11 8z"/><path d="M12 31h10"/>'),
+  mandrake: svg('<path d="M12 31c-2-8 0-15 5-15s7 7 5 15"/><path d="M13 22l3 1M21 22l-3 1"/><circle cx="17" cy="27" r="1.6"/><path d="M17 16c-8-1-11-5-12-10 7 0 11 4 12 10zM17 16c8-1 11-5 12-10-7 0-11 4-12 10zM17 16c-3-5-3-10 0-14 3 4 3 9 0 14z"/>'),
+  snapjaw: svg('<path d="M17 31c0-5-3-7-2-11"/><path d="M8 14c2-9 16-11 21-4l-4 2-3-2-3 3-3-2-3 3zM8 16c4 8 16 8 20-2l-4 1-3 3-3-2-3 3-3-2z"/><path d="M16 27c-5 1-9-1-11-5M18 27c5 1 9-1 11-5"/>'),
   fern: svg('<path d="M10 30c2-8 6-15 14-20 2-1 3 0 2 2-1 1-3 1-3 0"/><path d="M13 23l-4-2M15 19l-4-3M18 15l-3-4M14 24l4 0M17 20l4 0M20 16l3-1"/>'),
   flower: svg('<path d="M17 30V14"/><circle cx="17" cy="10" r="2"/><path d="M17 8c-1-3 2-3 0 0M19 10c3-1 3 2 0 0M17 12c1 3-2 3 0 0M15 10c-3 1-3-2 0 0"/><path d="M17 24c-3-1-6-1-8 1 3 1 6 1 8-1zM17 21c3-2 6-2 8 0-3 1-6 1-8 0z"/>'),
-  tree: svg('<path d="M17 30V18M17 22l-4-3M17 20l4-3"/><path d="M9 15c-3-6 3-11 8-10 5-1 11 4 8 10-2 3-14 3-16 0z"/>'),
-  fiddle: svg('<path d="M17 30V16"/><path d="M17 17c-7-1-9-8-6-12 3 2 5 1 6 0 1 1 3 2 6 0 3 4 1 11-6 12z"/><path d="M17 23c-4 0-7-2-7-5"/>'),
-  rubber: svg('<path d="M17 30V8"/><path d="M17 14c-6-1-9-4-9-8 5 0 8 3 9 8zM17 21c6-1 9-4 9-8-5 0-8 3-9 8zM17 26c-5 0-8-2-8-5 4 0 7 2 8 5z"/>'),
-  umbrella: svg('<path d="M17 30V14M17 18l-5-5M17 17l5-5"/><path d="M12 13l-4-2M12 13l-3 2M12 13l-1-4M22 12l4-2M22 12l3 2M22 12l1-4M17 14l-2-4M17 14l2-4M17 14l0-5"/>'),
-  corn: svg('<path d="M15 30V12M20 30V16"/><path d="M15 12c-3 0-6 2-8 5M15 12c3-1 6 0 8 3M15 12c0-3 1-5 3-7M20 16c3 0 5 2 7 4M20 16c-2 1-4 3-5 6"/>'),
-  cane: svg('<path d="M15 30V10M19 30V14"/><path d="M15 12c-4-1-8 0-9 3M15 10c3-3 7-4 10-3M19 16c4-1 7 0 8 3M19 15c-3-2-6-2-8 0"/>'),
 };
 const LOCK_ICON = svg('<rect x="10" y="15" width="14" height="11" rx="1.5"/><path d="M13 15v-3a4 4 0 0 1 8 0v3"/>');
 
@@ -1786,7 +1706,7 @@ const ICON_NOTE = svg('<path d="M14 25V9l10-2v14"/><circle cx="11" cy="25" r="3"
 const ICON_SILENCE = svg('<path d="M14 25V9l10-2v14"/><circle cx="11" cy="25" r="3"/><circle cx="21" cy="21" r="3"/><path d="M7 7l20 20"/>');
 
 /** Every part of a plant moved clear of its pot and soil (the trunk and stem bases stay where they grow). */
-function groundView(v: TreeView, b: Bowl): void {
+function groundView(v: TreeView, b: Bowl, blade: { half: number; drip: number; curl: number }): void {
   for (const lv of v.limbs) {
     if (lv.limb.depth === 0) continue;
     lv.points = lv.points.map((p, i) => {
@@ -1797,11 +1717,13 @@ function groundView(v: TreeView, b: Bowl): void {
   }
   for (const l of v.leaves) {
     l.p = clearOf(b, l.p);
-    l.dir = clearBlade(b, l.p, l.dir, l.size);
+    // As the shader draws it: each leaf its own curl and width (see LEAF_VERTEX).
+    const bend = 0.45 + 1.1 * ((l.phase * 0.371) % 1);
+    l.dir = clearBlade(b, l.p, l.dir, l.size, { up: l.up, half: blade.half * (1 + l.wide) * 1.12, drop: blade.drip + blade.curl * bend * l.unfold });
     l.up = square(l.up, l.dir);
   }
   const sm = v.small;
-  for (const st of sm.stems) st.points = st.points.map((p, i) => (i < 2 ? p : clearOf(b, p)));
+  for (const st of sm.stems) st.points = clearStem(b, st.points);
   sm.leaves = groundBlades(sm.leaves, b);
   sm.petals = groundBlades(sm.petals, b);
   for (const e of sm.eyes) e.pos = clearOf(b, e.pos);
@@ -1811,8 +1733,13 @@ function groundBlades(ls: LeafInstance[], b: Bowl): LeafInstance[] {
   return ls.map((l) => {
     // A leaflet out on a frond moves with it; a leaf at the plant's base stays where it grows.
     const pos = Math.hypot(l.pos[0], l.pos[2]) > 0.03 ? clearOf(b, l.pos) : l.pos;
-    const along = clearBlade(b, pos, l.along, l.length);
-    return along === l.along && pos === l.pos ? l : { ...l, pos, along, up: square(l.up, along) };
+    const shape = { up: l.up, half: (l.width / l.length) * 0.5, drop: -l.curl * 0.5 };
+    const along = clearBlade(b, pos, l.along, l.length, shape);
+    // A leaflet hugging the lip, with no way to turn clear, is smaller there; failing that it rests above.
+    let k = 1;
+    while (k > 0.3 && bladeHits(b, pos, along, l.length * k, shape)) k *= 0.75;
+    const at: V3 = bladeHits(b, pos, along, l.length * k, shape) ? [pos[0], b.rimTop + 0.006, pos[2]] : pos;
+    return along === l.along && at === l.pos && k === 1 ? l : { ...l, pos: at, along, up: square(l.up, along), length: l.length * k, width: l.width * k };
   });
 }
 

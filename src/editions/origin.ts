@@ -157,6 +157,13 @@ function start(): void {
         return;
       }
       stage.update(dt);
+      // A finished run's closing card was clicked: a fresh run, from the title.
+      if (stage.leaveRun) {
+        void runs.stop('ending');
+        stage.restart();
+        title = true;
+        menu.show();
+      }
       const px = renderer.pixelRatio;
       const over = view ? view.beginOver(px) : null;
       const liquid = view && over ? stage.renderLiquid(renderer.ctx, over, renderer.width, renderer.height, px) : null;

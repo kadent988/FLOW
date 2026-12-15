@@ -487,21 +487,21 @@ export interface OriginConfig {
    * units/s.
    */
   shadowSight: number;
+  /** Against the Umbra, any glow among your cells lets you see this many times as far. */
+  glowSight: number;
   shadowHide: number;
   shadowDartSpeed: number;
   /**
    * Boss update (owner 2026-12-10): every boss repeats an attack phase (bossAttackTime s, its first attack
-   * after bossAttackDelay s) and a minion phase. In a minion phase it splits off bossWave minions, one every
-   * bossBudEvery s; each takes 1 / (bossWave x bossCycles) of its health, so with no regains it is beaten
+   * after bossAttackDelay s) and a minion phase. In a minion phase it splits off its waves of minions;
+   * each takes 1 / (a phase's minions x bossCycles) of its health, so with no regains it is beaten
    * after bossCycles minion phases. It shrinks with its health, to bossShrinkTo of its size at none.
    * Kill every minion and it attacks again; lose every duplicate and the live minions rejoin it (their
    * health with them). Each minion phase tops your group up to bossGift. Numbers are proposals.
    */
   bossAttackTime: number;
   bossAttackDelay: number;
-  bossWave: number;
   bossCycles: number;
-  bossBudEvery: number;
   bossShrinkTo: number;
   /**
    * The bosses' attacks, sizes in main-cell radii. The Mire: every sprayEvery s it spits sprayCount globs
@@ -571,18 +571,19 @@ export interface OriginConfig {
    * The Bulwark (owner 2026-12-14). Hunting: it wanders at wanderSpeed, gathering bulwarkHeal health a second up to
    * bulwarkHealMax, then comes at huntSpeed. Attack phase: three guard giants (guardSize x your radius,
    * guardRing x half the shorter side out, guardHp attacker-seconds) that each slam you every guardTime s
-   * (guardStagger apart), knocking you at guardKnock and withering guardWithers; each dies into guardFood
+   * (counted only while you attack it), knocking you at guardKnock and withering guardWithers; each dies into guardFood
    * nutrients; with no duplicates left you get bossGift more after guardRegift s. Waste beams: beamCount every
    * beamEvery s, beamWarn s warning, beamFire s firing (beamWidth x your radius), a beamTrail s trail.
    */
   wanderSpeed: number;
+  /** In its attack phase a solid wall rings you, bulwarkRing x half the shorter side out. */
+  bulwarkRing: number;
   bulwarkHeal: number;
   bulwarkHealMax: number;
   guardSize: number;
   guardRing: number;
   guardHp: number;
   guardTime: number;
-  guardStagger: number;
   guardKnock: number;
   guardWithers: number;
   guardNutrients: number;
@@ -593,12 +594,23 @@ export interface OriginConfig {
   beamFire: number;
   beamTrail: number;
   beamWidth: number;
-  /** Its lunges lead you by umbraLead x your motion over the dash, and bend toward you at umbraHoming rad/s. */
+  /** The most duplicates one volley of beams can kill. */
+  beamKills: number;
+  /** The speed the bubble throws you back at (dies off smoothly). */
+  bubbleBounce: number;
+  /** Its lunges lead you by umbraLead x your motion over the dash, along a straight line. */
   umbraLead: number;
-  umbraHoming: number;
   umbraEdge: number;
   umbraShift: number;
   umbraShiftSpeed: number;
+  /**
+   * Stalking in its intro it wanders along the screen edge at umbraCircle rad/s, slipping in and out of frame
+   * (umbraSwoop rad/s) at up to umbraStalkSpeed, and spends the last umbraLeave s going right out of it.
+   */
+  umbraStalkSpeed: number;
+  umbraCircle: number;
+  umbraSwoop: number;
+  umbraLeave: number;
   umbraWarn: number;
   umbraDartSpeed: number;
   umbraLungeEvery: number;
@@ -1259,13 +1271,12 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   bossTypeSpeed: { toxic: 1, shielded: 1, shadow: 1 }, // boss update: the same for all (the Mire was 0.4, its minions too)
   shieldReach: 2,
   shadowSight: 0.42,
+  glowSight: 2.4,
   shadowHide: 1.25,
   shadowDartSpeed: 1400, // owner: you cannot outrun it (top speed 1060)
   bossAttackTime: 20, // owner: longer phases (was 12)
   bossAttackDelay: 1.2,
-  bossWave: 6,
   bossCycles: 3,
-  bossBudEvery: 1, // owner: longer phases (was 0.4)
   bossShrinkTo: 0.35,
   bossIntroFrom: 1.9,
   bossIntroMax: 14,
@@ -1286,19 +1297,19 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
     { count: 3, size: [0.6, 1] },
   ], // proposal: a swarm of small ones, then fewer, bigger ones
   mireWaveGap: 12,
-  umbraIntro: 9,
+  umbraIntro: 13,
   umbraOff: 1.12,
   wanderSpeed: 90,
+  bulwarkRing: 4.2, // proposal
   bulwarkHeal: 0.012,
   bulwarkHealMax: 1.5,
   guardSize: 4.5,
   guardRing: 0.85,
   guardHp: 22,
   guardTime: 16,
-  guardStagger: 3,
   guardKnock: 900,
   guardWithers: 3,
-  guardNutrients: 16,
+  guardNutrients: 32,
   guardRegift: 3,
   beamEvery: 1.8,
   beamCount: 5,
@@ -1306,11 +1317,16 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   beamFire: 0.25,
   beamTrail: 1.4,
   beamWidth: 1.3,
+  beamKills: 2, // owner
+  bubbleBounce: 900, // proposal
   umbraLead: 0.35,
-  umbraHoming: 1.2,
   umbraEdge: 0.82,
   umbraShift: 1.1,
   umbraShiftSpeed: 1200, // was 1800 (owner: slower)
+  umbraStalkSpeed: 900,
+  umbraCircle: 0.55,
+  umbraSwoop: 1.2,
+  umbraLeave: 2.5,
   umbraWarn: 0.75, // owner: quick (was 0.35, then a little more warning; the others warn 0.9 s)
   umbraDartSpeed: 1600, // was 2200 (owner: slower, easier to avoid)
   umbraLungeEvery: 1.8,
@@ -1354,10 +1370,10 @@ export const DEFAULT_ORIGIN: Readonly<OriginConfig> = {
   spraySize: 3.6, // was 2.4 (owner: a little bigger; the camera is further out now)
   spraySpread: 9,
   sprayLinger: 0.8,
-  waveEvery: 1.5,
+  waveEvery: 4,
   waveSpeed: 380,
   waveWidth: 1.4,
-  waveGap: 9,
+  waveGap: 40,
   lungeEvery: 1.8,
   lungeWarn: 0.9,
   lungeMax: 2.2, // the slower Umbra dash still crosses the whole screen

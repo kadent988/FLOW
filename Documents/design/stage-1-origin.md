@@ -10,7 +10,7 @@ Rules `src/stages/origin/OriginSim.ts`, **numbers `OriginConfig.ts` (all numbers
 - Duplicates get hungry, wander, die, rejoin if they eat, reattach if the main cell comes close. Cells are lost only to hunger or enemies.
 - **Hold** left click to reorganize (group pulls in and melts, about 1 s; nothing until ready). A short **click** gathers wanderers. Still main cell: duplicates fetch nearby food. Ready duplicates flash gently ("electrons").
 - Score = duplicates²; no points goal, score not shown.
-- Cells stay cellular all stage; the fish appears only in the ending; nothing carries into HUNT.
+- Cells stay cellular all stage; nothing carries into HUNT (the fish ending is switched off, owner 2026-12-14).
 - Camera zoom changes only on reorganize; nutrients never appear on screen; nothing spawns inside the view.
 
 ### Enemies
@@ -75,7 +75,7 @@ Scale tiers by mass thresholds: [MASS_AND_GROWTH.md](../MASS_AND_GROWTH.md). Zoo
 - From the 0.10 review (none decided, [archive](../_archive/REVIEW_0.10.md)): 12-minute act structure ending on the boss; group size at fusion decides the gift; movement as the group's combat verb; toxic water as the place for strongest mutations; end-of-run lineage picture; recurring witness creature; DNA colours carrying onward (would change a confirmed rule); music layers at 1/3/6/12/25; clearer main cell; shorter stray lines.
 
 ## Open
-- **What ends ORIGIN?** Decided (owner 2026-12-07): beating the boss. The next reorganize, started by the player, ends ORIGIN with the pull-out into HUNT (built 0.25.0).
+- **What ends ORIGIN?** Decided (owner 2026-12-07): beating the boss. The next reorganize, started by the player, ends the run. Changed 2026-12-14 (0.125.0): running out of time ends it the same way, the pull-out into HUNT is removed, and a reward card (a pot or seed, plus the boss song on a win) leads back to the title. Open: how HUNT is reached, and the stage-end outward zoom (a confirmed principle).
 - Balance and pacing of a full run; teaching the many systems; whether to stage systems in after the opening; skip the opening for returning players.
 - Do carriers hold only healthy mutations (older rule) now that plague carriers exist?
 - Mutation tree: does support leaves change a final's formation; should the final call the boss (it does now).

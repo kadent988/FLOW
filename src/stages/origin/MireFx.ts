@@ -409,3 +409,125 @@ export class Droplets {
     }
   }
 }
+
+/**
+ * The Mire itself (owner 2026-12-14): a sick, oozing cell. Lumpy membrane, drip tails, swelling boils,
+ * sludge churning inside and a cluster of three nuclei. `r` is its body radius; `health` 0..1 opens sores.
+ */
+export function drawMireBody(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, heading: number, t: number, pulse: number, health: number, seed: number): void {
+  const R = r * (1 + 0.08 * pulse);
+  const at = (a: number, d: number): [number, number] => [x + Math.cos(a) * R * d, y + Math.sin(a) * R * d];
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const glow = ctx.createRadialGradient(x, y, R * 0.6, x, y, R * 2.1);
+  glow.addColorStop(0, rgba(GLOW, 0.26));
+  glow.addColorStop(1, rgba(GLOW, 0));
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(x, y, R * 2.1, 0, TAU);
+  ctx.fill();
+  // Drip tails dragging behind: thick at the root, ending in a heavy drop.
+  for (let i = 0; i < 6; i++) {
+    const a = heading + Math.PI + (i - 2.5) * 0.42;
+    const sway = 0.22 * Math.sin(t * 1.7 + i * 1.9 + seed);
+    const long = 1.38 + 0.22 * hash01(i + seed) + 0.08 * Math.sin(t * 2.3 + i);
+    ctx.strokeStyle = rgba(MID, 0.85);
+    for (const [from, to, wide] of [[0.7, 1.1, 0.24], [1.05, long, 0.12]] as const) {
+      ctx.lineWidth = R * wide;
+      ctx.beginPath();
+      ctx.moveTo(...at(a, from));
+      ctx.quadraticCurveTo(...at(a + sway * 0.5, (from + to) / 2), ...at(a + sway * (to / long), to));
+      ctx.stroke();
+    }
+    blobPath(ctx, ...at(a + sway, long), R * 0.11, i + seed, t * 2, 0.2, 10);
+    ctx.fillStyle = rgba(LIT, 0.9);
+    ctx.fill();
+  }
+  // Membrane.
+  const fill = ctx.createRadialGradient(x, y, 0, x, y, R * 1.15);
+  fill.addColorStop(0, rgba(DEEP, 0.96));
+  fill.addColorStop(1, rgba(LIT, 0.82));
+  blobPath(ctx, x, y, R, seed, t * 1.3, 0.17, 40);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = rgba(GLOW, 0.9);
+  ctx.lineWidth = Math.max(2, R * 0.04);
+  ctx.stroke();
+  // Sludge churning inside.
+  ctx.fillStyle = rgba(DROWNED, 0.55);
+  for (let i = 0; i < 4; i++) {
+    const a = i * 1.7 + t * (i % 2 ? 0.22 : -0.16);
+    blobPath(ctx, ...at(a, 0.42), R * (0.24 + 0.05 * (i % 3)), i * 3 + seed, t, 0.3, 14);
+    ctx.fill();
+  }
+  // Bubbles of gas rising through it.
+  ctx.strokeStyle = rgba(GLOW, 0.6);
+  ctx.lineWidth = Math.max(1, R * 0.014);
+  for (let i = 0; i < 9; i++) {
+    const p = (t * (0.12 + 0.1 * hash01(i + 3)) + hash01(i + seed)) % 1;
+    ctx.globalAlpha = Math.sin(Math.PI * p);
+    ctx.beginPath();
+    ctx.arc(...at(i * 2.399 + seed, 0.2 + 0.65 * p), R * (0.025 + 0.04 * p), 0, TAU);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  // Boils on the skin: each swells, then bursts into a ring and starts again.
+  for (let i = 0; i < 9; i++) {
+    const p = (t * (0.18 + 0.12 * hash01(i * 7 + 1)) + hash01(i * 3 + seed)) % 1;
+    const [bx, by] = at((i / 9) * TAU + seed + 0.2 * Math.sin(t * 0.5 + i), 0.93);
+    if (p > 0.88) {
+      ctx.strokeStyle = rgba(GLOW, (1 - p) / 0.12);
+      ctx.lineWidth = Math.max(1, R * 0.02);
+      ctx.beginPath();
+      ctx.arc(bx, by, R * (0.14 + (p - 0.88) * 1.3), 0, TAU);
+      ctx.stroke();
+      continue;
+    }
+    const br = R * (0.05 + 0.12 * p);
+    blobPath(ctx, bx, by, br, i + seed, t * 2, 0.1, 10);
+    ctx.fillStyle = rgba(LIT, 0.95);
+    ctx.fill();
+    ctx.strokeStyle = rgba(GLOW, 0.8);
+    ctx.lineWidth = Math.max(1, R * 0.018);
+    ctx.stroke();
+    ctx.fillStyle = rgba([232, 255, 170], 0.85);
+    ctx.beginPath();
+    ctx.arc(bx - br * 0.3, by - br * 0.3, br * 0.25, 0, TAU);
+    ctx.fill();
+  }
+  // Open sores: more the more it is hurt.
+  const sores = Math.round((1 - health) * 7);
+  for (let i = 0; i < sores; i++) {
+    blobPath(ctx, ...at(i * 2.399 + 1, 0.62), R * 0.1, i * 5, t * 0.6, 0.45, 12);
+    ctx.fillStyle = rgba(DROWNED, 0.95);
+    ctx.fill();
+    ctx.strokeStyle = rgba([232, 255, 170], 0.9);
+    ctx.lineWidth = Math.max(1, R * 0.022);
+    ctx.stroke();
+  }
+  // Three nuclei bunched toward where it heads, each pulsing to its own beat.
+  for (const [off, dist, size] of [[0, 0.26, 0.27], [2.3, 0.34, 0.16], [-2.1, 0.38, 0.12]] as const) {
+    const [nx, ny] = at(heading + off, dist);
+    const beat = 1 + 0.08 * Math.sin(t * 2.6 + off * 3) + 0.12 * pulse;
+    blobPath(ctx, nx, ny, R * size * beat, off + seed, t * 1.5, 0.12, 16);
+    ctx.fillStyle = rgba(DROWNED, 0.96);
+    ctx.fill();
+    ctx.strokeStyle = rgba(GLOW, 0.85);
+    ctx.lineWidth = Math.max(1, R * 0.022);
+    ctx.stroke();
+    const g = ctx.createRadialGradient(nx, ny, 0, nx, ny, R * size * 0.85);
+    g.addColorStop(0, rgba([250, 255, 210], 1));
+    g.addColorStop(0.45, rgba(GLOW, 0.9));
+    g.addColorStop(1, rgba(MID, 0));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(nx, ny, R * size * 0.85, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = rgba(DROWNED, 0.95);
+    ctx.beginPath();
+    ctx.ellipse(nx, ny, R * size * 0.14, R * size * 0.5, heading, 0, TAU);
+    ctx.fill();
+  }
+  ctx.restore();
+}

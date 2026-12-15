@@ -139,23 +139,23 @@ const dials = (o: { blend: number; tile: number; normal: number; roughness: numb
   displace: { value: o.displace },
 });
 
-/** Proposed defaults (owner to tune in the lab's Materials section). */
+/** Defaults; soil, soil stones, moss and particles as the owner set them in the lab's Materials section (2026-12-14). */
 export const DIALS = {
   bark: dials({ blend: 1, tile: 0.09, normal: 1.8, roughness: 1, colour: 0.5, variation: 0.35, noise: 0.25, displace: 0.005 }),
-  soil: dials({ blend: 1, tile: 0.12, normal: 1, roughness: 1, colour: 0.5, variation: 0.4, noise: 0.3, displace: 0.004 }),
+  soil: dials({ blend: 1, tile: 0.14, normal: 1.32, roughness: 1.63, colour: 0.5, variation: 0.4, noise: 0.3, displace: 0.0041 }),
   // Each pot material its own character (owner 2026-12-11: not one generic noise on all of them).
   terracotta: dials({ blend: 0.8, tile: 0.1, normal: 1.4, roughness: 1, colour: 0.3, variation: 0.25, noise: 0.15, displace: 0 }),
   concrete: dials({ blend: 0.85, tile: 0.14, normal: 1.1, roughness: 1.05, colour: 0, variation: 0.15, noise: 0.25, displace: 0 }),
   stone: dials({ blend: 0.9, tile: 0.22, normal: 1.6, roughness: 1.1, colour: 0.15, variation: 0.3, noise: 0.1, displace: 0 }),
   ceramic: dials({ blend: 0.5, tile: 0.16, normal: 0.35, roughness: 0.75, colour: 0, variation: 0.1, noise: 0.05, displace: 0 }),
   glaze: dials({ blend: 0.3, tile: 0.2, normal: 0.2, roughness: 0.25, colour: 0, variation: 0.12, noise: 0.03, displace: 0 }),
-  pebbles: dials({ blend: 1, tile: 0.03, normal: 1.4, roughness: 1, colour: 0.25, variation: 0.3, noise: 0.2, displace: 0 }),
-  moss: dials({ blend: 1, tile: 0.03, normal: 2, roughness: 1, colour: 0.6, variation: 0.45, noise: 0.3, displace: 0 }),
+  pebbles: dials({ blend: 1, tile: 0.108, normal: 1.43, roughness: 1.3, colour: 0.25, variation: 0.3, noise: 0.2, displace: 0 }),
+  moss: dials({ blend: 1, tile: 0.11, normal: 2, roughness: 1, colour: 0.6, variation: 0.45, noise: 0.3, displace: 0 }),
 };
 export type LayerName = keyof typeof DIALS;
 
 /** Soil particles (instanced crumbs, perlite, bark, fibres): a share of the default count. */
-export const PARTICLES = { density: 1 };
+export const PARTICLES = { density: 0.9 };
 
 // --- The layer in the shader ------------------------------------------------------------------------------
 

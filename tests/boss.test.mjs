@@ -63,9 +63,9 @@ function skipIntro(s) {
 const live = (s) => s.enemies.filter((e) => e.minion && !e.dying);
 const outWave = (s) => {
   for (const e of s.enemies) if (e.guard) e.dying = true; // the Bulwark attacks until its guard giants are dead
-  const events = tick(s, 1.05 + s.config.bossWave * s.config.bossBudEvery + 0.2);
-  // The Mire's and the Umbra's later waves come mireWaveGap s on (or once the last is dead).
-  while (s.bossType !== 'shielded' && s.bossPhase === 'minions' && s['phaseBudded'] < s.phaseWave && s.bossHp > 1e-6) tick(s, s.config.mireWaveGap + 0.1, events);
+  const events = tick(s, 1.3);
+  // Later waves come mireWaveGap s on (or once the last is dead).
+  while (s.bossPhase === 'minions' && s['phaseBudded'] < s.phaseWave && s.bossHp > 1e-6) tick(s, s.config.mireWaveGap + 0.1, events);
   return events;
 };
 
@@ -106,8 +106,8 @@ test('lose every duplicate in a minion phase and its live minions rejoin it, giv
   for (const c of s.cells) if (!c.isMain) c.state = 'dying';
   const events = tick(s, 0.05);
   const regain = events.find((e) => e.type === 'bossRegain');
-  assert.ok(regain && regain.n === s.config.bossWave - 2);
-  assert.ok(Math.abs(s.bossHp - (1 - 2 / (s.config.bossWave * s.config.bossCycles))) < 1e-9, `${s.bossHp}`);
+  assert.ok(regain && regain.n === s.phaseWave - 2);
+  assert.ok(Math.abs(s.bossHp - (1 - 2 / (s.phaseWave * s.config.bossCycles))) < 1e-9, `${s.bossHp}`);
   assert.equal(live(s).length, 0);
   assert.equal(s.bossPhase, 'attack');
 });
@@ -356,6 +356,7 @@ test('once a boss has found you it cannot be escaped (the Bulwark and the Umbra;
     if (type !== 'shadow') { b.x = s.main.x + 300; b.y = s.main.y; }
     run(s, type === 'toxic' ? s.config.mireIntro + 0.5 : 2);
     assert.equal(b.orbiting, true, type + ' found you');
+    s.arena = null; // the chase itself: the Bulwark's wall has its own test
     // Flee at top speed for 10 s.
     let x = s.main.x;
     for (let i = 0; i < 600; i++) {
@@ -631,8 +632,13 @@ test('the Bulwark\'s three guard giants: its attack lasts until all are dead; on
   assert.equal(s.bossPhase, 'attack', 'no time limit');
   const before = s.duplicateCount;
   const g = guards[0];
+  tick(s, 1);
+  assert.equal(g.fuse, s.config.guardTime, 'untouched: no countdown');
+  g.attackers = 1;
   g.fuse = 0.01;
-  const events = tick(s, 0.05);
+  const events = [];
+  s['stepGuards'](0.05);
+  events.push(...s.events.splice(0));
   assert.ok(events.some((e) => e.type === 'guardSlam'));
   assert.equal(before - s.duplicateCount, Math.min(before, s.config.guardWithers));
   assert.ok(Math.hypot(s.knockX, s.knockY) > 0, 'you are bumped away');
@@ -643,6 +649,21 @@ test('the Bulwark\'s three guard giants: its attack lasts until all are dead; on
   assert.equal(s.bossPhase, 'minions');
 });
 
+test('one volley of waste beams kills at most beamKills duplicates', () => {
+  const s = makeSim({ bossAttackDelay: 1e9 });
+  s.skipToBoss('shielded');
+  const b = s.boss;
+  s.bossHazards = [];
+  s['attackTimer'] = 0;
+  s.bossPhaseTime = 0;
+  s['stepAttack'](b, 0.01);
+  const beams = s.bossHazards.filter((h) => h.kind === 'beam');
+  const cells = beams.flatMap((h) => [200, 260, 320].map((d) => s.spawnExtra(h.x + Math.cos(h.a) * d, h.y + Math.sin(h.a) * d)));
+  for (const h of beams) h.t = s.config.beamWarn;
+  s['stepHazards'](b, 0.01);
+  assert.equal(cells.filter((p) => p.state === 'dying').length, s.config.beamKills);
+});
+
 test('the Bulwark\'s bubble pushes your cells off', () => {
   const s = makeSim();
   s.skipToBoss('shielded');
@@ -650,6 +671,22 @@ test('the Bulwark\'s bubble pushes your cells off', () => {
   const p = { x: b.x + b.radius * 0.5, y: b.y, vx: 0, vy: 0 };
   s.keepOut(p);
   assert.ok(Math.hypot(p.x - b.x, p.y - b.y) >= b.radius * s.config.shieldReach);
+});
+
+test('the Bulwark\'s wall holds you in through the attack phase, then drops', () => {
+  const s = makeSim();
+  s.skipToBoss('shielded');
+  skipIntro(s);
+  const a = s.arena;
+  assert.ok(a);
+  const p = { x: a.x + a.r * 3, y: a.y, vx: 100, vy: 0 };
+  s.keepOut(p);
+  assert.ok(Math.hypot(p.x - a.x, p.y - a.y) <= a.r);
+  assert.equal(p.vx, 0);
+  for (const e of s.enemies) if (e.guard) e.dying = true;
+  tick(s, 0.05);
+  assert.equal(s.bossPhase, 'minions');
+  assert.equal(s.arena, null);
 });
 
 // Boss update 3 (owner 2026-12-10): the Mire's toxic ring and its splitting.
@@ -788,17 +825,26 @@ test('the Mire\'s minion phase: a swarm of small minions first, then bigger and 
   assert.ok(Math.abs(s.bossHp - (1 - 1 / s.config.bossCycles)) < 1e-9, 'a whole phase takes one cycle of its health');
 });
 
-test('the Umbra flits round you in the fog through its intro, then fights; it is a little smaller', () => {
+test('the Umbra lurks near the screen edge through its intro, then fights; it is a little smaller', () => {
   const s = makeSim({ bossGift: 0 });
   s.skipToBoss('shadow');
-  const angles = new Set();
   const events = [];
-  for (let i = 0; i < 60 * 12 && s.bossPhase === 'intro'; i++) {
+  let inside = 0;
+  let outside = 0;
+  let out = 0;
+  for (let i = 0; i < 60 * 16 && s.bossPhase === 'intro'; i++) {
     s.step(1 / 60, { ...MAIN, x: s.main.x, y: s.main.y });
     events.push(...s.drainEvents());
+    out = Math.max(Math.abs(s.boss.x - s.main.x) / (s.viewHalfW * s.scale), Math.abs(s.boss.y - s.main.y) / (s.viewHalfH * s.scale));
+    if (i > 180) {
+      if (out < 0.95) inside++;
+      if (out > 1.05) outside++;
+      if (s.bossPhase === 'intro' && s.bossPhaseTime < s.config.umbraIntro - s.config.umbraLeave) assert.ok(out > 0.65 && out < 1.35, 'it keeps to the edge ' + out.toFixed(2) + ' at ' + s.bossPhaseTime.toFixed(2));
+    }
   }
   assert.equal(s.bossPhase, 'attack');
-  assert.ok(events.filter((e) => e.type === 'umbraShift').length >= 4, 'it flits about');
+  assert.ok(inside > 30 && outside > 30, 'it slips in and out of frame');
+  assert.ok(out > 1.2, 'it has left the frame as its bar appears');
   assert.ok(s.bossPhaseTime < 0.1 && events.some((e) => e.type === 'bossFound'));
   assert.ok(s.config.bossTypeSize.shadow < s.config.bossTypeSize.shielded);
 });
@@ -833,7 +879,7 @@ test('the Umbra\'s minions are stronger; its last wave is three giants that blow
   assert.ok(!events.some((e) => e.type === 'giantBlast' && Math.hypot(e.x - kept.x, e.y - kept.y) < 1));
 });
 
-test('the Umbra\'s lunge leads you and bends toward you: sidestepping in a straight line is not enough', () => {
+test('the Umbra\'s lunge leads you, then holds its line: it does not turn after you', () => {
   const s = fight('shadow', { bossAttackDelay: 0 });
   const b = s.boss;
   b.x = s.main.x - 600;
@@ -847,5 +893,32 @@ test('the Umbra\'s lunge leads you and bends toward you: sidestepping in a strai
   const first = Math.atan2(h.dy, h.dx);
   s.main.y += 150; // you keep going sideways
   s['dash'](b, 2000, 100, 0.05);
-  assert.ok(Math.atan2(h.dy, h.dx) > first, 'bends after you');
+  assert.equal(Math.atan2(h.dy, h.dx), first, 'it does not turn');
+});
+
+test('glow of any sort is seen by the sim: the mutation, a hyper made with it, a Lantern swarm', () => {
+  const s = new OriginSim(1000, 800);
+  const m = s.main;
+  assert.equal(s.hasGlow, false);
+  for (const [mutation, hybrid] of [[{ kind: 'glow' }, null], [{ kind: 'shell', pair: ['shell', 'glow'] }, null], [null, 'lantern']]) {
+    m.mutation = mutation;
+    m.hybrid = hybrid;
+    assert.equal(s.hasGlow, true);
+  }
+});
+
+test('losing to the boss also ends the run on the next reorganize, which only the player starts (owner 2026-12-14)', () => {
+  const s = tieredSim();
+  s.level = 2;
+  s.config.bossTimeLimit = { toxic: 1, shielded: 1, shadow: 1 };
+  s.skipToBoss('shielded');
+  skipIntro(s);
+  run(s, 3);
+  assert.ok(s.bossLost, 'lost');
+  run(s, 30);
+  assert.ok(s.groupReady, 'ready at once, even with no DNA');
+  assert.equal(s.phase, 'playing', 'no automatic reorganize');
+  assert.ok(s.requestFuse());
+  run(s, s.config.fuseDuration + 0.5);
+  assert.equal(s.phase, 'complete');
 });

@@ -1,13 +1,12 @@
 import type { AudioManager } from '../../core/audio/AudioManager.js';
 import { LayerGate, layersFor } from '../../core/audio/MusicLayers.js';
-import { songForBoss } from '../../core/audio/PocketSongs.js';
+import { SONG_TITLES, songForBoss, type BossSong } from '../../core/audio/PocketSongs.js';
 import { HandlingModel, type HandlingParams } from '../../core/handling/HandlingModel.js';
 import type { MouseInput } from '../../core/input/MouseInput.js';
 import type { PlayableStage, StageId } from '../Stage.js';
 import { AirField, WakeTrails, type Body } from './AirField.js';
 import { drawCell } from './CellRenderer.js';
 import { drawEnemy } from './EnemyRenderer.js';
-import { FISH_DONE, FishTransition } from './FishTransition.js';
 import { OriginSim, isToxic, massOf, type Cell, type Enemy, type Nutrient, type SimEvent } from './OriginSim.js';
 import { cellInfo, drawInfoCard, drawMassTag, enemyInfo, nearestTarget, nutrientInfo, trapInfo, type DevTarget } from './DevView.js';
 import { fuseFx, stepMote, type Mote } from './Payoff.js';
@@ -31,8 +30,10 @@ import { blankCell, mixDesign, type CellDesign, type PourDesign } from '../../co
 import { bossBackdrop, tierBackdrop, type CreaturePainter } from './TierBackdrop.js';
 import { Opening } from './Opening.js';
 import { BOSS_NAMES, OPENING, type BossType } from './OriginConfig.js';
+import { drawBulwarkBody, drawBulwarkBubble, drawBulwarkGuard, drawBulwarkWall, drawBulwarkWave } from './BulwarkArt.js';
 import { CYAN_INKS, type BackdropFrame, type ZoneGrid } from './Backdrop.js';
-import { Droplets, blobPath, hash01, drawGlob, drawGlobShadow, drawMireStain, drawSpill, drawToxicBubble, drawToxicRing } from './MireFx.js';
+import { drawUmbraBody } from './UmbraArt.js';
+import { Droplets, blobPath, hash01, drawGlob, drawGlobShadow, drawMireStain, drawSpill, drawToxicBubble, drawToxicRing, drawMireBody } from './MireFx.js';
 import { LOOK } from './LookConfig.js';
 import { Fx, type FxBatch } from './FxBatch.js';
 import { fxCarrierShell, fxTrap } from './FxShapes.js';
@@ -59,15 +60,12 @@ import { DnaTreeView } from './DnaTree.js';
 import { carried, DNA_FIND, hyperId, kindId, loadDiscovered, saveDiscovered, type FindId } from './Discovery.js';
 import { DiscoveryCard } from './DiscoveryCard.js';
 import { Microscope } from './Microscope.js';
-import { paintedCell, paintedDrop, paintedElectron, paintedEndingCell, paintedEnemy, paintedNutrient, paintedOriginBackground, backdropLayers, backdropVeil, paintedRing, paintedStreak, paintedTether, paintedWake } from './PaintedOrigin.js';
-import { drawBent, simpleSpine } from '../../core/painting/Painter.js';
+import { paintedCell, paintedDrop, paintedElectron, paintedEnemy, paintedNutrient, paintedOriginBackground, backdropLayers, backdropVeil, paintedRing, paintedStreak, paintedTether, paintedWake } from './PaintedOrigin.js';
 import { mix, rgba, type Rgb } from '../../core/painting/Palette.js';
 import { currentLook } from '../../core/rendering/Style.js';
 import { PAPER } from '../../core/rendering/CyanTone.js';
 import { noise1 } from '../../core/painting/Random.js';
-// HUNT's fish painter is loaded only when the ending starts, so ORIGIN on its own (the shareable
-// endless edition) does not need any of HUNT's files.
-import type { PaintedFishLibrary } from '../hunt/PaintedFish.js';
+import type { RunPrize } from '../../meta/tree/Rewards.js';
 
 interface Ring {
   x: number;
@@ -174,8 +172,12 @@ const BACKGROUND_FADE = 3.5;
 export class OriginStage implements PlayableStage {
   /** How the camera follows the main cell (edited from the tuning panel). */
   readonly camera: CameraSettings;
-  /** Set to 'hunt' when the player clicks after the ending. */
   nextStage: StageId | null = null;
+  /** Called once, on the reorganize that ends the run; `prize` is what it earned, when known. */
+  onRunOver: ((won: boolean, song: BossSong) => void) | null = null;
+  prize: RunPrize | null = null;
+  /** Set by the click on the closing card: the game goes back to the title. */
+  leaveRun = false;
   private removeClick: () => void;
   private steerX = 0;
   private steerY = 0;
@@ -288,9 +290,8 @@ export class OriginStage implements PlayableStage {
   private zoneTimer = 0;
   /** Faint streaks drifting along currents (world space). */
   private streaks: { x: number; y: number; vx: number; vy: number; strength: number; life: number; max: number }[] = [];
-  /** The ending animation (cells flow into a fish while the camera pulls out); null until ORIGIN is complete. */
-  private ending: FishTransition | null = null;
-  private endZoom = 1;
+  /** Seconds since the run ended; null while it is going. */
+  private ending: { t: number } | null = null;
   private time = 0;
   private orbitPhase = 0;
   /** A ring round the pointer (a lab tool). */
@@ -323,8 +324,6 @@ export class OriginStage implements PlayableStage {
   private shake = 0;
   private kick = 0;
   private speedZoom = 1;
-  /** HUNT's painted player fish, which the ending's cells turn into (made when the ending starts). */
-  private fishLib: PaintedFishLibrary | null = null;
   private width: number;
   private height: number;
   private lastEatSound = -1;
@@ -360,9 +359,9 @@ export class OriginStage implements PlayableStage {
 
     this.removeClick = input.onClick((button) => {
       if (button !== 0) return;
-      // After the ending, a click is the player's moment to move on into HUNT.
+      // After the run, a click closes its card (once it has been up a moment).
       // (Reorganizing is a hold and gathering a press: both are read every frame in update.)
-      if (this.ending && this.ending.textAlpha >= 0.99) this.nextStage = 'hunt';
+      if (this.ending && this.ending.t > 2.2) this.leaveRun = true;
     });
     this.audio.playMusic('origin');
   }
@@ -387,13 +386,11 @@ export class OriginStage implements PlayableStage {
     for (let i = 0; i < 12; i++) this.sim.spawnExtra(this.sim.main.x + Math.cos(i * 2.4) * (50 + i * 8), this.sim.main.y + Math.sin(i * 2.4) * (50 + i * 8));
   }
 
-  /** A lab shortcut: straight to ORIGIN's ending (the cells forming the fish), as if the goal had been reached. */
+  /** A lab shortcut: straight to the end of a won run (its reward card), as if it had just reorganized. */
   skipToEnding(): void {
     if (this.sim.phase === 'complete') return;
     this.microscope = null;
     this.opening?.skip();
-    // A few cells around the main one, so the burst into the fish has something to show.
-    for (let i = 0; i < 6; i++) this.sim.spawnExtra(this.sim.main.x + Math.cos(i) * 40, this.sim.main.y + Math.sin(i) * 40);
     this.sim.phase = 'complete';
   }
 
@@ -459,10 +456,8 @@ export class OriginStage implements PlayableStage {
     // Boss update 2 (owner 2026-12-10): the camera pulls out for a boss fight.
     const bossZoom = this.sim.boss && !this.sim.boss.dying ? c.bossZoom : 1;
     const targetZoom = bossZoom * c.cameraCloser * Math.min(1, Math.max(MIN_ZOOM, Math.pow(1 / (1 + c.levelGrowth * this.sim.sizeTier), c.zoomExponent)));
-    // During the ending the camera pulls far out; otherwise it eases to the zoom for the current level.
-    if (this.ending) this.zoom = Math.max(0.0005, this.endZoom * this.ending.zoomFactor());
-    // Pulling back out after growing is slow (about 12 s); other zoom changes ease at the usual rate.
-    else this.zoom += (targetZoom - this.zoom) * (1 - Math.exp(-(this.zoom > targetZoom * 1.01 && c.massGrowth ? GROW_ZOOM_RATE : ZOOM_RATE) * dt));
+    // The camera eases to the zoom for the current level. Pulling back out after growing is slow (about 12 s); other zoom changes ease at the usual rate.
+    this.zoom += (targetZoom - this.zoom) * (1 - Math.exp(-(this.zoom > targetZoom * 1.01 && c.massGrowth ? GROW_ZOOM_RATE : ZOOM_RATE) * dt));
     this.sim.viewZoom = this.zoom;
     // ORIGIN 0.8 (owner): the number of duplicates changes the music, in stages.
     this.audio.setMusicLayers(this.musicGate.step(layersFor(this.sim.duplicateCount), dt));
@@ -470,7 +465,7 @@ export class OriginStage implements PlayableStage {
     // title screen's showcase keeps the soft music.
     this.audio.setSong(this.isShowcase ? 'soft' : (this.audio.songOverride ?? songForBoss(this.sim.upcomingBoss, this.sim.songVariant)));
     this.targetZoom = targetZoom;
-    this.sim.viewTargetZoom = this.ending ? this.zoom : targetZoom;
+    this.sim.viewTargetZoom = targetZoom;
     this.sim.viewX = this.camX;
     this.sim.viewY = this.camY;
     // Keep the handling feeling the same on screen: distances and speeds grow as the world gets bigger on screen.
@@ -501,7 +496,7 @@ export class OriginStage implements PlayableStage {
       steer.ride = false;
     }
     if (this.ending) {
-      // The final cell stays where it is while it turns into the fish.
+      // The run is over: the cell stays where it is under the closing card.
       steer.x = this.handling.state.x;
       steer.y = this.handling.state.y;
     }
@@ -553,7 +548,7 @@ export class OriginStage implements PlayableStage {
     for (const event of events) this.onEvent(event, scale);
     // The Umbra in the dark, now and then: a far whisper from where it lurks, and a slow heartbeat.
     const ub = this.sim.boss;
-    if (ub && !ub.dying && this.sim.bossType === 'shadow' && this.time >= this.whisperAt) {
+    if (ub && !ub.dying && this.sim.bossType === 'shadow' && this.sim.bossPhase !== 'intro' && this.time >= this.whisperAt) {
       this.whisperAt = this.time + 5 + Math.random() * 6;
       const { pan } = this.heard(ub.x, ub.y);
       const f = 900 + Math.random() * 900;
@@ -584,7 +579,7 @@ export class OriginStage implements PlayableStage {
     this.updateStreaks(dt);
     if (this.opening) this.updateOpening(dt, events, scale);
     // After the boss, the hold prompt comes back (a few seconds on) to say the last reorganize is yours.
-    const lastHold = this.sim.bossBeaten && this.sim.groupReady && this.sim.readyFor > 3;
+    const lastHold = (this.sim.bossBeaten || this.sim.bossLost) && this.sim.groupReady && this.sim.readyFor > 3;
     this.holdPrompt.update(dt, (this.opening?.step === 'hold' || lastHold) && this.sim.phase === 'playing');
     this.guide.update(dt, this.opening?.guide() ?? null);
     this.dnaTree.update(dt, this.sim.dna, this.sim.holding, this.sim.abilityReady);
@@ -592,20 +587,11 @@ export class OriginStage implements PlayableStage {
     this.stepSpotlight(dt);
 
     if (this.sim.phase === 'complete' && !this.ending) {
-      this.ending = new FishTransition();
-      this.endZoom = this.zoom;
-      if (this.painted) {
-        // Paint the fish now, so it does not stall a frame when it appears.
-        void import('../hunt/PaintedFish.js').then((m) => {
-          this.fishLib = new m.PaintedFishLibrary(m.loadSeeds());
-          this.fishLib.player(0, false);
-        });
-      }
-      // A long rising sweep for the pull-out, then a soft chord as the fish forms.
-      this.audio.playTone({ freq: 140, endFreq: 640, duration: 8, gain: 0.1 });
-      for (const [i, f] of [392, 494, 587].entries()) this.audio.playTone({ freq: f, duration: 3.5, gain: 0.07, delay: 6.2 + i * 0.12 });
+      this.ending = { t: 0 };
+      for (const [i, f] of [392, 494, 587].entries()) this.audio.playTone({ freq: f, duration: 3, gain: 0.07, delay: 0.4 + i * 0.12 });
+      this.onRunOver?.(!this.sim.bossLost, (this.audio.songOverride !== 'alone' && this.audio.songOverride) || songForBoss(this.sim.upcomingBoss, this.sim.songVariant));
     }
-    this.ending?.update(dt);
+    if (this.ending) this.ending.t += dt;
 
     for (const ring of this.rings) ring.age += dt;
     this.rings = this.rings.filter((r) => r.age < r.duration);
@@ -640,11 +626,6 @@ export class OriginStage implements PlayableStage {
       // The opening: the camera stays still on the first screen (the map is not open yet).
       this.camX = this.opening.anchor.x;
       this.camY = this.opening.anchor.y;
-    } else if (this.ending) {
-      // Centre the final cell so the fish forms in the middle of the screen.
-      const k = 1 - Math.exp(-2 * dt);
-      this.camX += dx * k;
-      this.camY += dy * k;
     } else [this.camX, this.camY] = this.pilot.follow(dt, this.sight(this.zoom), s.x, s.y);
 
     // Air particles are pushed aside by everything that moves; cells leave wakes.
@@ -662,13 +643,13 @@ export class OriginStage implements PlayableStage {
 
   /** A red edge for the hurt flash, painted once per screen shape at a quarter size. */
   /** The boss, its minions and antidote shards. */
-  /** The Umbra is not drawn as a body while it lives (owner): only a trace of it, and its red eyes. */
+  /** The Umbra is not drawn as a cell (owner): drawUmbra shows its shadow near you, and its red eyes. */
   private umbraHidden(e: Enemy): boolean {
-    return e.kind === 'boss' && !e.dying && this.sim.bossType === 'shadow';
+    return e.kind === 'boss' && this.sim.bossType === 'shadow';
   }
 
   private drawSpecial(ctx: CanvasRenderingContext2D, enemy: Enemy, scale: number): void {
-    if (this.umbraHidden(enemy)) return;
+    if (this.umbraHidden(enemy) || this.ownArt(enemy)) return;
     // The boss and its minions share one dark, complex species; antidote shards are the antidote's.
     const boss = enemy.kind === 'boss';
     const r = enemy.radius * (1 + 0.08 * enemy.pulse);
@@ -676,6 +657,11 @@ export class OriginStage implements PlayableStage {
     const look = { level: boss ? 4 : 2, time: this.time * (boss ? 0.5 : 1), scale, heading, stretch: 0, readyPulse: 0 };
     const d = this.specialDesign(enemy);
     paintedCell(ctx, { id: enemy.id, x: enemy.x, y: enemy.y, vx: enemy.vx, vy: enemy.vy, radius: r, alpha: enemy.alpha, hunger: 0, isMain: true }, look, d);
+  }
+
+  /** Drawn by its own art (BulwarkArt, MireFx) rather than as a cell. */
+  private ownArt(e: Enemy): boolean {
+    return e.guard || (e.kind === 'boss' && this.sim.bossType !== 'shadow');
   }
 
   private specialDesign(enemy: Enemy): CellDesign {
@@ -825,7 +811,7 @@ export class OriginStage implements PlayableStage {
     this.fxUnder(fx);
     this.drawBossWash(under, width, height);
     this.drawMireGround(under, width, height);
-    if (!(this.ending && this.ending.t > 0.45)) for (const c of this.sim.cells) if (c.state !== 'dying' && this.visible(c.x, c.y, c.radius * 3)) this.drawCellExtras(fx.over, c, Math.atan2(c.vy, c.vx));
+    for (const c of this.sim.cells) if (c.state !== 'dying' && this.visible(c.x, c.y, c.radius * 3)) this.drawCellExtras(fx.over, c, Math.atan2(c.vy, c.vx));
     if (!this.ending) this.drawFinalFx(fx.over);
     // Carriers wear their mutation's parts too (owner, entry 106), so each kind reads at a glance.
     for (const e of this.sim.enemies) {
@@ -837,7 +823,7 @@ export class OriginStage implements PlayableStage {
       }
     }
     this.fxOver(fx);
-    if (this.sim.shieldUp) {
+    if (this.sim.bossType === 'shielded' || this.sim.bossType === 'toxic') {
       over.save();
       this.toWorld(over, width, height);
       this.drawShield(over);
@@ -1022,6 +1008,7 @@ export class OriginStage implements PlayableStage {
       let heading = Math.atan2(e.vy, e.vx);
       let stretch = 0;
       let level = 1;
+      if (this.ownArt(e)) continue;
       let grey = 0;
       let design: CellDesign;
       if (e.kind === 'carrier') {
@@ -1076,8 +1063,7 @@ export class OriginStage implements PlayableStage {
       const reach = e.kind === 'carrier' && !e.antidote && e.mutation?.kind === 'tendrils' ? this.reachFor(e.x, e.y, carrierRadius(e), e.id, 4) : undefined;
       out.push({ reach, form: shape, spin: e.mutation?.kind === 'leech' || own ? heading : this.spinOf(e.id + 50000), key: `e${e.id}`, id: e.id, group, x: ex, y: ey, r: r * drain(e.alpha), heading, stretch, t, design, grey, shiver: 0, level, hunter: hunter && !special && !e.mimic, main: e.kind === 'boss', pulse: e.pulse, murk: e.kind === 'toxic' || (special && this.sim.bossType === 'toxic' && (e.kind === 'boss' || e.venom)) ? 1 : 0 });
     }
-    if (this.ending && this.ending.t > 0.45) return out;
-    const readyPulse = this.sim.groupReady ? 0.5 + 0.5 * Math.sin(this.time * 4) : 0;
+        const readyPulse = this.sim.groupReady ? 0.5 + 0.5 * Math.sin(this.time * 4) : 0;
     const maxSpeed = this.handling.params.maxSpeed * this.handling.scale;
     const hs = this.handling.state;
     for (const c of this.sim.cells) {
@@ -1358,34 +1344,33 @@ export class OriginStage implements PlayableStage {
 
   /** The Bulwark's defensive bubble (owner): a thick domed membrane with glints sliding round it. */
   private drawShield(ctx: CanvasRenderingContext2D): void {
+    if (this.sim.bossType === 'toxic') return this.drawMire(ctx);
     const b = this.sim.boss;
-    if (!b || !this.sim.shieldUp) return;
+    if (!b || this.sim.bossType !== 'shielded') return;
+    const t = this.time;
+    const a = this.sim.arena;
+    if (a) drawBulwarkWall(ctx, a.x, a.y, a.r, t, (x, y, r) => this.visible(x, y, r));
     const R = b.radius * this.sim.config.shieldReach;
     if (!this.visible(b.x, b.y, R * 1.2)) return;
-    const t = this.time;
-    // It bulges toward you when you press on it.
-    const near = Math.max(0, 1 - Math.max(0, Math.hypot(this.sim.main.x - b.x, this.sim.main.y - b.y) - R) / (R * 0.35));
     ctx.save();
-    const g = ctx.createRadialGradient(b.x, b.y, R * 0.55, b.x, b.y, R);
-    g.addColorStop(0, 'rgba(150, 210, 255, 0)');
-    g.addColorStop(0.8, `rgba(150, 210, 255, ${0.08 + 0.08 * near})`);
-    g.addColorStop(1, `rgba(200, 240, 255, ${0.35 + 0.25 * near})`);
-    ctx.fillStyle = g;
-    blobPath(ctx, b.x, b.y, R, b.id + 3, t * 1.3, 0.015 + 0.02 * near, 48);
-    ctx.fill();
-    ctx.strokeStyle = `rgba(225, 245, 255, ${0.6 + 0.3 * near})`;
-    ctx.lineWidth = Math.max(2, R * 0.022);
-    ctx.stroke();
-    ctx.lineCap = 'round';
-    for (let k = 0; k < 4; k++) {
-      const a = t * (k % 2 ? -0.35 : 0.5) + k * 1.9;
-      ctx.strokeStyle = `rgba(255, 255, 255, ${0.35 - 0.05 * k})`;
-      ctx.lineWidth = R * (0.03 - 0.004 * k);
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, R * (0.93 - 0.05 * k), a, a + 0.5);
-      ctx.stroke();
-    }
+    ctx.globalAlpha = b.alpha;
+    drawBulwarkBody(ctx, b.x, b.y, b.radius, this.turnBoss(b, this.uiScale), t, b.pulse, Math.min(1, this.sim.bossHealth));
     ctx.restore();
+    if (!this.sim.shieldUp) return;
+    // Its facets light on your side as you press on it.
+    const near = Math.max(0, 1 - Math.max(0, Math.hypot(this.sim.main.x - b.x, this.sim.main.y - b.y) - R) / (R * 0.35));
+    drawBulwarkBubble(ctx, b.x, b.y, R, t, near, Math.atan2(this.sim.main.y - b.y, this.sim.main.x - b.x));
+  }
+
+  private drawMire(ctx: CanvasRenderingContext2D): void {
+    // Every body of it (it splits), the dying ones draining away.
+    for (const b of this.sim.enemies) {
+      if (b.kind !== 'boss' || !this.visible(b.x, b.y, b.radius * 2.5)) continue;
+      ctx.save();
+      ctx.globalAlpha = b.alpha;
+      drawMireBody(ctx, b.x, b.y, b.radius * Math.sqrt(Math.max(0, b.alpha)), this.turnBoss(b, this.uiScale), this.time, b.pulse, Math.min(1, this.sim.bossHealth), b.id * 1.7);
+      ctx.restore();
+    }
   }
 
   private drawPlumes(pen: Pen): void {
@@ -1470,7 +1455,7 @@ export class OriginStage implements PlayableStage {
     this.drawWakes(ctx);
     const maxSpeed = this.handling.params.maxSpeed * this.handling.scale;
     const order = [...this.sim.cells].sort((a, b) => Number(a.isMain) - Number(b.isMain));
-    for (const cell of this.ending && this.ending.t > 0.45 ? [] : order) {
+    for (const cell of order) {
       const hs = this.handling.state;
       const heading = cell.isMain ? hs.heading : Math.atan2(cell.vy, cell.vx);
       const stretch = cell.isMain ? Math.min(1, hs.speedNorm) * 0.6 : Math.min(1, Math.hypot(cell.vx, cell.vy) / (maxSpeed * 0.8));
@@ -1713,8 +1698,8 @@ export class OriginStage implements PlayableStage {
   }
 
   /**
-   * The Bulwark's waste beam: a thin dashed warning line, then a bright lance, leaving a trail of cellular
-   * waste (brownish flecks and blobs drifting apart) that fades.
+   * The Bulwark's waste beam: a thin dashed warning line, then a bright stream in its own blue, edged by rippling
+   * membrane, leaving a trail of vesicles that fades.
    */
   private drawWasteBeam(ctx: CanvasRenderingContext2D, x: number, y: number, a: number, len: number, t: number, seed: number): void {
     const c = this.sim.config;
@@ -1729,23 +1714,37 @@ export class OriginStage implements PlayableStage {
     ctx.lineCap = 'round';
     if (t < c.beamWarn) {
       const u = t / c.beamWarn;
-      ctx.fillStyle = `rgba(200, 170, 110, ${0.04 + 0.1 * u})`;
+      ctx.fillStyle = `rgba(110, 185, 255, ${0.04 + 0.1 * u})`;
       ctx.fillRect(from, -w / 2, len, w);
       ctx.setLineDash([6 * scale, 10 * scale]);
       ctx.lineDashOffset = -this.time * 90 * scale;
-      ctx.strokeStyle = `rgba(240, 215, 160, ${0.25 + 0.6 * u})`;
+      ctx.strokeStyle = `rgba(200, 232, 255, ${0.25 + 0.6 * u})`;
       ctx.lineWidth = Math.max(1, 1.5 * scale);
       ctx.beginPath();
       ctx.moveTo(from, 0);
       ctx.lineTo(from + len, 0);
       ctx.stroke();
+      // Its rippling edges, and scale-shaped arcs racing down it: the way it will come.
+      ctx.setLineDash([]);
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        for (let d = 0; d <= len; d += w * 0.25) ctx.lineTo(from + d, side * w * (0.5 + 0.06 * Math.sin(d / (w * 0.3) - this.time * 8)));
+        ctx.stroke();
+      }
+      ctx.lineWidth = Math.max(2, 2.5 * scale);
+      for (let d = (this.time * 320 * scale) % (90 * scale); d < len; d += 90 * scale) {
+        ctx.beginPath();
+        ctx.moveTo(from + d, -w * 0.38);
+        ctx.quadraticCurveTo(from + d + w * 0.75, 0, from + d, w * 0.38);
+        ctx.stroke();
+      }
       ctx.restore();
       return;
     }
     const after = t - c.beamWarn - c.beamFire;
     const fade = after < 0 ? 1 : Math.max(0, 1 - after / c.beamTrail);
     if (after < 0) {
-      for (const [wide, colour] of [[2.2, 'rgba(105, 85, 40, 0.3)'], [1, 'rgba(160, 135, 70, 0.75)'], [0.3, 'rgba(245, 235, 180, 0.9)']] as const) {
+      for (const [wide, colour] of [[2.2, 'rgba(60, 110, 180, 0.3)'], [1, 'rgba(95, 160, 225, 0.75)'], [0.3, 'rgba(235, 250, 255, 0.92)']] as const) {
         ctx.strokeStyle = colour;
         ctx.lineWidth = w * wide;
         ctx.beginPath();
@@ -1753,22 +1752,33 @@ export class OriginStage implements PlayableStage {
         ctx.lineTo(from + len, 0);
         ctx.stroke();
       }
+      // Rippling membrane edges, and a swelling where it leaves the bubble.
+      ctx.strokeStyle = 'rgba(200, 235, 255, 0.9)';
+      ctx.lineWidth = Math.max(1.5, 2 * scale);
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        for (let d = 0; d <= len; d += w * 0.25) ctx.lineTo(from + d, side * w * (0.62 + 0.14 * Math.sin(d / (w * 0.35) - this.time * 22 + side)));
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(225, 245, 255, 0.95)';
+      blobPath(ctx, from, 0, w * 1.1, seed, this.time * 14, 0.55, 14);
+      ctx.fill();
     } else {
       // The sagging thread of waste left behind.
-      ctx.strokeStyle = `rgba(150, 120, 70, ${0.4 * fade})`;
+      ctx.strokeStyle = `rgba(110, 165, 220, ${0.4 * fade})`;
       ctx.lineWidth = w * 0.3 * fade;
       ctx.beginPath();
       for (let d = 0; d <= len; d += 24 * scale) ctx.lineTo(from + d, Math.sin(d * 0.03 + seed + this.time * 3) * w * 0.3 * (1 - fade));
       ctx.stroke();
     }
-    // Flecks and vesicles of waste, spreading as they fade.
+    // Vesicles, spreading as they fade.
     const n = Math.min(60, Math.ceil(len / (26 * scale)));
     for (let k = 0; k < n; k++) {
       const h = hash01(k * 131 + Math.round(seed * 100));
       const h2 = hash01(k * 57 + 11 + Math.round(seed * 100));
       const px = from + ((k + h) / n) * len;
       const py = (h2 - 0.5) * w * (1.4 + 2.2 * Math.max(0, after));
-      ctx.fillStyle = h > 0.5 ? `rgba(190, 160, 90, ${0.7 * fade})` : `rgba(120, 105, 70, ${0.65 * fade})`;
+      ctx.fillStyle = h > 0.5 ? `rgba(170, 215, 255, ${0.65 * fade})` : `rgba(70, 115, 170, ${0.65 * fade})`;
       blobPath(ctx, px, py, w * (0.18 + 0.45 * h2 * h2) * (0.5 + 0.5 * fade), k + seed, this.time * 2, 0.25, 10);
       ctx.fill();
     }
@@ -1807,18 +1817,7 @@ export class OriginStage implements PlayableStage {
         ctx.restore();
         continue;
       }
-      const plates = Math.ceil((Math.max(0, e.hp) / e.maxHp) * 8);
-      for (let k = 0; k < plates; k++) {
-        const a = (k / 8) * TAU + this.time * 0.15 + e.id;
-        ctx.strokeStyle = 'rgba(20, 30, 45, 0.9)';
-        ctx.lineWidth = r * 0.2;
-        ctx.beginPath();
-        ctx.arc(x, y, r * 1.06, a + 0.06, a + TAU / 8 - 0.06);
-        ctx.stroke();
-        ctx.strokeStyle = 'rgba(190, 215, 240, 0.85)';
-        ctx.lineWidth = r * 0.1;
-        ctx.stroke();
-      }
+      drawBulwarkGuard(ctx, x, y, r, this.time, e.id, Math.max(0, e.hp) / e.maxHp, urgent);
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
       ctx.lineWidth = Math.max(2, 3 * scale);
       ctx.beginPath();
@@ -2007,13 +2006,9 @@ export class OriginStage implements PlayableStage {
         // The shockwave: a band all round the Bulwark, but for its gap.
         const r = s.waveRadius(h) * v;
         if (r <= 0) continue;
-        const gap = (c.waveGap * s.main.radius * v) / r / 2;
+        const gap = Math.min(Math.PI, (c.waveGap * s.main.radius * v) / r / 2);
         const fade = Math.max(0, 1 - r / (Math.hypot(width, height) * 1.2));
-        ctx.lineWidth = Math.max(2, c.waveWidth * s.main.radius * v);
-        ctx.strokeStyle = `rgba(225, 238, 255, ${0.55 * fade})`;
-        ctx.beginPath();
-        ctx.arc(sx(h.x), sy(h.y), r, h.gap + gap, h.gap - gap + TAU);
-        ctx.stroke();
+        drawBulwarkWave(ctx, sx(h.x), sy(h.y), r, Math.max(2, c.waveWidth * s.main.radius * v), h.gap, gap, fade);
       } else {
         const b = s.boss;
         if (!b || h.dx !== 0 || h.dy !== 0) continue;
@@ -2023,7 +2018,7 @@ export class OriginStage implements PlayableStage {
         const a = Math.atan2(sy(h.y) - by, sx(h.x) - bx);
         // The Umbra marking you (owner: stealthy, a split second): a red glint runs to you and flares.
         ctx.lineWidth = Math.max(1, 1.2 * scale);
-        ctx.strokeStyle = `rgba(255, 50, 40, ${0.08 + 0.3 * u * (0.6 + 0.4 * Math.sin(this.time * 60))})`;
+        ctx.strokeStyle = `rgba(255, 50, 40, ${0.02 + 0.14 * u * (0.6 + 0.4 * Math.sin(this.time * 60))})`;
         ctx.beginPath();
         ctx.moveTo(bx, by);
         ctx.lineTo(sx(h.x), sy(h.y));
@@ -2051,6 +2046,7 @@ export class OriginStage implements PlayableStage {
     const dark = s.darkness;
     ctx.save();
     const b = s.boss;
+    for (const d of s.enemies) if (d.kind === 'boss' && d.dying) drawUmbraBody(ctx, sx(d.x), sy(d.y), d.radius * v * (2 - d.alpha), 0, t, d.id, d.alpha, 0, false, s.hasGlow);
     if (b && !b.dying) {
       const bx = sx(b.x);
       const by = sy(b.y);
@@ -2061,18 +2057,14 @@ export class OriginStage implements PlayableStage {
       // Its streak: where it was, the last fraction of a second.
       this.umbraTrail.push({ x: b.x, y: b.y, t });
       this.umbraTrail = this.umbraTrail.filter((p) => t - p.t < 0.12);
-      // Its body: no outline at all, only a darker shape in the fog, and only once it is near you.
-      const near = Math.max(0, 1 - Math.hypot(b.x - s.main.x, b.y - s.main.y) / (s.umbraLurk * 0.6));
-      if (near > 0) {
-        const g = ctx.createRadialGradient(bx, by, r * 0.2, bx, by, r * 1.3);
-        g.addColorStop(0, `rgba(1, 0, 4, ${0.5 * near})`);
-        g.addColorStop(1, 'rgba(1, 0, 4, 0)');
-        ctx.fillStyle = g;
-        blobPath(ctx, bx, by, r * 1.3, b.id, t * 2, 0.15, 28);
-        ctx.fill();
-      }
+      // It looks where it is going as it stalks and lunges (owner: it does not turn to you mid-lunge).
+      const face = darting ? Math.atan2(lunge!.dy, lunge!.dx) : s.bossPhase === 'intro' ? Math.atan2(b.vy - s.main.vy, b.vx - s.main.vx) : Math.atan2(s.main.y - b.y, s.main.x - b.x);
+      // Its body (owner: almost impossible to see): a faint black shape only near you; glow shows it from
+      // further off and a little clearer, never lit.
+      const glows = s.hasGlow;
+      const near = Math.max(0, 1 - Math.hypot(b.x - s.main.x, b.y - s.main.y) / (s.umbraLurk * (glows ? 1.35 : 0.6)));
+      drawUmbraBody(ctx, bx, by, r, face, t, b.id, s.bossPhase === 'intro' ? (glows ? 0.45 : 0.06) : glows ? Math.min(0.85, near * 2.5) : near * 0.08, marking, darting, glows);
       // The eyes leave red streaks when it moves fast.
-      const face = Math.atan2(s.main.y - b.y, s.main.x - b.x);
       const apart = Math.max(5 * scale, r * 0.28);
       const lit = s.bossPhase !== 'minions'; // in its minion phase its eyes are shut (owner): it just follows in the dark
       if (darting && lit) {
@@ -2090,9 +2082,9 @@ export class OriginStage implements PlayableStage {
           ctx.stroke();
         }
       }
-      // The eyes: a red glow through the fog, brighter as it marks you.
+      // The eyes: all you really see of it, very faintly aglow; plainer only as it marks you.
       const mist = 0.55 + 0.45 * Math.sin(t * 0.8 + b.id) * Math.sin(t * 0.37 + 2);
-      const glow = lit ? 0.16 + 0.14 * mist + 0.5 * marking + (darting ? 0.3 : 0) : 0;
+      const glow = lit ? 0.22 + 0.06 * mist + 0.55 * marking + (darting ? 0.3 : 0) : 0;
       // Off screen as it marks you: a red glint at the edge of the screen where it will come from.
       if (marking > 0 && (bx < 0 || by < 0 || bx > width || by > height)) {
         const cx = width / 2;
@@ -2100,9 +2092,9 @@ export class OriginStage implements PlayableStage {
         const k = Math.min((cx - 12 * scale) / Math.max(1e-6, Math.abs(bx - cx)), (cy - 12 * scale) / Math.max(1e-6, Math.abs(by - cy)));
         const ex = cx + (bx - cx) * k;
         const ey = cy + (by - cy) * k;
-        const halo = (40 + 50 * marking) * scale;
+        const halo = (20 + 30 * marking) * scale;
         const eg = ctx.createRadialGradient(ex, ey, 0, ex, ey, halo);
-        eg.addColorStop(0, `rgba(255, 40, 30, ${0.55 * marking})`);
+        eg.addColorStop(0, `rgba(255, 40, 30, ${0.25 * marking})`);
         eg.addColorStop(1, 'rgba(255, 30, 20, 0)');
         ctx.fillStyle = eg;
         ctx.fillRect(ex - halo, ey - halo, halo * 2, halo * 2);
@@ -2112,7 +2104,7 @@ export class OriginStage implements PlayableStage {
         const ey = by + Math.sin(face) * r * 0.45 + Math.cos(face) * apart * side;
         const halo = (14 + 22 * marking) * scale;
         const g = ctx.createRadialGradient(ex, ey, 0, ex, ey, halo);
-        g.addColorStop(0, `rgba(255, 40, 30, ${0.35 * glow})`);
+        g.addColorStop(0, `rgba(255, 40, 30, ${lit ? 0.12 + 0.2 * marking : 0})`);
         g.addColorStop(1, 'rgba(255, 30, 20, 0)');
         ctx.fillStyle = g;
         ctx.fillRect(ex - halo, ey - halo, halo * 2, halo * 2);
@@ -2353,7 +2345,11 @@ export class OriginStage implements PlayableStage {
     if (!this.ending) this.dnaTree.draw(ctx, height, scale, this.sim.dna, (m) => this.sim.hyperLevel(m.ability));
     if (!this.ending) this.drawSpotlight(ctx, width, height, scale);
     // ORIGIN 0.9: the shadow boss's dark level, and the darkening that marks any boss's arrival.
-    if (this.sim.darkness > 0.01 && !this.ending) this.drawFog(ctx, width, height, { fog: this.sim.darkness, sight: this.sim.config.shadowSight }, 0.45, this.sim.bossType === 'shadow');
+    if (this.sim.darkness > 0.01 && !this.ending) {
+      const umbra = this.sim.bossType === 'shadow';
+      const glows = umbra && this.sim.hasGlow;
+      this.drawFog(ctx, width, height, { fog: this.sim.darkness * (glows ? 0.8 : 1), sight: this.sim.config.shadowSight * (glows ? this.sim.config.glowSight : 1) }, glows ? 0.7 : 0.45, umbra);
+    }
     if (this.gloom > 0.005 && !this.ending) {
       ctx.fillStyle = `rgba(2, 3, 10, ${this.gloom})`;
       ctx.fillRect(0, 0, width, height);
@@ -2361,21 +2357,6 @@ export class OriginStage implements PlayableStage {
     if (!this.ending) this.drawBossClock(ctx, width, height);
     if (!this.ending) this.drawBossHazards(ctx, width, height, scale);
     if (!this.ending) this.drawBossHealth(ctx, width, height, scale);
-    if (this.ending) {
-      const m = this.sim.main;
-      const sx = width / 2 + (m.x - this.camX) * this.view;
-      const sy = height / 2 + (m.y - this.camY) * this.view;
-      if (this.painted) this.drawPaintedEnding(ctx, sx, sy, width, height, Math.max(6 * scale, m.radius * this.view));
-      else this.ending.draw(ctx, sx, sy, width, height, Math.max(6 * scale, m.radius * this.view));
-    }
-
-    if (this.showMarker) {
-      ctx.strokeStyle = 'rgba(220, 245, 240, 0.35)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(width / 2 + (this.steerX - this.camX) * this.view, height / 2 + (this.steerY - this.camY) * this.view, 7 * scale, 0, Math.PI * 2);
-      ctx.stroke();
-    }
     if (!this.ending) this.pilot.drawAim(ctx, this.frameDt, this.sight(this.view), me.radius * this.view, scale);
 
     this.drawDangerAhead(ctx, width, height);
@@ -2789,8 +2770,8 @@ export class OriginStage implements PlayableStage {
         // Its intro starts (boss update 2): the Umbra comes quietly, the light just fading; the others with a boom.
         if (this.sim.bossType === 'shadow') {
           // The Umbra: the light goes, and a low breath fills the dark.
-          a.playTone({ freq: 50, endFreq: 42, duration: 3, gain: 0.08, type: 'triangle' });
-          a.playTone({ freq: 53, endFreq: 44, duration: 3, gain: 0.05, type: 'triangle' });
+          a.playTone({ freq: 50, endFreq: 42, duration: 3, gain: 0.035, type: 'triangle' });
+          a.playTone({ freq: 53, endFreq: 44, duration: 3, gain: 0.02, type: 'triangle' });
           a.playNoise({ duration: 5, gain: 0.05, from: 200, to: 90, filter: 'lowpass', q: 3, attack: 1.5 });
           break;
         }
@@ -2816,7 +2797,7 @@ export class OriginStage implements PlayableStage {
       }
       case 'umbraShift': {
         // It flits through the dark: a soft rush, from where it went.
-        if (this.time - this.shiftSoundAt < 0.4) break;
+        if (this.sim.bossPhase === 'intro' || this.time - this.shiftSoundAt < 0.4) break;
         this.shiftSoundAt = this.time;
         const { pan } = this.heard(event.x, event.y);
         // Like cloth through air: a soft swell that falls away, with a breathy top.
@@ -2845,6 +2826,10 @@ export class OriginStage implements PlayableStage {
           // The Bulwark's footfalls roll away in echoes, and a ring spreads from where it treads.
           const { pan } = this.heard(event.x, event.y);
           a.playNoise({ duration: 0.3, gain: 0.05 + 0.08 * event.near, from: 320, to: 60, filter: 'lowpass', pan });
+          a.playTone({ freq: 150, endFreq: 55, duration: 0.28, gain: 0.1 + 0.16 * event.near, type: 'triangle', pan });
+          a.playNoise({ duration: 0.14, gain: 0.07 + 0.11 * event.near, from: 1100, to: 250, filter: 'bandpass', q: 0.8, pan });
+          a.playTone({ freq: 410, endFreq: 370, duration: 0.5, gain: 0.015 + 0.03 * event.near, delay: 0.03, echo: true, pan });
+          for (let i = 0; i < 3; i++) a.playNoise({ duration: 0.05, gain: 0.02 + 0.03 * event.near, from: 1800 + 700 * i, filter: 'bandpass', q: 4, delay: 0.1 + i * 0.07, pan });
           for (const [i, g] of [0.45, 0.22, 0.1].entries()) a.playTone({ freq: 52, endFreq: 34, duration: 0.4, gain: (0.04 + 0.16 * event.near) * g, delay: 0.28 * (i + 1), pan: pan * (i % 2 ? -0.6 : 1) });
           const b = this.sim.boss;
           if (b && this.sim.bossPhase === 'intro') for (let i = 0; i < 2; i++) this.addRing(event.x, event.y, 1.6, b.radius, b.radius * 9, 0.35 - 0.12 * i, 5 * scale, [190, 225, 255], i * 0.25);
@@ -3521,11 +3506,12 @@ export class OriginStage implements PlayableStage {
     this.flash = 0;
     this.hurtFlash = 0;
     this.ending = null;
+    this.prize = null;
+    this.leaveRun = false;
     this.zoom = this.sim.config.cameraCloser;
     this.shake = 0;
     this.kick = 0;
     this.speedZoom = 1;
-    this.fishLib = null;
     this.opening = null;
     this.motion.reset();
   }
@@ -4059,7 +4045,7 @@ export class OriginStage implements PlayableStage {
     this.lastCamX = this.camX;
     this.lastCamY = this.camY;
     const grow = c.massGrowth ? Math.max(1, this.zoom / this.targetZoom) : 1;
-    return { x: this.bgX, y: this.bgY, shrink: this.ending ? this.zoom / this.endZoom : grow };
+    return { x: this.bgX, y: this.bgY, shrink: grow };
   }
 
   /**
@@ -4077,7 +4063,7 @@ export class OriginStage implements PlayableStage {
       if (!d) this.bossPours.set(boss, (d = bossBackdrop(boss, this.cells.pour.seed)));
       return d;
     }
-    if (!sim.tiersOn || this.ending) return this.cells.pour;
+    if (!sim.tiersOn) return this.cells.pour;
     const at = (tier: number): PourDesign => {
       let d = this.tierPours.get(tier);
       if (!d) {
@@ -4445,43 +4431,33 @@ export class OriginStage implements PlayableStage {
     });
   }
 
-  /**
-   * The ending in paint: the burst cells are little blobs of the player's paint; once they have formed
-   * the fish, HUNT's painted player fish fades in over them (so the fish you become is the fish you play).
-   */
-  private drawPaintedEnding(ctx: CanvasRenderingContext2D, cx: number, cy: number, w: number, h: number, cellRadius: number): void {
-    const e = this.ending;
-    if (!e) return;
-    if (e.dim > 0) {
-      ctx.fillStyle = rgba(mix(this.cells.pour.base, [0, 0, 0], 0.5), e.dim);
-      ctx.fillRect(0, 0, w, h);
-    }
-    const f = Math.min(1, Math.max(0, (e.t - (FISH_DONE - 1.4)) / 1.4));
-    const fade = f * f * (3 - 2 * f);
-    const d = this.cells.design('player');
-    if (fade < 1) {
-      for (const [i, dot] of e.dots(cx, cy, w, h, cellRadius).entries()) paintedEndingCell(ctx, dot.x, dot.y, dot.size, Math.min(1, dot.alpha * 1.1) * (1 - fade), dot.eye, d, i + 1, this.time);
-    }
-    if (fade > 0 && this.fishLib) {
-      ctx.save();
-      ctx.globalAlpha = fade;
-      drawBent(ctx, this.fishLib.player(0, false), simpleSpine(cx, cy, 0, e.fishHalfLength(w) * 2.5, Math.sin(this.time * 3.2) * 0.06));
-      ctx.restore();
-    }
-  }
-
-  /** Closing text, fading in once the fish has formed. */
+  /** The closing card: what the run earned. Words carry it (never colour alone). */
   private drawComplete(ctx: CanvasRenderingContext2D, w: number, h: number, scale: number): void {
-    const alpha = this.ending ? this.ending.textAlpha : 1;
+    const t = this.ending?.t ?? 0;
+    const alpha = Math.min(1, Math.max(0, (t - 1) / 0.8));
     if (alpha <= 0) return;
+    const p = this.prize;
+    const lines: [string, number, number][] = [[p && !p.won ? 'Out of time' : 'ORIGIN complete', 22, 0.75]];
+    if (p?.reward) lines.push([`New ${p.reward.kind}: ${p.reward.name}`, 28, 0.95], [`${p.reward.tier} · now in your plant room`, 14, 0.6]);
+    else if (p) lines.push(['You already have every pot and seed', 16, 0.8]);
+    if (p?.song) lines.push([`Song unlocked: ${SONG_TITLES[p.song]}`, 16, 0.8]);
+    const k = Math.max(0.8, scale);
     ctx.save();
+    ctx.fillStyle = `rgba(4, 12, 16, ${0.75 * alpha})`;
+    ctx.fillRect(0, h * 0.62, w, h * 0.34);
     ctx.textAlign = 'center';
-    ctx.fillStyle = `rgba(220, 245, 240, ${0.75 * alpha})`;
-    ctx.font = `${Math.round(22 * Math.max(0.8, scale))}px system-ui, sans-serif`;
-    ctx.fillText('HUNT', w / 2, h * 0.84);
-    ctx.fillStyle = `rgba(220, 245, 240, ${0.45 * alpha})`;
-    ctx.font = `${Math.round(13 * Math.max(0.8, scale))}px system-ui, sans-serif`;
-    ctx.fillText('Click to dive in', w / 2, h * 0.84 + 26 * Math.max(0.8, scale));
+    let y = h * 0.62 + 40 * k;
+    for (const [text, size, strength] of lines) {
+      ctx.fillStyle = `rgba(225, 246, 242, ${strength * alpha})`;
+      ctx.font = `${Math.round(size * k)}px system-ui, sans-serif`;
+      ctx.fillText(text, w / 2, y);
+      y += (size + 14) * k;
+    }
+    if (t > 2.2) {
+      ctx.fillStyle = `rgba(225, 246, 242, ${0.6 * alpha})`;
+      ctx.font = `${Math.round(13 * k)}px system-ui, sans-serif`;
+      ctx.fillText('Click to continue', w / 2, y);
+    }
     ctx.restore();
   }
 

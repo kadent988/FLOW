@@ -12,7 +12,6 @@
 import * as THREE from 'three';
 import type { Backdrop } from './PlantChoices.js';
 import type { Plant } from './TreeBranches.js';
-import type { Blade } from './Species.js';
 import { SUCCULENT_FX } from './SucculentLook3D.js';
 import { addLayer, DIALS, heightField, PARTICLES, SETS } from './MaterialLibrary.js';
 
@@ -141,7 +140,7 @@ function patch(material: THREE.Material, kind: 'wood' | 'leaf'): void {
       shader.vertexShader = shader.vertexShader.replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\nvAO = aAO;');
     }
     if (!standard) return;
-    let f = shader.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vAO;\nuniform vec3 uRim;\nuniform float uCrown;\nuniform vec3 uKeyDir;\nuniform vec3 uKeyCol;${kind === 'leaf' ? '\nvarying float vLeafAlong;\nvarying float vLeafOwn;\nvarying float vBack;\n#define LEAF_TOP (gl_FrontFacing == (vBack < 0.25))' : ''}`);
+    let f = shader.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vAO;\nuniform vec3 uRim;\nuniform float uCrown;\nuniform vec3 uKeyDir;\nuniform vec3 uKeyCol;${kind === 'leaf' ? '\nvarying float vLeafAlong;\nvarying float vLeafOwn;\nvarying float vBack;\n#define LEAF_TOP (gl_FrontFacing == (vBack < 0.25))\nfloat leafHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat leafNoise(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); vec2 w = f * f * (3.0 - 2.0 * f); return mix(mix(leafHash(i), leafHash(i + vec2(1.0, 0.0)), w.x), mix(leafHash(i + vec2(0.0, 1.0)), leafHash(i + vec2(1.0, 1.0)), w.x), w.y); }' : ''}`);
     if (kind === 'leaf') {
       f = f
         .replace(
@@ -152,6 +151,14 @@ function patch(material: THREE.Material, kind: 'wood' | 'leaf'): void {
           // Deeper green at the stalk, a little fresher towards the tip.
           diffuseColor.rgb *= mix(vec3(0.86, 0.9, 0.86), vec3(1.05, 1.05, 0.98), smoothstep(0.0, 1.0, vLeafAlong));
           if (!LEAF_TOP && uCrown < 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.0, 1.1, 0.9) + 0.02, 0.4);
+          // Each leaf its own wear: browned patches on some, a dry tip or edge on others.
+          #ifdef USE_MAP
+          float patchK = leafNoise(vMapUv * vec2(7.0, 13.0) + vLeafOwn * 41.0) * 0.7 + leafNoise(vMapUv * vec2(23.0, 41.0) + vLeafOwn * 17.0) * 0.3;
+          float brown = smoothstep(0.68, 0.8, patchK) * step(0.62, fract(vLeafOwn * 7.31));
+          brown = max(brown, smoothstep(0.82, 1.0, vLeafAlong + (patchK - 0.5) * 0.3) * step(0.78, fract(vLeafOwn * 3.77)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.5, 0.78, 0.4) + vec3(0.012, 0.004, 0.0), brown * 0.8);
+          diffuseColor.rgb *= 0.9 + 0.2 * patchK;
+          #endif
           // The margin: the leaf's cut edge, paler.
           if (vBack > 0.25 && vBack < 0.75) diffuseColor.rgb = diffuseColor.rgb * 0.85 + vec3(0.06, 0.07, 0.03);`,
         )
@@ -260,6 +267,24 @@ const smooth = (a: number, b: number, x: number): number => {
   return t * t * (3 - 2 * t);
 };
 
+/** A leaf's fine veins: 1 on the walls between small irregular cells, 0 inside them. */
+function veinNet(x: number, y: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  let a = 9;
+  let b = 9;
+  for (let j = -1; j <= 1; j++) {
+    for (let i = -1; i <= 1; i++) {
+      const d = Math.hypot(ix + i + hash(ix + i, iy + j) - x, iy + j + hash(iy + j + 31, ix + i + 17) - y);
+      if (d < a) {
+        b = a;
+        a = d;
+      } else if (d < b) b = d;
+    }
+  }
+  return 1 - smooth(0, 0.16, b - a);
+}
+
 /** One pass paints a colour texture and a height (relief) texture together. */
 export function paintedTextures(w: number, h: number, paint: (x01: number, y01: number) => { c: RGB; z: number }): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
   const mk = (): [HTMLCanvasElement, CanvasRenderingContext2D, ImageData] => {
@@ -299,71 +324,32 @@ export function paintedTextures(w: number, h: number, paint: (x01: number, y01: 
 
 // --- Stems ----------------------------------------------------------------------------------------------
 
-export type StemKind = 'bark' | 'smooth' | 'cane';
+let bark: { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } | undefined;
 
-const stemCache = new Map<StemKind, { map: THREE.CanvasTexture; bump: THREE.CanvasTexture }>();
-
-/**
- * Stem surfaces (pale; the plant's stem colour tints them). Bark: warped furrows, fibre, the odd crack and
- * soft lichen. Smooth: young woody skin with lenticels and leaf scars. Cane: green skin, fine stripes, rings.
- */
-export function stemTextures(kind: StemKind): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
-  const hit = stemCache.get(kind);
-  if (hit) return hit;
-  let out: { map: THREE.CanvasTexture; bump: THREE.CanvasTexture };
-  if (kind === 'bark') {
-    out = paintedTextures(256, 512, (x, y) => {
-      // Furrows of uneven width that wander, merge and split (owner 2026-12-11: no regular stripes).
-      const warp = wrapFbm(x, y * 2, 3) * 0.22 + (wrapNoise(x, y * 6, 8) - 0.5) * 0.05;
-      const wide = 1 - Math.abs(Math.sin((x + warp) * Math.PI * 5));
-      const narrow = 1 - Math.abs(Math.sin((x + warp * 1.4) * Math.PI * 9 + 1.3));
-      const ridge = wide + (narrow - wide) * Math.min(1, Math.max(0, (wrapNoise(x + 0.5, y * 3, 5) - 0.35) * 2.5));
-      const fibre = wrapNoise(x, y * 24, 30);
-      const crack = Math.abs(((y * 9 + wrapNoise(x, y, 6) * 2) % 1) - 0.5) < 0.04 && ridge > 0.55 ? -0.4 : 0;
-      const z = Math.max(0, Math.min(1, Math.pow(ridge, 0.6) * 0.7 + fibre * 0.3 + crack));
-      const tone = wrapFbm(x, y * 1.5, 2.5);
-      let c: RGB = mix([118, 112, 104], [214, 204, 186], z * 0.75 + tone * 0.25);
-      c = mix(c, [176, 150, 120], Math.max(0, wrapNoise(x, y * 2, 4) - 0.55) * 1.2);
-      const lichen = wrapFbm(x + 0.3, y * 3, 5);
-      if (lichen > 0.7) c = mix(c, [196, 212, 180], Math.min(1, (lichen - 0.7) * 5) * 0.6 * z);
-      return { c, z };
-    });
-  } else if (kind === 'smooth') {
-    out = paintedTextures(256, 512, (x, y) => {
-      const tone = wrapFbm(x, y * 2, 3);
-      const streak = wrapNoise(x * 1, y * 0.5, 40) * 0.5 + 0.5;
-      // Lenticels: small pale horizontal dashes.
-      const lx = Math.floor(x * 24);
-      const ly = Math.floor(y * 60);
-      const cellX = x * 24 - lx;
-      const cellY = y * 60 - ly;
-      const lent = hash(lx, ly) > 0.8 && Math.abs(cellY - 0.5) < 0.12 && Math.abs(cellX - 0.5) < 0.3;
-      // Leaf scars: a faint ring now and then.
-      const scar = Math.abs(((y * 7 + wrapNoise(x, 0, 2) * 0.3) % 1) - 0.5) < 0.012;
-      let c: RGB = mix([150, 140, 126], [206, 196, 178], tone * 0.7 + streak * 0.3);
-      if (lent) c = [226, 218, 200];
-      if (scar) c = mulc(c, 0.8);
-      return { c, z: 0.5 + (lent ? 0.25 : 0) - (scar ? 0.3 : 0) + (streak - 0.5) * 0.2 };
-    });
-  } else {
-    out = paintedTextures(256, 512, (x, y) => {
-      const stripe = Math.sin(x * Math.PI * 2 * 22 + wrapNoise(x, y * 3, 6) * 3) * 0.5 + 0.5;
-      const ring = Math.abs(((y * 6) % 1) - 0.5) < 0.02;
-      const tone = wrapFbm(x, y * 2, 3);
-      let c: RGB = mix([196, 220, 160], [236, 244, 214], stripe * 0.35 + tone * 0.4);
-      // Cream flecks, like the reference's pale canes.
-      if (wrapNoise(x, y * 8, 16) > 0.74) c = mix(c, [248, 246, 226], 0.6);
-      if (ring) c = mulc(c, 0.78);
-      return { c, z: 0.5 + stripe * 0.15 - (ring ? 0.35 : 0) };
-    });
-  }
-  stemCache.set(kind, out);
-  return out;
+/** Bark (pale; the plant's stem colour tints it): warped furrows, fibre, the odd crack and soft lichen. */
+export function stemTextures(): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
+  return (bark ??= paintedTextures(256, 512, (x, y) => {
+    // Furrows of uneven width that wander, merge and split (owner 2026-12-11: no regular stripes).
+    const warp = wrapFbm(x, y * 2, 3) * 0.22 + (wrapNoise(x, y * 6, 8) - 0.5) * 0.05;
+    const wide = 1 - Math.abs(Math.sin((x + warp) * Math.PI * 5));
+    const narrow = 1 - Math.abs(Math.sin((x + warp * 1.4) * Math.PI * 9 + 1.3));
+    const ridge = wide + (narrow - wide) * Math.min(1, Math.max(0, (wrapNoise(x + 0.5, y * 3, 5) - 0.35) * 2.5));
+    const fibre = wrapNoise(x, y * 24, 30);
+    const crack = Math.abs(((y * 9 + wrapNoise(x, y, 6) * 2) % 1) - 0.5) < 0.04 && ridge > 0.55 ? -0.4 : 0;
+    const z = Math.max(0, Math.min(1, Math.pow(ridge, 0.6) * 0.7 + fibre * 0.3 + crack));
+    const tone = wrapFbm(x, y * 1.5, 2.5);
+    let c: RGB = mix([118, 112, 104], [214, 204, 186], z * 0.75 + tone * 0.25);
+    c = mix(c, [176, 150, 120], Math.max(0, wrapNoise(x, y * 2, 4) - 0.55) * 1.2);
+    const lichen = wrapFbm(x + 0.3, y * 3, 5);
+    if (lichen > 0.7) c = mix(c, [196, 212, 180], Math.min(1, (lichen - 0.7) * 5) * 0.6 * z);
+    return { c, z };
+  }));
 }
 
 // --- Leaves ---------------------------------------------------------------------------------------------
 
-export type LeafKind = Blade;
+/** The painted leaf blades: a money tree's leaflet, a snake plant's sword, a zebra plant's and a peace lily's. */
+export type LeafKind = 'elliptic' | 'sword' | 'zebra' | 'lily' | 'aglaonema' | 'ficus' | 'mandrake';
 
 interface BladeDef {
   /** Share of the length that is stalk. */
@@ -385,18 +371,26 @@ interface BladeDef {
 const acuminate = (b: number, from: number): number => 1 - 0.45 * smooth(from, 1, b) * smooth(from, 1, b);
 
 const BLADES: Record<LeafKind, BladeDef> = {
-  lance: { stalk: 0.07, width: (b) => 0.24 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.7)), 0.8) * acuminate(b, 0.7), wave: 0.006, waves: 3, rows: 12, cols: 6, crease: 0.022, arch: 0.025, drip: 0.05 },
-  // Willow: long and narrow, a hair of a stalk, tapering to a fine point.
-  willow: { stalk: 0.03, width: (b) => 0.1 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.6)), 0.85) * acuminate(b, 0.55), wave: 0, waves: 0, rows: 14, cols: 4, crease: 0.02, arch: 0.012, drip: 0.08 },
-  // Elliptic: broadest in the middle, a short drawn tip, a clear stalk.
-  elliptic: { stalk: 0.11, width: (b) => 0.27 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.82)), 0.72) * acuminate(b, 0.75), wave: 0.008, waves: 4, rows: 12, cols: 6, crease: 0.024, arch: 0.03, drip: 0.04 },
-  // Round: small, thick-looking, broadest beyond the middle (like a jade or a box), barely a stalk.
-  round: { stalk: 0.05, width: (b) => 0.36 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.58)), 0.5), wave: 0, waves: 0, rows: 10, cols: 6, crease: 0.012, arch: 0.06, drip: 0.01 },
-  // A fiddle: narrow at the base, a slight waist, broad and round at the top.
-  fiddle: { stalk: 0.08, width: (b) => 0.46 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.55)), 0.6) * (1 - 0.12 * Math.exp(-(((b - 0.42) / 0.12) ** 2))), wave: 0.035, waves: 5, rows: 18, cols: 8 },
-  oval: { stalk: 0.09, width: (b) => 0.3 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.85)), 0.7), wave: 0.008, waves: 3, rows: 16, cols: 8 },
-  variegated: { stalk: 0.3, width: (b) => 0.28 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.8)), 0.85), wave: 0.018, waves: 4, rows: 18, cols: 8 },
+  // A money tree's leaflet: long and narrow, widest past the middle, drawn out to a drooping tip.
+  elliptic: { stalk: 0.07, width: (b) => 0.142 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.92)), 0.85) * acuminate(b, 0.62), wave: 0.014, waves: 3, rows: 18, cols: 6, crease: 0.026, arch: 0.026, drip: 0.13 },
+  // Aglaonema: a broad leathery spear-head on its stalk, the tip drawn out.
+  aglaonema: { stalk: 0.04, width: (b) => 0.235 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.78)), 0.82) * acuminate(b, 0.66), wave: 0.012, waves: 3, rows: 18, cols: 8, crease: 0.03, arch: 0.026, drip: 0.09 },
+  // A ginseng ficus's leaf: small, thick and nearly oval, fuller past the middle, a blunt little point.
+  ficus: { stalk: 0.1, width: (b) => 0.34 * Math.pow(Math.sin(Math.PI * Math.pow(b, 1.05)), 0.7) * acuminate(b, 0.86), wave: 0.006, waves: 2, rows: 9, cols: 4, crease: 0.05, arch: 0.03, drip: 0.03 },
+  // A mandrake's leaf: broad, limp and ragged at the margin.
+  mandrake: { stalk: 0.06, width: (b) => 0.27 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.85)), 0.8) * acuminate(b, 0.6) * (1 + 0.13 * Math.sin(b * 38) * Math.sin(b * 11 + 1)), wave: 0.03, waves: 4, rows: 30, cols: 10, crease: 0.045, arch: 0.055, drip: 0.18 },
+  // Stiff and upright: nearly as wide at the soil as in the middle, drawn to a hard point, folded into a trough.
+  sword: { stalk: 0, width: (b) => 0.085 * Math.pow(Math.sin(Math.PI * (0.22 + 0.78 * Math.pow(b, 0.9))), 0.55), wave: 0.008, waves: 2.5, rows: 22, cols: 6, crease: 0.04, arch: 0.004 },
+  zebra: { stalk: 0.1, width: (b) => 0.3 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.8)), 0.75) * acuminate(b, 0.7), wave: 0.014, waves: 5, rows: 16, cols: 8, crease: 0.03, arch: 0.035, drip: 0.08 },
+  lily: { stalk: 0.05, width: (b) => 0.21 * Math.pow(Math.sin(Math.PI * Math.pow(b, 0.75)), 0.85) * acuminate(b, 0.6), wave: 0.02, waves: 4, rows: 16, cols: 8, crease: 0.028, arch: 0.02, drip: 0.14 },
 };
+
+/** A blade's widest half and how far its tip dips, as shares of its length (for keeping it out of the pot). */
+export function bladeExtent(kind: LeafKind): { half: number; drip: number } {
+  let half = 0;
+  for (let i = 1; i < 20; i++) half = Math.max(half, BLADES[kind].width(i / 20));
+  return { half, drip: BLADES[kind].drip ?? 0 };
+}
 
 /** The leaf blade: one unit long along +y from its stalk, face +z. */
 export function leafGeometry(kind: LeafKind): THREE.BufferGeometry {
@@ -490,77 +484,108 @@ export function leafTextures(kind: LeafKind): { map: THREE.CanvasTexture; bump: 
   const stalk = BLADES[kind].stalk;
   const veins = (x: number, y: number, count: number, slope: number, width: number): { vein: number; between: number } => {
     const across = Math.abs(x - 0.5) * 2;
-    const ph = y * count - Math.pow(across, 0.8) * slope;
+    // The two halves' veins alternate rather than mirror, and each wanders a little.
+    const ph = y * count - Math.pow(across, 0.8) * slope + (x > 0.5 ? 0.45 : 0) + (vnoise(x * 9, y * 14) - 0.5) * 0.3;
     const f = ph - Math.floor(ph);
     const d = Math.min(f, 1 - f);
     const w = width * (1.2 - across * 0.8);
     return { vein: across > 0.03 ? 1 - smooth(0, w, d) : 0, between: Math.sin(Math.PI * f) };
   };
-  const net = (x: number, y: number, f: number): number => 1 - smooth(0, 0.05, Math.abs(vnoise(x * f, y * f * 2) - 0.5));
   let out: { map: THREE.CanvasTexture; bump: THREE.CanvasTexture };
-  if (kind === 'lance' || kind === 'willow' || kind === 'elliptic' || kind === 'round') {
-    // Pale (the palette tints it): a soft gradient from a lighter, warmer base to the tip, darker to the
-    // margins; a pale midrib; side veins (few on the narrow willow, a faint net on the round leaf).
-    const count = kind === 'willow' ? 14 : kind === 'round' ? 5 : 8;
+  if (kind === 'elliptic') {
+    // Deep glossy green, a pale midrib and about a dozen straight side veins, a fine net between them.
+    out = paintedTextures(512, 1024, (x, y) => {
+      const across = Math.abs(x - 0.5) * 2;
+      const rib = 1 - smooth(0, 0.085 * (1.12 - y), across);
+      const { vein, between } = veins(x, y, 12, 2.1, 0.08);
+      const n = veinNet(x * 24, y * 56);
+      let c: RGB = mix([46, 84, 34], [86, 132, 48], between * 0.4 + (1 - across) * 0.2 + vnoise(x * 5, y * 11) * 0.4);
+      c = mix(c, [142, 174, 86], vein * 0.6);
+      c = mix(c, [186, 204, 120], rib * 0.9);
+      c = mix(c, [108, 146, 66], n * 0.2);
+      const spot = softDot(x, y, 15, 0.07, 21);
+      c = mix(c, [132, 108, 56], spot * 0.6);
+      return { c, z: 0.45 + between * 0.38 - vein * 0.24 + rib * 0.22 - n * 0.06 };
+    });
+  } else if (kind === 'sword') {
+    // Snake plant: deep green crossed by ragged grey-green bands, a yellow margin, a thin dark line inside it.
+    out = paintedTextures(256, 1024, (x, y) => {
+      const across = Math.abs(x - 0.5) * 2;
+      const warp = (vnoise(x * 7, y * 16) - 0.5) * 1.4 + (vnoise(x * 19, y * 48) - 0.5) * 0.5;
+      const band = smooth(0.35, 0.75, Math.sin((y * 17 + warp) * Math.PI * 2) * 0.5 + 0.5 + (vnoise(x * 30, y * 90) - 0.5) * 0.5);
+      let c: RGB = mix([30, 70, 46], [142, 170, 128], band * 0.85);
+      c = mix(c, [20, 48, 34], vnoise(x * 4, y * 9) * 0.45);
+      const lines = Math.abs(Math.sin(x * Math.PI * 34));
+      c = mulc(c, 0.93 + lines * 0.1);
+      const edge = smooth(0.68, 0.76, across + (vnoise(x * 3, y * 30) - 0.5) * 0.06);
+      c = mix(c, [214, 196, 82], edge);
+      if (across > 0.63 && across < 0.69) c = mulc(c, 0.7);
+      return { c, z: 0.5 + lines * 0.08 + band * 0.04 };
+    });
+  } else if (kind === 'aglaonema') {
+    // Silver-green feathering swept from the midrib up to the margins, on deep green; a dark midrib and edge.
+    out = paintedTextures(512, 1024, (x, y) => {
+      const across = Math.abs(x - 0.5) * 2;
+      const side = x < 0.5 ? 0 : 0.37;
+      const ragged = (vnoise(x * 34, y * 70) - 0.5) * 0.55 + (vnoise(x * 90, y * 180) - 0.5) * 0.3;
+      const q = y - Math.pow(across, 1.25) * 0.17 + side * 0.11 + (vnoise(x * 9, y * 14) - 0.5) * 0.05;
+      const feather = smooth(-0.15, 0.45, Math.sin(q * Math.PI * 2 * 10.5) + ragged * 2);
+      const keep = smooth(0.05, 0.16, across + ragged * 0.08) * (1 - smooth(0.74, 0.9, across + ragged * 0.2));
+      const { vein, between } = veins(x, y, 11, 2.2, 0.08);
+      let c: RGB = mix([34, 82, 44], [58, 112, 58], vnoise(x * 6, y * 10) * 0.8);
+      c = mix(c, mix([150, 186, 136], [206, 226, 188], vnoise(x * 20, y * 40)), feather * keep);
+      c = mix(c, [120, 160, 96], (1 - smooth(0, 0.03, across)) * 0.6);
+      c = mix(c, [40, 88, 46], vein * 0.25);
+      return { c, z: 0.45 + between * 0.3 - vein * 0.25 };
+    });
+  } else if (kind === 'ficus') {
+    // Deep glossy green with one clear pale midrib and only faint side veins.
     out = paintedTextures(256, 512, (x, y) => {
       const across = Math.abs(x - 0.5) * 2;
-      const rib = 1 - smooth(0, kind === 'willow' ? 0.08 : 0.045, across);
-      const { vein, between } = veins(x, y, count, kind === 'willow' ? 2.4 : 1.4, 0.06);
-      const n = net(x, y, 40) * (kind === 'round' ? 0.6 : 0.3);
-      const shade = 0.84 + (1 - y) * 0.08 + (1 - across) * 0.08 + between * 0.03;
-      // Soft blotches and a fine cell grain: a living surface, not a flat print.
-      const blotch = vnoise(x * 5 + 3, y * 9) * 0.6 + vnoise(x * 13, y * 22 + 5) * 0.4;
-      const cells = vnoise(x * 160, y * 320);
-      const v = (200 * shade + rib * 34 + vein * 22 + n * 10 + (blotch - 0.5) * 26 + (cells - 0.5) * 10) * (across > 0.9 ? 0.86 : 1);
-      const warm = (1 - y) * 0.06 + (blotch - 0.5) * 0.05;
-      return { c: [v * (0.98 + warm), v, v * (0.9 - warm + vein * 0.05)], z: 0.5 + rib * 0.32 - vein * 0.12 + between * 0.12 + (cells - 0.5) * 0.04 };
+      const rib = 1 - smooth(0, 0.07 * (1.15 - y), across);
+      const { vein, between } = veins(x, y, 7, 1.6, 0.07);
+      let c: RGB = mix([22, 68, 26], [46, 104, 36], between * 0.25 + (1 - across) * 0.3 + vnoise(x * 4, y * 7) * 0.45);
+      c = mix(c, [96, 146, 62], vein * 0.3);
+      c = mix(c, [156, 188, 94], rib * 0.8);
+      return { c, z: 0.5 + rib * 0.2 - vein * 0.08 };
     });
-  } else if (kind === 'fiddle') {
+  } else if (kind === 'mandrake') {
+    // Matte olive, puckered between pale veins, darker and blotched towards the margin.
+    out = paintedTextures(256, 512, (x, y) => {
+      const across = Math.abs(x - 0.5) * 2;
+      const rib = 1 - smooth(0, 0.07 * (1.15 - y), across);
+      const { vein, between } = veins(x, y, 8, 2.4, 0.09);
+      let c: RGB = mix([52, 76, 30], [98, 118, 50], between * 0.5 + vnoise(x * 6, y * 11) * 0.5);
+      c = mix(c, [40, 56, 22], smooth(0.6, 1, across) * 0.6);
+      c = mix(c, [140, 152, 80], vein * 0.6 + rib * 0.7);
+      return { c, z: 0.4 + between * 0.45 - vein * 0.3 + rib * 0.2 };
+    });
+  } else if (kind === 'zebra') {
+    // Zebra plant: glossy dark green, the midrib and side veins picked out in cream.
     out = paintedTextures(512, 1024, (x, y) => {
       const across = Math.abs(x - 0.5) * 2;
       const b = Math.max(0, (y - stalk) / (1 - stalk));
-      const rib = (1 - smooth(0, 0.035 * (1.4 - b), across)) * (y > stalk * 0.5 ? 1 : 0);
-      const { vein, between } = veins(x, b, 7, 2.1, 0.035);
-      const n = net(x, y, 90);
-      // Deep glossy green, quilted between the veins (each panel bulges and catches light in its middle).
-      let c: RGB = mix([26, 82, 26], [80, 146, 44], between * 0.55 + (1 - across) * 0.25 + vnoise(x * 6, y * 9) * 0.2);
-      c = mix(c, [146, 190, 84], vein * 0.6);
-      c = mix(c, [190, 176, 100], rib * 0.9);
-      c = mix(c, [46, 96, 40], n * 0.15);
-      if (across > 0.93) c = mix(c, [120, 160, 84], 0.5);
-      if (y < stalk) c = [96, 112, 60];
-      return { c, z: 0.45 + between * 0.35 - vein * 0.3 - rib * 0.2 };
-    });
-  } else if (kind === 'oval') {
-    out = paintedTextures(512, 1024, (x, y) => {
-      const across = Math.abs(x - 0.5) * 2;
-      const b = Math.max(0, (y - stalk) / (1 - stalk));
-      const rib = (1 - smooth(0, 0.03 * (1.4 - b), across)) * (y > stalk * 0.5 ? 1 : 0);
-      // Many fine, nearly straight side veins.
-      const { vein } = veins(x, b, 22, 0.5, 0.05);
-      let c: RGB = mix([18, 46, 26], [44, 88, 50], (1 - across) * 0.4 + vnoise(x * 5, y * 8) * 0.3);
-      c = mix(c, [70, 112, 66], vein * 0.35);
-      c = mix(c, [214, 192, 160], rib * 0.85);
-      if (across > 0.95) c = mix(c, [90, 120, 70], 0.4);
-      if (y < stalk) c = [120, 96, 70];
-      return { c, z: 0.5 + rib * 0.35 + vein * 0.08 };
+      const rib = 1 - smooth(0.6, 1.5, across / (0.085 * (1.15 - b)));
+      const { vein, between } = veins(x, b, 7, 1.7, 0.13);
+      const n = veinNet(x * 30, y * 60);
+      let c: RGB = mix([14, 54, 34], [36, 98, 54], between * 0.5 + vnoise(x * 6, y * 9) * 0.4);
+      c = mix(c, [226, 232, 196], Math.max(rib, vein * (1 - smooth(0.82, 0.95, across))));
+      c = mix(c, [110, 148, 92], n * 0.18);
+      return { c, z: 0.45 + between * 0.35 - vein * 0.25 - rib * 0.2 };
     });
   } else {
+    // Peace lily: deep glossy green, a pale midrib, long veins sweeping up to the tip, ribbed between them.
     out = paintedTextures(512, 1024, (x, y) => {
       const across = Math.abs(x - 0.5) * 2;
-      const b = Math.max(0, (y - stalk) / (1 - stalk));
-      const rib = 1 - smooth(0, 0.03 * (1.3 - b), across);
-      const { vein } = veins(x, b, 12, 1.2, 0.04);
-      // A cream heart spreading out from the midrib with a feathered, blotchy edge; green flecks inside it.
-      const reach = 0.62 * Math.sin(Math.PI * Math.min(1, b * 1.1)) + (vnoise(x * 14, y * 26) - 0.5) * 0.35 + (vnoise(x * 40, y * 80) - 0.5) * 0.15;
-      const cream = 1 - smooth(reach - 0.08, reach + 0.08, across);
-      const fleck = vnoise(x * 60, y * 110) > 0.7 ? 1 : 0;
-      const green: RGB = mix([28, 86, 34], [62, 132, 50], vnoise(x * 8, y * 12) * 0.6 + vein * 0.4);
-      const pale: RGB = mix([214, 226, 168], [244, 244, 214], (1 - across) * 0.7 + vein * 0.3);
-      let c = mix(green, pale, cream * (1 - fleck * 0.7));
-      c = mix(c, [232, 236, 196], rib * 0.7);
-      if (y < stalk) c = mix([132, 172, 96], [214, 226, 176], wrapNoise(x, y, 12));
-      return { c, z: 0.5 + rib * 0.25 - vein * 0.15 };
+      const rib = 1 - smooth(0, 0.05 * (1.1 - y), across);
+      const { vein, between } = veins(x, y, 13, 3.4, 0.07);
+      const n = veinNet(x * 34, y * 68);
+      let c: RGB = mix([22, 74, 34], [58, 128, 50], between * 0.45 + (1 - across) * 0.2 + vnoise(x * 5, y * 9) * 0.35);
+      c = mix(c, [112, 164, 76], vein * 0.55);
+      c = mix(c, [168, 196, 112], rib * 0.85);
+      c = mix(c, [96, 140, 68], n * 0.2);
+      c = mix(c, [130, 104, 52], softDot(x, y, 18, 0.06, 23) * 0.6);
+      return { c, z: 0.45 + between * 0.4 - vein * 0.3 - rib * 0.2 - n * 0.06 };
     });
   }
   leafCache.set(kind, out);
@@ -573,71 +598,43 @@ export interface Palette3 {
   name: string;
   /** Leaf colours from shade to light (sRGB 0..255; above 255 brightens a painted leaf). */
   leaves: readonly RGB[];
-  /** Young, unfolding leaves and buds. */
+  /** Young, unfolding leaves. */
   young: RGB;
-  bud: RGB;
   bark: RGB;
-  /** Old leaves turn towards this before they fall. */
-  old: RGB;
-  catkin: RGB;
 }
-
-/** The tree's leaf colours (the other plants paint their own). */
-export const PALETTES3: readonly Palette3[] = [
-  { name: 'Willow', leaves: [[84, 132, 112], [148, 190, 156], [214, 234, 204]], young: [226, 240, 196], bud: [190, 116, 64], bark: [150, 136, 112], old: [226, 204, 124], catkin: [244, 236, 204] },
-  { name: 'Spring', leaves: [[56, 132, 70], [116, 186, 76], [204, 232, 116]], young: [222, 240, 150], bud: [170, 120, 70], bark: [132, 104, 80], old: [226, 196, 92], catkin: [240, 228, 160] },
-  { name: 'Summer', leaves: [[28, 98, 70], [58, 146, 82], [136, 196, 96]], young: [176, 218, 116], bud: [136, 100, 64], bark: [118, 94, 76], old: [204, 180, 86], catkin: [228, 218, 170] },
-  { name: 'Jade', leaves: [[34, 112, 108], [74, 164, 140], [164, 222, 186]], young: [196, 236, 200], bud: [160, 110, 80], bark: [124, 112, 100], old: [210, 200, 130], catkin: [226, 238, 220] },
-  { name: 'Autumn', leaves: [[178, 58, 34], [236, 126, 46], [252, 200, 88]], young: [248, 220, 120], bud: [130, 74, 42], bark: [116, 88, 70], old: [132, 74, 42], catkin: [222, 180, 116] },
-  { name: 'Blossom', leaves: [[214, 112, 150], [246, 172, 198], [255, 232, 240]], young: [255, 242, 246], bud: [180, 74, 96], bark: [104, 80, 80], old: [214, 160, 160], catkin: [255, 244, 248] },
-];
 
 export interface PlantLook {
   name: string;
   leaf: LeafKind;
-  stem: StemKind;
-  /** Lit as one crown (tree) or leaf by leaf. */
-  crown: number;
   /** How deep inside counts as shade. */
   shade: number;
   curl: number;
   roughness: number;
   leafBump: number;
   stemBump: number;
-  /** Leaf length per unit of leaf size. */
-  leafLength: number;
-  /** Own colours (instance tints over the painted leaf); the tree uses the chosen palette. */
-  palette?: Palette3;
+  /** Tints over the painted leaf, and the wood's colour. */
+  palette: Palette3;
 }
 
+const PAINTED: Palette3 = { name: 'Painted', leaves: [[200, 208, 198], [228, 232, 222], [252, 254, 240]], young: [290, 310, 220], bark: [150, 160, 120] };
+const PLAIN = { leaf: 'elliptic' as LeafKind, shade: 0.45, curl: 0.1, roughness: 0.5, leafBump: 1, stemBump: 1, palette: PAINTED };
+
 export const PLANT_LOOKS: Record<Plant, PlantLook> = {
-  // The succulent's own leaves are drawn by SucculentLook3D; this only sets its stem.
-  succulent: { name: 'Succulent', leaf: 'oval', stem: 'smooth', crown: 0.1, shade: 0.5, curl: 0.1, roughness: 0.5, leafBump: 1, stemBump: 1.2, leafLength: 1.8,
-    palette: { name: 'Succulent', leaves: [[200, 206, 196], [226, 230, 222], [248, 252, 238]], young: [300, 310, 230], bud: [160, 190, 120], bark: [150, 160, 120], old: [320, 280, 140], catkin: [255, 255, 255] } },
-  fern: { name: 'Fern', leaf: 'oval', stem: 'smooth', crown: 0.1, shade: 0.5, curl: 0.1, roughness: 0.5, leafBump: 1, stemBump: 1, leafLength: 1.8 },
-  flower: { name: 'Flowering', leaf: 'oval', stem: 'smooth', crown: 0.1, shade: 0.5, curl: 0.1, roughness: 0.5, leafBump: 1, stemBump: 1, leafLength: 1.8 },
-  // Lit leaf by leaf with only a little of the crown's mass (fully massed, the crown read as one green ball).
-  tree: { name: 'Tree', leaf: 'lance', stem: 'bark', crown: 0.38, shade: 0.75, curl: 0.18, roughness: 0.62, leafBump: 1.3, stemBump: 4, leafLength: 1.9 },
-  fiddle: {
-    name: 'Fiddle fig', leaf: 'fiddle', stem: 'smooth', crown: 0.12, shade: 0.55, curl: 0.12, roughness: 0.48, leafBump: 1.6, stemBump: 1.5, leafLength: 1.75,
-    palette: { name: 'Fiddle', leaves: [[168, 178, 166], [205, 212, 200], [238, 246, 222]], young: [330, 340, 210], bud: [150, 120, 80], bark: [150, 120, 96], old: [320, 270, 120], catkin: [255, 255, 255] },
-  },
-  rubber: {
-    name: 'Rubber plant', leaf: 'oval', stem: 'smooth', crown: 0.12, shade: 0.55, curl: 0.08, roughness: 0.4, leafBump: 1.5, stemBump: 1.5, leafLength: 1.8,
-    palette: { name: 'Rubber', leaves: [[190, 190, 196], [222, 222, 228], [246, 244, 244]], young: [380, 250, 230], bud: [190, 90, 80], bark: [128, 112, 92], old: [320, 270, 120], catkin: [255, 255, 255] },
-  },
-  umbrella: {
-    name: 'Umbrella plant', leaf: 'oval', stem: 'smooth', crown: 0.15, shade: 0.6, curl: 0.1, roughness: 0.38, leafBump: 1.3, stemBump: 1.4, leafLength: 1.9,
-    palette: { name: 'Umbrella', leaves: [[120, 168, 110], [168, 206, 140], [220, 240, 180]], young: [250, 270, 170], bud: [140, 150, 90], bark: [140, 124, 96], old: [300, 260, 120], catkin: [255, 255, 255] },
-  },
-  corn: {
-    name: 'Corn plant', leaf: 'lance', stem: 'bark', crown: 0.12, shade: 0.55, curl: 0.22, roughness: 0.45, leafBump: 1.1, stemBump: 2.5, leafLength: 3.2,
-    palette: { name: 'Corn', leaves: [[70, 120, 70], [150, 196, 110], [236, 236, 150]], young: [230, 250, 160], bud: [140, 140, 80], bark: [150, 130, 100], old: [240, 210, 110], catkin: [255, 255, 255] },
-  },
-  cane: {
-    name: 'Dumb cane', leaf: 'variegated', stem: 'cane', crown: 0.1, shade: 0.5, curl: 0.16, roughness: 0.45, leafBump: 1.2, stemBump: 1.2, leafLength: 2.1,
-    palette: { name: 'Cane', leaves: [[200, 206, 196], [226, 230, 222], [248, 252, 238]], young: [300, 310, 230], bud: [160, 190, 120], bark: [150, 186, 110], old: [320, 280, 140], catkin: [255, 255, 255] },
-  },
+  succulent: { ...PLAIN, name: 'Echeveria' },
+  aloe: { ...PLAIN, name: 'Aloe vera' },
+  sedum: { ...PLAIN, name: "Burro's tail" },
+  fern: { ...PLAIN, name: 'Fern' },
+  flower: { ...PLAIN, name: 'Flowering' },
+  snake: { ...PLAIN, name: 'Snake plant', leaf: 'sword', curl: 0, roughness: 0.42, leafBump: 1 },
+  zebra: { ...PLAIN, name: 'Zebra plant', leaf: 'zebra', curl: 0.16, roughness: 0.36, leafBump: 1.6 },
+  lily: { ...PLAIN, name: 'Peace lily', leaf: 'lily', curl: 0.24, roughness: 0.34, leafBump: 1.5 },
+  aglaonema: { ...PLAIN, name: 'Aglaonema', leaf: 'aglaonema', curl: 0.14, roughness: 0.34, leafBump: 1.2 },
+  ficus: { ...PLAIN, name: 'Bonsai ficus', leaf: 'ficus', shade: 0.6, curl: 0.08, roughness: 0.34, leafBump: 0.8, stemBump: 0.25, palette: { name: 'Ficus', leaves: [[210, 232, 204], [282, 300, 254], [460, 440, 230]], young: [420, 420, 230], bark: [172, 138, 104] } },
+  japanlily: { ...PLAIN, name: 'Japanese peace lily', leaf: 'lily', curl: 0.24, roughness: 0.3, leafBump: 1.5 },
+  sprout: { ...PLAIN, name: 'Sprout', leaf: 'ficus', shade: 0.25, curl: 0.12, roughness: 0.4, leafBump: 0.6, palette: { name: 'Sprout', leaves: [[420, 440, 250], [520, 500, 300], [640, 560, 340]], young: [620, 560, 320], bark: [120, 150, 70] } },
+  mandrake: { ...PLAIN, name: 'Mandrake', leaf: 'mandrake', shade: 0.45, curl: 0.2, roughness: 0.62, leafBump: 1.6, stemBump: 2.4, palette: { name: 'Mandrake', leaves: [[220, 230, 205], [262, 274, 232], [320, 320, 250]], young: [340, 350, 250], bark: [164, 128, 84] } },
+  snapjaw: { ...PLAIN, name: 'Snapjaw', leaf: 'mandrake', shade: 0.55, curl: 0.22, roughness: 0.4, leafBump: 1.6, palette: { name: 'Snapjaw', leaves: [[150, 190, 160], [196, 236, 190], [280, 270, 200]], young: [300, 340, 210], bark: [90, 120, 60] } },
+  money: { ...PLAIN, name: 'Money tree', shade: 0.55, curl: 0.16, roughness: 0.42, leafBump: 1.3, stemBump: 3, palette: { name: 'Money', leaves: [[196, 210, 190], [232, 238, 214], [300, 305, 225]], young: [330, 345, 215], bark: [176, 140, 110] } },
 };
 
 // --- Soil -------------------------------------------------------------------------------------------------
@@ -685,7 +682,7 @@ const soilRepeat = { value: new THREE.Vector2(1, 1) };
 const soilOffset = { value: new THREE.Vector2(0, 0) };
 
 /** `wall`: the pot's inner wall radius at an angle and a height above the soil line, so the edge meets it all round. */
-export function soilGroup(radius: number, seed: number, wall?: (angle: number, y: number) => number): THREE.Group {
+export function soilGroup(radius: number, seed: number, wall?: (angle: number, y: number) => number, kind: 'earth' | 'stones' = 'earth'): THREE.Group {
   const group = new THREE.Group();
   let st = (seed * 7919 + 13) >>> 0;
   const rnd = (): number => {
@@ -723,7 +720,9 @@ export function soilGroup(radius: number, seed: number, wall?: (angle: number, y
   // Where the soil meets the wall, round the pot (owner 2026-12-11: no gaps, nothing through the wall). The edge
   // rises against the wall, so the wall is measured at that height; a hair inside it.
   const edgeY = heightAt(radius, 0);
-  const edge = Array.from({ length: SEG }, (_, k) => (wall ? Math.min(radius * 1.08, wall((k / SEG) * Math.PI * 2, edgeY)) - 0.0004 : radius));
+  const edge = Array.from({ length: SEG }, (_, k) => (wall ? Math.min(radius * 1.4, wall((k / SEG) * Math.PI * 2, edgeY)) - 0.0004 : radius));
+  // How far out things may lie at an angle, as a multiple of the soil's own radius.
+  const fit = (a: number): number => (wall ? Math.min(radius * 1.4, wall(a, edgeY)) / radius : 1);
   for (let i = 1; i <= RINGS; i++) {
     for (let k = 0; k < SEG; k++) {
       const rr = Math.pow(i / RINGS, 1.15) * edge[k]!;
@@ -795,6 +794,34 @@ export function soilGroup(radius: number, seed: number, wall?: (angle: number, y
   const stoneMat = stoneMaterial;
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
+  if (kind === 'stones') {
+    // A top dressing of little stones over the soil (owner 2026-12-14): spread evenly in a sunflower spiral, two
+    // deep, each its own size, turn and tone.
+    const shades: RGB[] = [[196, 188, 172], [160, 152, 140], [112, 108, 104], [172, 146, 118], [222, 214, 198], [92, 82, 74]];
+    const per = Math.ceil((radius / 0.0072) ** 2 * 0.3);
+    for (const [k, shape] of stoneShapes.entries()) {
+      const stones = new THREE.InstancedMesh(shape, stoneMat, per);
+      stones.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(per * 3), 3);
+      for (let i = 0; i < per; i++) {
+        const n = i * 5 + k;
+        const s = 0.0055 + rnd() * rnd() * 0.0065;
+        const rr = Math.min(Math.sqrt((n + 0.5) / (per * 5)) * radius + (rnd() - 0.5) * 0.008, radius * 0.97 - s * 0.8);
+        const a = n * Math.PI * (3 - Math.sqrt(5)) + (rnd() - 0.5) * 0.12;
+        const x = Math.cos(a) * rr * fit(a);
+        const z = Math.sin(a) * rr * fit(a);
+        q.setFromEuler(new THREE.Euler(rnd() * 0.9, rnd() * 6.3, rnd() * 0.9));
+        m.compose(new THREE.Vector3(x, heightAt(x, z) + rnd() * 0.005, z), q, new THREE.Vector3(s * (1 + rnd() * 0.35), s * (0.6 + rnd() * 0.3), s));
+        stones.setMatrixAt(i, m);
+        const t = shades[Math.floor(rnd() * shades.length)]!;
+        const v = 0.85 + rnd() * 0.3;
+        stones.instanceColor.setXYZ(i, ...(new THREE.Color().setRGB(Math.min(1, (t[0] / 255) * v), Math.min(1, (t[1] / 255) * v), Math.min(1, (t[2] / 255) * v), THREE.SRGBColorSpace).toArray() as [number, number, number]));
+      }
+      stones.castShadow = stones.receiveShadow = true;
+      group.add(stones);
+    }
+    group.userData.heightAt = (x: number, z: number): number => heightAt(x, z) + 0.009;
+    return group;
+  }
   const tints: RGB[] = [[150, 142, 130], [172, 164, 150], [112, 108, 102], [160, 150, 136], [140, 122, 104]];
   for (const [k, shape] of stoneShapes.entries()) {
     const count = 6;
@@ -808,8 +835,8 @@ export function soilGroup(radius: number, seed: number, wall?: (angle: number, y
       const s = (big ? 0.012 + rnd() * 0.008 : 0.0035 + rnd() * 0.006) * (k === 2 ? 0.8 : 1);
       // A stone stays wholly inside the wall.
       const rc = Math.min(rr, radius * 0.96 - s * 1.4);
-      const x = Math.cos(a) * rc;
-      const z = Math.sin(a) * rc;
+      const x = Math.cos(a) * rc * fit(a);
+      const z = Math.sin(a) * rc * fit(a);
       q.setFromEuler(new THREE.Euler(rnd() * 0.6, rnd() * 6.3, rnd() * 0.6));
       // Settled: a third to a half of each stone below the surface.
       m.compose(new THREE.Vector3(x, heightAt(x, z) - s * (0.1 + rnd() * 0.15), z), q, new THREE.Vector3(s * (1 + rnd() * 0.4), s * (0.5 + rnd() * 0.3), s));
@@ -846,8 +873,8 @@ export function soilGroup(radius: number, seed: number, wall?: (angle: number, y
     for (let j = 0; j < per; j++) {
       const a = ca + (rnd() - 0.5) * 0.3;
       const rr = Math.min(radius * 0.95, cr + (rnd() - 0.5) * radius * 0.14);
-      const x = Math.cos(a) * rr;
-      const z = Math.sin(a) * rr;
+      const x = Math.cos(a) * rr * fit(a);
+      const z = Math.sin(a) * rr * fit(a);
       // Raised cushions, highest in the middle of a patch, low and thin at its edges.
       const mid = 1 - Math.min(1, Math.abs(a - ca) / 0.15);
       const s = 0.003 + rnd() * 0.006 * (0.5 + mid);
@@ -880,8 +907,8 @@ export function soilGroup(radius: number, seed: number, wall?: (angle: number, y
       rr = Math.sqrt(rnd()) * radius * 0.96;
       if (vnoise(Math.cos(a) * rr * 14 + ox, Math.sin(a) * rr * 14) > rnd() * 0.85) break;
     }
-    const x = Math.cos(a) * rr;
-    const z = Math.sin(a) * rr;
+    const x = Math.cos(a) * rr * fit(a);
+    const z = Math.sin(a) * rr * fit(a);
     const s = perlite ? 0.0012 + rnd() * 0.0014 : 0.0012 + rnd() * rnd() * 0.0045;
     q.setFromEuler(new THREE.Euler(rnd() * 6.3, rnd() * 6.3, rnd() * 6.3));
     if (chip) q.setFromEuler(new THREE.Euler((rnd() - 0.5) * 0.4, rnd() * 6.3, (rnd() - 0.5) * 0.4));
@@ -907,8 +934,8 @@ export function soilGroup(radius: number, seed: number, wall?: (angle: number, y
     for (let i = 0; i < GRAINS; i++) {
       const a = rnd() * Math.PI * 2;
       const rr = Math.sqrt(rnd()) * radius * 0.97;
-      const x = Math.cos(a) * rr;
-      const z = Math.sin(a) * rr;
+      const x = Math.cos(a) * rr * fit(a);
+      const z = Math.sin(a) * rr * fit(a);
       const sz = 0.0005 + rnd() * 0.0008;
       q.setFromEuler(new THREE.Euler(rnd() * 6.3, rnd() * 6.3, rnd() * 6.3));
       m.compose(new THREE.Vector3(x, heightAt(x, z) - sz * 0.2, z), q, new THREE.Vector3(sz, sz * 0.7, sz));
@@ -931,8 +958,8 @@ export function soilGroup(radius: number, seed: number, wall?: (angle: number, y
     for (let i = 0; i < FIBRES; i++) {
       const a = rnd() * Math.PI * 2;
       const rr = Math.sqrt(rnd()) * radius * 0.9;
-      const x = Math.cos(a) * rr;
-      const z = Math.sin(a) * rr;
+      const x = Math.cos(a) * rr * fit(a);
+      const z = Math.sin(a) * rr * fit(a);
       const len = 0.006 + rnd() * 0.014;
       q.setFromEuler(new THREE.Euler(0, rnd() * 6.3, (rnd() - 0.5) * 0.3));
       m.compose(new THREE.Vector3(x, heightAt(x, z) - 0.0002, z), q, new THREE.Vector3(len, 0.00025, 0.00025));

@@ -138,6 +138,13 @@ function start(): void {
       return hunt;
     }
     const origin = new OriginStage(input, audio, renderer.width, renderer.height, params, camera, movement);
+    // The run's end earns a pot or seed for the plant room (the lab's and its jumps' go to the lab's own room).
+    const tool = id === 'lab' || devHunt;
+    origin.onRunOver = (won, song) => void Promise.all([import('./meta/tree/Rewards.js'), import('./meta/tree/TreeRecord.js'), import('./meta/tree/TreePots3D.js')])
+      .then(([rewards, rec, pots]) => {
+        origin.prize = rewards.claimRunReward(localStorage, tool ? rec.LAB_ROOM_KEY : rec.ROOM_KEY, pots.POTS3, { won, song });
+      })
+      .catch((err) => console.error('[flow] Run reward:', err));
     if (id === 'lab') lab = new MutationLab(origin, labHost);
     return origin;
   };
@@ -203,7 +210,7 @@ function start(): void {
   const switchTo = (id: string, afterCreate?: (s: PlayableStage) => void, fromTitle = false): void => {
     // ORIGIN from the title goes straight into its black intro (owner 2026-12-09): the title's picture fading over it showed as a flash of the menu.
     fade = fromTitle && id === 'origin' ? null : { image: snapshot(fromTitle), t: 0, seconds: FADE_SECONDS };
-    if (runs.isWatching(stage)) void stopRun(stage.nextStage === 'hunt' ? 'ending' : 'quit');
+    if (runs.isWatching(stage)) void stopRun(stage instanceof OriginStage && stage.sim.phase === 'complete' ? 'ending' : 'quit');
     stage.dispose?.();
     stage = makeStage(id);
     if (logNext && id === 'origin' && stage instanceof OriginStage) beginRun(stage);
@@ -502,8 +509,15 @@ function start(): void {
       const liquid = over && origin ? origin.renderLiquid(renderer.ctx, over, renderer.width, renderer.height, renderer.pixelRatio) : null;
       if (!liquid) stage.render(renderer.ctx, renderer.width, renderer.height);
       sliders.setWeight(stage.handling.state.weight);
-      // A stage asks to move on (for example ORIGIN's ending into HUNT): the new one draws from the next frame.
+      // A stage asks to move on: the new one draws from the next frame.
       if (stage.nextStage) switchTo(stage.nextStage);
+      // The closing card was clicked: the run is over, back to the title.
+      if (stage instanceof OriginStage && stage.leaveRun) {
+        stage.leaveRun = false;
+        if (runs.isWatching(stage)) void stopRun('ending');
+        title = true;
+        menu.show();
+      }
       // Cross-fade from the previous stage's last frame.
       if (fade) {
         fade.t += dt / fade.seconds;
