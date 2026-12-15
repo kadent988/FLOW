@@ -32,8 +32,9 @@ import type { V3 } from './SmallPlants.js';
 import { mandrakeMesh } from './Mandrake.js';
 import { snapjawMesh } from './Snapjaw.js';
 import type { Rim } from './Houseplants.js';
-import { bladeHits, clearBlade, clearOf, clearStem, type Bowl } from './Ground.js';
-import { leanTowards, settle, succulentStem, type LeafMotion, type RosetteLeaf, type RosetteSettings, FORM_SHAPES } from './Rosette.js';
+import { mulberry32 } from '../../core/painting/Random.js';
+import { bladeHits, bury, clearBlade, clearOf, clearStem, footAt, BURY, type Bowl, type Foot } from './Ground.js';
+import { leanTowards, ROSETTE_DEFAULTS, settle, succulentStem, type LeafMotion, type RosetteLeaf, type RosetteSettings, FORM_SHAPES } from './Rosette.js';
 import { applySucculentPalette, FERN_PALETTES, FLOWER_LEAVES, FLOWER_PALETTES, LILY_SPATHE, ZEBRA_BRACT, SUCCULENT_FX, SUCCULENT_PALETTES, SucculentMesh, succulentMaterials, type SucculentPalette } from './SucculentLook3D.js';
 import { rosetteInstances, type LeafInstance, type StemPath } from './SmallPlants.js';
 import { potTier } from './Rewards.js';
@@ -109,6 +110,8 @@ export class TreeDemo3D {
   private creature?: THREE.Object3D;
   /** The pot and soil as the plant sees them, so no part of it goes into either. */
   private bowl: Bowl | undefined;
+  /** The pot's soil surface (mounded round the plant's feet). */
+  private soilMesh: THREE.Mesh | undefined;
   private yaw = 0.5;
   private pitch = 0.18;
   private zoom = 1;
@@ -241,7 +244,8 @@ export class TreeDemo3D {
     this.calyx.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(24 * 3), 3);
     this.calyx.count = 0;
     this.calyx.castShadow = this.calyx.receiveShadow = true;
-    this.smallStems.castShadow = this.smallStems.receiveShadow = true;
+    // Thin stems cast shadow but take none, so a leaf's hard shadow never cuts a stem in two tones.
+    this.smallStems.castShadow = true;
     this.succStem.castShadow = this.succStem.receiveShadow = true;
     this.tree.add(this.wood, this.leaves, this.succ.mesh, this.fronds.mesh, this.succStem, this.petals.mesh, this.eyes, this.calyx, this.smallStems);
     this.world.add(this.potGroup, this.tree);
@@ -388,7 +392,8 @@ export class TreeDemo3D {
   private setColour(i: number): void {
     this.record = withSapling(this.record, { colouring: i });
     const sp = this.species();
-    if (sp.rosette) this.record = withSapling(this.record, { rosette: { ...this.sap.rosette, ...sp.rosette } });
+    // A succulent's form comes from its species, so leaving Moonstones for the echeveria gives the rosette back.
+    if (sp.rosette) this.record = withSapling(this.record, { rosette: { ...this.sap.rosette, form: ROSETTE_DEFAULTS.form, ...sp.rosette } });
     this.arch = buildArchitecture(this.sap.settings);
     this.dirty = true;
     this.applyPlant();
@@ -570,6 +575,7 @@ export class TreeDemo3D {
       }
       const plant = this.sap.settings.plant;
       succBox.style.display = plant === 'succulent' || plant === 'fern' || plant === 'flower' ? 'flex' : 'none';
+      succPal.style.display = plant === 'succulent' ? 'flex' : 'none';
       fernPal.style.display = plant === 'fern' ? 'flex' : 'none';
       flowerPal.style.display = plant === 'flower' ? 'flex' : 'none';
       const names = plant === 'fern' ? ['Fronds', 'Spread', 'Frond length', 'Leaflet width', 'Warmth'] : plant === 'flower' ? ['Flowers', 'Spread', 'Height', 'Petals', 'Blush'] : ['Leaves', 'Openness', 'Leaf length', 'Plumpness', 'Blush'];
@@ -577,6 +583,8 @@ export class TreeDemo3D {
     };
     this.refresh = (): void => {
       paint();
+      // The sliders show the plant's own values (a new colouring brings its own).
+      for (const input of p.querySelectorAll('input')) (input as Shown).show?.();
       this.paintChooser();
     };
     const button = (label: string, run: () => void, on?: () => boolean): HTMLButtonElement => {
@@ -659,6 +667,7 @@ export class TreeDemo3D {
     p.append(succBox);
     // One palette choice per record, read by each small plant from its own list.
     const palRow = (plant: Plant): HTMLDivElement => row(COLOURING_NAMES[plant].map((name, i) => button(name, () => this.setColour(i), () => this.colour() === i)), succBox);
+    const succPal = palRow('succulent');
     const fernPal = palRow('fern');
     const flowerPal = palRow('flower');
     const rosLabels: HTMLElement[] = [];
@@ -933,7 +942,7 @@ export class TreeDemo3D {
       applySucculentPalette(FLOWER_LEAVES, this.succMat, this.look3.farina, blush * 0.3);
       applySucculentPalette(fl.petal, this.petalMat, this.look3.farina, blush);
     } else if (plant === 'lily' || plant === 'japanlily' || plant === 'zebra') applySucculentPalette(plant === 'zebra' ? ZEBRA_BRACT : LILY_SPATHE, this.petalMat, this.look3.farina, 0);
-    else applySucculentPalette(pick(SUCCULENT_PALETTES, FLESHY[plant] ?? 0), this.succMat, this.look3.farina, blush);
+    else applySucculentPalette(pick(SUCCULENT_PALETTES, plant === 'succulent' ? SUCCULENT_COLOUR[i] ?? 0 : FLESHY[plant] ?? 0), this.succMat, this.look3.farina, blush);
     // Veined leaves for fern and flowering plant (a succulent's skin has none); streaked petals that glow
     // softly, not a halo.
     const sc = this.succMat.userData.colours as { uVeins: { value: number } };
@@ -999,6 +1008,7 @@ export class TreeDemo3D {
     const soil = soilGroup(soilR, 7 + this.record.pot, (a, y) => wall(a, soilY + y), this.record.soil);
     soil.position.y = soilY;
     this.potGroup.add(mesh, soil);
+    this.soilMesh = soil.children[0] as THREE.Mesh;
     // The plant stands in the soil; the pot stands on the studio floor.
     this.tree.position.y = soilY + 0.004;
     this.footY = footY;
@@ -1024,8 +1034,41 @@ export class TreeDemo3D {
   // --- Building the plant ----------------------------------------------------------------------------
 
 
+  /**
+   * The soil itself rises a little, damp and darker, round each foot, so the plant comes up out of it. The same
+   * surface, so nothing sits on top of it. Little stones are left as they lie.
+   */
+  private buildFeet(feet: readonly Foot[]): void {
+    const g = this.soilMesh?.geometry;
+    if (!g) return;
+    const pos = g.getAttribute('position');
+    const col = g.getAttribute('color');
+    const base = (g.userData.base ??= { pos: pos.array.slice(), col: col.array.slice() }) as { pos: Float32Array; col: Float32Array };
+    pos.array.set(base.pos);
+    col.array.set(base.col);
+    for (let i = 0; this.record.soil !== 'stones' && i < pos.count; i++) {
+      let w = 0;
+      let lift = 0;
+      for (const f of feet) {
+        const dx = pos.getX(i) - f.x;
+        const dz = pos.getZ(i) - f.z;
+        // Not a round patch: its edge wanders with the angle, and its height is lumpy.
+        const a = Math.atan2(dz, dx);
+        const reach = (f.r * 1.5 + 0.008) * (1 + 0.4 * Math.sin(3 * a + f.x * 97) + 0.28 * Math.sin(5 * a + f.z * 131 + 1) + 0.16 * Math.sin(8 * a + f.x * 53));
+        const k = Math.exp(-((Math.hypot(dx, dz) / reach) ** 2));
+        w = Math.max(w, k);
+        lift = Math.max(lift, k * Math.min(0.005, 0.0015 + f.r * 0.3) * (0.7 + 0.3 * Math.sin(a * 4 + dz * 300)));
+      }
+      pos.setY(i, pos.getY(i) + lift);
+      const shade = 1 - 0.14 * w;
+      col.setXYZ(i, col.getX(i) * shade, col.getY(i) * shade, col.getZ(i) * shade);
+    }
+    pos.needsUpdate = col.needsUpdate = true;
+    g.computeVertexNormals();
+  }
+
   /** The succulent's own stem (the tower's shows; a rosette's is hidden under its leaves): tapered, tan at the base, green up top. */
-  private buildSucculentStem(): void {
+  private buildSucculentStem(feet: Foot[]): void {
     this.succStem.geometry.dispose();
     const st = succulentStem(this.sap.rosette, this.sap.settings.seed, this.drawn());
     if (this.sap.settings.plant !== 'succulent' || st.radius <= 0 || st.height < 0.004) {
@@ -1042,9 +1085,11 @@ export class TreeDemo3D {
     const top = new THREE.Color().setRGB(0.55, 0.62, 0.46, THREE.SRGBColorSpace);
     const c = new THREE.Color();
     const h = st.height + st.radius;
+    if (this.bowl) footAt(this.bowl, [0, 0, 0], st.radius * 1.15, feet);
     for (let i = 0; i <= rings; i++) {
       const f = i / rings;
-      const y = f * h;
+      // The first ring is under the soil, so the open end never shows.
+      const y = i === 0 ? -BURY : f * h;
       const x = st.bendX * y * y;
       const z = st.bendZ * y * y;
       // Slope of the bend, to tilt each ring.
@@ -1144,8 +1189,9 @@ export class TreeDemo3D {
     const rim = this.bowl ? { r: outerRadiusAt(pot.outer, -0.004) + 0.004, y: this.bowl.rimTop, square: (a: number) => squareAt(pot, a) } : undefined;
     this.view = treeAt(this.record, progress, this.arch, rim);
     const drawn = PLANT_LOOKS[this.record.saplings[this.record.current]!.settings.plant];
-    if (this.bowl) groundView(this.view, this.bowl, { ...bladeExtent(drawn.leaf), curl: drawn.curl });
-    this.buildSucculentStem();
+    const feet = this.bowl ? groundView(this.view, this.bowl, { ...bladeExtent(drawn.leaf), curl: drawn.curl }) : [];
+    this.buildSucculentStem(feet);
+    this.buildFeet(feet);
     this.buildSmallPlant();
     this.buildCreature(progress, rim);
     this.dirty = false;
@@ -1648,13 +1694,16 @@ function giveEverything(r: TreeRecord): TreeRecord {
 
 /** The fleshy plants' places in SUCCULENT_PALETTES. */
 const FLESHY: Partial<Record<Plant, number>> = { succulent: 0, aloe: 1, sedum: 2 };
+/** The succulent's colourings (PlantChoices) in SUCCULENT_PALETTES: the echeveria, Moonstones, then the hybrids. */
+const SUCCULENT_COLOUR = [0, 3, 4, 5, 6, 7, 8, 9];
 
 /** A plant's colourings with a few colours each for the swatch. */
 function colourChoices(plant: Plant): { name: string; colours: readonly (readonly [number, number, number])[] }[] {
   const leaf = (p: SucculentPalette) => ({ name: p.name, colours: [p.base, p.body, p.tip] });
   const one = (...colours: (readonly [number, number, number])[]) => [{ name: COLOURING_NAMES[plant][0]!, colours }];
   switch (plant) {
-    case 'succulent': case 'aloe': case 'sedum': return [leaf(SUCCULENT_PALETTES[FLESHY[plant]!]!)];
+    case 'succulent': return SUCCULENT_COLOUR.map((k) => leaf(SUCCULENT_PALETTES[k]!));
+    case 'aloe': case 'sedum': return [leaf(SUCCULENT_PALETTES[FLESHY[plant]!]!)];
     case 'snake': return one([30, 70, 46], [142, 170, 128], [214, 196, 82]);
     case 'zebra': return one([20, 66, 40], [226, 232, 196], [240, 200, 50]);
     case 'money': return one([46, 90, 36], [86, 132, 48], [162, 190, 96]);
@@ -1705,10 +1754,20 @@ const ICON_MUSIC = svg('<path d="M13 24V9l12-3v15"/><circle cx="10" cy="24" r="3
 const ICON_NOTE = svg('<path d="M14 25V9l10-2v14"/><circle cx="11" cy="25" r="3"/><circle cx="21" cy="21" r="3"/>');
 const ICON_SILENCE = svg('<path d="M14 25V9l10-2v14"/><circle cx="11" cy="25" r="3"/><circle cx="21" cy="21" r="3"/><path d="M7 7l20 20"/>');
 
-/** Every part of a plant moved clear of its pot and soil (the trunk and stem bases stay where they grow). */
-function groundView(v: TreeView, b: Bowl, blade: { half: number; drip: number; curl: number }): void {
+/**
+ * Every part of a plant moved clear of its pot and soil (the trunk and stem bases stay where they grow, and go on
+ * down into the soil). Returns where they come up.
+ */
+function groundView(v: TreeView, b: Bowl, blade: { half: number; drip: number; curl: number }): Foot[] {
+  const feet: Foot[] = [];
   for (const lv of v.limbs) {
-    if (lv.limb.depth === 0) continue;
+    if (lv.limb.depth === 0) {
+      const r = lv.radii[0] ?? 0;
+      const buried = bury(b, lv.points, r, feet) as typeof lv.points;
+      if (buried.length > lv.points.length) lv.radii = [r, ...lv.radii];
+      lv.points = buried;
+      continue;
+    }
     lv.points = lv.points.map((p, i) => {
       const r = lv.radii[i] ?? 0;
       const q = clearOf(b, [p[0], p[1] - r, p[2]]);
@@ -1716,17 +1775,22 @@ function groundView(v: TreeView, b: Bowl, blade: { half: number; drip: number; c
     });
   }
   for (const l of v.leaves) {
+    const rooted = footAt(b, l.p, 0.004, feet);
     l.p = clearOf(b, l.p);
+    // A leaf straight from the soil starts a little under it (its narrow end would seem to stand on top).
+    if (rooted) l.p = [l.p[0], l.p[1] - 0.012, l.p[2]];
     // As the shader draws it: each leaf its own curl and width (see LEAF_VERTEX).
     const bend = 0.45 + 1.1 * ((l.phase * 0.371) % 1);
     l.dir = clearBlade(b, l.p, l.dir, l.size, { up: l.up, half: blade.half * (1 + l.wide) * 1.12, drop: blade.drip + blade.curl * bend * l.unfold });
     l.up = square(l.up, l.dir);
   }
   const sm = v.small;
-  for (const st of sm.stems) st.points = clearStem(b, st.points);
+  for (const st of sm.stems) st.points = bury(b, clearStem(b, st.points), st.r0, feet) as typeof st.points;
+  for (const l of sm.leaves) footAt(b, l.pos, Math.min(0.008, l.width * 0.2), feet);
   sm.leaves = groundBlades(sm.leaves, b);
   sm.petals = groundBlades(sm.petals, b);
   for (const e of sm.eyes) e.pos = clearOf(b, e.pos);
+  return feet;
 }
 
 function groundBlades(ls: LeafInstance[], b: Bowl): LeafInstance[] {

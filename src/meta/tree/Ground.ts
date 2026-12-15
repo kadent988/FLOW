@@ -112,3 +112,29 @@ export function clearStem(b: Bowl, points: readonly P3[]): [number, number, numb
   });
   return out;
 }
+
+/** Where something comes up out of the soil, and how thick it is there. */
+export interface Foot { x: number; z: number; r: number }
+
+/** How far under the surface a buried stem ends. */
+export const BURY = 0.025;
+
+/**
+ * A stem or trunk that starts at the soil is carried on below it, so its open end never shows; its foot is noted.
+ * A path that starts up in the air or outside the pot is left alone.
+ */
+export function bury(b: Bowl, points: readonly P3[], r: number, feet: Foot[]): P3[] {
+  const p = points[0];
+  if (!p || !footAt(b, p, r, feet)) return [...points];
+  return [[p[0], Math.min(p[1], b.soil(p[0], p[2])) - BURY, p[2]], ...points];
+}
+
+/** Note a foot if this point is at the soil, inside the pot (once per spot, the thickest kept). */
+export function footAt(b: Bowl, p: P3, r: number, feet: Foot[]): boolean {
+  const y = b.soil(p[0], p[2]);
+  if (p[1] > y + 0.012 || Math.hypot(p[0], p[2]) >= b.inner(Math.atan2(p[2], p[0]), y)) return false;
+  const near = feet.find((f) => Math.hypot(f.x - p[0], f.z - p[2]) < Math.max(f.r, r));
+  if (near) near.r = Math.max(near.r, r);
+  else feet.push({ x: p[0], z: p[2], r });
+  return true;
+}

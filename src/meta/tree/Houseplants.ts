@@ -225,7 +225,7 @@ function peace(seed: number, progress: number, out: Houseplant, k0: { leaves: nu
 }
 
 /**
- * Aglaonema (from the owner's plant): a clump of short canes with papery brown feet. Each new leaf comes up from
+ * Aglaonema (from the owner's plant): a clump of short canes green to the foot. Each new leaf comes up from
  * the middle rolled into a spear, unfurls, and is pushed outwards and down by the ones after it, so the old
  * leaves arch low round a young upright heart.
  */
@@ -245,7 +245,7 @@ function aglaonema(seed: number, progress: number, out: Houseplant): void {
     // The later canes come up later.
     const from = s * 0.07;
     if (progress <= from) break;
-    out.small.stems.push(stem(Array.from({ length: 17 }, (_, k) => cane(k / 16)), 0.011 * (0.35 + 0.65 * ease(progress)), 0.0058, [0.42, 0.38, 0.2], [0.34, 0.49, 0.22]));
+    out.small.stems.push(stem(Array.from({ length: 17 }, (_, k) => cane(k / 16)), 0.011 * (0.35 + 0.65 * ease(progress)), 0.0058, [0.34, 0.49, 0.22], [0.34, 0.49, 0.22]));
     for (let i = 0; i < leaves; i++) {
       const born = from + (i / leaves) * (0.82 - from);
       if (progress <= born) break;
@@ -259,7 +259,8 @@ function aglaonema(seed: number, progress: number, out: Houseplant): void {
       const tilt = 0.1 + old * 0.55 + (r() - 0.5) * 0.14;
       // Each stalk leaves the cane the way the cane is going, then bows out: no corner where they meet.
       const stalk = bend(before, unit([at[0] - before[0], at[1] - before[1], at[2] - before[2]]), az, (0.12 + r() * 0.12 + old * 0.03) * (0.3 + 0.7 * ease(open)), 22, (t) => tilt * (0.45 + t * 0.85));
-      out.small.stems.push(stem(stalk, 0.0062, 0.0022, [0.35, 0.49, 0.22], [0.42, 0.56, 0.27]));
+      // The same green as the cane where it leaves it, so the stalk grows out of the cane without a line (it lightens later).
+      out.small.stems.push(stem(stalk, 0.0062, 0.0022, [0.34, 0.49, 0.22], [0.42, 0.56, 0.27]));
       const { dir, up } = lean(az, 0.12 + (0.5 + old * 1.4 + (r() - 0.5) * 0.4 - 0.12) * ease(open));
       const size = (0.22 + r() * 0.09) * (0.3 + 0.7 * ease(open)) * (0.6 + 0.4 * ease(progress / 0.7));
       out.blades.push({ p: stalk[stalk.length - 1]!, dir, up, size, unfold: open, tint: clamp01(1 - old * 0.6 + (r() - 0.5) * 0.3), phase: r() * 6.3, asym: (r() - 0.5) * 1.2, wide: -0.45 * (1 - ease(open)) + (r() - 0.5) * 0.2 });
@@ -504,7 +505,7 @@ export function moneyTrunks(seed: number): Limb[] {
       const u = k / 36;
       const a = start + (i * Math.PI * 2) / 5 + u * turns * Math.PI * 2;
       // Clustered at the soil, drawn together and passing in and out of each other, parting a little above the tie.
-      const off = 0.043 - 0.022 * ease(u * 1.8) + 0.007 * Math.sin(u * Math.PI * 7 + i * 2.5) * Math.min(1, u * 4) + Math.max(0, u - 0.9) * 0.1;
+      const off = 0.033 - 0.017 * ease(u * 1.8) + 0.006 * Math.sin(u * Math.PI * 7 + i * 2.5) * Math.min(1, u * 4) + Math.max(0, u - 0.9) * 0.1;
       braid.push([Math.cos(a) * off, u * H, Math.sin(a) * off]);
     }
     let whole = braid;

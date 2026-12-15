@@ -61,6 +61,15 @@ export const SUCCULENT_PALETTES: readonly SucculentPalette[] = [
   { name: 'Echeveria', base: [214, 228, 190], body: [122, 168, 142], tip: [178, 62, 66], under: [178, 196, 172], sss: [255, 180, 150], farina: 0.45, farinaColour: [218, 232, 236] },
   { name: 'Aloe', base: [176, 196, 128], body: [96, 142, 84], tip: [138, 156, 86], under: [126, 164, 100], sss: [220, 255, 140], farina: 0.2, farinaColour: [222, 236, 224] },
   { name: 'Sedum', base: [198, 216, 178], body: [146, 184, 158], tip: [182, 188, 154], under: [166, 196, 170], sss: [225, 255, 180], farina: 0.9, farinaColour: [214, 232, 240] },
+  // Moonstones: grey-green, powdery, tips warming to a soft rose-brown (kept even and plump, not withered).
+  { name: 'Moonstones', base: [148, 168, 126], body: [108, 140, 108], tip: [168, 116, 96], under: [136, 158, 126], sss: [236, 196, 160], farina: 0.22, farinaColour: [196, 206, 200] },
+  // The succulent's other colourways (the echeveria hybrids of the first plant room).
+  { name: 'Lola', base: [222, 230, 200], body: [150, 178, 170], tip: [226, 146, 156], under: [198, 210, 198], sss: [255, 196, 170], farina: 0.75, farinaColour: [214, 226, 240] },
+  { name: 'Elegans', base: [216, 234, 222], body: [138, 188, 186], tip: [232, 186, 166], under: [200, 220, 214], sss: [230, 255, 214], farina: 0.9, farinaColour: [220, 236, 246] },
+  { name: 'Perle', base: [206, 206, 184], body: [154, 132, 164], tip: [214, 124, 158], under: [184, 172, 190], sss: [255, 170, 190], farina: 0.7, farinaColour: [226, 214, 240] },
+  { name: 'Green rose', base: [222, 236, 170], body: [112, 168, 92], tip: [204, 112, 90], under: [180, 206, 150], sss: [214, 255, 140], farina: 0.15, farinaColour: [220, 236, 210] },
+  { name: 'Ruby', base: [212, 190, 140], body: [178, 82, 92], tip: [132, 32, 54], under: [196, 134, 134], sss: [255, 120, 100], farina: 0.45, farinaColour: [236, 210, 226] },
+  { name: 'Sunset', base: [226, 230, 160], body: [176, 184, 92], tip: [236, 112, 60], under: [204, 208, 150], sss: [255, 200, 110], farina: 0.3, farinaColour: [236, 236, 214] },
 ];
 
 /** Fern greens (proposals): the young fronds are paler, the leaflets thin enough to glow when backlit. */
@@ -150,8 +159,8 @@ function surface(u: number, t: number, base = 0.2): [number, number, number] {
   const x = w * s;
   const along = Math.min(1, u * 3) * (1 - u * 0.5);
   const z = c >= 0
-    ? th * (0.2 * Math.pow(c, 0.8) - 0.06 * Math.exp(-((s / 0.32) ** 2)) * along)
-    : -th * (0.5 * Math.pow(-c, 1.1) + 0.14 * Math.exp(-((s / 0.22) ** 2)) * along);
+    ? th * (0.3 * Math.pow(c, 0.8) - 0.02 * Math.exp(-((s / 0.32) ** 2)) * along)
+    : -th * (0.5 * Math.pow(-c, 1.1) + 0.06 * Math.exp(-((s / 0.22) ** 2)) * along);
   return [x, u, z];
 }
 

@@ -620,7 +620,7 @@ const PAINTED: Palette3 = { name: 'Painted', leaves: [[200, 208, 198], [228, 232
 const PLAIN = { leaf: 'elliptic' as LeafKind, shade: 0.45, curl: 0.1, roughness: 0.5, leafBump: 1, stemBump: 1, palette: PAINTED };
 
 export const PLANT_LOOKS: Record<Plant, PlantLook> = {
-  succulent: { ...PLAIN, name: 'Echeveria' },
+  succulent: { ...PLAIN, name: 'Succulent' },
   aloe: { ...PLAIN, name: 'Aloe vera' },
   sedum: { ...PLAIN, name: "Burro's tail" },
   fern: { ...PLAIN, name: 'Fern' },

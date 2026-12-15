@@ -95,7 +95,7 @@ test('record: save and restore round-trips, and bad saves are refused or cleaned
 test('saves from before the trees went: trees become one money tree with the most growth; old flowers keep their colour family', () => {
   const sap = (plant, colouring, points) => ({ colouring, points, settings: { seed: points + 1, plant } });
   const old = loadText(JSON.stringify({ v: 3, saplings: [sap('tree', 2, 90), sap('cane', 0, 10), sap('flower', 2, 30), sap('succulent', 4, 5)], current: 2 }));
-  assert.deepEqual(old.saplings.map((s) => s.kind), ['money-0', 'flower-3', 'succulent-0']);
+  assert.deepEqual(old.saplings.map((s) => s.kind), ['money-0', 'flower-3', 'succulent-6']);
   assert.equal(old.saplings[0].points, 90);
   assert.equal(old.saplings[old.current].kind, 'flower-3', 'the poppy on display is now a red zinnia, still on display');
 });
@@ -418,4 +418,17 @@ test('bent pots keep their inner wall clear of the soil', async () => {
       }
     }
   }
+});
+
+test('a stem at the soil is carried on under it; one in the air or outside the pot is left alone', async () => {
+  const { bury, BURY } = await import('../dist/meta/tree/Ground.js');
+  const bowl = { soil: () => 0.005, inner: () => 0.2 };
+  const feet = [];
+  const stem = bury(bowl, [[0, 0, 0], [0, 0.1, 0]], 0.006, feet);
+  assert.equal(stem.length, 3);
+  assert.equal(stem[0][1], -BURY);
+  assert.equal(bury(bowl, [[0.01, 0.1, 0], [0.01, 0.2, 0]], 0.006, feet).length, 2);
+  assert.equal(bury(bowl, [[0.3, 0, 0], [0.3, -0.1, 0]], 0.006, feet).length, 2);
+  bury(bowl, [[0.002, 0, 0], [0, 0.1, 0]], 0.008, feet);
+  assert.deepEqual(feet, [{ x: 0, z: 0, r: 0.008 }]);
 });

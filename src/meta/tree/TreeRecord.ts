@@ -121,6 +121,8 @@ function cleanSapling(raw: unknown, v: number): Sapling | null {
   const plant = PLANTS.includes(s.plant as Plant) ? (s.plant as Plant) : 'money';
   let colouring = Math.floor(num(o.colouring, 0, 99, 0));
   if (v < 4 && plant === 'flower') colouring = OLD_FLOWERS[colouring] ?? 0;
+  // The old succulents (Lola .. Sunset) are the new list from the third colouring on.
+  if (v < 4 && plant === 'succulent') colouring += 2;
   const kind = kindOf(`${plant}-${colouring}`) ? `${plant}-${colouring}` : `${plant}-0`;
   const fresh = newSapling(kind, Math.floor(s.seed));
   return { ...fresh, rosette: v < 4 ? fresh.rosette : cleanRosette(o.rosette), points: num(o.points, 0, 1e7, 0) };

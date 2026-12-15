@@ -24,7 +24,7 @@ export interface SaplingKind {
 
 /** Each plant's colourings, by name, in the order of the look's palette lists. */
 export const COLOURING_NAMES: Record<Plant, readonly string[]> = {
-  succulent: ['Echeveria serrana'],
+  succulent: ['Echeveria serrana', 'Moonstones', 'Lola', 'Elegans', 'Perle', 'Green rose', 'Ruby', 'Sunset'],
   aloe: ['Aloe vera'],
   sedum: ['Sedum morganianum'],
   snake: ['Snake plant'],

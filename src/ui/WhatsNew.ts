@@ -12,6 +12,48 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.129.0',
+    date: '2026-12-15',
+    title: 'Succulent colourways',
+    notes: ['The echeveria is now simply the Succulent, with its old colourways back: Lola, Elegans, Perle, Green rose, Ruby and Sunset.', 'Moonstones are bigger, with fewer, fatter, rounder leaves.', 'Succulent leaves are a little rounder in section.'],
+  },
+  {
+    version: '0.128.2',
+    date: '2026-12-15',
+    title: 'Even stems',
+    notes: ['Thin stems (aglaonema and others) are no longer cut into light and dark by leaf shadows.', 'Lab: going from Moonstones back to the echeveria restores its shape, and the sliders show the new values.'],
+  },
+  {
+    version: '0.128.1',
+    date: '2026-12-15',
+    title: 'Stem feet',
+    notes: ['Stems stay one green all the way into the soil (no darker foot).'],
+  },
+  {
+    version: '0.128.0',
+    date: '2026-12-15',
+    title: 'Moonstones',
+    notes: ['New plant: Moonstones, a small succulent of plump, rounded leaves.', 'The soil rises round each plant in an uneven, natural mound.', 'The money tree\'s trunks stand closer together.'],
+  },
+  {
+    version: '0.127.3',
+    date: '2026-12-15',
+    title: 'Cleaner soil',
+    notes: ['No more dark specks round the plants: the soil itself rises to meet them, and little stones have no dirt on top.'],
+  },
+  {
+    version: '0.127.2',
+    date: '2026-12-15',
+    title: 'Rooted',
+    notes: ['Plants now come up out of the soil: stems and leaves start under it, with soil heaped round them.'],
+  },
+  {
+    version: '0.127.1',
+    date: '2026-12-15',
+    title: 'Greener feet',
+    notes: ['The aglaonema no longer shows brown at the foot of its stems.'],
+  },
+  {
     version: '0.127.0',
     date: '2026-12-14',
     title: 'A new plant room starts simple',

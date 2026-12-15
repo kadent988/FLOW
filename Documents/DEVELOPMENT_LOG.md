@@ -387,3 +387,40 @@ Boss update (feel, difficulty, sound); feel, sound, look at full size; most hype
 - Kaden's Pot is added to existing saves too and can no longer drop; growth of existing saves is unchanged.
 - Starting songs, backdrops and soils unchanged. A full money tree does not grow further from runs.
 - npm test 598 pass; exe built, not launched.
+
+### 269. 2026-12-15 aglaonema feet (0.127.1)
+- Owner: brown clipping at the base; it should just be green. The cane stems were brown at the foot, now green throughout.
+- Checked in the browser at full growth; npm test pass; exe built, not launched.
+
+### 270. 2026-12-15 plants come out of the soil (0.127.2)
+- Owner: plant bases looked hollow and did not interact with the dirt, fix for every plant.
+- `Ground.bury` carries stems and trunks under the soil; soil-level leaves start lower; crumbs heaped round each foot; buried stems shaded at the foot.
+- Checked close up in the browser (all plants); npm test pass; exe built, not launched.
+
+### 271. 2026-12-15 soil glitches (0.127.3)
+- Owner: dirt glitches; no dirt when little stones are chosen.
+- The crumb heaps (black specks on trunks, dark patches on stones) are gone; the soil mesh is mounded and darkened round each foot instead, not for stones.
+- Checked close up: aglaonema (soil, stones), money tree. npm test pass; exe built, not launched.
+
+### 272. 2026-12-15 moonstones, natural mound, closer trunks (0.128.0)
+- Owner: mound less circular; money tree trunks closer; add the plant from a reference photo, healthier.
+- New succulent colouring `succulent-1` Moonstones: form `moon` (Rosette.ts), palette 3, Species row. Name and look are proposals; a seed reward with the other succulents (Uncommon).
+- Mound edge and height now vary with angle, shade lighter; money braid radius 0.043 to 0.033.
+- Checked in the browser; npm test pass; exe built, not launched. The leaf shape still reads slightly faceted up close.
+
+### 273. 2026-12-15 lab Moonstones, stem feet (0.128.1)
+- Owner: Moonstones not in the lab; aglaonema stems seemed to stop short above the soil.
+- Lab: a Succulent colouring row. The stem foot was shaded dark so it read as a gap; the shading is removed.
+- Checked the aglaonema close up and the lab buttons; npm test pass; exe built, not launched.
+
+### 274. 2026-12-15 stem shadow bands, lab colouring switch (0.128.2)
+- Owner circled where the aglaonema stem light green stops: it was a hard leaf shadow on the stem. Small stems no longer receive shadows.
+- Lab: switching colouring reset the form (Moonstones left the plant on `moon`); sliders now refresh after any button.
+- Open: the owner says the succulents have far fewer colours and look broken; not found yet, asked which screen.
+- npm test pass; exe built, not launched.
+
+### 275. 2026-12-15 succulent colourways, bulbous Moonstones (0.129.0)
+- Owner: the echeveria used to have other colours; call it Succulent; Moonstones bigger, fewer bigger bulbous leaves.
+- Restored the six old colourways (Lola, Elegans, Perle, Green rose, Ruby, Sunset) as succulent-2..7 with their old forms (rosette, star, tower); old v3 saves map to them. Plant renamed Succulent; Echeveria serrana is its first colourway.
+- Moonstones: 20 leaves, length 1.5, plumpness 1.6, round section; leaf section rounder for all succulents (less channel and keel).
+- Checked Moonstones, Ruby, Elegans in the browser; npm test pass; exe built, not launched. Proposal: names, forms and rarity (all Uncommon with the other succulents).

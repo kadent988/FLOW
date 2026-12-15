@@ -16,8 +16,8 @@
  */
 import { mulberry32 } from '../../core/painting/Random.js';
 
-export type SucculentForm = 'rosette' | 'star' | 'tower';
-export const SUCCULENT_FORMS: readonly SucculentForm[] = ['rosette', 'star', 'tower'];
+export type SucculentForm = 'rosette' | 'star' | 'tower' | 'moon';
+export const SUCCULENT_FORMS: readonly SucculentForm[] = ['rosette', 'star', 'tower', 'moon'];
 
 export interface RosetteSettings {
   form: SucculentForm;
@@ -60,6 +60,8 @@ interface FormShape {
 export const FORM_SHAPES: Record<SucculentForm, FormShape> = {
   rosette: { length: 0.17, width: 0.4, thick: 0.1, point: 0.3, budTilt: 0.12, openTilt: 1.45, budCurl: 1.5, openCurl: 0.32, turn: Math.PI * (3 - Math.sqrt(5)), wander: 0.2, step: 0.0011, stemRadius: 0, dryShare: 0.1, cup: 0.35 },
   star: { length: 0.2, width: 0.22, thick: 0.08, point: 0.95, budTilt: 0.1, openTilt: 1.3, budCurl: 0.9, openCurl: 0.12, turn: Math.PI * (3 - Math.sqrt(5)), wander: 0.3, step: 0.0013, stemRadius: 0, dryShare: 0.12, cup: 0.55 },
+  // Moonstones (a Pachyphytum): short, fat, rounded leaves held close, spreading a little as they age.
+  moon: { length: 0.15, width: 0.78, thick: 0.6, point: 0, budTilt: 0.35, openTilt: 1.15, budCurl: 0.3, openCurl: 0, turn: Math.PI * (3 - Math.sqrt(5)), wander: 0.25, step: 0.0014, stemRadius: 0, dryShare: 0, cup: 0 },
   tower: { length: 0.075, width: 0.55, thick: 0.13, point: 0.55, budTilt: 0.15, openTilt: 1.05, budCurl: 0.9, openCurl: 0.2, turn: Math.PI / 2, wander: 0.12, step: 0.0085, stemRadius: 0.0065, dryShare: 0.22, cup: 0.2 },
 };
 
