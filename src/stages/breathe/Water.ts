@@ -3,6 +3,7 @@ import { flowAt, rapidsAt, type FallCourse } from './World.js';
 import { neighbours, shoreField, NO_REACH } from './Shore.js';
 import { addCloudShade, CLOUDS, type CloudField } from './Clouds.js';
 import { chunked, type Chunk } from './Chunks.js';
+import { DEV } from './Dev.js';
 
 /**
  * BREATHE water drawing (owner 2026-12-15: "much better and much more realistic: actual waves that come in to
@@ -56,11 +57,13 @@ vec3 surf(float dist, vec3 p, float t) {
  */
 const SWELL = `
 uniform vec3 uWAxis;
-vec4 wTrain(float phi, float psi, vec3 gPhi, vec3 gPsi, float n, float m, float amp, float w, float t, float warp) {
+vec4 wTrain(float phi, float psi, vec3 gPhi, vec3 gPsi, float n, float m, float amp, float w, float t, float warp, vec3 gWarp) {
   float ph = n * phi + m * psi + warp - w * t;
   float s = 0.5 + 0.5 * sin(ph);
-  return vec4(amp * (2.0 * s * s - 0.75), (n * gPhi + m * gPsi) * amp * 2.0 * s * cos(ph));
+  return vec4(amp * (2.0 * s * s - 0.75), (n * gPhi + m * gPsi + gWarp) * amp * 2.0 * s * cos(ph));
 }
+// The bends in the crests: a broad swing and a tighter wiggle (and their slope, so the light follows the bends).
+float wBend(vec3 p) { return wNoise(p * 0.45) * 5.0 + wNoise(p.zxy * 1.4 + 9.0) * 2.6; }
 vec4 swell(vec3 p, float t, float chop) {
   vec3 a = uWAxis;
   float r = length(p);
@@ -72,13 +75,15 @@ vec4 swell(vec3 p, float t, float chop) {
   float psi = asin(clamp(ca, -1.0, 1.0));
   vec3 gPhi = cross(a, p) / pp;
   vec3 gPsi = (a - p / r * ca) / (r * max(sqrt(1.0 - ca * ca), 0.05));
-  float warp = wNoise(p * 0.35) * 2.5;
+  float warp = wBend(p);
+  vec3 gW = (vec3(wBend(p + vec3(0.05, 0.0, 0.0)), wBend(p + vec3(0.0, 0.05, 0.0)), wBend(p + vec3(0.0, 0.0, 0.05))) - warp) / 0.05;
+  gW -= p / r * dot(gW, p / r);
   // (Every wind round a sphere has two still points, here the wind's poles, kept under the polar ice: none within 30 degrees of them.)
   float wind = smoothstep(0.5, 0.85, sqrt(pp) / r) * (0.45 + 0.55 * wNoise(p * 0.22 + vec3(t * 0.03, 0.0, -t * 0.02)));
-  vec4 o = wTrain(phi, psi, gPhi, gPsi, 88.0, 0.0, 0.02, 1.5, t, warp)
-         + wTrain(phi, psi, gPhi, gPsi, 64.0, 45.0, 0.011, 1.25, t, warp * 0.7)
-         + wTrain(phi, psi, gPhi, gPsi, 76.0, -30.0, 0.008, 1.4, t, warp * 0.5 + 1.7)
-         + wTrain(phi, psi, gPhi, gPsi, 250.0, -110.0, 0.0035 * chop, 2.6, t, warp * 1.3);
+  vec4 o = wTrain(phi, psi, gPhi, gPsi, 88.0, 0.0, 0.028, 1.5, t, warp, gW)
+         + wTrain(phi, psi, gPhi, gPsi, 64.0, 45.0, 0.015, 1.25, t, warp * 0.7, gW * 0.7)
+         + wTrain(phi, psi, gPhi, gPsi, 96.0, -58.0, 0.01, 1.7, t, -warp * 0.8 + 1.7, -gW * 0.8)
+         + wTrain(phi, psi, gPhi, gPsi, 250.0, -110.0, 0.0045 * chop, 2.6, t, warp * 1.3, gW * 1.3);
   return o * wind;
 }
 `;
@@ -91,7 +96,7 @@ const TIDE = 'float tideAt(float t) { return sin(t * 0.08378) * 0.028; }\n';
  * corner knowing its ground height, its distance to the shore and which way the shore is, how open its water is,
  * and (in rivers) which way the water runs.
  */
-export function waterSurface(dirs: ArrayLike<number>, index: ArrayLike<number>, hs: Float32Array, levels: Float32Array, rivers: Float32Array, R: number, time: { value: number }, sky: THREE.Color, shade: CloudField): { group: THREE.Group; chunks: Chunk[] } {
+export function waterSurface(dirs: ArrayLike<number>, index: ArrayLike<number>, hs: Float32Array, levels: Float32Array, rivers: Float32Array, marshes: Float32Array, R: number, time: { value: number }, sky: THREE.Color, shade: CloudField): { group: THREE.Group; chunks: Chunk[] } {
   const n = hs.length;
   const rest = new Float32Array(n * 3);
   for (let i = 0; i < n * 3; i++) rest[i] = dirs[i]! * R;
@@ -113,7 +118,7 @@ export function waterSurface(dirs: ArrayLike<number>, index: ArrayLike<number>, 
   }
   const m = keep.length;
   const pos = new Float32Array(m * 3), nor = new Float32Array(m * 3), away = new Float32Array(m * 3), flow = new Float32Array(m * 3);
-  const h = new Float32Array(m), dist = new Float32Array(m), wave = new Float32Array(m), tide = new Float32Array(m), river = new Float32Array(m), level = new Float32Array(m), steep = new Float32Array(m);
+  const h = new Float32Array(m), dist = new Float32Array(m), wave = new Float32Array(m), tide = new Float32Array(m), river = new Float32Array(m), level = new Float32Array(m), steep = new Float32Array(m), marsh = new Float32Array(m);
   for (let k = 0; k < m; k++) {
     const v = keep[k]!;
     const d: [number, number, number] = [dirs[v * 3]!, dirs[v * 3 + 1]!, dirs[v * 3 + 2]!];
@@ -126,9 +131,11 @@ export function waterSurface(dirs: ArrayLike<number>, index: ArrayLike<number>, 
     const riv = smooth(0.12, 0.7, rivers[v]!);
     river[k] = riv;
     level[k] = levels[v]!;
+    marsh[k] = marshes[v]!;
     // Water above sea level (rivers and lakes inland) has no surf and no tide.
     const inland = levels[v]! > 0.02 ? 0 : 1;
-    wave[k] = reach >= NO_REACH ? 0 : (1 - smooth(0.4, 2.2, reach)) * (1 - riv) * inland;
+    // (Open coasts only: in channels and inlets the surf, timed by shore distance, drew nested zigzag lines.)
+    wave[k] = reach >= NO_REACH ? 0 : (1 - smooth(1.1, 1.5, reach)) * (1 - smooth(0, 0.1, rivers[v]!)) * inland;
     tide[k] = reach >= NO_REACH ? 0 : (1 - smooth(0.6, 3.5, reach)) * inland;
     if (riv > 0) {
       const f = flowAt(d);
@@ -149,6 +156,7 @@ export function waterSurface(dirs: ArrayLike<number>, index: ArrayLike<number>, 
     aFlow: new THREE.BufferAttribute(flow, 3),
     aLevel: new THREE.BufferAttribute(level, 1),
     aSteep: new THREE.BufferAttribute(steep, 1),
+    aMarsh: new THREE.BufferAttribute(marsh, 1),
   };
   // Drawn in chunks, so only the water in view (and this side of the planet) is drawn. (nor is each corner's unit direction.)
   const high = new Float32Array(m);
@@ -203,15 +211,16 @@ function waterMaterial(time: { value: number }, sky: THREE.Color, shade: CloudFi
   mat.onBeforeCompile = (s) => {
     s.uniforms.uTime = time;
     s.uniforms.uSky = { value: sky };
+    Object.assign(s.uniforms, { uWave: DEV.uWave, uFoam: DEV.uFoam, uClear: DEV.uClear });
     s.uniforms.uWAxis = { value: new THREE.Vector3(...CLOUDS.windAxis).normalize() };
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>
-attribute float aH; attribute float aDist; attribute vec3 aAway; attribute float aWave; attribute float aTide; attribute float aRiver; attribute vec3 aFlow; attribute float aLevel; attribute float aSteep;
+attribute float aH; attribute float aDist; attribute vec3 aAway; attribute float aWave; attribute float aTide; attribute float aRiver; attribute vec3 aFlow; attribute float aLevel; attribute float aSteep; attribute float aMarsh; varying float vMarsh;
 varying float vSteep; varying float vInland; varying float vH; varying float vDist; varying vec3 vAway; varying float vWave; varying float vRiver; varying vec3 vFlow; varying float vSurf; varying vec3 vWP; varying float vOpen;
 uniform float uTime;
 ${NOISE}${SURF}${SWELL}${TIDE}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-vH = aH; vDist = aDist; vAway = aAway; vWave = aWave; vRiver = aRiver; vFlow = aFlow; vSteep = aSteep; vInland = step(0.02, aLevel);
+vH = aH; vDist = aDist; vAway = aAway; vWave = aWave; vRiver = aRiver; vMarsh = aMarsh; vFlow = aFlow; vSteep = aSteep; vInland = smoothstep(0.0, 0.08, aLevel);
 // The water's own height (the sea at 0, rivers and lakes inland at theirs), then the tide and waves on it.
 // Open sea (tidal, away from the shore, where the surf takes over) carries the swell.
 vOpen = aTide * smoothstep(0.4, 1.0, aDist);
@@ -221,12 +230,15 @@ vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
 varying float vSteep; varying float vInland; varying float vH; varying float vDist; varying vec3 vAway; varying float vWave; varying float vRiver; varying vec3 vFlow; varying float vSurf; varying vec3 vWP; varying float vOpen;
-uniform float uTime; uniform vec3 uSky;
+uniform float uTime; uniform vec3 uSky; varying float vMarsh; uniform float uWave; uniform float uFoam; uniform float uClear;
 ${NOISE}${SURF}${SWELL}
-// A river's surface: wave crests lying across the current, sliding downstream (q: along, across; t: travelled).
-float rWave(vec2 q, float t) {
-  return wNoise(vec3(q.x * 2.4 - t, q.y * 0.8, 1.7)) * 0.6 + wNoise(vec3(q.x * 5.1 - t * 1.7, q.y * 1.9 + 3.0, 8.3)) * 0.28
-       + wNoise(vec3(q.x * 11.0 - t * 2.6, q.y * 4.0, 4.1)) * 0.12;
+// A river's surface: noise smeared along the current (streaks) and carried downstream in two overlapping phases, so
+// it never stretches. (World position only: coordinates measured along the flow from the planet's centre, or a
+// speed times ever-growing time, wound into thin bands that flashed.)
+float rTap(vec3 p, vec3 f) { return (wNoise(p * 5.0) + wNoise((p - f * 0.13) * 5.0) + wNoise((p - f * 0.26) * 5.0)) / 3.0; }
+float rWave(vec3 p, vec3 f, float speed) {
+  float a = fract(uTime * 0.5), b = fract(uTime * 0.5 + 0.5);
+  return mix(rTap(p - f * speed * 2.0 * a, f), rTap(p - f * speed * 2.0 * b + 7.3, f), abs(2.0 * a - 1.0));
 }
 // Ripples: the slope of two drifting noise layers. (Not plane waves in 3D: those draw rings round the two points
 // where their direction meets the sphere, which read as waves spreading from spots in the sea.)
@@ -235,7 +247,8 @@ vec3 nSlope(vec3 q) {
   return vec3(wNoise(q + vec3(0.2, 0.0, 0.0)) - c, wNoise(q + vec3(0.0, 0.2, 0.0)) - c, wNoise(q + vec3(0.0, 0.0, 0.2)) - c) * 5.0;
 }
 vec3 ripple(vec3 rp, float t) {
-  return nSlope(rp + vec3(t * 0.4, -t * 0.3, t * 0.25)) * 0.45 + nSlope(rp * 2.3 - vec3(t * 0.5, t * 0.2, -t * 0.45)) * 0.25;
+  mat3 turn = mat3(0.0, 0.8, 0.6, -0.8, 0.36, -0.48, -0.6, -0.48, 0.64);
+  return transpose(turn) * nSlope(turn * rp + vec3(t * 0.4, -t * 0.3, t * 0.25)) * 0.45 + turn * nSlope(transpose(turn) * rp * 2.3 - vec3(t * 0.5, t * 0.2, -t * 0.45)) * 0.25;
 }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 vec3 wUp = normalize(vWP);
@@ -249,13 +262,16 @@ vec3 wCol = mix(vec3(0.19, 0.42, 0.37), vec3(0.05, 0.22, 0.25), smoothstep(0.0, 
 wCol = mix(wCol, vec3(0.015, 0.08, 0.13), smoothstep(0.1, 0.55, wDepth));
 // (Darker than the grass round it, or under full daylight a river washes out to a pale grey-teal strip.)
 vec3 wInl = mix(vec3(0.07, 0.24, 0.23), vec3(0.02, 0.11, 0.13), smoothstep(0.02, 0.25, wDepth));
+// Lakes a clearer blue than the greener rivers; marsh water brown-olive.
+wInl = mix(mix(vec3(0.05, 0.2, 0.28), vec3(0.015, 0.08, 0.16), smoothstep(0.02, 0.25, wDepth)), wInl, smoothstep(0.0, 0.5, vRiver));
 wCol = mix(wCol, wInl, max(vInland, vRiver * 0.85));
+wCol = mix(wCol, mix(vec3(0.13, 0.17, 0.07), vec3(0.05, 0.08, 0.04), smoothstep(0.02, 0.2, wDepth)), smoothstep(0.25, 0.75, vMarsh) * 0.85);
 wCol *= vec3(0.93 + 0.1 * wTint, 0.96 + 0.06 * wTint, 1.04 - 0.08 * wTint);
 float crest = smoothstep(0.25, 1.0, wSurf.x / 0.09) * vWave;
 // Light through the thin top of a wave; the trough a little darker.
 wCol = wCol * (0.88 + 0.12 * crest) + vec3(0.03, 0.2, 0.17) * crest;
 // Swell crests lighter (light through them), troughs deeper.
-wCol *= mix(1.0, 0.94 + 0.12 * smoothstep(-0.02, 0.025, wSw.x / max(vOpen, 0.01)), vOpen);
+wCol *= mix(1.0, 0.82 + 0.36 * smoothstep(-0.025, 0.03, wSw.x / max(vOpen, 0.01)), vOpen);
 // Caustics: a net of light on the sand under shallow water.
 float c1 = wNoise(vWP * 13.0 + vec3(uTime * 0.35, 0.0, uTime * 0.2)), c2 = wNoise(vWP * 14.5 + vec3(5.0 - uTime * 0.25, 2.0, uTime * 0.3));
 wCol += vec3(0.06, 0.08, 0.06) * smoothstep(0.04, 0.0, abs(c1 - c2)) * (1.0 - smoothstep(0.02, 0.18, wDepth)) * (1.0 - vRiver) * (1.0 - vInland);
@@ -280,34 +296,27 @@ float wFl = length(wF);
 vec3 rGrad = vec3(0.0);
 if (vRiver > 0.02 && wFl > 1e-3) {
   vec3 f = wF / wFl, side = cross(wUp, f);
-  vec2 q = vec2(dot(vWP, f), dot(vWP, side));
   // Rapids where the river falls steeply: faster, whiter, rougher water.
   float rap = smoothstep(0.04, 0.3, vSteep);
   float run = smoothstep(0.25, 0.7, wFl);
-  // Crests travel downstream at the current's speed (world units a second x 2.4, the crests' own scale).
-  // (Kept unhurried even in rapids: fast noise reads as flicker, not current.)
-  float t = uTime * (0.55 + 0.5 * rap) * 2.4 * run;
-  float c = rWave(q, t);
-  float e = 0.03;
-  float du = (rWave(q + vec2(e, 0.0), t) - c) / e, dw = (rWave(q + vec2(0.0, e), t) - c) / e;
-  rGrad = (f * du + side * dw) * (0.09 + 0.05 * rap) * vRiver * run;
-  // Crests catch the light, troughs a little darker; foam gathers on the crests, more in rapids.
-  // Streaks drawn out along the current (long downstream, thin across), sliding with it: readable from afar.
-  float sk = wNoise(vec3(q.x * 1.3 - t * 0.55, q.y * 7.0, 2.0)) * 0.65 + wNoise(vec3(q.x * 2.9 - t * 1.0, q.y * 13.0, 6.0)) * 0.35;
-  wCol *= mix(1.0, 0.7 + 0.25 * c + 0.35 * sk, vRiver * run);
-  wCol += vec3(0.07, 0.11, 0.1) * smoothstep(0.55, 0.8, sk) * vRiver * run;
-  float st = wNoise(vec3(q.x * 1.6 - uTime * 1.9 * (1.0 + 0.4 * rap), q.y * 6.0, 0.5));
+  float sp = (0.3 + 0.3 * rap) * run;
+  float c = rWave(vWP, f, sp);
+  float e = 0.04;
+  float du = (rWave(vWP + f * e, f, sp) - c) / e, dw = (rWave(vWP + side * e, f, sp) - c) / e;
+  rGrad = (f * du + side * dw) * (0.05 + 0.04 * rap) * vRiver * run;
+  float sk = smoothstep(0.3, 0.75, c);
+  wCol *= mix(1.0, 0.82 + 0.4 * sk, vRiver * run);
   // Foam only in streaks on the highest crests: never a whole stretch turning white.
-  riverFoam = smoothstep(0.66 - 0.06 * rap, 0.9, c * 0.6 + st * 0.4) * vRiver * (0.25 + 0.2 * rap) * run;
+  riverFoam = smoothstep(0.66 - 0.08 * rap, 0.86, c) * vRiver * (0.2 + 0.3 * rap) * run;
 }
-float wFoam = clamp(max(max(lace, breakFoam * (0.75 + 0.25 * lacy)), max(trail * 0.85, max(caps, riverFoam))), 0.0, 1.0);
+float wFoam = clamp(max(max(lace, breakFoam * (0.75 + 0.25 * lacy)), max(trail * 0.85, max(caps, riverFoam))) * uFoam, 0.0, 1.0);
 // River foam is greyer than surf, so it never flares past the bloom threshold.
 diffuseColor.rgb = mix(wCol, mix(vec3(0.84, 0.89, 0.9), vec3(0.62, 0.7, 0.72), vRiver), wFoam);
 // Rivers read as a body of water even where shallow (not a pale film over the bed).
 diffuseColor.a = mix(mix(mix(0.32, 0.85, vRiver), 0.95, smoothstep(0.0, 0.3, wDepth)), 0.92, wFoam);
 // Where the ground stands above the water (low land under the water mesh, more so at low tide) there is no water at all.
 // (A soft, slightly ragged edge, so the water's outline is not the triangles' straight lines.)
-diffuseColor.a *= smoothstep(0.0, 0.018, vSurf - vH + (wNoise(vWP * 2.5) - 0.5) * 0.014);`)
+diffuseColor.a = clamp(diffuseColor.a * uClear, 0.0, 1.0) * smoothstep(0.0, 0.018, vSurf - vH + (wNoise(vWP * 2.5) - 0.5) * 0.014);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(roughnessFactor, mix(0.42, 0.7, smoothstep(0.04, 0.3, vSteep)), vRiver), 0.85, wFoam);')
       // Sun glints sparkle but never blow out into white patches (a low sun on a calm sea).
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n// (A river sloping down a hillside can face the sun squarely: unlimited, its glare turns a whole stretch white.)\n// (A soft roll-off to a low ceiling: the sun peaks in the thousands here, so a hard cap only drew a flat grey plateau.)\n{ vec3 wCap = vec3(mix(0.07, 0.06, vRiver * vInland)); reflectedLight.directSpecular = wCap * (1.0 - exp(-reflectedLight.directSpecular / wCap)); }')
@@ -323,6 +332,7 @@ diffuseColor.a *= smoothstep(0.0, 0.018, vSurf - vH + (wNoise(vWP * 2.5) - 0.5) 
   float calm = 0.3 + 0.7 * smoothstep(0.3, 0.7, wNoise(vWP * 0.8 + vec3(uTime * 0.02)));
   // Lakes calmer than the sea.
   g += ripple(rp, uTime) * mix(mix(0.045, 0.022, vInland), 0.02, vRiver) * calm * (1.0 - wFoam * 0.7) * (1.0 - 0.6 * vOpen);
+  g *= uWave;
   g -= wUp * dot(g, wUp);
   normal = normalize(normal - (viewMatrix * vec4(g, 0.0)).xyz);
 }`)
@@ -387,10 +397,10 @@ export function waterfallGeometry(c: FallCourse, R: number, seed: number): THREE
   const fwd = new THREE.Vector3().crossVectors(side, end).normalize();
   const rad = 0.34 * wide * (0.85 + 0.35 * ((seed * 3.7) % 1));
   // Mist: puffs that rise from the pool (each a camera-facing square, its corners in uv).
-  for (let k = 0; k < 22; k++) {
+  for (let k = 0; k < 40; k++) {
     const a = k * 2.4 + seed * 6, r = rad * 0.7 * (((k * 0.618 + seed) % 1) * 0.8 + 0.2);
     const p = centre.clone().addScaledVector(side, Math.cos(a) * r).addScaledVector(fwd, Math.sin(a) * r);
-    quad(p, p, p, p, [-1, -1], [1, -1], [1, 1], [-1, 1], 3, (k / 22 + seed) % 1);
+    quad(p, p, p, p, [-1, -1], [1, -1], [1, 1], [-1, 1], 3, (k / 40 + seed) % 1);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -412,9 +422,9 @@ void main() {
   vUv = uv; vPart = aPart; vFade = 1.0;
   if (aPart.x > 2.5) {
     float life = fract(uTime * 0.2 + aPart.y);
-    vec3 c = position + normalize(position) * (0.02 + life * 0.5);
+    vec3 c = position + normalize(position) * (0.02 + life * 0.85);
     vec4 mv = viewMatrix * vec4(c, 1.0);
-    mv.xy += uv * (0.06 + life * 0.18);
+    mv.xy += uv * (0.09 + life * 0.3);
     vFade = sin(life * 3.14159);
     gl_Position = projectionMatrix * mv;
   } else {

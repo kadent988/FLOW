@@ -98,8 +98,8 @@ function start(): void {
     tuneHandling: (show) => panel?.toggle(show) ?? false,
     jump: (to) => {
       // BREATHE is its own page (it takes the whole screen), so the game reloads into it.
-      if (to === 'breathe') {
-        window.location.href = window.location.pathname + '?stage=breathe';
+      if (to === 'breathe' || to === 'breathe-grown' || to === 'breathe-dev') {
+        window.location.href = window.location.pathname + '?stage=breathe' + (to === 'breathe-grown' ? '&grown' : to === 'breathe-dev' ? '&grown&dev' : '');
         return;
       }
       pauseLab(false);

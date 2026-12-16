@@ -57,10 +57,12 @@ test('breathe scatter: kinds on the right ground, trees apart, the same every ti
   assert.deepEqual(scatterCell(cells[9], 160, VARIANTS), scatterCell(cells[9], 160, VARIANTS));
   const kinds = new Set(a.map((p) => p.kind));
   // (Waterfalls are too rare for this sample: their own tests find them.)
-  for (const k of Object.keys(VARIANTS)) if (k !== 'waterfall') assert.ok(kinds.has(k), k);
+  // (Stones are no longer placed: owner 2026-12-16.)
+  for (const k of Object.keys(VARIANTS)) if (k !== 'waterfall' && k !== 'rock' && k !== 'boulder' && k !== 'crag') assert.ok(kinds.has(k), k);
+  assert.ok(!kinds.has('rock') && !kinds.has('boulder') && !kinds.has('crag'), 'no stones');
   assert.ok(a.every((p) => (p.h >= 0 || ((p.kind === 'lily' || p.kind === 'reeds') && p.h > -0.16) || ((p.kind === 'coral' || p.kind === 'rock') && p.h > -0.31)) && p.variant >= 0 && p.variant < VARIANTS[p.kind]), 'on land (lilies, reeds and reef in shallows), known variant');
   const oaks = a.filter((p) => p.kind === 'oak');
-  assert.ok(oaks.filter((p) => p.variant >= 3).length < oaks.length * 0.25, 'autumn oaks are few');
+  // (Autumn trees are species now, picked by land: see the species test.)
   for (const c of cells.slice(0, 40)) {
     const trees = scatterCell(c, 160, VARIANTS).filter((p) => p.kind === 'oak');
     for (let i = 0; i < trees.length; i++)
@@ -178,7 +180,7 @@ test('breathe terrain: broad landforms with some cliffs, not jagged, bowls hold 
     const z = 1 - (2 * (i + 0.5)) / 6000, a = i * 2.399963, r = Math.sqrt(1 - z * z);
     const d = [Math.cos(a) * r, z, Math.sin(a) * r];
     const g = groundAt(...d);
-    assert.ok(Number.isFinite(g.h) && g.h < 4, 'finite, bounded');
+    assert.ok(Number.isFinite(g.h) && g.h < 7, 'finite, bounded (terrain v3: taller) ' + g.h);
     if (g.h < 0.02) continue;
     land++;
     const s = slopeAt(d, g.h);
@@ -214,7 +216,7 @@ test('breathe water: rivers with tributaries and ponds exist, waterfalls stand o
       assert.ok(slopeAt(p.dir, p.h) >= 0.4, 'on a cliff');
     }
   }
-  assert.ok(falls >= 5 && falls < 60, 'waterfalls: few ' + falls);
+  assert.ok(falls >= 3 && falls < 60, 'waterfalls: few ' + falls);
 });
 
 test('breathe rivers flow: a unit direction along the channel, downstream towards lower land', async () => {
@@ -278,7 +280,7 @@ test('breathe waterfalls: each runs over its lip and down to the water, never cl
       for (let i = f.lip + 1; i < f.hs.length; i++) assert.ok(f.hs[i] <= f.hs[i - 1] + 1e-9, 'never climbs');
     }
   }
-  assert.ok(traced >= falls * 0.85 && traced >= 5, `traced ${traced} of ${falls}`);
+  assert.ok(traced >= falls * 0.85 && traced >= 3, `traced ${traced} of ${falls}`);
 });
 
 test('breathe clouds: fronts packed for the shader, the wind turns smoothly', async () => {
@@ -408,4 +410,254 @@ test('breathe river mouths: every river that reaches the sea is water all the wa
     }
   }
   assert.ok(mouths > 10, 'mouths ' + mouths);
+});
+
+test('breathe terrain v2: wind-aligned asymmetric dunes, valleys along rivers, varied coasts, rare variants', async () => {
+  const W = await import('../dist/stages/breathe/World.js');
+  const norm = (v) => { const l = Math.hypot(...v); return v.map((c) => c / l); };
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  // Dunes: walking round the wind's axis, the ground rises along most steps (long windward slopes, short lee faces).
+  const ax = W.WIND_AXIS, e1 = norm(cross(ax, [0, 0, 1])), e2 = cross(ax, e1);
+  let up = 0, steps = 0, prev = null;
+  for (let i = 0; i <= 4000; i++) {
+    const phi = (i / 4000) * Math.PI * 2;
+    const d = norm([0, 1, 2].map((k) => e1[k] * Math.cos(phi) + e2[k] * Math.sin(phi)));
+    const v = W.duneAt(...d);
+    if (prev !== null) { steps++; if (v > prev) up++; }
+    prev = v;
+  }
+  assert.ok(up / steps > 0.58 && up / steps < 0.9, 'gentle windward, steep lee ' + up / steps);
+  // Valleys: beside a river, the ground rises away from the channel (valley walls).
+  let rise = 0, pairs = 0;
+  const pts = dirs(20000);
+  for (const d of pts) {
+    const g = W.groundAt(...d);
+    if (g.river < 0.7 || g.h < 0 || g.biome === 'ice') continue;
+    const t = norm(cross(d, [0, 1, 0])), at = (k) => W.groundAt(...norm(d.map((c, i) => c + t[i] * k / W.WORLD.radius))).h;
+    pairs++;
+    if (at(0.9) > at(0.4)) rise++;
+  }
+  assert.ok(pairs > 40 && rise / pairs > 0.6, 'valley walls rise from rivers ' + rise / pairs);
+  // Coasts: some shores rise steeply (rocky), others shelve gently (beaches): no universal sand ring.
+  let steep = 0, gentle = 0, coast = 0;
+  for (const d of pts.slice(0, 12000)) {
+    const g = W.groundAt(...d);
+    if (g.h < 0.02 || g.h > 0.5 || g.biome === 'ice') continue;
+    const t = norm(cross(d, [0, 1, 0])), b = cross(d, t);
+    let sea = false;
+    for (let k = 0; k < 6 && !sea; k++) { const a = (k / 6) * Math.PI * 2, e = 0.6 / W.WORLD.radius; sea = W.groundAt(...norm(d.map((c, i) => c + (t[i] * Math.cos(a) + b[i] * Math.sin(a)) * e))).h < -0.05; }
+    if (!sea) continue;
+    coast++;
+    const s = W.slopeAt(d, g.h);
+    if (s > 0.3) steep++;
+    if (s < 0.12) gentle++;
+  }
+  assert.ok(steep / coast > 0.08 && gentle / coast > 0.2, `coasts vary: steep ${steep / coast}, gentle ${gentle / coast}`);
+  // Variants: moorland on high temperate land, alpine meadows below the snow; each a small share of the land.
+  let land = 0, moor = 0, meadow = 0;
+  for (const d of pts.slice(0, 8000)) {
+    const g = W.groundAt(...d);
+    if (g.h < 0 || g.biome === 'ice') continue;
+    land++;
+    if (g.moor > 0.3) { moor++; assert.ok(g.w.temperate > 0.3 && g.h > 0.6, 'moor on high temperate land'); }
+    if (g.meadow > 0.3) { meadow++; assert.ok(g.w.alpine > 0.3 && g.h < W.snowLine(g.temp), 'meadow below the snow'); }
+  }
+  assert.ok(moor / land > 0.01 && moor / land < 0.25, 'moor share ' + moor / land);
+  assert.ok(meadow / land > 0.01 && meadow / land < 0.25, 'meadow share ' + meadow / land);
+});
+
+test('breathe deltas: big river mouths lie in low wet flats with side channels, the sea shoals off them', async () => {
+  const W = await import('../dist/stages/breathe/World.js');
+  const R = await import('../dist/stages/breathe/Rivers.js');
+  const net = W.riverNet();
+  let pts = 0, low = 0, water = 0;
+  for (const d of dirs(40000)) {
+    const rn = R.riverAt(net, d);
+    if (!rn || W.deltaAt(rn) < 0.45) continue;
+    const g = W.groundAt(...d);
+    pts++;
+    if (g.h < 0.06) low++;
+    if (g.h < 0) water++;
+  }
+  assert.ok(pts > 50, 'deltas exist ' + pts);
+  assert.ok(low / pts > 0.9, 'delta ground lies low ' + low / pts);
+  assert.ok(water > 0 && water < pts, 'water and flats both');
+});
+
+test('breathe ecotones: groves at the forest-grass edge, shrubs along dry washes', async () => {
+  const W = await import('../dist/stages/breathe/World.js');
+  const { VARIANTS } = await import('../dist/stages/breathe/Models.js');
+  const tally = { inGrove: 0, outGrove: 0, groveArea: 0, openArea: 0, wash: 0, dry: 0, washArea: 0, dryArea: 0 };
+  for (let c = 0; c < W.GRID.rows * W.GRID.cols; c += 3) {
+    for (const p of W.scatterCell(c, 160, VARIANTS)) {
+      const g = W.groundAt(...p.dir), e = W.ecotone(g);
+      if (e.edgeFG > 0.7 && W.TREES.includes(p.kind)) tally[e.grove > 0.5 ? 'inGrove' : 'outGrove']++;
+      if (e.edgeSD > 0.7 && (p.kind === 'bush' || p.kind === 'drygrass')) tally[e.wash > 0.5 ? 'wash' : 'dry']++;
+    }
+  }
+  // Area shares from plain samples, so the densities compare like with like.
+  for (const d of dirs(30000)) {
+    const g = W.groundAt(...d);
+    if (g.h < 0 || g.biome === 'ice') continue;
+    const e = W.ecotone(g);
+    if (e.edgeFG > 0.7) tally[e.grove > 0.5 ? 'groveArea' : 'openArea']++;
+    if (e.edgeSD > 0.7) tally[e.wash > 0.5 ? 'washArea' : 'dryArea']++;
+  }
+  const t = tally;
+  assert.ok(t.inGrove > 0 && t.inGrove / t.groveArea > 2 * (t.outGrove / Math.max(1, t.openArea)), 'trees gather in groves ' + JSON.stringify(t));
+  assert.ok(t.wash > 0 && t.wash / t.washArea > 1.5 * (t.dry / Math.max(1, t.dryArea)), 'shrubs gather along washes ' + JSON.stringify(t));
+});
+
+test('breathe variants: every regional variant occurs, volcanoes are cones, marshes are flat', () => {
+  const share = { cloud: 0, marsh: 0, foreland: 0, oasis: 0, karst: 0, volcanic: 0 };
+  let land = 0, volcTop = 0, marshHigh = 0;
+  for (let i = 0; i < 12000; i++) {
+    const y = 1 - (2 * (i + 0.5)) / 12000, r = Math.sqrt(1 - y * y), a = i * 2.399963;
+    const g = groundAt(Math.cos(a) * r, y, Math.sin(a) * r);
+    if (g.h < 0 || g.biome === 'ice') continue;
+    land++;
+    for (const k in share) if (g[k] > 0.3) share[k]++;
+    if (g.volcanic > 0.5) volcTop = Math.max(volcTop, g.h);
+    if (g.marsh > 0.6 && g.h > 0.1) marshHigh++;
+  }
+  for (const k in share) {
+    const pct = (100 * share[k]) / land;
+    assert.ok(pct > 0.1 && pct < 15, `${k} covers ${pct.toFixed(2)}% of land`);
+  }
+  assert.ok(volcTop > 1, `volcano top ${volcTop.toFixed(2)}`);
+  assert.equal(marshHigh, 0, 'marsh stays low');
+});
+
+test('breathe biome identity: boreal exists, reeds only by water', async () => {
+  const W = await import('../dist/stages/breathe/World.js');
+  let boreal = 0, land = 0, dryShore = 0;
+  for (let i = 0; i < 12000; i++) {
+    const y = 1 - (2 * (i + 0.5)) / 12000, r = Math.sqrt(1 - y * y), a = i * 2.399963;
+    const g = W.groundAt(Math.cos(a) * r, y, Math.sin(a) * r);
+    if (g.h < 0 || g.biome === 'ice') continue;
+    land++;
+    if (g.boreal > 0.5) boreal++;
+    if (g.h < 0.04 && g.bank <= 0.25 && g.level <= 0.001 && g.marsh <= 0.3 && g.w.wetland <= 0.4) {
+      dryShore++;
+      assert.ok(!W.chances('sand', g).some(([k, p]) => k === 'reeds' && p > 0), 'no reeds on a dry shore');
+    }
+  }
+  assert.ok(boreal / land > 0.03 && boreal / land < 0.3, `boreal ${(100 * boreal / land).toFixed(1)}%`);
+  assert.ok(dryShore > 10, 'dry shores ' + dryShore);
+});
+
+test('breathe dense grass: on living soil only, the same every time', async () => {
+  const THREE = await import('three');
+  const { scatter, GRASS } = await import('../dist/stages/breathe/Grass.js');
+  // A small fan of triangles round the north pole, R 18.
+  const pos = [0, 18, 0], tris = [];
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    pos.push(Math.cos(a) * 0.3, Math.sqrt(18 * 18 - 0.09), Math.sin(a) * 0.3);
+    tris.push(0, 1 + i, 1 + ((i + 1) % 12));
+  }
+  const n = pos.length / 3;
+  const ground = (surf0, dry) => ({ pos, bare: new Array(n * 3).fill(0.4), alive: new Array(n * 3).fill(0.5), surf: Array.from({ length: n * 4 }, (_, k) => (k % 4 === 1 ? surf0 : k % 4 === 3 ? 1 : 0)), mat: Array.from({ length: n * 4 }, (_, k) => (k % 4 === 0 ? dry : 0)), chunks: [{ dir: new THREE.Vector3(0, 1, 0), ang: 0.1, index: tris }] });
+  const run = (g, life) => {
+    const m = new Float32Array(1000 * 16), c = new Float32Array(1000 * 3);
+    const k = scatter(g, new THREE.Vector3(0, 18, 0), () => life, m, c, 1000);
+    return [k, Array.from(m.subarray(0, k * 16))];
+  };
+  const [a, ma] = run(ground(0, 0), 1);
+  assert.ok(a > 12 && a <= 12 * GRASS.perTri, 'grass on living meadow ' + a);
+  assert.deepEqual(run(ground(0, 0), 1)[1], ma, 'same tufts every time');
+  assert.equal(run(ground(0.9, 0), 1)[0], 0, 'none on sand');
+  assert.equal(run(ground(0, 1), 1)[0], 0, 'none in desert');
+  assert.equal(run(ground(0, 0), 0)[0], 0, 'none before life');
+});
+
+test('breathe species: each land grows its own plants, every species model builds', async () => {
+  const { SPECIES, SPECIES_OF, chooseVariant, variantBase } = await import('../dist/stages/breathe/Species.js');
+  const { placeOf } = await import('../dist/stages/breathe/World.js');
+  assert.ok(SPECIES.length >= 90, 'many species ' + SPECIES.length);
+  for (const [kind, list] of Object.entries(SPECIES_OF)) assert.equal(VARIANTS[kind], variantBase(kind).at(-1), kind + ' variants');
+  // A pure land picks only species that grow there.
+  const pure = (k) => Object.fromEntries(['temperate', 'boreal', 'alpine', 'mediterranean', 'savanna', 'desert', 'rainforest', 'wetland', 'volcanic', 'oasis', 'marsh', 'moor', 'meadow'].map((x) => [x, x === k ? 1 : 0]));
+  const which = (kind, v) => { const b = variantBase(kind); let i = 0; while (b[i + 1] <= v) i++; return SPECIES_OF[kind][i]; };
+  for (let i = 0; i < 200; i++) {
+    const v = chooseVariant('oak', pure('mediterranean'), i / 200, 0.5);
+    assert.ok((which('oak', v).where.mediterranean ?? 0) > 0, 'mediterranean broadleaf');
+    const c = chooseVariant('fir', pure('alpine'), i / 200, 0.3);
+    assert.ok((which('fir', c).where.alpine ?? 0) > 0, 'alpine fir');
+  }
+  // Different lands get different oak species.
+  const names = (k) => new Set(Array.from({ length: 50 }, (_, i) => which('oak', chooseVariant('oak', pure(k), i / 50, 0)).name));
+  const t = names('temperate'), m = names('mediterranean');
+  assert.ok([...t].every((n) => !m.has(n) || n === 'chestnut'), 'temperate and mediterranean broadleaves differ');
+  // Real ground: placeOf sums to about one.
+  const g = groundAt(0.3, 0.2, 0.93);
+  const p = placeOf(g);
+  assert.ok(Object.values(p).every((x) => x >= 0 && Number.isFinite(x)), 'place weights');
+});
+
+test('breathe ground detail: the fine patch splits every coarse triangle near the view, rim straight, no gaps', async () => {
+  const THREE = await import('three');
+  const { GroundDetail, PATCH } = await import('../dist/stages/breathe/Detail.js');
+  const { groundAt, WORLD } = await import('../dist/stages/breathe/World.js');
+  const R = WORLD.radius;
+  // A small coarse ground: an icosphere with merged corners at the land's height.
+  const raw = new THREE.IcosahedronGeometry(1, 30).attributes.position.array;
+  const ids = new Map(), dirs = [], index = [];
+  for (let i = 0; i < raw.length; i += 3) {
+    const key = raw.slice(i, i + 3).map((v) => Math.round(v * 1e5)).join();
+    if (!ids.has(key)) { const l = Math.hypot(raw[i], raw[i + 1], raw[i + 2]); ids.set(key, dirs.length / 3); dirs.push(raw[i] / l, raw[i + 1] / l, raw[i + 2] / l); }
+    index.push(ids.get(key));
+  }
+  const n = dirs.length / 3, pos = new Float32Array(n * 3);
+  for (let v = 0; v < n; v++) { const r = R + groundAt(dirs[v * 3], dirs[v * 3 + 1], dirs[v * 3 + 2]).h; for (let k = 0; k < 3; k++) pos[v * 3 + k] = dirs[v * 3 + k] * r; }
+  const color = new THREE.BufferAttribute(new Float32Array(n * 3).fill(0.5), 3), aSurf = new THREE.BufferAttribute(new Float32Array(n * 4), 4);
+  const old = PATCH.budget;
+  PATCH.budget = 1e9;
+  const d = new GroundDetail({ dirs: new Float32Array(dirs), pos, normal: new Float32Array(n * 3).fill(1), attrs: { color, aSurf }, chunks: [{ dir: new THREE.Vector3(0, 1, 0), ang: Math.PI, index }], R, edge: (1.107 / 30) * R }, new THREE.MeshBasicMaterial());
+  d.update(new THREE.Vector3(0, 1, 0), true);
+  PATCH.budget = old;
+  const g = d.mesh.geometry, p = g.attributes.position.array, idx = g.index.array;
+  assert.ok(d.mesh.visible && idx.length > 0, 'patch built');
+  assert.equal((idx.length / 3) % (PATCH.split * PATCH.split), 0, 'each coarse triangle split evenly');
+  assert.ok(Array.from(p).every(Number.isFinite), 'finite');
+  assert.ok(Array.from(g.attributes.color.array).every((c) => Math.abs(c - 0.5) < 1e-5), 'looks blended from the coarse corners');
+  // Every edge of the fine mesh is shared by two fine triangles, except on the rim, and the rim is the coarse rim split evenly.
+  const uses = new Map();
+  for (let t = 0; t < idx.length; t += 3) for (let e = 0; e < 3; e++) { const a = idx[t + e], b = idx[t + ((e + 1) % 3)], k = Math.min(a, b) + ',' + Math.max(a, b); uses.set(k, (uses.get(k) ?? 0) + 1); }
+  assert.ok([...uses.values()].every((u) => u <= 2), 'no edge used three times (no overlaps)');
+  assert.ok(d.hide.uPatchCos.value < 1 && d.hide.uPatchCos.value > 0.9, 'coarse ground hidden inside the patch');
+});
+
+test('breathe ripples: the lit place sends out rings of new ground cover, and continents leave ocean between', async () => {
+  const { LifeField, WAVE, COVER } = await import('../dist/stages/breathe/Ecology.js');
+  const { GRID, groundAt } = await import('../dist/stages/breathe/World.js');
+  const f = new LifeField(new Float32Array(GRID.rows * GRID.cols).fill(1));
+  f.step(0.1, [1, 0, 0]);
+  assert.equal(f.waves.length, 1, 'a ring starts with the light');
+  for (let t = 0; t < WAVE.reach / WAVE.speed + 1; t += 0.5) f.step(0.5, null);
+  assert.equal(f.waves.length, 0, 'and dies out past its reach');
+  assert.ok(f.layers[COVER].some((v) => v > 0), 'leaving cover behind');
+  let land = 0, n = 4000;
+  for (let i = 0; i < n; i++) {
+    const y = 1 - (2 * (i + 0.5)) / n, r = Math.sqrt(1 - y * y), a = i * 2.399963;
+    if (groundAt(Math.cos(a) * r, y, Math.sin(a) * r).h >= 0) land++;
+  }
+  console.log('land share', (land / n).toFixed(2));
+  assert.ok(land / n > 0.3 && land / n < 0.65, 'land share ' + land / n);
+});
+
+test('breathe monoliths: five dry sites far apart, and a bloom grows the land round one at once', async () => {
+  const { monolithSites } = await import('../dist/stages/breathe/Monolith.js');
+  const { LifeField } = await import('../dist/stages/breathe/Ecology.js');
+  const { GRID, groundAt, WORLD } = await import('../dist/stages/breathe/World.js');
+  const sites = monolithSites();
+  assert.equal(sites.length, 5);
+  for (const [i, a] of sites.entries()) {
+    assert.ok(groundAt(...a).h > 0.1, 'on dry land');
+    for (const b of sites.slice(i + 1)) assert.ok(Math.acos(Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])) * WORLD.radius > 20, 'far apart');
+  }
+  const f = new LifeField(new Float32Array(GRID.rows * GRID.cols).fill(1));
+  f.bloom(sites[0], 12, 12);
+  const p = f.progress();
+  assert.ok(p > 0.005 && p < 0.2, 'a wide patch, not the planet: ' + p);
 });

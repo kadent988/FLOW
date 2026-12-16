@@ -17,7 +17,7 @@
  * - Life Progress: the habitable land's share of overall life (`v`, the layers blended, each cell counted
  *   fully from `full`); peaks, snow, ice and sea are not counted. The stage's target is `target`.
  */
-import { cellCentre, GRID, lightAt, smooth, type Dir } from './World.js';
+import { cellCentre, GRID, lightAt, smooth, WORLD, type Dir } from './World.js';
 
 export const COVER = 0;
 export const SHRUB = 1;
@@ -47,7 +47,13 @@ export const ECO = {
   target: 0.88,
 };
 
+/** Restoration ripples: every `every` seconds a ring of new growth runs out from the lit place (world units, per second). */
+export const WAVE = { every: 3.5, speed: 1.4, reach: 7, width: 0.55, add: 0.09 };
+
 export class LifeField {
+  /** The rings now travelling: where each started and how long ago. */
+  waves: { at: Dir; age: number }[] = [];
+  private nextWave = 0;
   /** Each layer's life per cell. */
   readonly layers: Float32Array[];
   /** Overall life per cell (the layers blended). */
@@ -80,6 +86,14 @@ export class LifeField {
     const { rows, cols } = GRID;
     const w = this.weight;
     const [cv, sh, tr] = this.layers as [Float32Array, Float32Array, Float32Array];
+    for (const q of this.waves) q.age += dt;
+    this.waves = this.waves.filter((q) => q.age * WAVE.speed < WAVE.reach);
+    this.nextWave -= dt;
+    if (sun && this.nextWave <= 0) {
+      this.nextWave = WAVE.every;
+      this.waves.push({ at: [sun[0], sun[1], sun[2]], age: 0 });
+    }
+    const nearest = Math.cos((WAVE.reach + 1) / WORLD.radius);
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const i = r * cols + c;
@@ -106,6 +120,14 @@ export class LifeField {
           if (r > 0) nb = Math.max(nb, L[i - cols]!);
           if (r < rows - 1) nb = Math.max(nb, L[i + cols]!);
           let rate = ECO.layerSpread[l]! * seeds(nb) + ECO.self * now + ECO.light * ECO.layerLight[l]! * k * power;
+          // A passing ring wakes the ground cover (flowers and grass lead, the rest follows).
+          if (l === COVER)
+            for (const q of this.waves) {
+              const dot = q.at[0] * this.centre[i * 3]! + q.at[1] * this.centre[i * 3 + 1]! + q.at[2] * this.centre[i * 3 + 2]!;
+              if (dot <= nearest) continue;
+              const off = (Math.acos(Math.min(1, dot)) * WORLD.radius - q.age * WAVE.speed) / WAVE.width;
+              rate += WAVE.add * Math.exp(-off * off) * (1 - (q.age * WAVE.speed) / WAVE.reach);
+            }
           // Succession: shrubs take once there is ground cover, trees once there are shrubs.
           if (l === SHRUB) rate *= 0.25 + 0.75 * smooth(0.1, 0.5, cover);
           else if (l === TREE) rate *= 0.15 + 0.85 * smooth(0.1, 0.5, shrub);
@@ -115,6 +137,18 @@ export class LifeField {
       }
     }
     for (let l = 0; l < LAYERS; l++) this.layers[l]!.set(this.next[l]!);
+    this.blend();
+  }
+
+  /** A monolith's bloom: every habitable cell within `radius` (world units) of `at` grows at once, fullest near it. */
+  bloom(at: Dir, radius: number, reach: number): void {
+    const near = Math.cos(radius / WORLD.radius);
+    for (let i = 0; i < this.v.length; i++) {
+      const dot = at[0] * this.centre[i * 3]! + at[1] * this.centre[i * 3 + 1]! + at[2] * this.centre[i * 3 + 2]!;
+      if (this.weight[i]! <= 0 || dot < near) continue;
+      const k = 1 - 0.5 * smooth(0.6, 1, (Math.acos(Math.min(1, dot)) * WORLD.radius) / reach);
+      for (const L of this.layers) if (L[i]! < k) L[i] = k;
+    }
     this.blend();
   }
 
@@ -193,6 +227,7 @@ export function layerOf(kind: string): number {
   switch (kind) {
     case 'rock':
     case 'boulder':
+    case 'crag':
     case 'waterfall':
       return -1;
     case 'grass':
@@ -228,6 +263,7 @@ export function sproutOf(kind: string, pick: number): [threshold: number, width:
   switch (kind) {
     case 'rock':
     case 'boulder':
+    case 'crag':
     case 'waterfall':
       return [-1, 1];
     case 'grass':
@@ -237,8 +273,9 @@ export function sproutOf(kind: string, pick: number): [threshold: number, width:
     case 'reeds':
     case 'lily':
       return r(0.05, 0.55, 0.16);
+    // (Flowers lead the way: they open first where life arrives.)
     case 'flower':
-      return r(0.25, 0.75, 0.15);
+      return r(0.02, 0.3, 0.15);
     case 'fern':
       return r(0.15, 0.7, 0.2);
     case 'bush':

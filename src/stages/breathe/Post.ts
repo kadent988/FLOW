@@ -35,11 +35,25 @@ uniform sampler2D tBloom;
 uniform float uBloom;
 uniform float uTilt;
 uniform float uFocusY;
+uniform float uHeat;
+uniform float uCold;
+uniform float uTime;
+uniform vec3 uTint;
 varying vec2 vUv;
+float ph(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float pn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(ph(i), ph(i + vec2(1, 0)), f.x), mix(ph(i + vec2(0, 1)), ph(i + vec2(1, 1)), f.x), f.y); }
 void main() {
-  vec3 sharp = texture2D(tScene, vUv).rgb;
+  // Heat shimmer (hot dry country by day): a fine rising wobble, strongest in the far band toward the horizon.
+  vec2 uv = vUv;
+  if (uHeat > 0.001) {
+    float band = smoothstep(0.25, 0.55, vUv.y) * (1.0 - smoothstep(0.75, 0.95, vUv.y));
+    uv.x += (pn(vec2(vUv.x * 40.0, vUv.y * 60.0 - uTime * 3.0)) - 0.5) * 0.004 * uHeat * band;
+    uv.y += (pn(vec2(vUv.x * 30.0 + 7.0, vUv.y * 50.0 - uTime * 2.5)) - 0.5) * 0.003 * uHeat * band;
+  }
+  vec3 sharp = texture2D(tScene, uv).rgb;
   if (any(isnan(sharp))) sharp = vec3(0.0);
-  vec3 soft = texture2D(tSoft, vUv).rgb;
+  vec3 soft = texture2D(tSoft, uv).rgb;
   // Sharp in a band round the lit spot's height on screen, softer above and below.
   float blur = smoothstep(0.18, 0.62, abs(vUv.y - uFocusY)) * uTilt;
   vec3 c = mix(sharp, soft, blur);
@@ -53,6 +67,12 @@ void main() {
   g += mix(vec3(-0.01, 0.0, 0.02), vec3(0.02, 0.008, -0.015), smoothstep(0.2, 0.8, l));
   vec2 d = (vUv - 0.5) * vec2(1.0, 1.15);
   g *= 1.0 - smoothstep(0.42, 1.0, length(d)) * 0.35;
+  g *= uTint;
+  // Heat: a warm, slightly bleached grade. Cold: a blue grade and frost creeping in from the edges.
+  g = mix(g, g * vec3(1.05, 1.0, 0.9) + 0.02, uHeat * 0.5);
+  g = mix(g, g * vec3(0.9, 0.97, 1.08), uCold * 0.6);
+  float frost = smoothstep(0.55, 1.05, length(d) + (pn(vUv * 90.0) * 0.6 + pn(vUv * 14.0) * 0.4 - 0.5) * 0.25) * uCold;
+  g = mix(g, vec3(0.88, 0.94, 1.0), frost * 0.55);
   gl_FragColor = vec4(g, 1.0);
 }`;
 
@@ -60,6 +80,12 @@ export class Post {
   bloom = 0.6;
   /** The miniature-look blur at the top and bottom: kept light, so the landscape stays clear (world plan, phase 2). */
   tilt = 0.3;
+  /** Climate effects at the view (0..1, set by the stage): heat shimmer, cold frost and tint; and the clock. */
+  heat = 0;
+  cold = 0;
+  time = 0;
+  /** The land's own air colour at the view (polish plan E), multiplied over the picture. */
+  readonly tint = new THREE.Vector3(1, 1, 1);
   /** Drawn over the scene before the blur and bloom (BREATHE's clouds), given the scene with its depth. */
   overlay: ((r: THREE.WebGLRenderer, camera: THREE.Camera, main: THREE.WebGLRenderTarget) => void) | null = null;
   private readonly main: THREE.WebGLRenderTarget;
@@ -84,7 +110,7 @@ export class Post {
     this.final = new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FINAL,
-      uniforms: { tScene: { value: this.main.texture }, tSoft: { value: this.halfB.texture }, tBloom: { value: this.qA.texture }, uBloom: { value: 0 }, uTilt: { value: 0 }, uFocusY: { value: 0.5 } },
+      uniforms: { tScene: { value: this.main.texture }, tSoft: { value: this.halfB.texture }, tBloom: { value: this.qA.texture }, uBloom: { value: 0 }, uTilt: { value: 0 }, uFocusY: { value: 0.5 }, uHeat: { value: 0 }, uCold: { value: 0 }, uTime: { value: 0 }, uTint: { value: new THREE.Vector3(1, 1, 1) } },
       depthTest: false,
       depthWrite: false,
     });
@@ -129,6 +155,10 @@ export class Post {
     u.uBloom!.value = this.bloom;
     u.uTilt!.value = this.tilt;
     u.uFocusY!.value = focusY;
+    u.uHeat!.value = this.heat;
+    u.uCold!.value = this.cold;
+    u.uTime!.value = this.time;
+    (u.uTint!.value as THREE.Vector3).copy(this.tint);
     this.quad.material = this.final;
     r.setRenderTarget(null);
     r.render(this.quad, this.cam);

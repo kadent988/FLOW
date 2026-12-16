@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Weather, type Front } from './Sky.js';
+import { WIND_AXIS, WORLD } from './World.js';
 
 /**
  * BREATHE's clouds (owner's cloud overhaul, 2026-12-15): one procedural density field in a shell above the planet,
@@ -17,14 +18,14 @@ export const CLOUDS = {
   /** Fair-weather coverage (0 none .. 1 overcast); fronts raise it locally. */
   cover: 0.34,
   /** Wind: the axis the field turns round, and how fast (radians a second; 0.0035 is about 0.08 units a second). */
-  windAxis: [0.25, 1, 0.12] as [number, number, number],
+  windAxis: [...WIND_AXIS] as [number, number, number],
   windSpeed: 0.0035,
   /** How much storms speed the wind, and how far the wind turns toward the fronts' own drift. */
   stormWind: 1.5,
   frontSteer: 0.35,
   /** How opaque the clouds get, and how dark their shadows are at most. */
   density: 2.4,
-  shadow: 0.42,
+  shadow: 0.59,
   /** Raymarch steps (at half resolution) and the longest stretch of cloud a ray looks through. */
   steps: 30,
   reach: 30,
@@ -170,6 +171,22 @@ float clShadow(vec3 p) {
   for (int i = 0; i < 3; i++) sum += clDensity(p + s * mix(t0, t1, (float(i) + 0.5) / 3.0), w.x, 0.0);
   float block = 1.0 - exp(-sum * (t1 - t0) / 3.0 * 1.4);
   return 1.0 - block * uCShadow * (1.0 + w.y * 0.5) * smoothstep(-0.05, 0.15, up);
+}
+`;
+
+/**
+ * Wind over the land (world generation plan, step 1): gusts roll along the wind across the ground, stronger on high
+ * ground. For an instanced plant at `ip`: how hard it blows now (0..1.4), and the push in the plant's own space.
+ */
+export const GUST_GLSL = /* glsl */ `
+float gustAt(vec3 ip) {
+  vec3 wd = normalize(cross(vec3(${WIND_AXIS.join(', ')}), normalize(ip)) + vec3(1e-4));
+  float wave = sin(dot(ip, wd) * 1.1 - uTime * 2.0 + sin(dot(ip, vec3(0.7, 0.3, 0.9))) * 2.0);
+  return smoothstep(0.0, 1.0, wave) * (0.5 + 0.9 * smoothstep(0.1, 1.5, length(ip) - ${WORLD.radius.toFixed(1)}));
+}
+vec2 gustPush(vec3 ip, mat3 im) {
+  vec3 wd = normalize(cross(vec3(${WIND_AXIS.join(', ')}), normalize(ip)) + vec3(1e-4));
+  return normalize(wd * im).xz * gustAt(ip);
 }
 `;
 

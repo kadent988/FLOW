@@ -1,7 +1,7 @@
 /**
  * BREATHE demo (owner 2026-12-15, with concept art and a visual brief): a low-poly planet in space with
  * mountains, rivers, lakes, coasts and climates (ice, cold, temperate, dry, tropic), bare at first. Sunlight
- * falls through soft god rays onto the place under the cursor; there it really lights the ground (a spot
+ * falls as a funnel of sparks onto the place under the cursor; there it really lights the ground (a spot
  * light), the soil turns green and trees, bushes, ferns, grass, reeds and flowers grow (World.ts rules,
  * Models.ts shapes). Opened by ?stage=breathe or the lab's BREATHE jump.
  *
@@ -23,11 +23,15 @@ import { waterfallGeometry, waterfallMaterial, waterSurface } from './Water.js';
 import { addCloudShade, cloudField, CloudPass, CLOUDS, packFronts, Wind, type CloudField } from './Clouds.js';
 import { atmosphereShell, type AtmosphereState } from './Atmosphere.js';
 import { chunked, cullChunks, type Chunk } from './Chunks.js';
-import { COVER, ECO, gridPos, growthAt, layerOf, LifeField, SHADE_HEAD_START, SHADE_LOVING, sproutOf, TREE } from './Ecology.js';
+import { COVER, ECO, gridPos, growthAt, layerOf, LifeField, SHADE_HEAD_START, SHADE_LOVING, sproutOf, TREE, WAVE } from './Ecology.js';
 import { Post } from './Post.js';
+import { DEV, DEV_ON, devPanel } from './Dev.js';
+import { Grass, type GrassGround } from './Grass.js';
 import { Wildlife } from './Wildlife.js';
+import { MONOLITH, Monoliths } from './Monolith.js';
+import { GroundDetail, type DetailSource, type PatchUniforms } from './Detail.js';
 import { DAY, daylight, daylightAt, moonDir, sunDir, Weather, type Daylight, type WeatherHere } from './Sky.js';
-import { BIOMES, cellCentre, cellOf, fallCourse, GRID, groundAt, hash3, scatterCell, smooth, snowLine, surfaceOf, WORLD, type Biome, type Surface, type Weights } from './World.js';
+import { BIOMES, cellCentre, cellOf, fallCourse, GRID, groundAt, hash3, scatterCell, smooth, snowLine, surfaceOf, WIND_AXIS, WORLD, Noise, type Biome, type Surface, type Weights } from './World.js';
 
 const R = WORLD.radius;
 /**
@@ -35,13 +39,25 @@ const R = WORLD.radius;
  * the surface, so the planet's curve and horizon sit in the upper part of the screen and the lit place in the lower
  * third. Its height over the surface, how far it sits back, and how far past the light it looks (all times the zoom).
  */
-const ALT = 2.2;
+// (Terrain roadmap v2 phase 7, proposal: a little lower and looking further ahead, about 23 degrees down instead
+// of 29, so slopes fill the foreground and ridges stand against the horizon. Was 2.2, 3.0, 1.0.)
+const ALT = 1.9;
 const BACK = 3.0;
-const AHEAD = 1.0;
-/** Least clearance over the ground right under the camera (so hills behind never cut through the view). */
-const CLEAR = 0.9;
+const AHEAD = 1.4;
+/**
+ * Low flight (terrain v3 phase 4, owner 2026-12-16: fly through the valleys, mountains huge on screen; proposal):
+ * zoomed in, the camera hugs the ground at `alt` over it, `back` behind the view's middle, rising only to keep the
+ * ground under and around it and the line to the lit place clear (`clear`); zoomed out it eases to the old high view.
+ */
+const LOW = { alt: 0.75, back: 2.4, clear: 0.3 };
 /** Scroll zoom between limits (never close enough to inspect single plants). */
 const ZOOM = { min: 1.175, max: 1.9, step: 0.12 };
+/**
+ * Orbit (owner 2026-12-16): once life is restored, zoom goes on past `ZOOM.max` up to `ORBIT.max`, rising to see
+ * the whole planet; holding the left button and dragging turns it. (Owner 2026-12-16: no ending animation for now.)
+ * `lift` is how high the camera rises at full orbit; `turn` radians per pixel dragged.
+ */
+const ORBIT = { max: 6, lift: 52, turn: 0.004 };
 /** The cloud layer's base over sea level (rain and snow start there). */
 const CLOUD_H = CLOUDS.base;
 /**
@@ -49,15 +65,15 @@ const CLOUD_H = CLOUDS.base;
  * view (high, ahead and a little left), so its rays always fall the same way whatever the time of day.
  */
 const DIVINE = { up: 1.0, ahead: 0.3, left: 0.35 };
-/** The ending: seconds rising out to space, then when its card shows. */
-const ENDING_RISE = 7;
-const ENDING_CARD = 6;
 /** Ground vertices recoloured from the life field per frame (all of them every few frames). */
 const GROUND_CHUNK = 25000;
 /** Turning towards the lit place: rate per second, the still zone round the middle (radians), top speed. */
 const FOLLOW = 1.4;
 const STILL = 0.02;
 const MAX_TURN = 0.5;
+/** Sparks of the cursor's light alive at once, at most. */
+const SPARKS = 1500;
+
 /** The farthest the light is steered from the middle of the view (world units): the low camera sees far, and a pointer near the horizon must not fling it there. */
 const REACH = 3.5;
 /** BREATHE's handling (owner: drag like ORIGIN, precise short moves, not heavy). Defaults: 1060, 18000, 90, 0, 32, 0.6. */
@@ -65,7 +81,8 @@ const STEER = { maxSpeed: 580, acceleration: 5000, arriveRadius: 180, drag: 0.65
 /** Handling units per world unit (at zoom 1, per 1000 px of screen): higher = the light moves shorter distances. */
 const STEER_SCALE = 140;
 /** The planet's mesh detail (icosahedron subdivisions); tries per square unit when scattering life. */
-const DETAIL = 200;
+// (World radius 26 with the fine patch near the view (Detail.ts): edges about 0.11 here, a third of that up close.)
+const DETAIL = 300;
 const PER_AREA = 160;
 /** Cells made per frame as the camera travels (each a fraction of a millisecond). */
 const CELL_BUDGET = 10;
@@ -74,8 +91,31 @@ const MID_DIST = 10.5;
 /** Rain and snow drops kept falling round the view. */
 /** Ground colder than this gets snow instead of rain. */
 const SNOW_COLD = 0.2;
+/** Mist banks kept round the view, and how far out they spread (world units, in the view's frame). */
+const MIST = 48;
+/** Each land's air colour (polish plan E): warm haze in dry country, green in jungle, cool in the north. */
+const AIR: Partial<Record<Biome, readonly [number, number, number]>> = {
+  desert: [1.08, 0.98, 0.88], savanna: [1.07, 1.0, 0.86], mediterranean: [1.04, 1.02, 0.94], rainforest: [0.91, 1.04, 0.94], wetland: [0.94, 0.99, 0.96], alpine: [0.93, 0.98, 1.07],
+};
+const MIST_REACH = 7;
 const RAIN = 1400;
 const SNOW = 800;
+
+/**
+ * Terrain diagnostics (terrain roadmap v2, sections 7 and 9; a developer view, proposal): `?view=grey` neutral grey,
+ * `height` elevation bands, `slope`, `plain` (the real colours). Hides plants and clouds, stops the clock, and puts the demo on
+ * `window.breathe` so the camera can be moved from the console. Off unless the URL asks.
+ */
+const VIEW = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('view');
+/** `?grown`: lab jump "BREATHE grown" starts with every habitable place fully alive. */
+const GROWN = typeof location !== 'undefined' && new URLSearchParams(location.search).has('grown');
+/** A diagnostic colour for land (h >= 0, slope 0..1). */
+function diagnostic(view: string, h: number, slope: number): THREE.Color {
+  if (view === 'slope') return new THREE.Color().setHSL(0.33 - 0.33 * slope, 0.7, 0.5);
+  // Bands every 0.25 up, alternating light and dark, hue from green (low) to white (high).
+  if (view === 'height') return new THREE.Color().setHSL(0.33 - Math.min(0.33, h * 0.11), 0.55 - Math.min(0.5, h * 0.15), 0.35 + Math.min(0.5, h * 0.17) + (Math.floor(h * 4) % 2) * 0.07);
+  return new THREE.Color(0.3, 0.3, 0.29);
+}
 
 const col = (hex: number): THREE.Color => new THREE.Color(hex);
 const PALETTE = {
@@ -90,15 +130,31 @@ const PALETTE = {
 /** How each climate shifts the ground: bare towards one colour, alive towards another (and how far). */
 const CLIMATE: Record<Biome, { bare: THREE.Color; b: number; alive: THREE.Color; a: number }> = {
   ice: { bare: col(0xe6edf3), b: 0.9, alive: col(0xe6edf3), a: 0.9 },
-  alpine: { bare: col(0x8f8a86), b: 0.4, alive: col(0x6f8458), a: 0.5 },
-  temperate: { bare: col(0xb08c78), b: 0, alive: col(0x77a243), a: 0 },
-  rainforest: { bare: col(0x7a5238), b: 0.35, alive: col(0x2f8a36), a: 0.6 },
-  savanna: { bare: col(0xd0a05e), b: 0.5, alive: col(0xd9b95a), a: 0.75 },
-  desert: { bare: col(0xe0a870), b: 0.85, alive: col(0xd8b078), a: 0.9 },
-  wetland: { bare: col(0x4f4030), b: 0.6, alive: col(0x5d7f3e), a: 0.5 },
-  mediterranean: { bare: col(0xc9a77c), b: 0.55, alive: col(0x9aab5c), a: 0.7 },
+  alpine: { bare: col(0x8f8a86), b: 0.55, alive: col(0x68786a), a: 0.7 },
+  temperate: { bare: col(0x8c6a50), b: 0.35, alive: col(0x5f9a3a), a: 0.45 },
+  rainforest: { bare: col(0x4e3424), b: 0.75, alive: col(0x1c6a30), a: 0.85 },
+  savanna: { bare: col(0xb0643a), b: 0.8, alive: col(0xd8ae38), a: 0.85 },
+  desert: { bare: col(0xd9804a), b: 0.92, alive: col(0xd68f55), a: 0.95 },
+  wetland: { bare: col(0x3f382c), b: 0.75, alive: col(0x55723f), a: 0.75 },
+  mediterranean: { bare: col(0xd9c8a2), b: 0.75, alive: col(0x989f68), a: 0.85 },
   coral: { bare: col(0xe8d6ac), b: 0.85, alive: col(0x7fb35a), a: 0.4 },
 };
+/** Grass tint per land, as factors on its own colour. */
+const SAVANNA_GRASS = [1.3, 1.05, 0.7] as const, BOREAL_GRASS = [0.6, 0.78, 0.85] as const, JUNGLE_GRASS = [0.6, 0.9, 0.7] as const, ALPINE_GRASS = [0.85, 0.88, 0.95] as const;
+
+/**
+ * What covers a stone's top where it lies (polish plan B3; linear colours): snow in the cold, ash on volcanoes,
+ * pale lime in karst, sand in dry country, moss where wet, grey-green lichen elsewhere. Also tints its body a little.
+ */
+function stoneCover(g: ReturnType<typeof groundAt>): [number, number, number] {
+  if (g.biome === 'ice' || g.temp < 0.14) return [0.9, 0.93, 0.98];
+  if (g.volcanic > 0.4) return [0.07, 0.065, 0.06];
+  if (g.karst > 0.4) return [0.72, 0.7, 0.62];
+  if (g.w.desert + g.w.savanna > 0.5) return [0.72, 0.42, 0.2];
+  if (g.moist > 0.55 || g.cloud > 0.3 || g.w.wetland > 0.4) return [0.2, 0.36, 0.1];
+  return [0.36, 0.42, 0.25];
+}
+
 /** A growing plant's tint: dry and yellowed when new, its own colour when grown. */
 const DRY = new THREE.Color(1.15, 0.92, 0.45);
 
@@ -148,28 +204,46 @@ export class BreatheDemo {
   // The camera rig: the direction it hovers over, "up the screen" along the surface, and the ground under it.
   private readonly camDir = new THREE.Vector3(0, 1, 0);
   private readonly camUp = new THREE.Vector3(0, 0, -1);
-  private camGround = 0;
+  /** The camera's smoothed height over the sea (low flight). */
+  private camH = 2;
+  private lookH = 0;
   /** Where the light falls (unit direction and point), and the direction towards the sun. */
   private readonly spotDir = new THREE.Vector3(0, 1, 0);
   private readonly spot = new THREE.Vector3(0, R, 0);
   /** Unit vector from the lit place towards the divine light's source (see DIVINE). */
   private readonly divine = new THREE.Vector3(0, 1, 0);
-  private camLift = 0;
 
   // The ground: per vertex its direction, life, and colours when bare and when alive.
   private readonly ground: THREE.Object3D;
   /** The ground's colour buffer (shared by all its chunks) and every ground and water chunk, for horizon culling. */
   private readonly groundColour: THREE.BufferAttribute;
+  /** Rock, sand and snow weights per ground corner (snow also from weather) and the snow there from the start. */
+  private readonly gSurf: THREE.BufferAttribute;
+  private readonly snowBase: Float32Array;
   private readonly chunks: Chunk[] = [];
+  /** The fine ground near the view (Detail.ts) and the uniforms hiding the coarse ground under it. */
+  private detail!: GroundDetail;
+  private hide: PatchUniforms = { uPatchC: { value: new THREE.Vector3(0, 1, 0) }, uPatchCos: { value: 2 } };
   private readonly gDir: Float32Array;
   private readonly gGrid: Float32Array;
   private groundNext = 0;
-  /** The planet's life (Ecology.ts), how much the sunlight is held (0..1), the zoom, the ending's clock. */
+  /** Climate effects where the light is (heat shimmer, cold frost, mist), eased toward `climWant`, checked every `climAt` s. */
+  private readonly clim = { heat: 0, cold: 0, mist: 0 };
+  private readonly airWant = new THREE.Vector3(1, 1, 1);
+  private readonly climWant = { heat: 0, cold: 0, mist: 0 };
+  private climAt = 0;
+  /** Low mist banks drifting over wet and cold country round the view, and each one's place in the view's frame. */
+  private readonly mist: THREE.Points;
+  private readonly mistOff = Float32Array.from({ length: MIST * 2 }, () => (Math.random() * 2 - 1) * MIST_REACH);
+  /** The planet's life (Ecology.ts), how much the sunlight is held (0..1), the zoom. */
   private readonly field: LifeField;
-  private boost = 0;
   private zoom = 1.3;
   private zoomTo = 1.3;
-  private ending = -1;
+  /** 0 in the normal view, rising to 1 at full orbit (from the zoom past ZOOM.max). */
+  private orbit = 0;
+  /** The pointer last frame, for dragging the planet round in orbit. */
+  private dragX = 0;
+  private dragY = 0;
   private readonly ui: LifeUi;
   /** Frames a second, top right (owner request). */
   private readonly fps = document.createElement('div');
@@ -186,6 +260,11 @@ export class BreatheDemo {
   private readonly cellDir: THREE.Vector3[] = [];
   private readonly near: (Bucket | null)[] = [];
   private readonly far: (Bucket | null)[] = [];
+  /** Contact shadows (polish plan D2): a soft dark disc under each tree and shrub near the view, and each model's footprint radius (0: none). */
+  private blobs!: Bucket;
+  private readonly foot: number[] = [];
+  /** Dense grass round the lit place (polish plan F). */
+  private readonly grass: Grass;
   private readonly mid: (Bucket | null)[] = [];
   private budget = 0;
 
@@ -193,20 +272,14 @@ export class BreatheDemo {
   private readonly hemi = new THREE.HemisphereLight(0xc4dcff, 0x6a5440, 1.35);
   /** The sunlight on the cursor's place: real light, warm, with a soft edge. */
   private readonly pool = new THREE.SpotLight(0xffe0b0, 1.2, 0, 0.2, 1, 0);
-  private readonly rays: THREE.Mesh;
-  private readonly spotGlow: THREE.Sprite;
+  /** The light: sparks falling in a narrow funnel into the ground (owner 2026-12-16). Each keeps the place it was born. */
   private readonly motes: THREE.Points;
-  /** Dust motes: each has its own place in the world (pos, drift), an age and a life, so old ones stay where they were. */
-  private readonly motePos: Float32Array;
-  private readonly moteVel: Float32Array;
-  private readonly moteAge: Float32Array;
+  /** Per spark: where it lands (world), two tangents' offset from there, its age and how long it falls. */
+  private readonly moteFoot = new Float32Array(SPARKS * 3);
+  private readonly moteOff = new Float32Array(SPARKS * 3);
+  private readonly moteAge = new Float32Array(SPARKS).fill(99);
+  private readonly moteDur = new Float32Array(SPARKS).fill(1);
   private moteSpawn = 0;
-  /** Rays left behind where the cursor was: they dissolve slowly. */
-  private readonly ghosts: THREE.Mesh[] = [];
-  private readonly ghostAge = new Float32Array(10).fill(99);
-  private readonly ghostStr = new Float32Array(10);
-  private ghostNext = 0;
-  private readonly lastDrop = new THREE.Vector3(0, 99, 0);
   private prevT = 0;
   // The sky: the day's clock, the weather, the sun's and moon's discs, rain, snow and lightning.
   private readonly weather = new Weather(5);
@@ -247,6 +320,8 @@ export class BreatheDemo {
     this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block';
     this.root.appendChild(this.canvas);
     this.ui = new LifeUi(this.root);
+    this.monoliths = new Monoliths(this.scene, glowTexture());
+    this.menu = pauseMenu(this.root, () => this.setPaused(false));
     this.fps.style.cssText = 'position:absolute;right:18px;top:16px;font:12px system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:#f4f1e6;text-shadow:0 1px 3px rgba(0,0,0,0.6);opacity:0.8;pointer-events:none';
     this.root.append(this.fps);
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance' });
@@ -257,7 +332,8 @@ export class BreatheDemo {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.post = new Post(this.renderer);
     this.cloudPass = new CloudPass(this.shade, this.moon);
-    this.post.overlay = (r, cam, main) => this.cloudPass.draw(r, cam as THREE.PerspectiveCamera, main.depthTexture!, main);
+    if (!VIEW) this.post.overlay = (r, cam, main) => this.cloudPass.draw(r, cam as THREE.PerspectiveCamera, main.depthTexture!, main);
+    else (window as unknown as { breathe: unknown }).breathe = this;
     this.input = new MouseInput(this.canvas);
     // Keep the mouse in the window (owner: it slipped onto the second monitor): captured on a click, as in the game.
     this.input.lockPointer = true;
@@ -267,6 +343,7 @@ export class BreatheDemo {
 
     this.scene.background = new THREE.Color(0x070b18);
     this.scene.fog = new THREE.Fog(0xaccbe8, 16, 38);
+    layeredHaze();
     const stars = this.stars();
     this.starMat = stars.material as THREE.PointsMaterial;
     this.scene.add(this.hemi, stars);
@@ -285,12 +362,18 @@ export class BreatheDemo {
     const g = this.buildGround();
     this.ground = g.mesh;
     this.groundColour = g.colour;
+    this.gSurf = g.surf;
+    this.snowBase = g.snowBase;
     this.gDir = g.dirs;
     this.gGrid = g.grid;
     this.gTemp = g.temp;
     this.gSnow = new Float32Array(g.temp.length);
     this.field = new LifeField(g.weight, g.moist, g.fert);
+    // ?grown (lab only): the planet starts fully alive, Life Progress 100%.
+    if (GROWN) this.field.fill(1);
     this.bare = g.bare;
+    this.grass = new Grass(g.grassGround, this.time, this.shade, (a) => (this.lives[a] ? smooth(0, 0.35, this.field.sample(this.gGrid[a * 2]!, this.gGrid[a * 2 + 1]!, COVER)) : 0));
+    this.scene.add(this.grass.mesh);
     this.alive = g.alive;
     this.lives = g.lives;
     this.scene.add(this.ground);
@@ -308,13 +391,20 @@ export class BreatheDemo {
       this.near.push(this.makeBucket(m.near, use, m.shadow));
       this.far.push(m.far ? this.makeBucket(m.far, use, false) : null);
       this.mid.push(m.mid ? this.makeBucket(m.mid, use, m.shadow) : null);
+      m.near.computeBoundingBox();
+      const bb = m.near.boundingBox!;
+      this.foot.push(BLOB_KINDS.has(m.kind) ? Math.max(0.05, Math.min(bb.max.x - bb.min.x, bb.max.z - bb.min.z) * 0.5) : 0);
     }
+    this.blobs = this.makeBucket(blobGeometry(), blobMaterial(), false);
+    this.blobs.mesh.renderOrder = 1;
 
-    // Start over open temperate country near woods.
-    for (let i = 0; i < 4000; i++) {
+    // Start over open temperate country near woods: the gentlest such place first, then any (the old test).
+    let found = false;
+    // (Last, without the woods: some worlds have no wooded temperate country that low.)
+    for (const [tol, woods] of [[0.3, 0.55], [Infinity, 0.55], [Infinity, 0]] as const) for (let i = 0; i < 4000 && !found; i++) {
       const z = 1 - (2 * (i + 0.5)) / 4000, a = i * 2.399963, r = Math.sqrt(1 - z * z);
       const gr = groundAt(Math.cos(a) * r, z, Math.sin(a) * r);
-      if (gr.w.temperate < 0.7 || gr.h < 0.15 || gr.h > 0.6 || gr.forest < 0.55) continue;
+      if (gr.w.temperate < 0.7 || gr.h < 0.15 || gr.h > 0.6 || gr.forest < woods) continue;
       const sd = new THREE.Vector3(Math.cos(a) * r, z, Math.sin(a) * r);
       // Gentle country all round (no peaks or sea within view), so the first view is calm.
       let calm = true;
@@ -322,43 +412,27 @@ export class BreatheDemo {
         const e = 0.1, ang = (k / 8) * Math.PI * 2;
         const n = sd.clone().add(new THREE.Vector3(Math.cos(ang) * e, Math.sin(ang) * e, Math.cos(ang * 2) * e)).normalize();
         const hh = groundAt(n.x, n.y, n.z).h;
-        calm = hh > 0.05 && hh < 0.8;
+        // (Gentle all round, not just above sea: with taller relief the old test could start the view against a scarp.)
+        calm = hh > 0.05 && hh < 0.8 && Math.abs(hh - gr.h) < tol;
       }
       if (!calm) continue;
       const q = new THREE.Quaternion().setFromUnitVectors(this.camDir, sd);
       this.camDir.copy(sd);
       this.camUp.applyQuaternion(q).addScaledVector(sd, -this.camUp.dot(sd)).normalize();
       this.spotDir.copy(sd);
-      break;
+      found = true;
     }
 
 
-    // The god rays, the halo where they land, and dust in the light.
-    this.rays = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 1.25, 1, 48, 1, true).translate(0, 0.5, 0), raysMaterial(this.time));
-    this.rays.frustumCulled = false;
     const soft = glowTexture();
-    this.spotGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: soft, color: 0xffd890, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.3, fog: false }));
-    this.spotGlow.scale.setScalar(4);
-    this.scene.add(this.rays, this.spotGlow);
     this.sunDisc = new THREE.Sprite(new THREE.SpriteMaterial({ map: soft, color: 0xfff2e0, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.9, fog: false }));
     this.sunDisc.scale.setScalar(26);
     this.moonDisc = new THREE.Sprite(new THREE.SpriteMaterial({ map: soft, color: 0xdfe6ff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0, fog: false }));
     this.moonDisc.scale.setScalar(12);
     this.scene.add(this.sunDisc, this.moonDisc);
-    const mn = 220;
-    this.motePos = new Float32Array(mn * 3);
-    this.moteVel = new Float32Array(mn * 3);
-    this.moteAge = new Float32Array(mn).fill(99);
-    const mg = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(mn * 3), 3));
-    mg.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(mn * 3), 3));
-    this.motes = new THREE.Points(mg, new THREE.PointsMaterial({ map: soft, size: 0.07, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
-    for (let i = 0; i < 10; i++) {
-      const g = new THREE.Mesh(this.rays.geometry, raysMaterial(this.time));
-      g.frustumCulled = false;
-      g.visible = false;
-      this.ghosts.push(g);
-      this.scene.add(g);
-    }
+    const mg = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(SPARKS * 3), 3));
+    mg.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(SPARKS * 3), 3));
+    this.motes = new THREE.Points(mg, new THREE.PointsMaterial({ map: soft, size: 0.032, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
     this.motes.frustumCulled = false;
     this.scene.add(this.motes);
 
@@ -380,6 +454,11 @@ export class BreatheDemo {
     this.bolt.frustumCulled = false;
     this.bolt.visible = false;
     this.scene.add(this.rain, this.snow, this.bolt);
+    const mg2 = new THREE.BufferGeometry();
+    mg2.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MIST * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    this.mist = new THREE.Points(mg2, new THREE.PointsMaterial({ map: glowTexture(), size: 3.4, color: 0xeef2f4, transparent: true, opacity: 0, depthWrite: false }));
+    this.mist.frustumCulled = false;
+    this.scene.add(this.mist);
     this.wild = new Wildlife(this.scene, R, this.time);
 
     // Make the first view's cells now, so the planet opens complete.
@@ -393,8 +472,8 @@ export class BreatheDemo {
     window.addEventListener('resize', this.resize);
     window.addEventListener('keydown', this.onKey);
     window.addEventListener('wheel', this.onWheel, { passive: true });
-    this.root.addEventListener('click', this.onClick);
     this.resize();
+    if (DEV_ON) devPanel(this.root, this.devPause);
     this.last = performance.now();
     const loop = (now: number): void => {
       const dt = Math.min(0.1, (now - this.last) / 1000);
@@ -419,26 +498,16 @@ export class BreatheDemo {
   }
 
   private readonly onKey = (e: KeyboardEvent): void => {
-    // Esc leaves for the title (the demo keeps nothing).
-    if (e.key === 'Escape') window.location.href = window.location.pathname;
+    // Esc opens the pause menu, and closes it again.
+    if (e.key === 'Escape') this.setPaused(!this.paused);
   };
 
-  /** Scroll zooms between limits; once life is restored, scrolling out past the farthest begins the ending. */
+  /** Scroll zooms between limits; once life is restored, out to the whole planet and back. */
   private readonly onWheel = (e: WheelEvent): void => {
-    if (this.ending >= 0) return;
-    const out = e.deltaY > 0;
-    if (out && this.zoomTo >= ZOOM.max && this.field.progress() >= ECO.target) {
-      this.ending = 0;
-      return;
-    }
+    const far = this.field.progress() >= ECO.target ? ORBIT.max : ZOOM.max;
     // By how far the wheel turned (a notch is about 100), so touchpads' small steps zoom smoothly too.
     const turn = Math.max(-300, Math.min(300, e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY));
-    this.zoomTo = Math.max(ZOOM.min, Math.min(ZOOM.max, this.zoomTo * Math.exp(turn * ZOOM.step * 0.01)));
-  };
-
-  private readonly onClick = (): void => {
-    // After the ending's card, a click goes to the title.
-    if (this.ending > ENDING_CARD) window.location.href = window.location.pathname;
+    this.zoomTo = Math.max(ZOOM.min, Math.min(far, this.zoomTo * Math.exp(turn * ZOOM.step * 0.01)));
   };
 
   private readonly resize = (): void => {
@@ -452,36 +521,69 @@ export class BreatheDemo {
     this.handling.scale = Math.min(w, h) / 1000;
   };
 
+  /** Dev panel pause (lab only): everything stands still (camera too); the picture still redraws as sliders move. */
+  private readonly devPause = { value: false };
+  private readonly monoliths: Monoliths;
+  /** The Esc menu, and whether it has the game stopped. */
+  private readonly menu: HTMLElement;
+  private paused = false;
+
+  private setPaused(on: boolean): void {
+    this.paused = on;
+    this.menu.style.display = on ? 'flex' : 'none';
+  }
+
   private step(dt: number): void {
-    this.time.value += dt;
+    if (this.devPause.value || this.paused) dt = 0;
+    if (!VIEW) this.time.value += dt;
     this.zoom += (this.zoomTo - this.zoom) * Math.min(1, dt * 4);
-    if (this.ending >= 0) {
-      this.ending += dt;
-      this.ui.end(this.ending);
-    }
+    this.orbit = smooth(ZOOM.max, ORBIT.max, this.zoom);
+    // Shadows are not seen from orbit; skipping them halves the plants' cost there.
+    this.sunLight.castShadow = this.orbit < 0.3;
     this.placeCamera(dt);
-    if (this.ending < 0) {
-      this.steerSpot(dt);
+    const orbiting = this.zoom > ZOOM.max + 0.02;
+    if (orbiting) this.dragOrbit();
+    else {
+      // Near a monolith the light locks on to it, and stays until the pointer is moved well away.
+      const held = !this.paused && (this.input.buttons & 1) !== 0;
+      if (!this.monoliths.locked) this.steerSpot(dt);
+      const stone = this.monoliths.aim(this.spotDir, this.input.x, this.input.y, held);
+      if (stone) {
+        this.spotDir.copy(stone.dir);
+        this.spot.copy(stone.foot);
+      }
       this.followSpot(dt);
     }
+    this.dragX = this.input.x;
+    this.dragY = this.input.y;
     this.placeCamera(0);
     cullChunks(this.chunks, this.camera.position, R);
+    this.detail.update(this.camDir, this.orbit < 0.05);
     this.stepSky(dt);
     this.wild.update(this.time.value, this.light.day, this.field, this.camera.position);
     this.placeSun();
-    const held = this.ending < 0 && (this.input.buttons & 1) !== 0;
-    this.boost += ((held ? 1 : 0) - this.boost) * Math.min(1, dt * 5);
-    this.field.step(dt, [this.spotDir.x, this.spotDir.y, this.spotDir.z], 1 + (ECO.boost - 1) * this.boost);
+    // (Owner 2026-12-16: the light always shines at what holding the left button used to give; no button action.)
+    this.field.step(dt, [this.spotDir.x, this.spotDir.y, this.spotDir.z], ECO.boost);
+    const q = this.field.waves[this.field.waves.length - 1];
+    GROUND_U.uRipK.value = q && this.orbit === 0 ? Math.min(1, q.age * 3) * Math.max(0, 1 - (q.age * WAVE.speed) / WAVE.reach) : 0;
+    if (q) GROUND_U.uRip.value.set(q.at[0], q.at[1], q.at[2], q.age * WAVE.speed);
+    this.monoliths.update(dt, this.time.value, !orbiting && !this.paused && (this.input.buttons & 1) !== 0, (dir, radius, age) => {
+      this.field.bloom([dir.x, dir.y, dir.z], radius, MONOLITH.reach);
+      // Its bright ring runs out with the growth.
+      GROUND_U.uRipK.value = 1.6 * (1 - age);
+      GROUND_U.uRip.value.set(dir.x, dir.y, dir.z, radius);
+    });
     this.stepGround();
-    this.ui.show(this.field.progress(), this.ending >= 0);
+    this.ui.show(this.field.progress());
     this.fpsFrames++;
     const now = performance.now();
     if (now - this.fpsSince > 500) {
-      this.fps.textContent = `${Math.round((this.fpsFrames * 1000) / (now - this.fpsSince))} FPS`;
+      this.fps.textContent = `${Math.round((this.fpsFrames * 1000) / (now - this.fpsSince))} FPS · world ${WORLD.seed}`;
       this.fpsFrames = 0;
       this.fpsSince = now;
     }
     this.budget = CELL_BUDGET;
+    this.grass.update(dt, this.spot, !VIEW && this.orbit < 0.2);
     this.drawLife();
     // The clouds: the wind turns the field, the fronts shape it, the real sun lights it and casts its shadows.
     this.wind.update(dt, this.weather.fronts, this.here.storm, this.shade);
@@ -490,39 +592,59 @@ export class BreatheDemo {
     this.cloudPass.haze.copy((this.scene.fog as THREE.Fog).color);
     this.cloudPass.gloom += (Math.max(this.here.rain * 0.35, this.here.storm * 0.5) - this.cloudPass.gloom) * Math.min(1, dt * 0.5);
     this.stepFall(dt);
+    this.stepClimate(dt);
   }
 
   // --- Camera and sunlight ---------------------------------------------------------------------------
 
   /** The camera low over camDir, set back along camUp, looking across the land a little past the light (damped, lifted over high ground). */
   private placeCamera(dt: number): void {
-    // The highest ground under the view's middle and a little ahead of it, so the low camera rises over hills it looks at.
-    let under = 0;
-    for (const s of [0, 1, 2]) {
-      const p = this.camDir.clone().multiplyScalar(R).addScaledVector(this.camUp, s * this.zoom).normalize();
-      under = Math.max(under, groundAt(p.x, p.y, p.z).h * (1 - s * 0.15));
-    }
-    this.camGround += (under - this.camGround) * Math.min(1, dt * 1.5);
-    // Ground under the camera itself (it sits back from camDir): lift it gently if a hill there would come too close.
-    const back = this.camDir.clone().multiplyScalar(R).addScaledVector(this.camUp, -BACK * this.zoom).normalize();
-    const behind = Math.max(0, groundAt(back.x, back.y, back.z).h);
-    const need = Math.max(0, behind + CLEAR - (ALT * this.zoom + this.camGround * 0.9));
-    this.camLift += (need - this.camLift) * Math.min(1, dt * 2);
     const c = this.camera;
-    c.up.copy(this.camDir);
-    // The ending rises straight out to space, turning to face the whole planet.
-    const rise = this.ending < 0 ? 0 : smooth(0, ENDING_RISE, this.ending);
-    const z = this.zoom;
-    c.position.copy(this.camDir).multiplyScalar(R + ALT * z + this.camGround * 0.9 + this.camLift + rise * rise * 70).addScaledVector(this.camUp, -BACK * z * (1 - rise));
-    const look = this.camDir.clone().multiplyScalar(R + this.camGround * 0.5).addScaledVector(this.camUp, AHEAD * z);
-    c.lookAt(look.multiplyScalar(1 - smooth(0, 1, rise * 1.5)));
+    const z = Math.min(this.zoom, ZOOM.max);
+    // Orbit rises away from the ground, turning to face the planet's middle.
+    const o = this.orbit;
+    const up = o;
+    // Level in low flight, turning to the view's forward from orbit: seen from straight above, camDir lies along the
+    // view and cannot be "up" (the planet wobbled).
+    c.up.copy(this.camDir).lerp(this.camUp, smooth(0, 0.6, o)).normalize();
+    // A deeper near plane from far out, so land and sea do not flicker through each other.
+    const near = 0.1 + o * 6;
+    if (c.near !== near) {
+      c.near = near;
+      c.updateProjectionMatrix();
+    }
+    // Low when zoomed in, the old high view when zoomed out.
+    const t = smooth(ZOOM.min, ZOOM.max, z);
+    const alt = LOW.alt + (ALT * ZOOM.max - LOW.alt) * t;
+    const back = LOW.back + (BACK * ZOOM.max - LOW.back) * t;
+    const side = this.camDir.clone().cross(this.camUp);
+    const gh = (s: number, w = 0): number => {
+      const p = this.camDir.clone().multiplyScalar(R).addScaledVector(this.camUp, s).addScaledVector(side, w).normalize();
+      return Math.max(0, groundAt(p.x, p.y, p.z).h);
+    };
+    // (Smoothed: the ground under the view's middle jumps at every cliff, which shook the view.)
+    this.lookH += (gh(0) - this.lookH) * Math.min(1, dt * 2.5);
+    const lookH = this.lookH;
+    // Ground under and round the camera (so a peak beside it never cuts the view), then the line to the lit place.
+    let under = 0;
+    for (const [s, w] of [[-back, 0], [-back, 0.45], [-back, -0.45], [-back - 0.4, 0], [-back + 0.5, 0]] as const) under = Math.max(under, gh(s, w));
+    let want = under + alt;
+    for (const f of [0.25, 0.45, 0.65]) want = Math.max(want, Math.min(under + alt + 3, (gh(-back * (1 - f)) + LOW.clear - lookH * f) / (1 - f)));
+    // Rise quickly (never into a hill), sink slowly (no bobbing over every bump); never below the ground itself.
+    this.camH += (want - this.camH) * Math.min(1, dt * (want > this.camH ? 3 : 0.8));
+    // (Only a hard floor right over the ground: eased, so a cliff edge passing under is a quick rise, not a jump.)
+    if (this.camH < under + 0.25) this.camH += (under + 0.25 - this.camH) * Math.min(1, dt * 12);
+    c.position.copy(this.camDir).multiplyScalar(R + this.camH * (1 - o) + alt * o + o * o * ORBIT.lift).addScaledVector(this.camUp, -back * (1 - up));
+    const look = this.camDir.clone().multiplyScalar(R + lookH * (1 - o) + 0.25).addScaledVector(this.camUp, AHEAD * z * (1 - o));
+    c.lookAt(look.multiplyScalar(1 - smooth(0, 1, up * 1.5)));
     // Haze grows with distance, so near and far views keep the same depth (none from space).
     const dist = c.position.distanceTo(this.spot);
     const fog = this.scene.fog as THREE.Fog;
     // Fog banks and heavy weather draw the haze in close.
-    const thick = Math.max(this.here.fog, this.here.rain * 0.15);
-    fog.near = dist * 1.7 * (1 - 0.8 * thick) + rise * 200;
-    fog.far = dist * 3.9 * (1 - 0.55 * thick) + rise * 400;
+    const thick = Math.max(this.here.fog, this.here.rain * 0.15, this.clim.mist * 0.3);
+    // (Low flight: never closer than the old high view's haze, so the low camera still sees far.)
+    fog.near = Math.max(7.8, dist * 1.7) * (1 - 0.8 * thick);
+    fog.far = Math.max(18, dist * 3.9) * (1 - 0.55 * thick);
     const sh = this.sunLight.shadow.camera;
     const ext = 15 * Math.max(1, z);
     if (sh.right !== ext) {
@@ -553,8 +675,16 @@ export class BreatheDemo {
     ray.setFromCamera(new THREE.Vector2((this.input.x / window.innerWidth) * 2 - 1, 1 - (this.input.y / window.innerHeight) * 2), this.camera);
     const o = ray.ray.origin, d = ray.ray.direction;
     const b = o.dot(d), disc = b * b - (o.lengthSq() - R * R);
-    // Off the planet: the nearest point of its edge.
-    const hit = disc > 0 && -b - Math.sqrt(disc) > 0 ? o.clone().addScaledVector(d, -b - Math.sqrt(disc)) : o.clone().addScaledVector(d, -b);
+    // Off the planet (pointing at the sky): the horizon in that heading, so steering ahead keeps going ahead.
+    // (It was the point of the ray nearest the planet, which is close by: the light stalled near the top.)
+    let hit: THREE.Vector3;
+    if (disc > 0 && -b - Math.sqrt(disc) > 0) hit = o.clone().addScaledVector(d, -b - Math.sqrt(disc));
+    else {
+      const up = o.clone().normalize();
+      const tan = d.clone().addScaledVector(up, -d.dot(up));
+      const c = Math.min(1, R / o.length());
+      hit = tan.lengthSq() < 1e-12 ? up : up.multiplyScalar(c).addScaledVector(tan.normalize(), Math.sqrt(1 - c * c));
+    }
     const target = local(hit.normalize());
     const far = Math.hypot(target[0], target[1]), lim = REACH * k;
     if (far > lim) {
@@ -569,6 +699,24 @@ export class BreatheDemo {
       const t = right.clone().multiplyScalar(s.x).addScaledVector(this.camUp, -s.y).normalize();
       this.spotDir.copy(this.camDir).multiplyScalar(Math.cos(arc)).addScaledVector(t, Math.sin(arc)).normalize();
     } else this.spotDir.copy(this.camDir);
+    const h = Math.max(0, groundAt(this.spotDir.x, this.spotDir.y, this.spotDir.z).h);
+    this.spot.copy(this.spotDir).multiplyScalar(R + h);
+  }
+
+  /** In orbit, holding the left button and dragging turns the planet under the pointer (grab and turn). */
+  private dragOrbit(): void {
+    const dx = this.input.x - this.dragX, dy = this.input.y - this.dragY;
+    if ((this.input.buttons & 1) !== 0 && (dx !== 0 || dy !== 0)) {
+      const right = new THREE.Vector3().crossVectors(this.camUp, this.camDir).normalize();
+      const k = ORBIT.turn * (0.4 + 0.6 * this.orbit);
+      // Turning about camUp moves camDir toward `right`; about `right`, toward -camUp. Dragging right or down
+      // pulls the planet that way, so the view moves the other way.
+      const q = new THREE.Quaternion().setFromAxisAngle(this.camUp, -dx * k).multiply(new THREE.Quaternion().setFromAxisAngle(right, -dy * k));
+      this.camDir.applyQuaternion(q).normalize();
+      this.camUp.applyQuaternion(q);
+      this.camUp.addScaledVector(this.camDir, -this.camUp.dot(this.camDir)).normalize();
+    }
+    this.spotDir.copy(this.camDir);
     const h = Math.max(0, groundAt(this.spotDir.x, this.spotDir.y, this.spotDir.z).h);
     this.spot.copy(this.spotDir).multiplyScalar(R + h);
   }
@@ -630,72 +778,54 @@ export class BreatheDemo {
     const from = this.spot;
     this.pool.position.copy(from).addScaledVector(this.divine, 14);
     this.pool.angle = Math.atan((WORLD.light * 1.6) / 14);
-    // Holding the mouse gathers the light: a little brighter on the ground, a fuller shimmer.
-    const k = this.ending < 0 ? this.boost : 0;
+    // (The gathered light that holding the button gave is now the normal look.)
+    const k = 1;
     // A little dimmer at night, never gone.
-    const fade = (this.ending < 0 ? 1 : 1 - smooth(0, 1.5, this.ending)) * (0.75 + 0.25 * L.day);
-    // No bright pool of light on the ground: just a faint warmth, the rays, the small halo and the dust.
+    const fade = 0.75 + 0.25 * L.day;
+    // No bright pool of light on the ground: just a faint warmth and the falling sparks.
     this.pool.intensity = (0.4 + 0.5 * k) * fade;
-    const rayStr = (0.085 + 0.1 * k) * fade;
-    (this.rays.material as THREE.ShaderMaterial).uniforms.uStrength!.value = rayStr;
-    this.spotGlow.material.opacity = (0.07 + 0.05 * k) * fade;
-    this.spotGlow.scale.setScalar(3 + 0.6 * k);
     this.pool.target.position.copy(from);
     this.pool.target.updateMatrixWorld();
+    this.stepSparks(fade);
+  }
 
-    // God rays: a wide faint shaft from the place towards the sun.
-    this.rays.position.copy(from);
-    this.rays.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), this.divine);
-    this.rays.scale.set(1, 40, 1);
-    (this.rays.material as THREE.ShaderMaterial).uniforms.uFloor!.value = from.length();
+  /**
+   * The light under the cursor: sparks born high over it, each falling straight down to the place it was born over
+   * (moving the cursor never moves one already born), drawing in to a narrow funnel and brightening as it lands.
+   */
+  private stepSparks(fade: number): void {
     const dt = Math.min(0.1, Math.max(0, this.time.value - this.prevT));
     this.prevT = this.time.value;
-    // Where the cursor has been, a ray stays and dissolves (a new one every so often along the path).
-    if (from.distanceTo(this.lastDrop) > 0.5) {
-      const g = this.ghosts[this.ghostNext]!;
-      g.position.copy(this.rays.position);
-      g.quaternion.copy(this.rays.quaternion);
-      g.scale.copy(this.rays.scale);
-      (g.material as THREE.ShaderMaterial).uniforms.uFloor!.value = from.length();
-      this.ghostAge[this.ghostNext] = 0;
-      this.ghostStr[this.ghostNext] = rayStr * 0.45;
-      this.ghostNext = (this.ghostNext + 1) % this.ghosts.length;
-      this.lastDrop.copy(from);
-    }
-    this.ghosts.forEach((g, i) => {
-      this.ghostAge[i]! += dt;
-      const u = Math.max(0, 1 - this.ghostAge[i]! / 3.5);
-      g.visible = u > 0;
-      (g.material as THREE.ShaderMaterial).uniforms.uStrength!.value = this.ghostStr[i]! * u * u;
-    });
-    const lift = this.spotDir.clone().multiplyScalar(0.08);
-    this.spotGlow.position.copy(from).add(lift);
-    // Dust in the light: each mote is born in the shaft where the cursor is, then drifts on its own and fades, so the
-    // cursor leaves a trail of it behind (the colour is its brightness).
+    const up = this.spotDir;
+    const a1 = new THREE.Vector3().crossVectors(up, this.camUp).normalize();
+    const a2 = new THREE.Vector3().crossVectors(up, a1);
     const pos = this.motes.geometry.attributes.position as THREE.BufferAttribute;
     const col = this.motes.geometry.attributes.color as THREE.BufferAttribute;
-    const side = new THREE.Vector3().crossVectors(this.divine, this.spotDir).normalize();
-    const side2 = new THREE.Vector3().crossVectors(this.divine, side).normalize();
-    const n = pos.count;
-    this.moteSpawn += dt * 55 * (1 + k) * fade;
-    for (let i = 0; i < n; i++) {
-      if (this.moteAge[i]! >= 4 && this.moteSpawn >= 1) {
+    if (this.orbit < 0.05) this.moteSpawn = Math.min(40, this.moteSpawn + dt * 260);
+    for (let i = 0; i < SPARKS; i++) {
+      if (this.moteAge[i]! >= this.moteDur[i]! && this.moteSpawn >= 1) {
         this.moteSpawn -= 1;
-        const along = Math.pow(Math.random(), 2) * 12;
-        const a = Math.random() * Math.PI * 2, rad = (1.25 + along * 0.05) * Math.sqrt(Math.random());
-        const ca = Math.cos(a) * rad, sa = Math.sin(a) * rad;
+        const a = Math.random() * Math.PI * 2, rad = 0.45 * Math.sqrt(Math.random());
         for (let c = 0; c < 3; c++) {
-          this.motePos[i * 3 + c] = from.getComponent(c) + this.divine.getComponent(c) * along + side.getComponent(c) * ca + side2.getComponent(c) * sa;
-          this.moteVel[i * 3 + c] = (Math.random() - 0.5) * 0.12 - this.divine.getComponent(c) * 0.08;
+          this.moteFoot[i * 3 + c] = this.spot.getComponent(c);
+          this.moteOff[i * 3 + c] = (a1.getComponent(c) * Math.cos(a) + a2.getComponent(c) * Math.sin(a)) * rad;
         }
         this.moteAge[i] = 0;
+        this.moteDur[i] = 1.6 + Math.random() * 0.8;
       }
-      const age = (this.moteAge[i]! += dt);
-      const life = age < 4 ? Math.min(1, age / 0.5) * Math.pow(1 - age / 4, 1.5) : 0;
-      for (let c = 0; c < 3; c++) this.motePos[i * 3 + c]! += this.moteVel[i * 3 + c]! * dt;
-      pos.setXYZ(i, this.motePos[i * 3]!, this.motePos[i * 3 + 1]!, this.motePos[i * 3 + 2]!);
-      const b = life * (0.5 + 0.35 * k);
-      col.setXYZ(i, 1 * b, 0.9 * b, 0.69 * b);
+      const t = Math.min(1, (this.moteAge[i]! += dt) / this.moteDur[i]!);
+      const fx = this.moteFoot[i * 3]!, fy = this.moteFoot[i * 3 + 1]!, fz = this.moteFoot[i * 3 + 2]!;
+      const len = Math.hypot(fx, fy, fz) || 1;
+      // Falls faster as it goes, from 2.8 units up to just into the soil; the funnel draws in with the height.
+      const h = 2.8 * (1 - Math.pow(t, 1.4)) - 0.05;
+      const w = 0.12 + 0.88 * Math.pow(Math.max(0, h) / 2.8, 0.7);
+      // Spiral down: the offset turns about the fall line, two and a half turns on the way.
+      const nx = fx / len, ny = fy / len, nz = fz / len;
+      const ox = this.moteOff[i * 3]!, oy = this.moteOff[i * 3 + 1]!, oz = this.moteOff[i * 3 + 2]!;
+      const cs = Math.cos(t * 5 * Math.PI) * w, sn = Math.sin(t * 5 * Math.PI) * w;
+      pos.setXYZ(i, fx + nx * h + ox * cs + (ny * oz - nz * oy) * sn, fy + ny * h + oy * cs + (nz * ox - nx * oz) * sn, fz + nz * h + oz * cs + (nx * oy - ny * ox) * sn);
+      const b = t < 1 ? Math.min(1, t * 5) * (0.12 + 0.88 * t * t) * Math.min(1, (1 - t) * 14) * fade : 0;
+      col.setXYZ(i, 0.9 * b, 0.72 * b, 0.45 * b);
     }
     col.needsUpdate = true;
     pos.needsUpdate = true;
@@ -731,7 +861,7 @@ export class BreatheDemo {
     }
     // Storms flash now and then, a jagged bolt to the ground somewhere near.
     this.flash = Math.max(0, this.flash - dt * 5);
-    if (this.here.storm > 0.25 && this.ending < 0 && Math.random() < dt * 0.45 * this.here.storm) {
+    if (this.here.storm > 0.25 && Math.random() < dt * 0.45 * this.here.storm) {
       this.flash = 1;
       const right = new THREE.Vector3().crossVectors(this.camUp, this.camDir).normalize();
       const at = this.spot.clone().addScaledVector(right, (Math.random() - 0.5) * 10).addScaledVector(this.camUp, (Math.random() - 0.2) * 8).normalize();
@@ -749,6 +879,52 @@ export class BreatheDemo {
   }
 
   /** Rain and snow round the view: drops fall to the ground and start again above; shown where it rains. */
+  /**
+   * Climate effects (proposal): heat shimmer over hot dry land by day, frost and a cold grade in the arctic and up
+   * high, and low mist banks over cloud forest, marsh, wetland, jungle and cold country, thicker at dawn and night.
+   */
+  private stepClimate(dt: number): void {
+    this.climAt -= dt;
+    if (this.climAt <= 0) {
+      this.climAt = 0.4;
+      const g = groundAt(this.spotDir.x, this.spotDir.y, this.spotDir.z);
+      const ice = g.biome === 'ice';
+      const W = this.climWant;
+      W.heat = ice ? 0 : smooth(0.5, 0.68, g.temp) * Math.min(1, g.w.desert + g.w.savanna * 0.5 + g.volcanic * 0.3) * this.light.day;
+      W.cold = ice ? 1 : smooth(0.22, 0.04, g.temp);
+      // Blended by the biomes here; boreal cool, volcanic smoky.
+      const a = this.airWant.set(1, 1, 1);
+      for (const b of Object.keys(AIR) as Biome[]) a.add(new THREE.Vector3(...AIR[b]!).subScalar(1).multiplyScalar(g.w[b]));
+      a.add(new THREE.Vector3(-0.07, -0.01, 0.05).multiplyScalar(g.boreal)).add(new THREE.Vector3(0.05, -0.06, -0.1).multiplyScalar(g.volcanic));
+      W.mist = Math.min(1, g.cloud + (g.w.wetland + g.marsh) * 0.7 + g.w.rainforest * 0.35 + g.foreland * 0.5 + W.cold * 0.4) * (1 - 0.45 * this.light.day);
+    }
+    const k = Math.min(1, dt * 0.5);
+    for (const key of ['heat', 'cold', 'mist'] as const) this.clim[key] += (this.climWant[key] - this.clim[key]) * k;
+    this.post.heat = this.clim.heat;
+    // (Owner 2026-12-16: the close ground looked blurry.) The miniature blur only from high up, never in low flight.
+    this.post.tilt = 0.3 * this.orbit;
+    this.post.cold = this.clim.cold * 0.8;
+    this.post.time = this.time.value;
+    this.post.tint.lerp(this.airWant, k);
+    const mat = this.mist.material as THREE.PointsMaterial;
+    mat.opacity = this.clim.mist * 0.16;
+    this.mist.visible = mat.opacity > 0.005;
+    if (!this.mist.visible) return;
+    // Each bank drifts slowly downwind across the view and wraps round; it floats a little over the ground.
+    const right = new THREE.Vector3().crossVectors(this.camUp, this.camDir).normalize();
+    const arr = this.mist.geometry.attributes.position!.array as Float32Array;
+    const p = new THREE.Vector3();
+    for (let i = 0; i < MIST; i++) {
+      const wrap = (v: number): number => ((((v + MIST_REACH) % (2 * MIST_REACH)) + 2 * MIST_REACH) % (2 * MIST_REACH)) - MIST_REACH;
+      const a = wrap(this.mistOff[i * 2]! + this.time.value * 0.06), b = wrap(this.mistOff[i * 2 + 1]!) + 2;
+      p.copy(this.camDir).multiplyScalar(R).addScaledVector(right, a).addScaledVector(this.camUp, b).normalize();
+      const gh = Math.max(0, groundAt(p.x, p.y, p.z).h);
+      p.multiplyScalar(R + gh + 0.3 + 0.15 * Math.sin(this.time.value * 0.3 + i));
+      arr.set([p.x, p.y, p.z], i * 3);
+    }
+    this.mist.geometry.attributes.position!.needsUpdate = true;
+  }
+
   private stepFall(dt: number): void {
     // Nothing to move while none falls (drops in the air finish their fall first).
     this.fallLeft = this.here.rain > 0.01 ? 7 : this.fallLeft - dt;
@@ -827,7 +1003,7 @@ export class BreatheDemo {
 
   // --- The ground ------------------------------------------------------------------------------------
 
-  private buildGround(): { mesh: THREE.Object3D; colour: THREE.BufferAttribute; dirs: Float32Array; bare: Float32Array; alive: Float32Array; lives: Uint8Array; weight: Float32Array; grid: Float32Array; moist: Float32Array; fert: Float32Array; temp: Float32Array } {
+  private buildGround(): { mesh: THREE.Object3D; colour: THREE.BufferAttribute; grassGround: GrassGround; surf: THREE.BufferAttribute; snowBase: Float32Array; dirs: Float32Array; bare: Float32Array; alive: Float32Array; lives: Uint8Array; weight: Float32Array; grid: Float32Array; moist: Float32Array; fert: Float32Array; temp: Float32Array } {
     // An icosphere, its shared corners merged so each corner is one vertex (one life, one colour).
     const raw = new THREE.IcosahedronGeometry(1, DETAIL).attributes.position!.array as Float32Array;
     const ids = new Map<number, number>();
@@ -874,6 +1050,11 @@ export class BreatheDemo {
     const rivers = new Float32Array(n);
     const levels = new Float32Array(n);
     const banks = new Float32Array(n);
+    const moors = new Float32Array(n);
+    const meadows = new Float32Array(n);
+    // Regional variants per corner: cloud, marsh, foreland, oasis, karst, volcanic (World.Ground).
+    const VARS = ['cloud', 'marsh', 'foreland', 'oasis', 'karst', 'volcanic', 'boreal'] as const;
+    const vars = new Float32Array(n * VARS.length);
     for (let i = 0; i < n; i++) {
       const g = groundAt(dirs[i * 3]!, dirs[i * 3 + 1]!, dirs[i * 3 + 2]!);
       const r = R + g.h;
@@ -888,6 +1069,9 @@ export class BreatheDemo {
       rivers[i] = g.river;
       levels[i] = g.level;
       banks[i] = g.bank;
+      moors[i] = g.moor;
+      meadows[i] = g.meadow;
+      VARS.forEach((k, j) => (vars[i * VARS.length + j] = g[k]));
       pos.set([dirs[i * 3]! * r, dirs[i * 3 + 1]! * r, dirs[i * 3 + 2]! * r], i * 3);
     }
     // Hollows darker, ridges lighter: each corner against the mean height of its neighbours.
@@ -902,7 +1086,7 @@ export class BreatheDemo {
       nCount[b]! += 2;
       nCount[c]! += 2;
     }
-    const water = waterSurface(dirs, index, hs, levels, rivers, R, this.time, this.seaSky, this.shade);
+    const water = waterSurface(dirs, index, hs, levels, rivers, Float32Array.from(shares, (w) => w.wetland), R, this.time, this.seaSky, this.shade);
     this.scene.add(water.group);
     this.chunks.push(...water.chunks);
     const geo = new THREE.BufferGeometry();
@@ -917,10 +1101,33 @@ export class BreatheDemo {
     const moist = new Float32Array(GRID.rows * GRID.cols);
     const fert = new Float32Array(GRID.rows * GRID.cols);
     const grid = new Float32Array(n * 2);
+    // Which detail textures each corner wears (dry, wet, cold, snow) and how volcanic it is (texture pass).
+    const mat = new Float32Array(n * 4);
+    // Rock, sand and snow are laid over the soil in the shader with height-based blending (polish plan C), so
+    // their edges are crisp and natural instead of following the triangles: their colours and weights per corner.
+    const surfRock = new Float32Array(n * 3), surfSand = new Float32Array(n * 3), surf = new Float32Array(n * 4);
+    const volc = new Float32Array(n);
+    // Each palette's shade drifts in broad patches (not a new one at every corner, which speckled the ground).
+    const tones = new Noise(WORLD.seed + 5);
     const pick = (list: THREE.Color[], i: number, salt: number): THREE.Color => {
-      const k = hash3(Math.round(dirs[i * 3]! * 500), Math.round(dirs[i * 3 + 1]! * 500), Math.round(dirs[i * 3 + 2]! * 500), salt) * (list.length - 1);
+      const v = tones.at(dirs[i * 3]! * 13 + salt * 17, dirs[i * 3 + 1]! * 13, dirs[i * 3 + 2]! * 13);
+      const k = Math.max(0, Math.min(1, 0.5 + v * 0.8)) * (list.length - 1);
       return list[Math.floor(k)]!.clone().lerp(list[Math.min(list.length - 1, Math.floor(k) + 1)]!, k - Math.floor(k));
     };
+    // Landslide scars and fallen rock (step 3): how much higher the land stands within two corners of each, so the
+    // ground at the foot of a cliff is strewn with broken stone.
+    let above = Float32Array.from(hs);
+    for (let pass = 0; pass < 2; pass++) {
+      const next = above.slice();
+      for (let t = 0; t < index.length; t += 3) {
+        const a = index[t]!, b = index[t + 1]!, c = index[t + 2]!;
+        const top = Math.max(above[a]!, above[b]!, above[c]!);
+        if (top > next[a]!) next[a] = top;
+        if (top > next[b]!) next[b] = top;
+        if (top > next[c]!) next[c] = top;
+      }
+      above = next;
+    }
     for (let i = 0; i < n; i++) {
       const dx = dirs[i * 3]!, dy = dirs[i * 3 + 1]!, dz = dirs[i * 3 + 2]!;
       const slope = 1 - (nor.getX(i) * dx + nor.getY(i) * dy + nor.getZ(i) * dz);
@@ -952,17 +1159,22 @@ export class BreatheDemo {
         b = a = PALETTE.sand.clone().lerp(PALETTE.rock[2]!, 0.45).multiplyScalar(0.62 + jit * 0.08).lerp(col(0x3a4a3a), smooth(0, 0.3, levels[i]! - h) * 0.6);
       } else if (biomes[i] === 'ice') {
         // Arctic ice: white snow on the domes, glassy blue ice in the hollows and at the melting edge.
-        const blue = Math.min(1, smooth(0.2, 0.12, h) * 0.8 + smooth(0.15, 0.4, jit + 0.2) * 0.35);
+        const blue = Math.min(1, smooth(0.2, 0.12, h) * 0.8 + smooth(0.15, 0.4, tones.at(dx * 16 + 90, dy * 16, dz * 16)) * 0.35);
         b = a = col(0xe9f2f7).lerp(col(0x8fbfd6), blue).multiplyScalar(0.95 + jit * 0.06);
+        mat.set([0, 0, 1, 1 - blue], i * 4);
       } else {
         // Land: soil and grass, blended gradually (world plan phase 5) toward rock on steep or high mountain ground,
         // sand at the shore and snow up high, by weights rather than hard borders between surfaces.
         const st = Math.min(1, slope * 2.2);
-        const rockW = Math.max(smooth(0.3, 0.55, st), smooth(0.25, 0.45, mountains[i]!) * smooth(WORLD.rock - 0.25, WORLD.rock + 0.25, h + jit * 0.4));
-        const sandW = (1 - smooth(0.03, 0.12, h + jit * 0.04)) * (1 - rockW);
+        // (Alpine meadows keep their turf on the gentler ground between the peaks.)
+        const rockW = Math.max(smooth(0.3, 0.55, st), smooth(0.25, 0.45, mountains[i]!) * smooth(WORLD.rock - 0.25, WORLD.rock + 0.25, h + jit * 0.4) * (1 - meadows[i]! * (1 - smooth(0.2, 0.4, st))));
+        // (Low river flats are wet soil, not beach: terrain roadmap v2, no universal sand ring.)
+        // Water remembers its path: a rim of damp sand and silt along rivers and lakes, and on the bars between channels.
+        const damp = levels[i]! > 0.02 ? (1 - smooth(0.02, 0.075, h - levels[i]! + jit * 0.02)) * (1 - rockW) : 0;
+        const sandW = Math.max((1 - smooth(0.03, 0.12, h + jit * 0.04)) * (1 - rockW) * (1 - banks[i]! * 0.85), damp * 0.9);
         // Snow by the place's own snow line (lower where cold), and not on steep faces.
         // (and patchy snow on the cold tundra round the ice caps, thickening toward the ice, so the land fades into it).
-        const snowW = Math.max(smooth(line - 0.15, line + 0.25, h + jit * 0.3), smooth(0.2, 0.04, temps[i]! + jit * 0.08) * 0.85) * (1 - smooth(0.3, 0.55, st) * 0.85);
+        const snowW = Math.max(smooth(line - 0.15, line + 0.25, h + jit * 0.3), smooth(0.13, -0.02, temps[i]! + jit * 0.08) * 0.85) * (1 - smooth(0.3, 0.55, st) * 0.85);
         // Scree: pale gravel on the middling slopes under mountain faces.
         const screeW = smooth(0.18, 0.32, st) * (1 - smooth(0.42, 0.58, st)) * smooth(0.08, 0.3, mountains[i]!) * (1 - rockW) * 0.8;
         b = pick(PALETTE.dirt, i, 2).multiplyScalar(1 - cTint.r).add(cBare);
@@ -972,28 +1184,79 @@ export class BreatheDemo {
           .lerp(col(0xa3b45a), smooth(0.4, 1.4, h) * 0.3)
           .multiplyScalar(1 - cTint.g)
           .add(cAlive);
-        // Rock: warm sandstone in dry lands, grey elsewhere, banded in strata up a cliff.
-        const rock = pick(PALETTE.rock, i, 1).lerp(col(0xb5835c), Math.min(0.75, wb.desert * 0.75 + wb.savanna * 0.35 + wb.mediterranean * 0.25)).multiplyScalar(0.9 + 0.1 * Math.sin(h * 26 + jit * 1.5));
+        // Rock: warm sandstone in dry lands, red in the desert, pale limestone in karst, grey elsewhere.
+        const rock = pick(PALETTE.rock, i, 1).lerp(col(0xb5835c), Math.min(0.75, wb.desert * 0.75 + wb.savanna * 0.35 + wb.mediterranean * 0.25)).lerp(col(0xa85b3b), wb.desert * 0.45).lerp(col(0xcfc6b2), Math.min(0.8, vars[i * VARS.length + 4]! * 1.5)).multiplyScalar(0.95 + 0.05 * jit);
         const rockAlive = rock.clone().lerp(PALETTE.grass[1]!, h < WORLD.rock ? 0.2 * (1 - wb.desert) : 0);
-        const sand = PALETTE.sand.clone().multiplyScalar(0.95 + jit * 0.1);
+        const sand = PALETTE.sand.clone().multiplyScalar(0.98 + jit * 0.04);
         const sandAlive = sand.clone().lerp(PALETTE.grass[0]!, 0.12 * (1 - wb.desert - wb.savanna));
-        const snow = PALETTE.snow.clone().multiplyScalar(0.96 + jit * 0.06);
+        const snow = PALETTE.snow.clone().multiplyScalar(0.98 + jit * 0.02);
         // (Terrain brief, materials.) Damp ground: darker, richer soil and lusher grass by rivers and in wet
         // lowlands. Bare earth showing through the grass on middling slopes, where soil is thin.
         const wetW = Math.max(banks[i]!, smooth(0.6, 0.9, moists[i]!) * (1 - smooth(0.15, 0.45, h))) * (1 - rockW) * (1 - sandW * 0.7);
+        // Grass follows the moisture: straw-tinged where it is dry, deep green where it is wet.
+        a.lerp(col(0xa9a355), (1 - smooth(0.3, 0.62, moists[i]!)) * 0.4).lerp(col(0x4c8738), smooth(0.62, 0.9, moists[i]!) * 0.3);
         b.multiplyScalar(1 - 0.22 * wetW);
+        // Moorland: peaty earth, heath of straw and heather purple. Alpine meadow: fresh short turf.
+        const moor = moors[i]!;
+        if (moor > 0) {
+          b.lerp(col(0x54463a), moor * 0.5);
+          a.lerp(col(0x8d7d58).lerp(col(0x7a5f78), smooth(-0.1, 0.4, tones.at(dx * 9 + 70, dy * 9, dz * 9)) * 0.7), moor * 0.6);
+        }
+        a.lerp(col(0x79a84a), meadows[i]! * (1 - st) * 0.45);
+        // The other variants' soils and greens (proposal colours).
+        const vo = i * VARS.length;
+        const vCloud = vars[vo]!, vMarsh = vars[vo + 1]!, vFore = vars[vo + 2]!, vOasis = vars[vo + 3]!, vKarst = vars[vo + 4]!, vVolc = vars[vo + 5]!;
+        if (vCloud > 0) { b.lerp(col(0x4a3f30), vCloud * 0.5); a.lerp(col(0x355f32), vCloud * 0.55); }
+        if (vMarsh > 0) { b.lerp(col(0x6b604c), vMarsh * 0.7); a.lerp(col(0x7e8c52).lerp(col(0x3f6236), smooth(0.45, 0.6, temps[i]!)), vMarsh * 0.6); }
+        if (vFore > 0) { b.lerp(col(0x9a978d), vFore * 0.7); a.lerp(col(0x8c9a72), vFore * 0.5); }
+        if (vOasis > 0) a.lerp(col(0x5c9a42), vOasis * 0.55);
+        if (vKarst > 0) { const lime = col(0xc9c3b4); b.lerp(lime, vKarst * Math.max(rockW, 0.25)); a.lerp(lime, vKarst * rockW * 0.8); }
+        const vBor = vars[vo + 6]!;
+        if (vBor > 0) { b.lerp(col(0x4a3c2c), vBor * 0.7); a.lerp(col(0x34603f), vBor * 0.75); }
+        // Desert: broad patches of dark desert pebbles.
+        const pave = wb.desert * smooth(0.12, 0.35, tones.at(dx * 14 + 33, dy * 14, dz * 14));
+        if (pave > 0) { b.lerp(col(0x8a5638), pave * 0.6); a.lerp(col(0x8a5638), pave * 0.55); }
+        if (vVolc > 0) {
+          // Dark basalt, rusty cinder patches up the cones.
+          const basalt = col(0x3b3634).lerp(col(0x6e3d2c), smooth(0.1, 0.5, tones.at(dx * 11 + 40, dy * 11, dz * 11)) * smooth(0.6, 1.4, h));
+          b.lerp(basalt, vVolc * 0.85);
+          a.lerp(col(0x55703c), vVolc * 0.35).lerp(basalt, vVolc * rockW * 0.8);
+        }
         a.lerp(PALETTE.grass[1]!.clone().multiplyScalar(0.85), wetW * 0.35);
         const earthW = smooth(0.12, 0.28, st) * (1 - rockW) * (1 - wetW) * 0.4 * (0.6 + jit);
         a.lerp(b, earthW);
         const scree = rock.clone().lerp(col(0xb4aca2), 0.4);
-        b.lerp(scree, screeW).lerp(rock, rockW).lerp(sand, sandW).lerp(snow, snowW);
-        a.lerp(scree, screeW * 0.7).lerp(rockAlive, rockW).lerp(sandAlive, sandW).lerp(snow, snowW);
+        b.lerp(scree, screeW);
+        a.lerp(scree, screeW * 0.7);
+        const rc = rock.clone().lerp(rockAlive, 0.5), sc = sand.clone().lerp(sandAlive, 0.5).multiplyScalar(1 - 0.28 * damp);
+        surfRock.set([rc.r, rc.g, rc.b], i * 3);
+        surfSand.set([sc.r, sc.g, sc.b], i * 3);
+        const talus = smooth(0.14, 0.34, above[i]! - h) * (1 - smooth(0.25, 0.5, st)) * (h > 0.05 ? 1 : 0);
+        const stones = talus * smooth(-0.15, 0.2, tones.at(dx * 90 + 51, dy * 90, dz * 90));
+        if (stones > 0) {
+          const fallen = rock.clone().lerp(col(0xb4aca2), 0.25).multiplyScalar(0.85 + 0.3 * jit);
+          b.lerp(fallen, stones * 0.8);
+          a.lerp(fallen, stones * 0.55);
+        }
+        surf.set([Math.max(rockW, stones * 0.55), sandW, snowW, 1], i * 4);
         if (s !== 'snow') lives[i] = 1;
+        mat.set([
+          wb.desert + wb.savanna * 0.6 + wb.mediterranean * 0.4,
+          wb.rainforest * 0.6 + wb.wetland + vCloud + vMarsh + banks[i]! * 0.5 + moor * 0.5,
+          wb.alpine * 0.7 + vFore + smooth(0.2, 0.08, temps[i]!),
+          snowW,
+        ], i * 4);
+        volc[i] = vVolc;
+      }
+      if (VIEW && VIEW !== 'plain' && h >= 0 && !(levels[i]! > 0.02 && h < levels[i]!)) {
+        b = a = diagnostic(VIEW, h, Math.min(1, slope * 2.2));
+        surf.fill(0, i * 4, i * 4 + 3);
       }
       const hollow = nCount[i] ? nSum[i]! / nCount[i]! - h : 0;
       const shade = 1 - Math.max(-0.1, Math.min(0.22, hollow * 1.6));
       b.multiplyScalar(shade);
       if (a !== b) a.multiplyScalar(shade);
+      surf[i * 4 + 3] = shade;
       bare.set([b.r, b.g, b.b], i * 3);
       alive.set([a.r, a.g, a.b], i * 3);
       // Habitable land counts for Life Progress (not sea, snow, ice or the bare peaks).
@@ -1014,19 +1277,42 @@ export class BreatheDemo {
     const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     groundMat.onBeforeCompile = (s) => {
       addCloudShade(s, this.shade);
-      groundGrain(s);
+      groundGrain(s, this.hide);
+    };
+    // The fine patch near the view (Detail.ts): the same look, drawn over the coarse ground where they touch.
+    const detailMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+    const never: PatchUniforms = { uPatchC: { value: new THREE.Vector3(0, 1, 0) }, uPatchCos: { value: 2 } };
+    detailMat.onBeforeCompile = (s) => {
+      addCloudShade(s, this.shade);
+      groundGrain(s, never);
+    };
+    detailMat.customProgramCacheKey = () => 'ground-detail';
+    // The coarse ground's shadow leaves out the patch's place too (the patch casts its own).
+    const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+    depth.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, this.hide);
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <project_vertex>', '#include <project_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; uniform vec3 uPatchC; uniform float uPatchCos;').replace('void main() {', 'void main() {\n  if (dot(normalize(vWP), uPatchC) > uPatchCos) discard;');
     };
     // Drawn in chunks that share these buffers, so only the ground in view (and this side of the planet) is drawn.
     const colour = geo.attributes.color as THREE.BufferAttribute;
-    const split = chunked({ position: geo.attributes.position as THREE.BufferAttribute, normal: nor, color: colour }, index, dirs, hs, groundMat, true);
+    const surfAttr = new THREE.BufferAttribute(surf, 4).setUsage(THREE.DynamicDrawUsage);
+    const looks = { color: colour, aMat: new THREE.BufferAttribute(mat, 4), aVolc: new THREE.BufferAttribute(volc, 1), aRock: new THREE.BufferAttribute(surfRock, 3), aSand: new THREE.BufferAttribute(surfSand, 3), aSurf: surfAttr };
+    const split = chunked({ position: geo.attributes.position as THREE.BufferAttribute, normal: nor, ...looks }, index, dirs, hs, groundMat, true);
+    for (const c of split.chunks) c.mesh.customDepthMaterial = depth;
     this.chunks.push(...split.chunks);
-    return { mesh: split.group, colour, dirs: new Float32Array(dirs), bare, alive, lives, weight, grid, moist, fert, temp: temps };
+    this.detail = new GroundDetail({ dirs: new Float32Array(dirs), pos: geo.attributes.position!.array as Float32Array, normal: nor.array as Float32Array, attrs: looks, chunks: split.chunks.map((c) => ({ dir: c.dir, ang: c.ang, index: c.mesh.geometry.index!.array })), R, edge: (1.107 / DETAIL) * R } satisfies DetailSource, detailMat);
+    this.hide = this.detail.hide;
+    this.scene.add(this.detail.mesh);
+    const grassGround: GrassGround = { pos: geo.attributes.position!.array as Float32Array, bare, alive, surf, mat, chunks: split.chunks.map((c) => ({ dir: c.dir, ang: c.ang, index: c.mesh.geometry.index!.array })) };
+    return { mesh: split.group, colour, grassGround, surf: surfAttr, snowBase: surf.filter((_, k) => k % 4 === 2), dirs: new Float32Array(dirs), bare, alive, lives, weight, grid, moist, fert, temp: temps };
   }
 
   /** The ground takes its colour from the life field: bare earth turns to grass as life comes (a chunk a frame). */
   private stepGround(): void {
     const attr = this.groundColour;
     const arr = attr.array as Float32Array;
+    const surf = this.gSurf.array as Float32Array;
     const n = this.lives.length;
     const end = Math.min(n, this.groundNext + GROUND_CHUNK);
     // Time since this chunk was last coloured, for snow settling and melting.
@@ -1045,15 +1331,16 @@ export class BreatheDemo {
       this.gSnow[i] = s;
       if (!this.lives[i] && s === 0 && s0 === 0) continue;
       const e = this.lives[i] ? smooth(0, 0.35, this.field.sample(fr, fc, COVER)) : 0;
-      const white = smooth(0.1, 0.7, s) * 0.85;
-      for (let c = 0; c < 3; c++) {
-        const base = this.bare[i * 3 + c]! + (this.alive[i * 3 + c]! - this.bare[i * 3 + c]!) * e;
-        arr[i * 3 + c] = base + (0.93 - base) * white;
-      }
+      // Fallen snow joins the shader's height-blended snow, so it settles in natural drifts.
+      surf[i * 4 + 2] = Math.max(this.snowBase[i]!, smooth(0.05, 0.6, s));
+      for (let c = 0; c < 3; c++) arr[i * 3 + c] = this.bare[i * 3 + c]! + (this.alive[i * 3 + c]! - this.bare[i * 3 + c]!) * e;
     }
     attr.clearUpdateRanges();
     attr.addUpdateRange(this.groundNext * 3, (end - this.groundNext) * 3);
     attr.needsUpdate = true;
+    this.gSurf.clearUpdateRanges();
+    this.gSurf.addUpdateRange(this.groundNext * 4, (end - this.groundNext) * 4);
+    this.gSurf.needsUpdate = true;
     this.groundNext = end >= n ? 0 : end;
   }
 
@@ -1103,6 +1390,12 @@ export class BreatheDemo {
       // (and its region's: warmer, yellower woods here, cooler, deeper ones there).
       const j = hash3(c, i, 1) - 0.5, o = p.tone;
       cell.hue.set([1 + j * 0.14 + o * 0.1, 1 + j * 0.06 + o * 0.03, 1 - j * 0.12 - o * 0.14], i * 3);
+      if (p.kind === 'rock' || p.kind === 'boulder' || p.kind === 'crag') cell.hue.set(stoneCover(groundAt(d[0], d[1], d[2])), i * 3);
+      // Grass takes its land's colour (polish plan E): gold savanna, dark boreal and jungle, grey-green heights.
+      if (p.kind === 'grass' || p.kind === 'drygrass') {
+        const g = groundAt(d[0], d[1], d[2]);
+        for (let k = 0; k < 3; k++) cell.hue[i * 3 + k]! *= 1 + g.w.savanna * (SAVANNA_GRASS[k]! - 1) + g.boreal * (BOREAL_GRASS[k]! - 1) + g.w.rainforest * (JUNGLE_GRASS[k]! - 1) + g.w.alpine * (ALPINE_GRASS[k]! - 1);
+      }
     }
     this.cells[c] = cell;
     return cell;
@@ -1136,7 +1429,8 @@ export class BreatheDemo {
 
   /** Send every visible plant and stone to its mesh: the right detail for its distance, sized by its growth. */
   private drawLife(): void {
-    for (const b of [...this.near, ...this.mid, ...this.far]) if (b) b.count = 0;
+    if (VIEW) return;
+    for (const b of [...this.near, ...this.mid, ...this.far, this.blobs]) if (b) b.count = 0;
     const cam = this.camera.position;
     const camLen = cam.length();
     const cx = cam.x / camLen, cy = cam.y / camLen, cz = cam.z / camLen;
@@ -1146,7 +1440,11 @@ export class BreatheDemo {
     this.frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
     const sphere = new THREE.Sphere(new THREE.Vector3(), (Math.PI / GRID.rows) * R * 0.8 + 3);
     // Beyond the fog's far edge everything is hazed away, so nothing past it is drawn.
-    const cutoff = Math.min(40, (this.scene.fog as THREE.Fog).far + 1.5);
+    // In orbit the view is far off: plant ranges stretch with it (trees and shrubs only: small cover would be
+    // under a pixel), and more cells are made per frame so the planet fills in.
+    const s = 1 + this.orbit * 5;
+    if (this.orbit > 0) this.budget = Math.round(CELL_BUDGET * (1 + this.orbit));
+    const cutoff = Math.min(40 * s, (this.scene.fog as THREE.Fog).far + 1.5);
     const reach = cutoff;
     const tint = new THREE.Color();
     const own = new THREE.Color();
@@ -1173,10 +1471,14 @@ export class BreatheDemo {
       for (let i = 0; i < cell.n; i++) {
         // Where it is first (cheap), so what is out of range or fogged away costs nothing more.
         const px = cell.pos[i * 3]!, py = cell.pos[i * 3 + 1]!, pz = cell.pos[i * 3 + 2]!;
-        const dist = Math.hypot(px - cam.x, py - cam.y, pz - cam.z);
-        if (dist > cutoff) continue;
+        const real = Math.hypot(px - cam.x, py - cam.y, pz - cam.z);
+        if (real > cutoff) continue;
         const mi = cell.model[i]!;
         const model = this.models[mi]!;
+        if (s > 1.5 && !model.far) continue;
+        // Far out in orbit, only some of the trees (each a few pixels there): keeps the frame light.
+        if (s > 2 && i % Math.ceil(s / 2) !== 0) continue;
+        const dist = real / s;
         let b: Bucket | null;
         // Full detail round the lit place, simpler leaf clumps a little further, the light copy beyond.
         if (dist < Math.min(MID_DIST, model.nearDist)) b = this.near[mi]!;
@@ -1219,9 +1521,11 @@ export class BreatheDemo {
         tint.copy(DRY).lerp(own, smooth(0.15, 0.85, g));
         (b.mesh.instanceColor!.array as Float32Array).set([tint.r, tint.g, tint.b], b.count * 3);
         b.count++;
+        const ft = this.foot[mi]!;
+        if (ft > 0 && dist < BLOB_DIST) this.blob(px, py, pz, q, cell.basis, ft * size, 1 - smooth(BLOB_DIST * 0.7, BLOB_DIST, dist));
       }
     }
-    for (const b of [...this.near, ...this.mid, ...this.far]) {
+    for (const b of [...this.near, ...this.mid, ...this.far, this.blobs]) {
       if (!b) continue;
       b.mesh.count = b.count;
       b.mesh.visible = b.count > 0;
@@ -1234,6 +1538,23 @@ export class BreatheDemo {
         b.mesh.instanceColor!.needsUpdate = true;
       }
     }
+  }
+
+  /** One contact-shadow disc: flat on the ground (the tree's own across axes and size, not its lean), as wide as its crown (r: footprint times growth). */
+  private blob(px: number, py: number, pz: number, q: number, basis: Float32Array, r: number, k: number): void {
+    const b = this.blobs;
+    if (b.count >= b.cap) this.resizeBucket(b, b.cap * 2, b.mesh.geometry, b.mesh.material as THREE.Material, false);
+    const m = b.mesh.instanceMatrix.array as Float32Array, o = b.count * 16;
+    const rl = Math.hypot(px, py, pz);
+    for (let i = 0; i < 3; i++) {
+      m[o + i] = basis[q + i]! * r * 2;
+      m[o + 8 + i] = basis[q + 6 + i]! * r * 2;
+    }
+    m.set([px / rl, py / rl, pz / rl], o + 4);
+    m[o + 3] = m[o + 7] = m[o + 11] = 0;
+    m.set([px + (px / rl) * 0.05, py + (py / rl) * 0.05, pz + (pz / rl) * 0.05, 1], o + 12);
+    (b.mesh.instanceColor!.array as Float32Array).set([k, k, k], b.count * 3);
+    b.count++;
   }
 
   // --- Sky -------------------------------------------------------------------------------------------
@@ -1255,97 +1576,119 @@ export class BreatheDemo {
 }
 
 /**
- * God rays: a faint widening shaft, streaked into separate beams that drift slowly; strongest a little above
- * the ground and fading towards the sun, and softest at its edges, so it reads as light in the air.
+ * Atmospheric perspective (world generation plan, step 1): before land fades into the sky's haze it turns blue, so
+ * each further ridge reads as its own paler, bluer layer. (Changes three's fog for the page; leaving the stage reloads it.)
  */
-function raysMaterial(time: { value: number }): THREE.ShaderMaterial {
+function layeredHaze(): void {
+  THREE.ShaderChunk.fog_fragment = [
+    '#ifdef USE_FOG',
+    '  float air = smoothstep(fogNear * 0.7, fogFar * 0.75, vFogDepth);',
+    '  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * vec3(0.6, 0.77, 1.08), air * 0.55);',
+    '  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(fogNear, fogFar, vFogDepth));',
+    '#endif',
+  ].join('\n');
+}
+
+/** The Esc menu: the game stands still behind it. */
+function pauseMenu(root: HTMLElement, resume: () => void): HTMLElement {
+  const menu = document.createElement('div');
+  menu.style.cssText = 'position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(8,14,22,0.55);backdrop-filter:blur(6px);font-family:system-ui,"Segoe UI",sans-serif;color:#f4f1e6;z-index:5;cursor:default';
+  const title = document.createElement('div');
+  title.textContent = 'Paused';
+  title.style.cssText = 'font-size:30px;letter-spacing:0.3em;padding-left:0.3em;margin-bottom:10px';
+  menu.appendChild(title);
+  const button = (label: string, act: () => void): void => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.style.cssText = 'width:220px;padding:11px 0;border-radius:10px;border:1px solid rgba(255,255,255,0.35);background:rgba(255,255,255,0.08);color:inherit;font:inherit;font-size:15px;cursor:pointer';
+    b.addEventListener('click', act);
+    menu.appendChild(b);
+  };
+  button('Resume', resume);
+  button('Quit to title', () => (window.location.href = window.location.pathname));
+  root.appendChild(menu);
+  return menu;
+}
+
+/** Contact shadows: which kinds get one, and how far from the camera they are drawn. */
+const BLOB_KINDS: ReadonlySet<string> = new Set(['willow', 'baobab', 'pine', 'fir', 'oak', 'birch', 'blossom', 'palm', 'acacia', 'jungle', 'bush', 'cactus', 'broadleaf', 'cypress']);
+const BLOB_DIST = 16;
+
+/** A flat disc (in its x-z plane) whose corners carry darkness: full in the middle, none at the rim. */
+function blobGeometry(): THREE.BufferGeometry {
+  const n = 16, pos: number[] = [0, 0, 0], a: number[] = [1], idx: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const t = (i / n) * Math.PI * 2;
+    pos.push(Math.cos(t) * 0.55, 0, Math.sin(t) * 0.55, Math.cos(t), 0, Math.sin(t));
+    a.push(0.45, 0);
+  }
+  for (let i = 0; i < n; i++) {
+    const i0 = 1 + i * 2, i1 = 1 + ((i + 1) % n) * 2;
+    idx.push(0, i1, i0, i0, i1, i1 + 1, i0, i1 + 1, i0 + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aDark', new THREE.Float32BufferAttribute(a, 1));
+  g.setIndex(idx);
+  return g;
+}
+
+/** Darkens what is beneath (multiply), never written to depth, pulled towards the camera so the ground does not hide it. */
+function blobMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: time, uColor: { value: new THREE.Color(0xffd590) }, uStrength: { value: 0.16 }, uFloor: { value: 0 } },
-    vertexShader: 'varying vec3 vN; varying vec3 vV; varying vec3 vL; varying float vR;\nvoid main() { vL = position; vR = length((modelMatrix * vec4(position, 1.0)).xyz); vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
-    fragmentShader: [
-      'uniform float uTime; uniform vec3 uColor; uniform float uStrength; uniform float uFloor; varying vec3 vN; varying vec3 vV; varying vec3 vL; varying float vR;',
-      'void main() {',
-      '  float edge = pow(abs(dot(vN, vV)), 1.6);',
-      '  float ang = atan(vL.z, vL.x);',
-      '  float s = 0.5 + 0.5 * sin(ang * 5.0 + uTime * 0.21) * sin(ang * 9.0 - uTime * 0.13 + 1.7);',
-      '  s = 0.35 + 0.65 * smoothstep(0.2, 0.9, s);',
-      '  float d = vL.y * 40.0;',
-      '  float along = smoothstep(0.0, 3.0, d) * exp(-d / 3.0) * (1.0 - smoothstep(3.5, 7.0, d));',
-      // (Owner: no line where the shaft meets the ground.) Faded by height over the ground it lands on, so on a slope
-      // the cone's wall fades out before it reaches the hillside.
-      '  along *= smoothstep(0.15, 1.8, vR - uFloor);',
-      '  gl_FragColor = vec4(uColor * edge * s * along * uStrength, 1.0);',
-      '}',
-    ].join('\n'),
-    blending: THREE.AdditiveBlending,
+    vertexShader: 'attribute float aDark; varying float vD; void main() { vD = aDark * instanceColor.r; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'varying float vD; void main() { float d = smoothstep(0.0, 1.0, vD); gl_FragColor = vec4(vec3(1.0 - 0.38 * d), 1.0); }',
+    blending: THREE.MultiplyBlending,
+    premultipliedAlpha: true,
     transparent: true,
     depthWrite: false,
-    side: THREE.DoubleSide,
-    fog: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -8,
   });
 }
 
 /**
- * The ground's detail: real photo textures (Poly Haven, CC0, assets/textures: grass and soil, rock, sand) projected from
- * three sides onto the sphere, laid over the vertex colours as brightness detail only (so the biome colours stay as they
- * are), rock on steep slopes and sand by the shore, plus a little noise to break up repeats. Subtle, and faded with distance.
+ * The ground's detail (polish plan C): a stylized set drawn in the shader from noise, in place of the photo textures it
+ * had until 0.183.0: grass tufts, bare soil spots, soft moss, cracked mud, layered rock with lichen, dark volcanic rock,
+ * fine sand with wind ripples and snow drifts. Laid over the vertex colours as brightness only, so biome colours stay.
  */
 const GROUND_U = {
-  tGround: { value: null as THREE.Texture | null },
-  tRock: { value: null as THREE.Texture | null },
-  tSand: { value: null as THREE.Texture | null },
-  /** Each texture's mean brightness (linear), so only its detail is added. */
-  uAvg: { value: new THREE.Vector3(0.4, 0.4, 0.4) },
+  /** The newest restoration ripple: its middle (unit) and radius; and how strong it shows. */
+  uRip: { value: new THREE.Vector4(0, 1, 0, 0) },
+  uRipK: { value: 0 },
+  uWAxis: { value: new THREE.Vector3(...WIND_AXIS) },
   uR: { value: R },
-  /** 0 until all three have loaded (an unloaded one would read black). */
-  uReady: { value: 0 },
+  ...DEV,
 };
-let texturesLoaded = 0;
-let texturesLoading = false;
-function loadGroundTextures(): void {
-  if (texturesLoading) return;
-  texturesLoading = true;
-  const loader = new THREE.TextureLoader();
-  (['ground', 'rock', 'sand'] as const).forEach((k, i) => {
-    loader.load(`assets/textures/${k}.jpg`, (tex) => {
-      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = 8;
-      const c = document.createElement('canvas');
-      c.width = c.height = 1;
-      const g = c.getContext('2d')!;
-      g.drawImage(tex.image as CanvasImageSource, 0, 0, 1, 1);
-      const d = g.getImageData(0, 0, 1, 1).data;
-      const l = (0.2126 * d[0]! + 0.7152 * d[1]! + 0.0722 * d[2]!) / 255;
-      GROUND_U.uAvg.value.setComponent(i, Math.max(0.05, Math.pow(l, 2.2)));
-      (k === 'ground' ? GROUND_U.tGround : k === 'rock' ? GROUND_U.tRock : GROUND_U.tSand).value = tex;
-      if (++texturesLoaded === 3) GROUND_U.uReady.value = 1;
-    });
-  });
-}
 
-function groundGrain(s: THREE.WebGLProgramParametersWithUniforms): void {
-  loadGroundTextures();
-  Object.assign(s.uniforms, GROUND_U);
+function groundGrain(s: THREE.WebGLProgramParametersWithUniforms, hide: PatchUniforms): void {
+  Object.assign(s.uniforms, GROUND_U, hide);
   const glsl = [
-    'uniform sampler2D tGround; uniform sampler2D tRock; uniform sampler2D tSand; uniform vec3 uAvg; uniform float uR; uniform float uReady;',
-    'varying vec3 vGN;',
-    'float gDet = 1.0;',
+    'uniform vec3 uPatchC; uniform float uPatchCos; uniform vec4 uRip; uniform float uRipK;',
+    'uniform float uR; uniform vec3 uWAxis; uniform float uTex; uniform float uEdge; uniform float uRock; uniform float uSand; uniform float uSnow; uniform float uStrata;',
+    'varying vec3 vGN; varying vec4 vMat; varying float vVolc; varying vec3 vRock; varying vec3 vSand; varying vec4 vSurf;',
+    // Height-based blend (polish plan C): a surface shows where its weight plus its own height pattern wins, so
+    // edges follow pebbles, rock lumps and drifts rather than the triangles.
+    'float hb(float w, float h) { return smoothstep(0.5 - uEdge, 0.5 + uEdge, w + (h - 0.5) * 0.6) * step(0.01, w); }',
+    'float gDet = 1.0; float gFlat = 1.0;',
     'float gh(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }',
     'float gn(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);',
     '  return mix(mix(mix(gh(i), gh(i + vec3(1,0,0)), f.x), mix(gh(i + vec3(0,1,0)), gh(i + vec3(1,1,0)), f.x), f.y),',
     '             mix(mix(gh(i + vec3(0,0,1)), gh(i + vec3(1,0,1)), f.x), mix(gh(i + vec3(0,1,1)), gh(i + vec3(1,1,1)), f.x), f.y), f.z); }',
-    // Brightness of a texture projected along the three axes, blended by the surface's facing.
-    'float lumTri(sampler2D t, vec3 p, vec3 w) {',
-    '  vec3 c0 = texture2D(t, p.zy).rgb, c1 = texture2D(t, p.xz).rgb, c2 = texture2D(t, p.xy).rgb;',
-    '  vec3 c = c0 * w.x + c1 * w.y + c2 * w.z;',
-    '  return dot(c, vec3(0.2126, 0.7152, 0.0722)); }',
+    'float fb(vec3 p) { return gn(p) * 0.6 + gn(p * 2.7 + 1.7) * 0.4; }',
+    // Cracks: distance between the two nearest random points (cell edges), small along a crack.
+    'float crack(vec3 x) { vec3 i = floor(x), f = fract(x); float d1 = 8.0, d2 = 8.0;',
+    '  for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int k = -1; k <= 1; k++) {',
+    '    vec3 b = vec3(float(k), float(y), float(z)); vec3 r = b + vec3(gh(i + b), gh(i + b + 11.3), gh(i + b + 23.7)) - f;',
+    '    float d = dot(r, r); if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }',
+    '  return sqrt(d2) - sqrt(d1); }',
   ].join('\n');
   s.vertexShader = s.vertexShader
-    .replace('#include <common>', '#include <common>\nvarying vec3 vGN;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGN = normalize(mat3(modelMatrix) * normal);');
+    .replace('#include <common>', '#include <common>\nvarying vec3 vGN; attribute vec4 aMat; attribute float aVolc; varying vec4 vMat; varying float vVolc; attribute vec3 aRock; attribute vec3 aSand; attribute vec4 aSurf; varying vec3 vRock; varying vec3 vSand; varying vec4 vSurf;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGN = normalize(mat3(modelMatrix) * normal); vMat = aMat; vVolc = aVolc; vRock = aRock; vSand = aSand; vSurf = aSurf;');
   s.fragmentShader = s.fragmentShader
-    .replace('void main() {', glsl + '\nvoid main() {')
+    .replace('void main() {', glsl + '\nvoid main() {\n  if (dot(normalize(vCloudP), uPatchC) > uPatchCos) discard;')
     .replace('#include <color_fragment>', [
       '#include <color_fragment>',
       '{',
@@ -1356,22 +1699,60 @@ function groundGrain(s: THREE.WebGLProgramParametersWithUniforms): void {
       '  vec3 w = pow(abs(n), vec3(4.0)); w /= (w.x + w.y + w.z);',
       '  float h = length(vCloudP) - uR;',
       '  float flat_ = dot(n, up);',
+      '  float hn = gn(vCloudP * 3.0 + 3.0) * 0.5 + gn(vCloudP * 11.0) * 0.5 + (flat_ - 0.85) * 1.5;',
+      '  {',
+      '    float hr = gn(vCloudP * 4.0 + 7.0) * 0.6 + gn(vCloudP * 13.0) * 0.4;',
+      '    float hs = 1.0 - (gn(vCloudP * 9.0 + 2.0) * 0.6 + gn(vCloudP * 26.0) * 0.4);',
+      '    diffuseColor.rgb = mix(diffuseColor.rgb, vRock * vSurf.w, hb(vSurf.x + uRock * step(0.01, vSurf.x), hr));',
+      '    diffuseColor.rgb = mix(diffuseColor.rgb, vSand * vSurf.w, hb(vSurf.y + uSand * step(0.01, vSurf.y), hs));',
+      '    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.94) * vSurf.w, hb(vSurf.z + uSnow * step(0.01, vSurf.z), hn));',
+      '  }',
       '  float rockW = smoothstep(0.86, 0.68, flat_);',
       '  float sandW = (1.0 - smoothstep(0.04, 0.2, h)) * (1.0 - rockW);',
-      // Two scales of the ground texture (the second turned a little) so it does not visibly repeat.
-      '  vec3 p1 = vCloudP * 0.55, p2 = vCloudP * 0.16 + vec3(3.7, 1.3, 5.1);',
-      '  float g = (lumTri(tGround, p1, w) + lumTri(tGround, p2, w)) * 0.5 / uAvg.x;',
-      '  float r = lumTri(tRock, vCloudP * 0.4, w) / uAvg.y;',
-      '  float sd = lumTri(tSand, vCloudP * 0.7, w) / uAvg.z;',
-      '  float det = mix(mix(g, r, rockW), sd, sandW);',
-      '  det = mix(1.0, clamp(det, 0.35, 2.2), (0.2 * near + 0.04) * uReady);',
-      '  float gT = gn(vCloudP * 1.1) * 0.6 + gn(vCloudP * 4.0) * 0.4;',
+      '  vec3 P = vCloudP;',
+      '  vec4 m = clamp(vMat, 0.0, 1.0);',
+      // Grass: tufts over soft clumps, with small bare soil spots between.
+      '  float g = (0.86 + 0.28 * smoothstep(0.35, 0.75, gn(P * 7.0) * 0.5 + gn(P * 19.0) * 0.5)) * (0.94 + 0.12 * fb(P * 1.8));',
+      '  g = mix(g, 0.8 + 0.1 * gn(P * 23.0), smoothstep(0.64, 0.72, fb(P * 1.4)) * 0.7);',
+      // Moss (wet) and cracked mud (dry) come in with a height blend too, not a fade.
+      '  float moss = 0.9 + 0.2 * smoothstep(0.3, 0.7, fb(P * 4.0));',
+      '  float mud = 1.05 - (m.x > 0.05 ? 0.28 * (1.0 - smoothstep(0.02, 0.07, crack(P * 4.5 + gn(P * 3.0) * 0.6))) : 0.0);',
+      '  float gnd = mix(g, moss, hb(m.y * 0.8, fb(P * 3.0)));',
+      '  gnd = mix(gnd, mud, hb(m.x * 0.75, 1.0 - fb(P * 2.0)));',
+      '  float rk = 0.86 + 0.28 * fb(P * 2.2);',
+      '  rk *= 1.0 + 0.16 * m.z * smoothstep(0.62, 0.7, gn(P * 6.0));',
+      '  rk = mix(rk, 0.78 + 0.2 * gn(P * 5.0), clamp(vVolc, 0.0, 1.0));',
+      // Rock faces (polish plan H): soft layers across the slope (bent by noise) and faint streaks running downhill.
+      '  vec3 downhill = normalize(n - up * flat_ + vec3(1e-5));',
+      '  vec3 across = normalize(cross(up, downhill) + vec3(1e-5));',
+      '  float streak = gn(vec3(dot(P, across) * 26.0, h * 1.5, 0.0));',
+      '  rk *= 0.94 + 0.08 * streak;',
+      // (Owner 2026-12-16: no rock layering.)
+      '  gFlat = flat_;',
+      '  float sd = 1.0 + 0.08 * (gn(P * 24.0) - 0.5);',
+      '  vec3 wd = normalize(cross(uWAxis, up) + vec3(1e-4));',
+      '  sd *= 1.0 + 0.2 * m.x * sin(dot(P, wd) * 36.0 + gn(P * 2.0) * 5.0);',
+      '  float det = mix(mix(gnd, rk, rockW), sd, sandW);',
+      // Snow: soft drifts.
+      '  det = mix(det, 0.95 + 0.08 * fb(P * 2.5), hb(vSurf.z + uSnow * step(0.01, vSurf.z), hn));',
+      '  det = mix(1.0, det, (0.45 * near + 0.3 + 0.25 * rockW) * uTex);',
+      // Wind ripples (world generation plan, step 3): fine ridges across the wind on snow, desert sand and dry soil.
+      '  float ripW = max(clamp(vSurf.z, 0.0, 1.0), m.x * 0.85) * smoothstep(0.8, 0.95, flat_) * (1.0 - smoothstep(8.0, 18.0, vd));',
+      '  if (ripW > 0.01) det *= 1.0 + ripW * 0.09 * sin(dot(P, wd) * 30.0 + gn(P * 1.7) * 7.0) * smoothstep(0.25, 0.7, gn(P * 0.9 + 4.0));',
+      '  float gT = gn(P * 1.1) * 0.6 + gn(P * 4.0) * 0.4;',
       '  det *= 0.97 + 0.06 * gT;',
+      // Fine grain right by the camera (blades, pebbles), so the closest ground is never smooth.
+      '  det *= 1.0 + (0.1 + 0.1 * rockW) * (fb(P * 70.0) - 0.5) * (1.0 - smoothstep(2.0, 7.0, vd)) * min(1.0, uTex * 2.5);',
       '  gDet = det;',
       '  diffuseColor.rgb *= det;',
+      // The ripple itself, a faint warm ring running over the ground.
+      '  float ro = (acos(clamp(dot(up, uRip.xyz), -1.0, 1.0)) * uR - uRip.w) / 0.45;',
+      '  diffuseColor.rgb *= 1.0 + uRipK * exp(-ro * ro) * vec3(0.3, 0.34, 0.16);',
+      // Glints on snow and ice, close by.
+      '  diffuseColor.rgb += step(0.993, gh(floor(vCloudP * 90.0))) * m.w * near * 0.7;',
       '}',
     ].join('\n'))
-    .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n{ vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition); float hb = (gDet - 1.0) * 0.015 * (1.0 - smoothstep(8.0, 22.0, length(vViewPosition)));\nfloat bx = dFdx(hb), by = dFdy(hb); vec3 r1 = cross(dy, normal), r2 = cross(normal, dx); float det2 = dot(dx, r1);\nnormal = normalize(abs(det2) * normal - sign(det2) * (bx * r1 + by * r2)); }');
+    .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n{ vec3 fn = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); if (dot(fn, normal) < 0.0) fn = -fn; normal = normalize(mix(normal, fn, smoothstep(0.8, 0.55, gFlat))); }\n{ vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition); float hb = (gDet - 1.0) * 0.015 * (1.0 - smoothstep(8.0, 22.0, length(vViewPosition)));\nfloat bx = dFdx(hb), by = dFdy(hb); vec3 r1 = cross(dy, normal), r2 = cross(normal, dx); float det2 = dot(dx, r1);\nnormal = normalize(abs(det2) * normal - sign(det2) * (bx * r1 + by * r2)); }');
 }
 
 function glowTexture(): THREE.CanvasTexture {
@@ -1392,15 +1773,13 @@ function glowTexture(): THREE.CanvasTexture {
 
 /**
  * Life Progress (owner brief 2026-12-15, the stage's one piece of UI): a leaf, the words, a bar and a
- * percentage, top left, quiet. Once the target is reached it says so and how to leave; the ending's card
- * follows the rise to space.
+ * percentage, top left, quiet. Once the target is reached it says how to see the whole planet.
  */
 class LifeUi {
   private readonly box = document.createElement('div');
   private readonly bar = document.createElement('div');
   private readonly pct = document.createElement('span');
   private readonly note = document.createElement('div');
-  private readonly card = document.createElement('div');
   private shown = -1;
 
   constructor(root: HTMLElement) {
@@ -1419,24 +1798,17 @@ class LifeUi {
     mark.style.cssText = `position:absolute;left:${ECO.target * 100}%;top:-2px;width:2px;height:10px;background:rgba(255,255,255,0.7)`;
     track.append(this.bar, mark);
     this.note.style.cssText = 'margin-top:8px;font-size:12px;opacity:0;transition:opacity 1.5s';
-    this.note.textContent = 'Life restored. Scroll out to rise.';
+    this.note.textContent = 'Life restored. Scroll out to see the planet, hold and drag to turn it, scroll back in to return.';
     this.box.append(head, track, this.note);
-    this.card.style.cssText = `position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding-bottom:9vh;gap:14px;opacity:0;pointer-events:none;${font};transition:opacity 2s`;
-    this.card.innerHTML = '<div style="font-size:42px;letter-spacing:0.5em;padding-left:0.5em">BREATHE</div><div style="font-size:15px;opacity:0.85">The planet breathes. CIVILIZATION comes next (not built yet).</div><div style="font-size:13px;opacity:0.6">Click or press Esc for the title.</div>';
-    root.append(this.box, this.card);
+    root.append(this.box);
   }
 
-  show(progress: number, ending: boolean): void {
+  show(progress: number): void {
     const p = Math.floor(progress * 100);
-    if (p === this.shown || ending) return;
+    if (p === this.shown) return;
     this.shown = p;
     this.bar.style.width = `${Math.min(100, progress * 100)}%`;
     this.pct.textContent = `${p}%`;
     this.note.style.opacity = progress >= ECO.target ? '0.9' : '0';
-  }
-
-  end(t: number): void {
-    this.box.style.opacity = '0';
-    if (t > ENDING_CARD) this.card.style.opacity = '1';
   }
 }

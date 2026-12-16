@@ -750,3 +750,209 @@ Boss update (feel, difficulty, sound); feel, sound, look at full size; most hype
 - Rivers: inland water darker and more saturated (it matched the grass's brightness and washed out), rivers mix 0.85 of it; streaks long along / thin across the current sliding downstream, crest slope 0.065 to 0.09, alpha 0.72 to 0.85.
 - Mouths: groundAt returned early for shape land < 0 without carving rivers, so where that coast sat 0.001-0.006 above sea level each river met a sand bar (seed 11: 13 of 45 sea mouths, 1234: 12 of 29, 98765: 7 of 37). The sea branch now carves the channel to below low tide (-0.035) and carries the river weight into the shallows. Now 0 dry mouths on all three; new test. Data: every channel already drains to the sea, a lake, or the ice edge (3-6 per seed end at the ice).
 - Screenshots in Documents/screenshots/phase2-fix (before/after, seeds 11, 1234, 98765). Frame time about 10 ms, draw calls unchanged (water geometry unchanged).
+
+### 331. 2026-12-15 BREATHE water: wavy ocean, river banding, shore surf (0.172.2, branch breathe-demo)
+- Owner report: ocean grid-like, rivers show white flashing bands, dark polygon patches in the sea.
+- River bands, cause: crests were measured in coordinates projected from the planet's centre onto the per-vertex flow, times speed x ever-growing time; small flow changes became huge phase jumps. Now noise in world space, smeared along the current, carried in two cross-faded 2 s phases. Nested lines at estuaries were shore surf (phase = shore distance) inside channels: surf now only on open coasts (reach under 1.1-1.5, no river). Inland colour switch at level 0.02 was a hard contour: now a fade.
+- Ocean: crests bent by two noise scales (bend slope fed to the normal), amplitude 0.02 to 0.028, more crest/trough colour, ripple noise turned off the lattice axes.
+- Dark sea patches: not reproduced on seed 1234, not changed. World seed now shown beside FPS to report it.
+
+### 332. 2026-12-15 BREATHE roadmap Phase 6: vegetation distribution (0.173.0, branch breathe-demo)
+- grove(): noise 16/48 to 9/30 with a sharper edge (woods and clearings about two units across); trees kept (0.04 + 1.06 wood), less on steep and above h 0.7-1.3. Grass, drygrass, flowers and lowland bushes thinned by a new drift() field, fewer under woods, more on river banks. Thinning uses a position hash, not the cell's random stream, so waterfalls and everything else stay where they were.
+- Sampled cells, seeds 11/1234/98765: small plants down about half, trees down 12-18%, shrubs/others down about 13%. Start view triangles 3.59/3.46/3.99 M to 2.56/2.20/2.95 M; frame about 10 ms (display cap). Screenshots in Documents/screenshots/phase6.
+- Not done: biome-specific species profiles (unchanged), close look at desert, savanna and wetland.
+
+### 333. 2026-12-15 BREATHE roadmap Phase 4: ground and water colour (0.174.0, branch breathe-demo)
+- Colour handling checked: hex colours through THREE.Color, textures tagged sRGB, linear half-float target, ACES and sRGB once in Post. No change needed.
+- Ground: per-vertex random palette picks replaced by a seeded noise field; less per-vertex jitter on sand, snow and ice; grass tinted by moisture; tundra snow dusting starts at colder temperatures. Water: aMarsh attribute for brown-olive marsh water; lakes bluer than rivers.
+- Seed 11 start view unchanged in cost: 2.56 M tris, 408 calls, 9.9 ms (display cap). Day/sunset/night shots in Documents/screenshots/phase4.
+- Open: a faint straight-edged shade on the seed 11 start meadow. It is in the baked ground colours (gone with a flat colour; not shadows, atmosphere, clouds, post or upload). Term not found; also visible before this phase.
+
+### 334. 2026-12-15 BREATHE roadmap Phase 3: terrain, targeted fixes (0.175.0, branch breathe-demo)
+- World.ts: warp(), warp2(), beltAt() pulled out of shape(); rangeBias() shifts the range coverage per world so about 7% of land is in a range (bisection over 6000 samples, once). Desert dunes elongated (noise 7/17/7), amplitude 0.085 to 0.14.
+- Land with mountain > 0.25 on seeds 11/1234/98765/5/77/4040: was 2.8-12.4%, now 5.7-7.9%. Desert height range over a short walk up about 25%.
+- Waterfalls follow the cliffs: seed 11 6 to 4, seed 5 6 to 3; test minimum lowered from 5 to 3 (worlds already ran 0-6).
+- Not done: alpine cirques, wetland meanders. Frame time not measured (preview pane throttled).
+
+### 335. 2026-12-15 BREATHE terrain v2 roadmap, full pass (0.176.0, branch breathe-terrain)
+- Owner gave the v2 terrain research roadmap and asked for the whole update at once; progress per phase in `Documents/BREATHE_TERRAIN_V2_PROGRESS.md`. Diagnostics: `?view=grey|height|slope` (no plants, clouds or clock; `window.breathe` for the camera).
+- World.ts: calm plain vs hill-country provinces; wider, taller ranges with summits, saddles, ridgelines, spurs and broad foothills; plateau escarpments; the random drain valleys replaced by valleys carved from the river network (V, flat-floored, glacial U with cirque-like heads); rocky vs sandy coasts with steep or wide shelves and beach dune ridges; wind-aligned asymmetric dunes (`duneAt`, `WIND_AXIS` now shared with Clouds); caprock mesas; Mediterranean folds; wetland creeks; per-biome blend widths and a broad climate sweep; moorland and alpine meadow variants (`moor`, `meadow` on Ground) with their own plants and colours.
+- BreatheDemo: camera ALT 1.9, AHEAD 1.4 (proposal); start picker prefers gentle ground, two fallbacks (seed 5 had none). River flats no longer sandy.
+- Seed 11: land p90 height 1.04 to 1.32, max 2.32 to 2.83. Tests 619 pass (new terrain v2 test). Seen: grey and colour views on seeds 5, 11, 1234, 98765. Not seen: moor and meadow colours with life grown, frame numbers, the camera's feel (needs the owner's playtest).
+
+### 336. 2026-12-15 BREATHE river deltas (0.177.0, branch breathe-terrain)
+- World.ts `deltaAt(rn)`: wide rivers (half-width 0.16-0.26+) running near sea level, within about 1 unit. Land there flattens to 0.03, cut by winding creeks of open water (noise lines); moisture +0.4 so some turn wetland. Sea near the mouth shoals up to -0.04 (never above low tide).
+- About 180-250 delta samples of 40k on seeds 11/1234/98765/5. New test (deltas low, water and flats both). 620 tests pass. Seen: seed 1234 delta in height view. Not seen: in colour with life, playtest.
+
+### 337. 2026-12-15 BREATHE ecotone vegetation (0.178.0, branch breathe-terrain)
+- World.ts `ecotone(g)`: edge strength for forest-grass, savanna-desert and rainforest-dry pairs (sqrt of 2 min/sum), plus where life gathers: groves (forest noise), washes (forest noise near its middle: winding lines), valleys (banks, low ground). `chances` scales trees, bush, drygrass, acacia, succulent, jungle, broadleaf, fern, palm by these.
+- Edge zones (strength > 0.5): forest-grass about 5-6% of land, savanna-desert 3%, rainforest-dry under 0.5%. New test: trees denser in groves, shrubs denser on washes. 621 tests pass. Not seen in the browser with plants grown; needs playtest.
+
+### 338. 2026-12-16 BREATHE smooth biomes, regional variants, textures, climate effects (0.179.0, branch breathe-terrain)
+- Owner showed a crater ring round a desert lake. Cause: biome lifts ran after hydrology. Fix: `biomeRelief()` (and shared `climate()`) now run inside `shape()`, so rivers and lakes form in the final land; ice-edge step faded; rocky coast rise softened.
+- Variants on `Ground` (proposals): `volcanic` (shield cones, calderas), `karst` (towers, sinks), `cloud` (high wet jungle), `marsh` (tidal flats and creeks; willow as mangrove stand-in), `foreland` (moraine humps, gravel pools), `oasis`. Own colours and plant mixes in `chances`. Each 0.1-7% of land over seeds 11/1234/98765/4040.
+- Texture pass: per-corner `aMat` (dry, wet, cold, snow) and `aVolc` pick Moss002, brown_mud_dry, lichen_rock, farm_soil, rock_boulder_dry detail in `groundGrain`; sand ripples across `WIND_AXIS`; snow glints.
+- Effects: Post.ts `uHeat` (shimmer band + warm grade), `uCold` (blue grade + frost edge); `stepClimate` reads the ground under the light every 0.4 s; 48 drifting mist sprites; mist thickens the fog. `?view=plain` for colour without life.
+- 622 tests pass (new variants test). Seen: volcano, karst, ice cold, desert heat grade in the browser pane (slow FPS there). Not seen: shimmer motion, mist in play, variants with plants grown. Needs playtest.
+
+### 339. 2026-12-16 Lab: BREATHE grown (0.179.1, branch breathe-terrain)
+- Owner asked for a button that completes the planet. Per the lab-only rule it is a lab Jump button (key 6) loading `?stage=breathe&grown`, which calls `LifeField.fill(1)` at start. Seen in browser: progress 1.0, plants everywhere, ending note shown. Tests not re-run (no rule code changed).
+
+### 340. 2026-12-16 BREATHE stuck steering, less ice and sea, commoner variants (0.179.2, branch breathe-terrain)
+- Owner: could not move forward. Cause: a pointer above the horizon aimed at the ray's nearest point to the planet (close by), and the lower camera (ALT 1.9) shows more sky. `steerSpot` now aims at the horizon in that heading. Seen: camera turned 0.04 rad in 4 s before, 0.77 after.
+- Polar coast 0.4 to 0.27 rad, sea-ice ring narrower, temperature falls 0.98 per |y| (was 1.1), land noise +0.05 (was +0.02). Ice 23% to 12% of the planet, sea about 35% to 32% (seeds 11/1234/98765/4040).
+- Karst, volcanic and cloud forest gates wider: each now about 1-12% of land on every seed checked.
+- River beds at sea level now stay below low tide on the land side too (a mouth on seed 11 had dried after the land change). 622 tests pass.
+
+### 341. 2026-12-16 BREATHE orbit view after 100% (0.180.0, branch breathe-terrain)
+- Owner: at 100% zoom out and hold left click to turn the world, with plants still showing. Once Life Progress reaches the target, zoom goes past `ZOOM.max` to `ORBIT.max` (6): the camera rises (up to 40) and turns to face the planet's middle. In orbit the light is not steered; left-drag turns camDir/camUp (grab feel). Scrolling out at the far end still starts the ending (proposal: kept as the player's chosen moment).
+- Plants in orbit: ranges stretch with height (x up to 6), only models with a far mesh, every 3rd at full orbit, no sun shadows; cells made a little faster. Full orbit about 3.3M triangles and 640 calls per frame (ground view about 2.8M).
+- Seen in the browser: orbit, drag turning, plants on the land. FPS there unreliable (pane hidden). 622 tests pass. Needs playtest for drag speed and frame rate.
+
+### 342. 2026-12-16 BREATHE visual polish phase 1 (0.181.0, branch breathe-terrain)
+- Owner asked for phase 1 of `Documents/BREATHE_VISUAL_POLISH_PLAN.md`. `Mesher` now writes its own normals (faceted by default) plus `aLeaf` and `aStone`; `flatShading` dropped from `lifeMaterial`.
+- Foliage (A1-A3): crown clumps, conifer tiers, cones and bushes take normals out from their mass's centre; leaves darker deep inside and underneath; wrap light and a back-light glow for leaves in the shader. Per-plant colour shift already existed (unchanged).
+- Rocks (B): new `rock()` shapes per variant (rounded, block, slab, cluster; boulder pair, tor, standing stone), softer normals, faint strata, pebbles round the foot. Shader covers upward faces with the instance colour, set by `stoneCover()` from the ground (snow, ash, lime, sand, moss, lichen).
+- Terrain (H): new kind `crag` (cut blocks set deep) on slopes 0.5-0.8, about 400 a planet on world 362119; ground shader rock faces have less photo grain, soft strata and downhill streaks. Mist opacity 0.3 to 0.16.
+- 622 tests pass. Seen in browser (dusk, rain): crags and rounded crowns. Not seen: full daylight close-ups of every rock variant; needs the owner's playtest.
+
+### 343. 2026-12-16 BREATHE visual polish phase 2: biome identity (0.182.0, branch breathe-terrain)
+- Stronger ground colour keys per biome (`CLIMATE`), desert pebble patches, grass tinted by land. Proposal: boreal is a variant (`Ground.boreal`, the cool edge of temperate woods, about 13-17% of land) rather than a new biome type.
+- Plant mixes: desert drops grass for cactus and succulents, savanna more tall grass and acacia, Mediterranean cypress and lavender, temperate more oak and less pine, boreal spruce/fir/birch/moss. Grass 0.8-1.5 size. Reeds only by fresh water, marsh or wetland.
+- Air colour per biome as a multiply in the post pass (`Post.tint`), eased over time.
+- 623 tests pass. Seen in the browser: desert, savanna, boreal; rainforest, wetland, Mediterranean not looked at. Needs playtest.
+
+### 344. 2026-12-16 BREATHE: stones removed, height-blended ground (0.183.0, branch breathe-terrain)
+- Owner: rocks too big, too many, ugly → `scatterCell` skips rock/boulder/crag (`NO_STONES` in World.ts; models kept in Models.ts so they can come back).
+- Polish plan phase 3 (C, part): rock, sand and snow no longer baked into vertex colours; their colours and weights go to the shader (`aRock`, `aSand`, `aSurf`) and are laid over the soil with a height blend (`hb()`: weight plus a noise "height" pattern), so edges follow blobs, not triangles. Snow favours flat ground.
+- Not done from phase 3: tileable texture sets / triplanar per surface. Settling snow from weather still lerps the vertex colour.
+- 623 tests pass. Seen in browser on boreal coast in daylight. Needs playtest.
+
+### 345. 2026-12-16 BREATHE polish phase 3 finished: stylized ground set (0.184.0, branch breathe-terrain)
+- Photo ground textures (8 jpgs) replaced by procedural detail in `groundGrain`: grass tufts and bare spots, moss, cracked mud (`crack()`, cell edges), rock with lichen spots and strata, volcanic rock, sand grain and ripples, snow drifts. `GROUND_U` now only `uR`, `uWAxis`; texture loader removed. The jpg files stay in `assets/` (unused by BREATHE now; not deleted).
+- Moss and mud use the height blend (`hb`) like rock, sand and snow.
+- Weather snow writes into `aSurf.z` (dynamic, `gSurf`, base in `snowBase`) instead of whitening vertex colours.
+- Plan C point 1 (8 material weights) kept as the existing 4 `aMat` weights plus 3 surfaces; enough for now.
+- 623 tests pass. Seen in browser: boreal coast, desert/savanna in daylight. Mountains and snowfall not looked at. Needs playtest.
+
+### 346. 2026-12-16 BREATHE: subtler ground, dev panel (0.185.0, branch breathe-terrain)
+- Owner: textures too strong → ground detail strength halved (`DEV.uTex` 0.5).
+- New `src/stages/breathe/Dev.ts`: `DEV` uniforms shared by the ground (`groundGrain`) and water (`waterMaterial`) shaders, and `devPanel()` (Pause/Play, Reset, Copy values; sliders: texture strength, edge softness, rock layers, rock/sand/snow cover, waves, foam, opacity). Shown only with `?dev`, reached from the lab's "BREATHE dev" jump (key 7). Values are not saved.
+- Pause freezes the whole step (camera too); drawing goes on so sliders still show.
+- Terrain shape (heights, mountains) is not on the panel: it is built once at load; that would need a rebuild.
+- 623 tests pass. Panel, a slider and pause checked in the browser. Needs playtest.
+
+### 347. 2026-12-16 BREATHE dev pause key (0.185.1, branch breathe-terrain)
+- Dev panel Pause also toggles on the lab pause key (`labPauseKey`, Settings > Keybinds, default `-`), read from the saved settings when the panel opens.
+- Mouse-button binds don't work there (the BREATHE page does not set up `mouseKeys`); keyboard keys do. Checked in browser with `-`. 623 tests pass.
+
+### 348. 2026-12-16 BREATHE look tuned by owner (0.185.2, branch breathe-terrain)
+- Owner's dev panel values made the defaults in `Dev.ts`: uTex 0.315, uEdge 0.201, uSnow 0.005, uStrata 0.3, uWave 1.995, uFoam 1.4 (rock, sand 0; opacity 1 unchanged).
+
+### 349. 2026-12-16 BREATHE polish phase 4: contact shadows, rim light (0.186.0, branch breathe-terrain)
+- Contact shadows (plan D2): one instanced bucket (`blobs`) of flat discs, multiply-blended, no depth write, under trees and shrubs (`BLOB_KINDS`) within 16 of the camera, sized by each model's footprint and growth, fading out at range. ~2000 discs in a grown view, one draw call.
+- Rim light on plants (D5) in `lifeMaterial`, following the sun's colour so it goes dark at night.
+- Not done from D: screen-space AO (D1; the discs cover most of it, measure before adding), sharper sun shadows (D4; the shadow map is already 2048 over 30 units). Biome grade (D3) was done in phase 2 as the per-biome air tint.
+- 623 tests pass. Seen in browser on the boreal coast in daylight (discs checked on/off and in debug colour). Needs playtest, also for frame rate.
+
+### 350. 2026-12-16 BREATHE polish phase 5: dense grass, trunk flare (0.187.0, branch breathe-terrain)
+- New `src/stages/breathe/Grass.ts`: instanced tufts (5 bent blades each) scattered on the ground's own triangles within 5 units of the lit place (`scatter()`, pure, hashed per triangle so the same tufts come back). Colour from the live ground colour, none on rock/sand/snow/ice or dry desert, grown by the life field's cover. Remade after moving 0.8 or every 3 s (~1.2 ms for ~9.5k tufts); far tufts shrink into the ground; wind bend in the shader; lit with the ground's normal. Hidden in orbit and `?view`.
+- Dev panel: Grass slider (`DEV.uGrass`).
+- Model pass (G, small part): broadleaf trunks (`limbs` root) and pine/fir trunks flare at the foot. Clearer outlines per kind and impostor work not done (far copies already share the near colours).
+- New test for grass scatter rules. 624 tests pass. Seen in the browser: boreal meadow, desert/savanna edge. Needs playtest and an FPS check in the exe.
+
+### 351. 2026-12-16 BREATHE finer grass (0.187.1, branch breathe-terrain)
+- Owner: grass slightly smaller and thinner → tuft height ×0.8, width 0.05→0.04, blade width 0.09→0.065.
+- Fix: grass colour now mixes the ground's bare/alive colours by its own life (`GrassGround.bare/alive`), instead of copying the live ground colour, which lags behind (brown grass for the first seconds).
+- Owner asked for a huge vegetation model pass; asked which system first (procedural species generator vs CC0 model packs). 624 tests pass. Seen in browser.
+
+### 352. 2026-12-16 BREATHE plant generator and species (0.188.0, branch breathe-terrain)
+- Owner chose a plant generator in code (over CC0 packs or Blender) for a big model pass.
+- `Shapes.ts`: Mesher and shape helpers moved out of `Models.ts`. `Species.ts` (pure): 112 species, each a role (`kind`), where it grows (biome and ground-variant weights), 2-3 seeded forms, a recipe. `Flora.ts`: generators for broad trees (branching, leaf clusters of single leaves round a core, fruit, weeping strands, vines, buttress roots), conifers (cone, spire, column, umbrella, krummholz, larch; needle sprays), palms (feather, fan, joshua/dragon heads), shrubs (incl. dead and spiky), cacti (ribbed saguaro, organ, barrel, pads, cholla), rosettes, fronds (fern, cycad, banana, broad, horsetail), flowers (7 styles), tufts (grass, tussock, reed, cattail, papyrus, bamboo, pampas), cushions (moss, lichen, mushrooms, heather, lavender). Middle and far copies lighter.
+- `scatterCell` picks the species by `placeOf(g)` (`chooseVariant`); flowers by patch noise. Old per-kind generators removed; lily, coral, stones stay in `Models.ts`.
+- 291 models, ~1000 triangles per near tree, built in ~0.4 s. ~56-100 FPS in the browser with the pane visible.
+- New species test; autumn-oak test replaced. Seen in browser: boreal, desert, savanna, rainforest, a temperate/rainforest edge, close-ups. Needs playtest (look, FPS in the exe).
+
+### 353. 2026-12-16 BREATHE terrain v3 phase 1: landform cells (0.189.0, branch breathe-terrain)
+- Owner: past terrain passes stayed too smooth; wants cliffs, real dunes, distinct biome shapes, bigger biomes. Plan in `Documents/BREATHE_TERRAIN_V3_PLAN.md` (5 phases).
+- `World.ts`: 40 landform cells (jittered Fibonacci sphere, warped borders, blend band 0.035). Each cell has one climate (temp, rain) and a `Landform` (dunes, mesa, canyon, alpine, rolling, karst, volcanic, wetland, plains, folded) from `landformOf`. `climate()` uses the cell's climate (10% local latitude kept), so biomes fill their cell with short edges.
+- `Ground.form`; `cellAt`, `formShare` exported. Desert relief gated by cell (dune sea vs mesa vs canyon); karst comes from karst cells.
+- Seed 11: land forms rolling 30%, alpine 16, plains 16, mesa 12, folded 8, canyon 7, volcanic 5, dunes 3, karst 3; wetland biome only 1% (watch).
+- Browser (pane at 1-2 FPS): desert cell is solid desert. Heights unchanged (phase 2). Needs playtest.
+
+### 354. 2026-12-16 BREATHE terrain v3 phase 2: landform heights (0.190.0, branch breathe-terrain)
+- `World.ts`: `formHeight` per landform, applied after `biomeRelief` in `shape()` (so rivers route over it): mesa (sharp risers at 3 noise thresholds, talus skirt), canyon (plateau 1.15 cut by gorges, `steps()` terraced walls, side gorges), dunes (`sharpDune`: straight windward, steep lee, plus draa), alpine (ridged^1.6 x4.6 in massifs), volcanic (one cone at the cell centre, caldera, lava benches), karst towers, plains kopjes, folded ridges, rolling hills.
+- Blended only over the cell edge band; rough forms meet the sea in cliffs (`STEEP_COAST`). Old dune/mesa/gorge/karst/folded code removed from `biomeRelief`. Cold cells (temp < 0.3) are alpine. Height cooling 0.07 (0.17 in alpine) so mesa tops stay desert.
+- Waterfall chance 0.025 -> 0.006, spacing 2.6 -> 4 (cliffs are everywhere now). Height test bound 4 -> 7.
+- Seed 11: canyon 22% steep ground, alpine 37%, mesa 5%. Browser: mesas, alpine peaks, a tropical cliff coast read clearly; dunes subtle; camera clips into tall peaks (phase 4). 626 tests pass.
+
+### 355. 2026-12-16 BREATHE terrain v3 phase 3: sharp rock (0.191.0, branch breathe-terrain)
+- Ground shader (`groundGrain`): on steep faces the normal blends to the triangle's own face normal (`dFdx/dFdy` of the view position, by `gFlat` from 0.8 to 0.55), so cliffs shade as crisp facets while hills stay smooth. No mesh change.
+- Cliff strata: thick pale beds with thin dark partings every ~0.15 units of height (`lay`, `bed`), fine layering, a colour shift between beds, scaled by steepness and `uStrata`.
+- Rock colour (`buildGround`): redder in desert, pale limestone in karst.
+- Browser: mesa walls and alpine faces read as faceted layered rock. Talus band at cliff feet not done. Needs playtest (look at night, shimmer far away).
+
+### 356. 2026-12-16 BREATHE terrain v3 phase 4: low flight (0.192.0, branch breathe-terrain)
+- `placeCamera`: `LOW = { alt 0.75, back 2.4, clear 0.3 }` (proposal). Height and set-back ease from low (zoom min) to the old high view (zoom max). Camera height = ground under and beside it (5 samples) + alt, raised so the line to the view's middle clears the ground (3 samples, capped +3); rises fast, sinks slowly, never under ground + 0.25. Looks at the ground height at the view's middle. `camGround`/`camLift`/`CLEAR` removed.
+- Fog no closer than the old view's (near 7.8, far 18).
+- Browser: mesa and karst views low and immersive; at an alpine face the camera stays outside and looks up at the wall. Steering unchanged. Needs playtest (feel, motion sickness, ridges blocking the light).
+
+### 357. 2026-12-16 BREATHE terrain v3 fixes after playtest (0.193.0, branch breathe-terrain)
+- Owner: liked the mountain shapes but far too many; wants a bigger world; dislikes rock layering; camera buggy; skinny spikes and wild elevation changes.
+- World radius 18 -> 22, ground DETAIL 200 -> 244 (edges stay ~0.1 units; about 1.2M triangles).
+- Fewer mountains: alpine cells only below temp 0.2 (was 0.3), alpine massif can fall to 0 (lowland between), RANGE_SHARE 0.07 -> 0.045. Seed 11: 6.8% of land above 1.5.
+- Spikes: alpine peaks soft-capped (`4 * (1 - exp(-1.4 r^1.6))`, 3 octaves), volcano a broad cone with a wide crater, karst towers and kopjes wider and capped. Land heights blend over `HEIGHT_EDGE` 0.16 (climate still 0.035), same-form neighbours don't blend. Spike check (point 0.25 above its 0.1-unit ring): 0 of 11k land samples.
+- Rock beds and old strata removed (shader and CPU banding); "Rock layers" slider removed.
+- Camera: look height smoothed, rise rate 6 -> 3, sink 1.2 -> 0.8, the ground floor eased instead of snapped.
+- 625 tests pass. Not seen: FPS with the bigger mesh, camera feel.
+
+### 358. 2026-12-16 BREATHE terrain v3 phase 5: finer mesh (0.194.0, branch breathe-terrain)
+- Profiled `groundAt`: ~40% Perlin noise, 11% `cellAt` (`Math.hypot`). `Noise.at` now uses a gradient table (`GT`, the same values as `grad()`, which is linear) and inlined lerps; `cellAt` compares squared distances. groundAt ~4.5x faster (ground build at DETAIL 244: 8.0 s -> 1.8 s in node); same world (spike/height stats identical).
+- Ground DETAIL 244 -> 300: edges ~0.08 units, 1.8M triangles, ground build ~2.7 s. Browser with the pane shown: 100 FPS (cap) in mesa country.
+- Quadtree LOD (plan B) not needed for now.
+- Not seen: FPS in the exe on the owner's machine, memory.
+
+### 359. 2026-12-16 BREATHE ground LOD, bigger planet, no button boost, no ending (0.195.0, branch breathe-terrain)
+- LOD (`Detail.ts`, proposal; a near patch, not a full quadtree): coarse triangles with a corner within 6.5 units of the view's middle are split 3x3; new corners take `groundAt` heights, rim points stay on the coarse edges (no cracks); colour, life, rock, sand, snow blended from the coarse corners (colour and snow refreshed 20k corners a frame). Built in slices (5 ms a frame), rebuilt after 1.6 units of travel. Coarse ground and its shadow discard inside the patch (`uPatchC`, `uPatchCos`); the patch draws with polygon offset. Off in orbit. ~90k corners, ~187k triangles; 100 FPS in the browser with the pane shown.
+- World radius 22 -> 26; coarse DETAIL 300 -> 260 (edges ~0.11, fine ~0.037).
+- Left button: the held boost is now always on (`ECO.boost` power, held look `k = 1`); button does nothing except drag in orbit.
+- Ending removed (owner): scroll out to orbit, drag, scroll back in; ending card/rise code deleted. NOTE: conflicts with CORE "each stage ends on a player-chosen moment, then an outward zoom"; owner's call, to revisit.
+- New test: patch splits evenly, finite, blended looks, no overlapping edges. 626 tests pass. Not checked: seams at the patch rim up close, popping on rebuild, exe FPS.
+
+### 360. 2026-12-16 BREATHE sharp close ground, grass LOD, falling light (0.196.0, branch breathe-terrain)
+- "Blurry up close" was mostly Post's miniature (tilt) blur on the screen's bottom: now `post.tilt = 0.3 * orbit` (off in low flight). Plus a fine grain (`fb(P*70)`) on ground within ~7 units.
+- Fine patch reach 6.5 -> 9 (~400k triangles near the view); still 100 FPS in the browser.
+- Grass LOD: full density to 5 units, then thins as (5/d)^2.5 and grows up to 2.2x out to 15 (into fog). Per-tuft `aKeep` hash fades each tuft by distance in the shader, so no popping between remakes; cap 130k.
+- Light: shaft dimmer; new `lightFall` points (700, GPU-animated) falling and swirling down it. Shaft and sparks fade above `rayFloor` = highest ground under the shaft's foot (12 groundAt samples), fixing the line on slopes.
+- Not checked: exe FPS, sparks at night, the line fix on a steep slope up close.
+
+### 361. 2026-12-16 BREATHE light redone, orbit wobble fixed (0.196.1, branch breathe-terrain)
+- Removed shaft, ghost shafts, halo sprite, old motes and `lightFall` (owner: still glitchy). New `stepSparks`: up to 1500 world-space sparks, each born 2.8 units above the lit place, falling radially into a narrowing funnel (radius 0.45), brighter as it lands. Moving the cursor only changes where new ones are born.
+- Orbit wobble cause: camera "up" was `camDir`, parallel to the view when looking straight down. Now blends to `camUp` with orbit; ground-following height fades out in orbit; near plane 0.1 -> 6 with orbit against flicker.
+- Checked in the browser: sparks visible, orbit view and drag clean, no console errors. Not checked: motion over time by eye, sparks over thick forest (hidden by leaves near the ground) or snow (faint).
+
+### 362. 2026-12-16 BREATHE sparks subtle and spiralling (0.196.2)
+- Owner: smaller, subtler, spiral. Size 0.09 -> 0.032, spawn 650 -> 260 a second, dimmer; offset turns 2.5 times round the fall line. Not checked by eye; needs playtest.
+
+### 363. 2026-12-16 BREATHE world generation plan, step 1: look and air (0.197.0)
+- Plan from the owner's idea sheet: 1 look and air, 2 water, 3 land detail, 4 life ripples (light shafts left out).
+- Fog chunk patched (`layeredHaze`): mid distance turns blue before fading to haze. Cloud shadow 0.42 -> 0.59. Gusts (`GUST_GLSL`, Clouds.ts) push plants and grass along the wind, more on high ground; grass flashes paler.
+- Checked: compiles, no console errors, 100 FPS. Not checked by eye: wind and shadows in motion, exe.
+
+### 364. 2026-12-16 BREATHE world generation plan, step 2: water (0.198.0)
+- Braided reaches: gentle, grown, wide rivers widen (up to 2.1x) and shallow, with noise sand bars (main thread stays open). Damp sand rim along rivers and lakes. Ground under carved valley walls is moister. Waterfall mist puffs 22 -> 40, bigger.
+- Changes rivers in existing seeds. 626 tests pass; braid seen in the browser. Not checked: waterfalls and banks up close, exe FPS.
+
+### 365. 2026-12-16 BREATHE world generation plan, step 3: land detail (0.199.0)
+- Shader wind ripples (snow, dry ground, within ~18 units). Talus colouring and rock texture where land stands higher within two corners. Stubby buttes on mesa floors; sharp crest step on alpine ridges (not a true overhang: the ground is a height field).
+- 626 tests pass, no console errors. Not checked by eye: ripples and snow crests up close, exe FPS. Next: step 4, life ripples.
+
+### 366. 2026-12-16 BREATHE step 4 life ripples, continents, bigger world (0.200.0)
+- Radius 26 -> 32.5, DETAIL 260 -> 300, orbit lift 52. `land` is now 6 seeded continent blobs plus coast noise (land ~49%; seed 11 still has some continents joined).
+- `WAVE` ripples (Ecology.ts): every 3.5 s a ring of extra ground cover runs 7 units from the lit place; faint ring in the ground shader; flowers sprout earliest.
+- 627 tests pass. Not checked: ripple look in play, load time and FPS in exe, progress pace on the bigger world.
+
+### 367. 2026-12-16 BREATHE monoliths, pause menu (0.201.0)
+- `Monolith.ts`: 5 sites by farthest-point sampling on dry open land; lock within 1.8 units (released by moving the pointer 130 px while not holding); hold 2.2 s to wake; `LifeField.bloom` grows everything within 12 units over 2.5 s with a bright ring. Each wakes once.
+- Esc: pause menu (resume, quit to title) instead of leaving at once. Committed on breathe-terrain at the owner's request.
+- 628 tests pass; wake and menu checked in the browser (one stone 2% -> 9%). Not checked: finding the stones in real play, mouse feel of the lock, exe.

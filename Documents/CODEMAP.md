@@ -28,6 +28,7 @@
 
 ## Entry points
 - URL `?stage=`: `hunt`, `alone`, `lab`, `sandbox`, `painter`, `cells`, `breathe` (the BREATHE demo, branch `breathe-demo`).
+- BREATHE extras: `?seed=N` repeats a world; `?grown` starts fully alive (lab "BREATHE grown"); `?dev` adds the tuning panel (`Dev.ts`, lab "BREATHE dev"); dense grass in `Grass.ts`; fine ground near the view in `Detail.ts`; standing stones in `Monolith.ts`; plants from species recipes (`Species.ts`) built by `Flora.ts` (shapes in `Shapes.ts`); `?view=grey|height|slope|plain` terrain diagnostics (no plants, clouds or clock; `window.breathe` for the camera).
 - Title: six stage columns (ORIGIN and ALONE open per entries 118, 123). Esc: side pause menu. `M`: music.
 - Lab: tabs Play, Info, Tools; minus pauses. Middle click opens the pause menu everywhere. All dev controls live in `MutationLab.ts`.
 - Run logs: `runs/` next to the exe (repo `runs/` for `npm run desktop`); browser keeps 10 in storage.

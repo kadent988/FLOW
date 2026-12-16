@@ -52,7 +52,7 @@ export interface LabHost {
   tuneHandling(show?: boolean): boolean;
   /** Change how you move (in the lab only). */
   setMovement(style: MovementStyle): void;
-  jump(to: 'origin' | 'origin-end' | 'hunt' | 'hunt-end' | 'breathe'): void;
+  jump(to: 'origin' | 'origin-end' | 'hunt' | 'hunt-end' | 'breathe' | 'breathe-grown' | 'breathe-dev'): void;
 }
 
 const TABS = ['Group', 'World', 'Info', 'Tools'] as const;
@@ -697,6 +697,8 @@ export class MutationLab {
       { label: 'HUNT', key: '3', run: () => this.host.jump('hunt') },
       { label: 'HUNT ending', key: '4', run: () => this.host.jump('hunt-end') },
       { label: 'BREATHE', key: '5', run: () => this.host.jump('breathe') },
+      { label: 'BREATHE grown', key: '6', run: () => this.host.jump('breathe-grown') },
+      { label: 'BREATHE dev', key: '7', run: () => this.host.jump('breathe-dev') },
     ], true);
   }
 
