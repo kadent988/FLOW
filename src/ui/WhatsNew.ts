@@ -12,6 +12,12 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.202.0',
+    date: '2026-12-16',
+    title: 'Breathe on the title screen',
+    notes: ['Breathe can be picked from the title screen.', 'The standing stones were rebuilt: a carved slab on a stepped plinth, a ring of small stones, and a floating crystal.', 'Scroll out to the whole planet at any time.', 'Esc opens the same pause menu as Origin: resume, settings, restart, main menu, quit.'],
+  },
+  {
     version: '0.201.0',
     date: '2026-12-16',
     title: 'Breathe: the standing stones, and a pause menu',

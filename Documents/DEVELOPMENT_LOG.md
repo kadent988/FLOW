@@ -956,3 +956,9 @@ Boss update (feel, difficulty, sound); feel, sound, look at full size; most hype
 - `Monolith.ts`: 5 sites by farthest-point sampling on dry open land; lock within 1.8 units (released by moving the pointer 130 px while not holding); hold 2.2 s to wake; `LifeField.bloom` grows everything within 12 units over 2.5 s with a bright ring. Each wakes once.
 - Esc: pause menu (resume, quit to title) instead of leaving at once. Committed on breathe-terrain at the owner's request.
 - 628 tests pass; wake and menu checked in the browser (one stone 2% -> 9%). Not checked: finding the stones in real play, mouse feel of the lock, exe.
+
+### 368. 2026-12-16 BREATHE in the title menu, new stones, pause menu (0.202.0)
+- Title: Breathe column open (reloads into `?stage=breathe`). Orbit no longer needs the 88% target.
+- Pause uses the game's `Menu` on a 2D canvas over the planet (Resume, Settings, Restart same seed, Main menu, Quit in the exe); Esc/pause key, also on losing mouse capture. Mouse sensitivity and resolution apply; volume has nothing to act on yet (no audio).
+- Monoliths rebuilt (plinth, chipped mossy slab, glyphs, stone ring, floating crystal and shards).
+- 628 tests pass. Not checked: Restart, Settings and Main menu clicks, Esc with the mouse captured, exe.

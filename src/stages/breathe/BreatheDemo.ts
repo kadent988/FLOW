@@ -29,6 +29,10 @@ import { DEV, DEV_ON, devPanel } from './Dev.js';
 import { Grass, type GrassGround } from './Grass.js';
 import { Wildlife } from './Wildlife.js';
 import { MONOLITH, Monoliths } from './Monolith.js';
+import { Menu } from '../../ui/Menu.js';
+import { SettingsStore, isKey } from '../../ui/Settings.js';
+import { Fullscreen, isDesktop } from '../../ui/Fullscreen.js';
+import { gameVersion } from '../origin/RunStore.js';
 import { GroundDetail, type DetailSource, type PatchUniforms } from './Detail.js';
 import { DAY, daylight, daylightAt, moonDir, sunDir, Weather, type Daylight, type WeatherHere } from './Sky.js';
 import { BIOMES, cellCentre, cellOf, fallCourse, GRID, groundAt, hash3, scatterCell, smooth, snowLine, surfaceOf, WIND_AXIS, WORLD, Noise, type Biome, type Surface, type Weights } from './World.js';
@@ -321,7 +325,6 @@ export class BreatheDemo {
     this.root.appendChild(this.canvas);
     this.ui = new LifeUi(this.root);
     this.monoliths = new Monoliths(this.scene, glowTexture());
-    this.menu = pauseMenu(this.root, () => this.setPaused(false));
     this.fps.style.cssText = 'position:absolute;right:18px;top:16px;font:12px system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:#f4f1e6;text-shadow:0 1px 3px rgba(0,0,0,0.6);opacity:0.8;pointer-events:none';
     this.root.append(this.fps);
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance' });
@@ -470,6 +473,7 @@ export class BreatheDemo {
   open(): void {
     document.body.appendChild(this.root);
     window.addEventListener('resize', this.resize);
+    this.pauseMenu();
     window.addEventListener('keydown', this.onKey);
     window.addEventListener('wheel', this.onWheel, { passive: true });
     this.resize();
@@ -481,6 +485,7 @@ export class BreatheDemo {
       this.step(dt);
       const p = this.spot.clone().project(this.camera);
       this.post.render(this.scene, this.camera, p.y * 0.5 + 0.5);
+      this.drawMenu(dt);
       this.frame = requestAnimationFrame(loop);
     };
     this.frame = requestAnimationFrame(loop);
@@ -498,13 +503,16 @@ export class BreatheDemo {
   }
 
   private readonly onKey = (e: KeyboardEvent): void => {
-    // Esc opens the pause menu, and closes it again.
-    if (e.key === 'Escape') this.setPaused(!this.paused);
+    // Esc (or the pause key) opens the menu; again, it steps back out of settings and then resumes.
+    if ((e.key !== 'Escape' && !isKey(e, this.settings.values.pauseKey)) || e.repeat) return;
+    if (!this.paused) this.setPaused(true);
+    else if (performance.now() - this.openedAt > 350 && !this.menu.back()) this.setPaused(false);
   };
 
   /** Scroll zooms between limits; once life is restored, out to the whole planet and back. */
   private readonly onWheel = (e: WheelEvent): void => {
-    const far = this.field.progress() >= ECO.target ? ORBIT.max : ZOOM.max;
+    const far = ORBIT.max; // (Owner 2026-12-16: the whole planet at any time, not only once restored.)
+    if (this.paused) return;
     // By how far the wheel turned (a notch is about 100), so touchpads' small steps zoom smoothly too.
     const turn = Math.max(-300, Math.min(300, e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY));
     this.zoomTo = Math.max(ZOOM.min, Math.min(far, this.zoomTo * Math.exp(turn * ZOOM.step * 0.01)));
@@ -524,13 +532,84 @@ export class BreatheDemo {
   /** Dev panel pause (lab only): everything stands still (camera too); the picture still redraws as sliders move. */
   private readonly devPause = { value: false };
   private readonly monoliths: Monoliths;
-  /** The Esc menu, and whether it has the game stopped. */
-  private readonly menu: HTMLElement;
+  /** The game's own pause menu (as in ORIGIN), on a flat canvas over the planet, and whether it has the game stopped. */
+  private menu!: Menu;
+  private readonly menuCanvas = document.createElement('canvas');
+  private readonly settings = new SettingsStore();
   private paused = false;
+  /** When the menu last opened or closed, and when the mouse was last captured (one Esc must not count twice). */
+  private openedAt = -1e9;
+  private lockedAt = 0;
+  /** The picture under the menu, taken just after the next frame is drawn. */
+  private wantShot = false;
+
+  private pauseMenu(): void {
+    const fullscreen = new Fullscreen(this.settings);
+    this.menuCanvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:none;z-index:5';
+    this.root.appendChild(this.menuCanvas);
+    this.menu = new Menu({
+      input: this.input,
+      settings: this.settings,
+      version: gameVersion,
+      popup: () => true,
+      items: [
+        { label: 'Resume', pick: () => this.setPaused(false) },
+        { label: 'Settings', screen: 'settings', pick: () => this.menu.openSettings() },
+        { label: 'Restart', pick: () => {
+          // The same planet, bare again.
+          const url = new URL(window.location.href);
+          url.searchParams.set('seed', String(WORLD.seed));
+          window.location.href = url.href;
+        } },
+        { label: 'Main menu', pick: () => (window.location.href = window.location.pathname) },
+        { label: 'Quit', when: isDesktop, pick: () => fullscreen.quit() },
+      ],
+    });
+    // While the mouse is captured the browser eats Esc and only releases it: open the menu then too (as the game does).
+    document.addEventListener('pointerlockchange', () => {
+      if (document.pointerLockElement) this.lockedAt = performance.now();
+      else if (!this.paused && performance.now() - this.lockedAt > 600) this.setPaused(true);
+    });
+    this.settings.watch((v) => {
+      this.input.sensitivity = v.mouseSpeed;
+      this.renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1) * v.resolution);
+      this.resize();
+    });
+  }
 
   private setPaused(on: boolean): void {
     this.paused = on;
-    this.menu.style.display = on ? 'flex' : 'none';
+    this.openedAt = performance.now();
+    if (on) {
+      this.wantShot = true;
+      if (document.pointerLockElement) document.exitPointerLock();
+    } else {
+      this.menu.hide();
+      this.menuCanvas.style.display = 'none';
+      this.input.capture();
+    }
+  }
+
+  /** After the planet is drawn: take its picture as the menu opens, then draw the menu over it. */
+  private drawMenu(dt: number): void {
+    if (this.wantShot) {
+      this.wantShot = false;
+      const shot = document.createElement('canvas');
+      shot.width = this.canvas.width;
+      shot.height = this.canvas.height;
+      shot.getContext('2d')!.drawImage(this.canvas, 0, 0);
+      this.menuCanvas.style.display = 'block';
+      this.menu.show(shot);
+    }
+    if (!this.menu.open) return;
+    const w = window.innerWidth, h = window.innerHeight, pr = Math.min(1.5, window.devicePixelRatio || 1);
+    if (this.menuCanvas.width !== Math.round(w * pr) || this.menuCanvas.height !== Math.round(h * pr)) {
+      this.menuCanvas.width = Math.round(w * pr);
+      this.menuCanvas.height = Math.round(h * pr);
+    }
+    const ctx = this.menuCanvas.getContext('2d')!;
+    ctx.setTransform(pr, 0, 0, pr, 0, 0);
+    this.menu.render(ctx, w, h, dt);
   }
 
   private step(dt: number): void {
@@ -1589,27 +1668,6 @@ function layeredHaze(): void {
   ].join('\n');
 }
 
-/** The Esc menu: the game stands still behind it. */
-function pauseMenu(root: HTMLElement, resume: () => void): HTMLElement {
-  const menu = document.createElement('div');
-  menu.style.cssText = 'position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(8,14,22,0.55);backdrop-filter:blur(6px);font-family:system-ui,"Segoe UI",sans-serif;color:#f4f1e6;z-index:5;cursor:default';
-  const title = document.createElement('div');
-  title.textContent = 'Paused';
-  title.style.cssText = 'font-size:30px;letter-spacing:0.3em;padding-left:0.3em;margin-bottom:10px';
-  menu.appendChild(title);
-  const button = (label: string, act: () => void): void => {
-    const b = document.createElement('button');
-    b.textContent = label;
-    b.style.cssText = 'width:220px;padding:11px 0;border-radius:10px;border:1px solid rgba(255,255,255,0.35);background:rgba(255,255,255,0.08);color:inherit;font:inherit;font-size:15px;cursor:pointer';
-    b.addEventListener('click', act);
-    menu.appendChild(b);
-  };
-  button('Resume', resume);
-  button('Quit to title', () => (window.location.href = window.location.pathname));
-  root.appendChild(menu);
-  return menu;
-}
-
 /** Contact shadows: which kinds get one, and how far from the camera they are drawn. */
 const BLOB_KINDS: ReadonlySet<string> = new Set(['willow', 'baobab', 'pine', 'fir', 'oak', 'birch', 'blossom', 'palm', 'acacia', 'jungle', 'bush', 'cactus', 'broadleaf', 'cypress']);
 const BLOB_DIST = 16;
@@ -1798,7 +1856,7 @@ class LifeUi {
     mark.style.cssText = `position:absolute;left:${ECO.target * 100}%;top:-2px;width:2px;height:10px;background:rgba(255,255,255,0.7)`;
     track.append(this.bar, mark);
     this.note.style.cssText = 'margin-top:8px;font-size:12px;opacity:0;transition:opacity 1.5s';
-    this.note.textContent = 'Life restored. Scroll out to see the planet, hold and drag to turn it, scroll back in to return.';
+    this.note.textContent = 'Life restored.';
     this.box.append(head, track, this.note);
     root.append(this.box);
   }

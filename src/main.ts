@@ -312,7 +312,8 @@ function start(): void {
     stages: [
       { name: 'Origin', open: true, pick: () => pick('origin') },
       { name: 'Hunt', open: false },
-      { name: 'Breathe', open: false },
+      // BREATHE is its own page (it takes the whole screen), so the game reloads into it.
+      { name: 'Breathe', open: true, pick: () => { window.location.href = window.location.pathname + '?stage=breathe'; } },
       { name: 'Civilization', open: false },
       { name: 'Expansion', open: false },
       { name: 'Alone', open: true, pick: () => pick('alone') },
