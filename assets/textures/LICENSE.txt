@@ -1,0 +1,2 @@
+Ground, rock and sand textures: aerial_grass_rock, rocky_terrain_02, aerial_beach_01 (1k diffuse).
+Source: Poly Haven (polyhaven.com), licence CC0 (public domain). No attribution required.

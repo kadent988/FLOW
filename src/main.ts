@@ -41,6 +41,15 @@ function start(): void {
     throw new Error('index.html is missing the #game canvas or #fatal overlay.');
   }
   installErrorHandling(fatal);
+  // ?stage=breathe: the BREATHE demo (its own three.js page; the rest of the game is not started).
+  if (new URLSearchParams(window.location.search).get('stage') === 'breathe') {
+    void import('./stages/breathe/BreatheDemo.js').then((m) => {
+      const demo = new m.BreatheDemo();
+      demo.open();
+      (window as unknown as { flow: unknown }).flow = demo; // the debug handle, as the game's own
+    }).catch((err) => reportError(err, 'Breathe'));
+    return;
+  }
 
   const renderer = new Renderer(canvas);
   const audio = new AudioManager();
@@ -88,6 +97,11 @@ function start(): void {
     },
     tuneHandling: (show) => panel?.toggle(show) ?? false,
     jump: (to) => {
+      // BREATHE is its own page (it takes the whole screen), so the game reloads into it.
+      if (to === 'breathe') {
+        window.location.href = window.location.pathname + '?stage=breathe';
+        return;
+      }
       pauseLab(false);
       devHunt = true;
       if (to === 'origin' || to === 'hunt') switchTo(to);
