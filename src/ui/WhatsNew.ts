@@ -12,6 +12,54 @@ export interface VersionNotes {
 
 export const WHATS_NEW: readonly VersionNotes[] = [
   {
+    version: '0.172.1',
+    date: '2026-12-15',
+    title: 'Breathe: steady ocean waves, softer water, rivers that flow to the sea',
+    notes: ['Waves no longer spread from spots in the middle of the sea: the swell runs steadily across the ocean with the wind, and shore waves stay at the shore.', 'Water is less glossy: softer sun highlights.', 'Rivers are a deeper blue-green, with streaks drawn out along the current and sliding downstream.', 'Every river that reaches the coast now runs into the sea (no more sand bars across a quarter of the river mouths).'],
+  },
+  {
+    version: '0.172.0',
+    date: '2026-12-15',
+    title: 'Breathe: a moving open sea',
+    notes: ['The open sea swells: long crests run with the wind that drives the clouds, with a crossing swell and small chop on top.', 'Whitecaps break on the swell crests; the sun glints off the moving water.', 'Shore waves fade out at sea, where the swell takes over; lakes are calmer than the sea.'],
+  },
+  {
+    version: '0.171.0',
+    date: '2026-12-15',
+    title: 'Breathe: a new world every time, polar continents',
+    notes: ['Every play makes a new planet.', 'Biomes are bigger and more distinct.', 'Each pole is a continent of ice with a ragged coast, ringed by sea ice and open water.', 'No more ring-shaped canyons round the mesas; mesa sides and mountain crests are gentler.', 'The swirl under waterfalls is gone.'],
+  },
+  {
+    version: '0.170.0',
+    date: '2026-12-15',
+    title: 'Breathe: smoother loading, faster, mouse kept in the window',
+    notes: ['Plants on distant mountains are already there when they come into view: plants load as far past the horizon as the tallest peaks can be seen, and cells just outside the view are made ahead of time.', 'Bushes, cacti, succulents and stones are drawn much further away.', 'A middle level of detail (simpler leaf clumps and petals) between the full plants round the light and the light distant copies: about 10% fewer triangles.', 'The mouse is captured on a click and can no longer slip onto a second monitor.', 'The ring at the cursor is gone.', 'The light shaft no longer draws a line where it meets a slope.', 'Shrubs grow up the high rocky mountainsides, thinning toward the snow.'],
+  },
+  {
+    version: '0.169.0',
+    date: '2026-12-15',
+    title: 'Breathe: FPS counter, finer animals',
+    notes: ['A frames-per-second counter in the top right corner.', 'Grazing animals are much smaller and more detailed: chest, back and rump, a neck bent to the grass, head, ears, horns, tail, legs and dark hooves.', 'Birds have a body, head, beak, tail and two-part wings that flex as they beat.', 'Fish have a slim body, tail fin and back fin.', 'Birds keep to the distance, out beyond where you are looking, never close to the camera.'],
+  },
+  {
+    version: '0.168.0',
+    date: '2026-12-15',
+    title: 'Breathe: rocks where the land explains them',
+    notes: ['Rocky patches form on slopes, mountain flanks and foothills, and seldom on flat grassland.', 'Big boulders are commoner near mountains.'],
+  },
+  {
+    version: '0.167.0',
+    date: '2026-12-15',
+    title: 'Breathe: ground follows the land',
+    notes: ['Darker, richer soil and lusher grass along rivers and in damp lowlands.', 'Bare earth shows through the grass on middling slopes, where the soil is thin.'],
+  },
+  {
+    version: '0.166.0',
+    date: '2026-12-15',
+    title: 'Breathe: biome landforms',
+    notes: ['Alpine country off the peaks is high, rough plateau instead of lowland.', 'Rainforest has fuller rounded hills with winding valleys and low basins between them.', 'Savanna plains are broken by the odd rocky knoll.', 'Two places of the same biome differ: dune seas or stony country, rougher or calmer hills.'],
+  },
+  {
     version: '0.165.0',
     date: '2026-12-15',
     title: 'Breathe: mountain ranges',

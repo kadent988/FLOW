@@ -304,6 +304,8 @@ test('breathe outcrops: stones gather by slope foot, banks and patches', async (
   const flat = outcrop([1, 0, 0], 0, { ...g, river: 0 }), foot = outcrop([1, 0, 0], 0.22, { ...g, river: 0 }), bank = outcrop([1, 0, 0], 0, { ...g, river: 0.3 });
   assert.ok(foot > flat && bank > flat, 'foot ' + foot + ' bank ' + bank + ' flat ' + flat);
   assert.ok([flat, foot, bank].every((v) => v >= 0 && v <= 1));
+  // Flat grassland is seldom rocky; mountain flanks are rockier (terrain brief, geology).
+  assert.ok(outcrop([1, 0, 0], 0, { ...g, river: 0, mountain: 0.3 }) >= outcrop([1, 0, 0], 0, { ...g, river: 0, mountain: 0 }));
 });
 
 test('breathe rivers: drainage network, water at its own height, flows downhill', async () => {
@@ -382,4 +384,28 @@ test('breathe wildlife: flocks fly round the planet, herds graze in the open, fi
   const fish = Wl.fishSites(10);
   assert.ok(fish.length >= 5, 'fish spots ' + fish.length);
   for (const s of fish) assert.ok(W.groundAt(...s.at).level - W.groundAt(...s.at).h > 0.08, 'deep water');
+});
+
+test('breathe river mouths: every river that reaches the sea is water all the way in, below low tide', async () => {
+  const { riverNet } = await import('../dist/stages/breathe/World.js');
+  const net = riverNet(), s = net.seg, m = s.length / 12;
+  const key = (o) => [s[o], s[o + 1], s[o + 2]].map((v) => v.toFixed(5)).join();
+  const starts = new Set();
+  for (let k = 0; k < m; k++) starts.add(key(k * 12));
+  let mouths = 0;
+  for (let k = 0; k < m; k++) {
+    const o = k * 12;
+    if (s[o] === s[o + 3] && s[o + 1] === s[o + 4]) continue;
+    if (starts.has(key(o + 3))) continue;
+    if (groundAt(s[o + 3], s[o + 4], s[o + 5]).h >= 0) continue;
+    mouths++;
+    for (let t = 0; t <= 1.0001; t += 0.0625) {
+      const p = [0, 1, 2].map((i) => s[o + i] + (s[o + 3 + i] - s[o + i]) * t);
+      const l = Math.hypot(...p);
+      const g = groundAt(p[0] / l, p[1] / l, p[2] / l);
+      // Wet where the river's own water stands, or under the sea at low tide (0.028 down).
+      assert.ok(g.h < g.level && (g.level > 0.001 || g.h < -0.028), `mouth ${k} dry at t=${t}: h ${g.h.toFixed(3)} level ${g.level.toFixed(3)}`);
+    }
+  }
+  assert.ok(mouths > 10, 'mouths ' + mouths);
 });

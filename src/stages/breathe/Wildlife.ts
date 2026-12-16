@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import { COVER, gridPos, type LifeField } from './Ecology.js';
-import { grove, groundAt, hash3, slopeAt } from './World.js';
+import { grove, groundAt, hash3, slopeAt, smooth } from './World.js';
 
 export type V3 = [number, number, number];
 
@@ -15,6 +15,9 @@ export const WILD = {
   /** Birds' height over sea level (world units), and the least they keep over the ground: under the camera. */
   birdAlt: 1.5,
   birdClear: 0.7,
+  /** Birds keep to the distance (owner): gone within birdNear of the camera, full size past birdFar. */
+  birdNear: 9,
+  birdFar: 12,
   herds: 28,
   fishSpots: 40,
 };
@@ -131,19 +134,71 @@ export function fishAt(site: V3, k: number, t: number): { at: V3; fwd: V3 } {
   return { at, fwd: norm([-tt[0] * Math.sin(ang) + ss[0] * Math.cos(ang), -tt[1] * Math.sin(ang) + ss[1] * Math.cos(ang), -tt[2] * Math.sin(ang) + ss[2] * Math.cos(ang)]) };
 }
 
-/** Triangles of boxes (min corner, max corner) into one geometry. */
-function boxes(list: [V3, V3][]): THREE.BufferGeometry {
-  const pos: number[] = [];
-  for (const [a, b] of list) {
-    const g = new THREE.BoxGeometry(b[0] - a[0], b[1] - a[1], b[2] - a[2]).toNonIndexed();
-    g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
-    pos.push(...(g.attributes.position!.array as Float32Array));
+/** A model part: a box (centre, size, pitch about x) or flat triangles, and how light or dark it is. */
+type Part = { box: [V3, V3, number?]; shade?: number } | { tris: number[]; shade?: number };
+/** Parts into one geometry, with a per-vertex shade (as colour) so muzzles, hooves and fins can be darker. */
+function model(parts: Part[]): THREE.BufferGeometry {
+  const pos: number[] = [], colour: number[] = [];
+  for (const p of parts) {
+    let v: ArrayLike<number>;
+    if ('box' in p) {
+      const [c, s, pitch] = p.box;
+      const g = new THREE.BoxGeometry(s[0], s[1], s[2]).toNonIndexed();
+      if (pitch) g.rotateX(pitch);
+      g.translate(c[0], c[1], c[2]);
+      v = g.attributes.position!.array as Float32Array;
+    } else v = p.tris;
+    for (let i = 0; i < v.length; i++) pos.push(v[i]!);
+    for (let i = 0; i < v.length / 3; i++) colour.push(p.shade ?? 1, p.shade ?? 1, p.shade ?? 1);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colour, 3));
   g.computeVertexNormals();
   return g;
 }
+
+/** A grazing animal facing +z, head down to the grass: chest, back and rump, neck, head, ears, horns, tail, legs. */
+const BEAST = model([
+  { box: [[0, 0.034, 0], [0.02, 0.018, 0.05]] },
+  { box: [[0, 0.036, 0.017], [0.022, 0.022, 0.018]] },
+  { box: [[0, 0.036, -0.019], [0.021, 0.02, 0.016]] },
+  { box: [[0, 0.027, 0], [0.016, 0.006, 0.036]], shade: 1.15 },
+  { box: [[0, 0.034, 0.034], [0.01, 0.011, 0.022], 0.6] },
+  { box: [[0, 0.021, 0.047], [0.01, 0.011, 0.016], 1.0] },
+  { box: [[0, 0.013, 0.054], [0.008, 0.007, 0.008], 1.0], shade: 0.45 },
+  { box: [[0.0065, 0.03, 0.043], [0.004, 0.007, 0.002], -0.3] },
+  { box: [[-0.0065, 0.03, 0.043], [0.004, 0.007, 0.002], -0.3] },
+  { box: [[0.004, 0.032, 0.047], [0.002, 0.009, 0.002], -0.5], shade: 0.5 },
+  { box: [[-0.004, 0.032, 0.047], [0.002, 0.009, 0.002], -0.5], shade: 0.5 },
+  { box: [[0, 0.032, -0.03], [0.003, 0.016, 0.003], -0.25], shade: 0.7 },
+  ...[[1, 1], [-1, 1], [1, -1], [-1, -1]].flatMap(([sx, sz]): Part[] => [
+    { box: [[sx! * 0.007, 0.019, sz! * 0.018], [0.006, 0.016, 0.007]] },
+    { box: [[sx! * 0.007, 0.007, sz! * 0.018], [0.004, 0.012, 0.004]], shade: 0.8 },
+    { box: [[sx! * 0.007, 0.001, sz! * 0.018], [0.0045, 0.002, 0.0045]], shade: 0.35 },
+  ]),
+]);
+
+/** A bird facing +z, wings along x (the outer part longer and swept back, so it flaps more): body, head, beak, tail. */
+const BIRD = model([
+  { box: [[0, 0, 0], [0.011, 0.009, 0.046]] },
+  { box: [[0, 0.003, 0.028], [0.009, 0.009, 0.012]] },
+  { tris: [-0.002, 0.002, 0.034, 0.002, 0.002, 0.034, 0, 0.001, 0.044] },
+  { tris: [0, 0, -0.018, -0.014, 0, -0.044, 0.014, 0, -0.044] },
+  ...[1, -1].flatMap((s): Part[] => [
+    { tris: [s * 0.004, 0, 0.012, s * 0.042, 0, 0.008, s * 0.004, 0, -0.012, s * 0.004, 0, -0.012, s * 0.042, 0, 0.008, s * 0.042, 0, -0.014] },
+    { tris: [s * 0.042, 0, 0.008, s * 0.088, 0, -0.022, s * 0.042, 0, -0.014] },
+  ]),
+]);
+
+/** A fish facing +z: a slim body, tail fin, back fin. */
+const FISH = model([
+  { box: [[0, 0, 0.002], [0.008, 0.006, 0.026]] },
+  { box: [[0, 0, 0.017], [0.006, 0.0045, 0.008]] },
+  { box: [[0, 0, -0.014], [0.005, 0.004, 0.01]] },
+  { tris: [0, 0, -0.018, -0.0, 0.008, -0.03, 0, -0.008, -0.03] },
+  { tris: [0, 0.003, 0.006, 0, 0.008, -0.002, 0, 0.003, -0.008] },
+]);
 
 const FISH_EACH = 3;
 
@@ -162,8 +217,7 @@ export class Wildlife {
   constructor(scene: THREE.Scene, private readonly R: number, time: { value: number }) {
     this.herdSize = this.herds.map((_, i) => 4 + Math.floor(hash3(i, 9, 2) * 4));
     // Birds: a dark V of two wings that flap (each its own beat).
-    const bird = new THREE.BufferGeometry();
-    bird.setAttribute('position', new THREE.Float32BufferAttribute([-0.07, 0, -0.02, 0, 0, 0.025, 0, 0, -0.015, 0.07, 0, -0.02, 0, 0, -0.015, 0, 0, 0.025], 3));
+    const bird = BIRD.clone();
     const nBirds = this.flocks.reduce((s, f) => s + f.size, 0);
     const phase = new Float32Array(nBirds).map((_, i) => hash3(i, 3, 3) * 6.28);
     bird.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phase, 1));
@@ -176,16 +230,9 @@ export class Wildlife {
     };
     this.birds = new THREE.InstancedMesh(bird, birdMat, nBirds);
     // Grazing animals: body, a lowered neck and head, four legs; coats per herd.
-    const beast = boxes([
-      [[-0.012, 0.022, -0.03], [0.012, 0.045, 0.026]],
-      [[-0.006, 0.012, 0.024], [0.006, 0.034, 0.046]],
-      [[-0.011, 0, -0.026], [-0.005, 0.024, -0.02]],
-      [[0.005, 0, -0.026], [0.011, 0.024, -0.02]],
-      [[-0.011, 0, 0.016], [-0.005, 0.024, 0.022]],
-      [[0.005, 0, 0.016], [0.011, 0.024, 0.022]],
-    ]);
+    const beast = BEAST;
     const nBeasts = this.herdSize.reduce((s, n) => s + n, 0);
-    this.beasts = new THREE.InstancedMesh(beast, new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true }), nBeasts);
+    this.beasts = new THREE.InstancedMesh(beast, new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true, vertexColors: true }), nBeasts);
     let k = 0;
     const coats = [0x8a6a48, 0x6e5440, 0xa88a62, 0x5c4a3e, 0xd8d0c0];
     this.herds.forEach((_, i) => {
@@ -193,8 +240,7 @@ export class Wildlife {
       for (let j = 0; j < this.herdSize[i]!; j++) this.beasts.setColorAt(k++, c.clone().multiplyScalar(0.9 + 0.2 * hash3(i, j, 4)));
     });
     // Fish: dark slips under the water.
-    const fish = boxes([[[-0.006, -0.002, -0.016], [0.006, 0.002, 0.016]], [[-0.008, -0.001, -0.024], [0.008, 0.001, -0.016]]]);
-    this.swimmers = new THREE.InstancedMesh(fish, new THREE.MeshBasicMaterial({ color: 0x1d2a2c, transparent: true, opacity: 0.55, depthWrite: false }), this.fish.length * FISH_EACH);
+    this.swimmers = new THREE.InstancedMesh(FISH, new THREE.MeshBasicMaterial({ color: 0x1d2a2c, transparent: true, opacity: 0.55, depthWrite: false }), this.fish.length * FISH_EACH);
     for (const mesh of [this.birds, this.beasts, this.swimmers]) {
       mesh.frustumCulled = false;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -218,14 +264,16 @@ export class Wildlife {
   }
 
   /** day: 0 night .. 1 day (birds roost at night); field: life, so herds and fish come back with it. */
-  update(t: number, day: number, field: LifeField): void {
+  update(t: number, day: number, field: LifeField, cam: THREE.Vector3): void {
     const R = this.R;
     let i = 0;
     for (const f of this.flocks)
       for (let k = 0; k < f.size; k++) {
         const b = birdAt(f, k, t);
         const ground = groundAt(b.at[0], b.at[1], b.at[2]).h;
-        this.put(this.birds, i++, b.at, R + Math.max(b.alt, ground + WILD.birdClear), b.fwd, day > 0.25 ? 1.3 : 0);
+        const r = R + Math.max(b.alt, ground + WILD.birdClear);
+        const far = smooth(WILD.birdNear, WILD.birdFar, Math.hypot(b.at[0] * r - cam.x, b.at[1] * r - cam.y, b.at[2] * r - cam.z));
+        this.put(this.birds, i++, b.at, r, b.fwd, day > 0.25 ? 1.3 * far : 0);
       }
     (this.birds.material as THREE.MeshBasicMaterial).opacity = Math.min(1, day * 2);
     i = 0;
@@ -236,13 +284,13 @@ export class Wildlife {
       for (let k = 0; k < this.herdSize[h]!; k++) {
         const a = animalAt(site, k, t);
         const g = groundAt(a.at[0], a.at[1], a.at[2]);
-        this.put(this.beasts, i++, a.at, R + g.h - 0.004, a.fwd, grown * 2.1);
+        this.put(this.beasts, i++, a.at, R + g.h - 0.004, a.fwd, grown * 0.8);
       }
     });
     i = 0;
     for (const s of this.fish) {
       const [fr, fc] = gridPos(s.at);
-      const alive = field.sample(fr, fc, COVER) > 0.4 ? 1.4 : 0;
+      const alive = field.sample(fr, fc, COVER) > 0.4 ? 1.1 : 0;
       for (let k = 0; k < FISH_EACH; k++) {
         const f = fishAt(s.at, k, t);
         this.put(this.swimmers, i++, f.at, R + s.level - 0.035, f.fwd, alive);

@@ -12,7 +12,8 @@ export type V3 = [number, number, number];
 
 export const WORLD = {
   radius: 18,
-  seed: 11,
+  /** A new planet every time (owner). `?seed=N` brings one back; tests (no window) use 11. */
+  seed: typeof location === 'undefined' ? 11 : Number(new URLSearchParams(location.search).get('seed') ?? 1 + Math.floor(Math.random() * 1e6)),
   /** The sunlit spot's radius (world units) and how much of it is full light before the soft edge. */
   light: 1.7,
   core: 0.45,
@@ -160,7 +161,8 @@ export function biomeWeights(temp: number, moist: number, h: number): Weights {
     coral: smooth(0.5, 0.6, temp) * (1 - smooth(0.05, 0.28, h)) * smooth(0.4, 0.55, moist),
   };
   let sum = 0;
-  for (const b of BIOMES) sum += w[b];
+  // (Squared: the strongest climate takes over sooner, with a narrower blend between.)
+  for (const b of BIOMES) sum += w[b] *= w[b];
   for (const b of BIOMES) w[b] /= sum;
   return w;
 }
@@ -172,20 +174,45 @@ const strongest = (w: Weights): Biome => {
 };
 
 /** The land's shape before any river is cut: continents, plains, hills, foothills, ranges, valleys, plateaus. */
-/** 0..1: how much a place is under the polar ice cap. */
-const capAt = (x: number, y: number, z: number): number => smooth(0.76, 0.87, Math.abs(y) + N.at(x * 5 + 420, y * 5, z * 5) * 0.05);
+/**
+ * The poles (owner: like Antarctica): a continent of ice with a ragged coast round each pole, ringed by sea ice.
+ * `cap` is 1 on either, fading out at the sea ice's outer edge; `land` is 1 on the continent.
+ */
+function polarAt(x: number, y: number, z: number): { cap: number; land: number; r: number; coast: number } {
+  const r = Math.acos(Math.min(1, Math.abs(y)));
+  const coast = 0.4 + N.fbm(x * 3.3 + 420, y * 3.3, z * 3.3, 3) * 0.24;
+  return { cap: smooth(coast + 0.34, coast + 0.18, r), land: smooth(coast + 0.035, coast - 0.035, r), r, coast };
+}
+const capAt = (x: number, y: number, z: number): number => polarAt(x, y, z).cap;
+
+/** The height of the ice: the continent rising inland from its coast to a high plateau, broken floes off it. */
+function iceAt(x: number, y: number, z: number, p: { land: number; r: number; coast: number }): number {
+  const inland = p.coast - p.r;
+  const plateau = 0.07 + 0.5 * smooth(-0.02, 0.25, inland) + N.fbm(x * 3.5 + 430, y * 3.5, z * 3.5, 3) * 0.16
+    + smooth(0.15, 0.55, N.at(x * 4.5 + 460, y * 4.5, z * 4.5)) * 0.4 * smooth(0.04, 0.16, inland);
+  // Big flat floes by the coast, smaller shares of ice further out; their edges slope (no jagged pits).
+  const floe = N.at(x * 9 + 440, y * 9, z * 9) + N.at(x * 21 + 450, y * 21, z * 21) * 0.2;
+  const th = -0.32 + 0.6 * smooth(0.06, 0.3, -inland);
+  const sea = -0.16 + 0.19 * smooth(th - 0.1, th + 0.1, floe);
+  return sea + (plateau - sea) * p.land;
+}
 
 function shape(x: number, y: number, z: number): { h: number; land: number; mountain: number; detail: number; cap: number } {
   // A warped domain, so coasts wind rather than follow the noise grid.
   const wx = x + 0.22 * N.at(x * 2.1 + 5.2, y * 2.1, z * 2.1);
   const wy = y + 0.22 * N.at(x * 2.1, y * 2.1 + 9.7, z * 2.1);
   const wz = z + 0.22 * N.at(x * 2.1, y * 2.1, z * 2.1 + 3.1);
-  // Polar ice caps (owner): a smooth sheet of ice over land and sea alike at both poles, its edge wandering.
-  const cap = capAt(x, y, z);
-  const land = Math.max(N.fbm(wx * 1.05, wy * 1.05, wz * 1.05, 4) + 0.02, (cap - 0.5) * 0.3);
+  const polarIce = polarAt(x, y, z);
+  const cap = polarIce.cap;
+  const land = N.fbm(wx * 1.05, wy * 1.05, wz * 1.05, 4) + 0.02;
   // Fine relief kept small (world plan phase 5: large forms first, little high-frequency bumpiness).
   const detail = N.fbm(x * 16, y * 16, z * 16, 2) * 0.02 + N.at(x * 45, y * 45, z * 45) * 0.004;
-  if (land < 0) return { h: Math.max(-1.4, land * 2.6) + detail, land, mountain: 0, detail, cap };
+  if (land < 0) {
+    let h = Math.max(-1.4, land * 2.6) + detail;
+    if (cap > 0) h += (iceAt(x, y, z, polarIce) + detail * 0.3 - h) * cap;
+    // (Under the ice it counts as ground, so it gets the ice's colour and climate.)
+    return { h, land: cap > 0.5 ? 0.001 : land, mountain: 0, detail, cap };
+  }
   const plain = smooth(0, 0.1, land) * 0.14 + land * 0.42;
   // A second, finer warp on top of the first, for the regions and hills: no shape follows the noise's own grid.
   const vx = wx + 0.08 * N.at(wx * 4.3 + 610, wy * 4.3, wz * 4.3);
@@ -203,7 +230,7 @@ function shape(x: number, y: number, z: number): { h: number; land: number; moun
   // Mountain ranges (terrain brief, mountains): long connected chains along the zero lines of a warped noise
   // (wobbled by a finer one, so a range bends and one flank is steeper), broken into separate ranges by a
   // coverage field, none in the polar ice. The belt's wide falloff gives the foothills.
-  const polar = 1 - smooth(0.66, 0.8, Math.abs(y));
+  const polar = 1 - smooth(0.6, 0.76, Math.abs(y));
   const beltN = Math.abs(N.at(vx * 0.85 + 700, vy * 0.85, vz * 0.85) + N.at(vx * 2.6 + 710, vy * 2.6, vz * 2.6) * 0.08);
   const cover = smooth(-0.16, 0.2, N.at(x * 0.8 + 720, y * 0.8, z * 0.8)) * smooth(0.03, 0.18, land) * polar;
   const range = (1 - smooth(0, 0.3, beltN)) * cover;
@@ -213,10 +240,10 @@ function shape(x: number, y: number, z: number): { h: number; land: number; moun
   // Ridged crests softened by broad shoulders (a smooth dome), so faces slope instead of standing as walls.
   const dome = N.fbm(vx * 1.8 + 310, vy * 1.8, vz * 1.8, 2) * 0.5 + 0.5;
   // Main ridgelines along the massif, and the valleys between them, at a finer scale than the massif itself.
-  const ridge = N.ridged(vx * 4.4 + 7, vy * 4.4, vz * 4.4, 3);
+  const ridge = N.ridged(vx * 3.4 + 7, vy * 3.4, vz * 3.4, 2);
   const crest = ridge * 0.6 + dome * 0.4;
   const peaks = 0.55 + 0.9 * (N.at(vx * 2.6 + 730, vy * 2.6, vz * 2.6) * 0.5 + 0.5);
-  const spurs = N.ridged(vx * 6.5 + 740, vy * 6.5, vz * 6.5, 2);
+  const spurs = N.ridged(vx * 5 + 740, vy * 5, vz * 5, 2);
   const tall = 0.75 + 0.5 * (N.at(x * 0.9 + 330, y * 0.9, z * 0.9) * 0.5 + 0.5);
   // (Soft cap: the tallest peaks round off instead of rising as spikes.)
   const mountain = 1 - Math.exp(-1.4 * (range * range * (0.15 + 0.95 * crest) * peaks + range * spurs * spurs * 0.16));
@@ -224,7 +251,7 @@ function shape(x: number, y: number, z: number): { h: number; land: number; moun
   const foot = reach * smooth(0.05, 0.25, land) * (N.fbm(vx * 2.2 + 33, vy * 2.2, vz * 2.2, 2) * 0.5 + 0.7) * 0.5;
   let h = plain + hills + foot + mountain * 2.1 * tall + detail;
   // Ridgelines and the valleys between them carved after the soft cap, so high massifs keep their structure.
-  h += range * range * (ridge - 0.4) * 0.9 * tall;
+  h += range * range * (ridge - 0.4) * 0.55 * tall;
   h += upland * 0.4 * (0.75 + 0.5 * (N.at(x * 2.4 + 630, y * 2.4, z * 2.4) * 0.5 + 0.5));
   h -= basin * Math.max(0, Math.min(0.2, h - 0.06));
   // Finer relief, between the hills and the surface grain: more in hill country, little in the basins.
@@ -235,19 +262,14 @@ function shape(x: number, y: number, z: number): { h: number; land: number; moun
   const drain = 1 - smooth(0.02, 0.25, Math.abs(N.at(wx * 3.4 + 55, wy * 3.4, wz * 3.4)));
   h -= drain * Math.max(0, h) * 0.2 * smooth(0.12, 0.5, h);
   // (No plateau steps: they made flat-topped towers with sheer sides.)
-  // The ice sheet: low, gently domed, smooth.
-  // Its edge melting: thinning toward the edge, breaking up into floes with dark water between them.
-  const melt = 1 - smooth(0.55, 0.9, cap);
-  if (cap > 0) h += ((0.12 + (N.fbm(x * 3 + 430, y * 3, z * 3, 2) * 0.5 + 0.5) * 0.12) * (1 - 0.75 * melt) + detail * 0.3 - h) * cap;
-  if (cap > 0.3) {
-    const floe = N.at(x * 22 + 440, y * 22, z * 22) + N.at(x * 60 + 450, y * 60, z * 60) * 0.25;
-    if (floe < -0.22 + melt * 0.4) h = Math.min(h, -0.3);
-  }
+  if (cap > 0) h += (iceAt(x, y, z, polarIce) + detail * 0.3 - h) * cap;
   return { h, land, mountain, detail, cap };
 }
 
 // (Nothing runs off the ice caps: no rivers on the ice.)
-const rainAt = (x: number, y: number, z: number): number => Math.max(0, Math.min(1, N.fbm(x * 2.2 + 80, y * 2.2, z * 2.2, 2) * 1.1 + 0.42)) * (1 - capAt(x, y, z));
+/** Wide wet and dry regions, so each biome is big and clearly itself. */
+const climateRain = (x: number, y: number, z: number): number => Math.max(0, Math.min(1, N.fbm(x * 1.25 + 80, y * 1.25, z * 1.25, 2) * 1.45 + 0.42));
+const rainAt = (x: number, y: number, z: number): number => climateRain(x, y, z) * (1 - capAt(x, y, z));
 
 /** The planet's rivers and lakes, routed over the land's shape the first time they are needed (Rivers.ts). */
 let NET: RiverNet | null = null;
@@ -258,7 +280,18 @@ export function groundAt(x: number, y: number, z: number): Ground {
   const s = shape(x, y, z);
   if (s.land < 0) {
     const tropic = Math.abs(y) < 0.42;
-    return { h: s.h, mountain: 0, river: 0, forest: 0, temp: 0.5, rain: 0.5, moist: 1, fert: 0, sun: 0.5, biome: tropic ? 'coral' : 'temperate', w: tropic ? REEF : SEA, level: 0, bank: 0 };
+    // A river reaching the sea keeps its channel open to it (no sand bar where the coast sits a hair above sea
+    // level, as at about a quarter of mouths before), and its water runs on into the shallows, fading with depth.
+    let h = s.h, river = 0;
+    if (h > -0.15 && s.cap <= 0.5) {
+      const rn = riverAt(riverNet(), [x, y, z]);
+      if (rn && rn.k < RIVERS.bank) {
+        river = (1 - smooth(0.7, 1.6, rn.k)) * smooth(0, 0.4, rn.grown) * smooth(-0.15, -0.02, h);
+        // (Below low tide, 0.028 down, so the mouth never dries into a bar.)
+        if (rn.k < 1.25) h = Math.min(h, -0.035 - 0.015 * (1 - (rn.k / 1.25) ** 2));
+      }
+    }
+    return { h, mountain: 0, river, forest: 0, temp: 0.5, rain: 0.5, moist: 1, fert: 0, sun: 0.5, biome: tropic ? 'coral' : 'temperate', w: tropic ? REEF : SEA, level: 0, bank: 0 };
   }
   const { land, mountain } = s;
   let h = s.h;
@@ -301,8 +334,8 @@ export function groundAt(x: number, y: number, z: number): Ground {
   const forest = N.fbm(x * 3.1 + 40, y * 3.1, z * 3.1, 3) * 0.5 + 0.5;
   // Climate: a little fine noise on warmth and moisture so the biomes' edges wander instead of running straight.
   const edge = N.at(x * 9 + 70, y * 9, z * 9);
-  const temp = 1 - Math.abs(y) * 1.1 - Math.max(0, h) * 0.17 + N.at(x * 2 + 60, y * 2, z * 2) * 0.2 + edge * 0.04;
-  const rain = Math.max(0, Math.min(1, N.fbm(x * 2.2 + 80, y * 2.2, z * 2.2, 2) * 1.1 + 0.42));
+  const temp = 1 - Math.abs(y) * 1.1 - Math.max(0, h) * 0.17 + N.at(x * 1.1 + 60, y * 1.1, z * 1.1) * 0.22 + edge * 0.025;
+  const rain = climateRain(x, y, z);
   // Moisture falls off with distance from the sea and from rivers and lakes, and a little with height.
   const water = Math.max(1 - smooth(0, 0.14, land), near * 0.9, lake * 0.8);
   const moist = Math.max(0, Math.min(1, rain * 0.75 + water * 0.55 - Math.max(0, h - 0.5) * 0.15 + edge * 0.05));
@@ -314,25 +347,37 @@ export function groundAt(x: number, y: number, z: number): Ground {
   // (Not in river channels, on their banks or in lakes: the water must stay level.)
   const lift = smooth(0.02, 0.12, h) * (1 - Math.max(zone, lake * smooth(-0.05, 0.05, level - h)));
   if (lift > 0) {
+    // Character (terrain brief, biome geography): a slow field so two places of one biome are not alike, e.g.
+    // a dune sea here, stony mesa country there; rougher or calmer hills.
+    const vary = N.at(x * 1.3 + 800, y * 1.3, z * 1.3);
     const dune = 1 - Math.abs(N.at(x * 9 + 120, y * 9 + 3, z * 9));
-    h += lift * w.desert * (dune * dune * 0.085 - 0.02);
+    h += lift * w.desert * (dune * dune * 0.085 - 0.02) * (1 + vary * 0.6);
     h -= lift * w.savanna * Math.max(0, h - 0.12) * 0.35;
     h += (0.07 - h) * lift * w.wetland * 0.55 * (1 - mountain);
-    h += lift * w.rainforest * (N.fbm(x * 6 + 150, y * 6, z * 6, 2) * 0.5 + 0.5) * 0.1;
+    // Tropical: rounded hills, with winding valleys and low river basins between them.
+    h += lift * w.rainforest * (N.fbm(x * 6 + 150, y * 6, z * 6, 2) * 0.5 + 0.5) * 0.16 * (1 + vary * 0.5);
+    const vale = 1 - smooth(0, 0.14, Math.abs(N.at(x * 5 + 810, y * 5, z * 5)));
+    h -= lift * w.rainforest * vale * vale * Math.max(0, h - 0.1) * 0.5;
     // Biome identity (world plan phase 9). Temperate: rolling hill country.
-    h += lift * w.temperate * (N.fbm(x * 4.6 + 160, y * 4.6, z * 4.6, 2) * 0.5 + 0.5) * 0.14 * (1 - mountain);
+    h += lift * w.temperate * (N.fbm(x * 4.6 + 160, y * 4.6, z * 4.6, 2) * 0.5 + 0.5) * 0.14 * (1 + vary * 0.5) * (1 - mountain);
+    // Savanna: broad plains broken by the odd rocky knoll.
+    const knoll = smooth(0.42, 0.62, N.at(x * 13 + 820, y * 13, z * 13));
+    h += lift * w.savanna * knoll * knoll * 0.22;
     // Dry lands: soft-sided tablelands (mesas in the desert, low tables in savanna and the mediterranean hills),
     // their sides long slopes, never sheer walls.
     const dry = w.desert + w.savanna * 0.55 + w.mediterranean * 0.45;
     if (dry > 0.05) {
-      const table = smooth(0.12, 0.42, N.at(x * 3.0 + 170, y * 3.0, z * 3.0)) * (1 - mountain);
+      const table = smooth(0.0, 0.55, N.at(x * 2.2 + 170, y * 2.2, z * 2.2)) * (1 - mountain);
       const top = 0.42 + N.at(x * 1.5 + 175, y * 1.5, z * 1.5) * 0.12 + Math.max(0, h) * 0.3;
       if (top > h) h += (top - h) * table * dry * lift;
       // Desert canyons: winding dry gorges cut down into the land, soft-shouldered.
-      const gorge = 1 - smooth(0, 0.07, Math.abs(N.at(x * 4.5 + 180, y * 4.5, z * 4.5)));
-      h -= gorge * gorge * w.desert * lift * Math.max(0, h - 0.08) * 0.75;
+      // (Short, shallow, soft stretches only: whole zero lines closed into rings round the mesas.)
+      const gorge = (1 - smooth(0, 0.11, Math.abs(N.at(x * 2.4 + 180, y * 2.4, z * 2.4)))) * smooth(0.2, 0.45, N.at(x * 3.5 + 190, y * 3.5, z * 3.5));
+      h -= gorge * gorge * w.desert * lift * Math.max(0, h - 0.08) * 0.4;
     }
     h += w.alpine * mountain * 0.35;
+    // Alpine country off the peaks: high, rough plateaus rather than lowland.
+    h += lift * w.alpine * (1 - mountain) * (0.12 + (N.fbm(x * 5.5 + 830, y * 5.5, z * 5.5, 3) * 0.5 + 0.5) * 0.16);
   }
   // Wetland pools: shallow water in the marshy lowlands.
   if (w.wetland > 0.45 && zone === 0 && N.at(x * 34 + 5, y * 34, z * 34) > 0.18 && h < 0.3) h = Math.min(h, -0.05);
@@ -449,7 +494,9 @@ export function chances(s: Surface, g: Ground): Chances {
   if (s === 'shallow' && g.w.coral > 0.5) return g.h > -0.3 ? [['coral', g.h < -0.07 ? 0.3 : 0], ['rock', 0.03]] : [];
   if (s === 'shallow') return g.w.wetland > 0.3 && g.h > -0.15 ? [['lily', 0.3 * g.w.wetland], ['reeds', g.h > -0.06 ? 0.15 : 0]] : [];
   // (Bare rock faces are not sprinkled with stones: they gather in outcrops and scree, by the outcrop gate.)
-  if (s === 'rock') return [['rock', 0.09], ['boulder', 0.012], [g.w.alpine > 0.5 ? 'fir' : 'pine', g.h < WORLD.snow ? 0.05 : 0], ['grass', 0.04], ['moss', 0.04 * g.moist], ['cactus', 0.03 * g.w.desert], ['succulent', 0.03 * g.w.desert]];
+  // (Owner: shrubs up the high mountains too, thinning toward the snow.)
+  const below = 1 - smooth(snowLine(g.temp) - 0.4, snowLine(g.temp), g.h);
+  if (s === 'rock') return [['rock', 0.09], ['boulder', 0.012], [g.w.alpine > 0.5 ? 'fir' : 'pine', g.h < WORLD.snow ? 0.05 : 0], ['bush', 0.1 * below * (1 - g.w.desert)], ['grass', 0.04], ['moss', 0.04 * g.moist], ['cactus', 0.03 * g.w.desert], ['succulent', 0.03 * g.w.desert + 0.03 * below]];
   if (s === 'snow') return [];
   const sum = new Map<Kind, number>();
   const add = (list: Chances, k: number): void => {
@@ -543,7 +590,7 @@ export function scatterCell(cell: number, perArea: number, variants: Readonly<Re
     // Stones gather in outcrops (at the foot of slopes, along river banks, in patches), not sprinkled evenly.
     if (kind === 'rock' || kind === 'boulder') {
       if (rand() > 0.15 + 0.85 * crop) continue;
-    } else if (!kind && crop > 0.55 && rand() < 0.12 * crop) kind = crop > 0.85 && rand() < 0.2 ? 'boulder' : 'rock';
+    } else if (!kind && crop > 0.55 && rand() < 0.12 * crop) kind = crop > 0.85 && rand() < 0.2 + 0.3 * smooth(0.05, 0.3, g.mountain) ? 'boulder' : 'rock';
     // Woods gather (world plan phase 7): trees in groves with meadows between, fewer on steep slopes, and lining
     // the rivers (an oasis's palms in the desert). A tree that falls in a clearing becomes the meadow's grass.
     const wood = grove(d);
@@ -618,7 +665,10 @@ export function outcrop(d: Dir, slope: number, g: Ground): number {
   const patch = smooth(0.12, 0.42, N.at(d[0] * 11 + 200, d[1] * 11, d[2] * 11));
   const foot = smooth(0.12, 0.3, slope) * (1 - smooth(0.45, 0.7, slope));
   const bank = g.river > 0.05 && g.river < 0.9 ? smooth(0.05, 0.4, g.river) * 0.8 : 0;
-  return Math.min(1, patch * 0.8 + foot * 0.6 + bank);
+  // (Terrain brief, geology.) Patches form on rough ground (slopes, mountain flanks and their foothills), seldom
+  // on flat grassland.
+  const rough = Math.max(smooth(0.05, 0.18, slope), smooth(0.02, 0.2, g.mountain));
+  return Math.min(1, patch * (0.25 + 0.6 * rough) + foot * 0.6 + bank);
 }
 
 /**

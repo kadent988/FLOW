@@ -24,6 +24,8 @@ export interface Model {
   near: THREE.BufferGeometry;
   /** A lighter mesh for distance (null: the kind is not drawn past `nearDist`). */
   far: THREE.BufferGeometry | null;
+  /** The near mesh with simpler leaf clumps and petals, for the middle distance (null: no lighter than near). */
+  mid: THREE.BufferGeometry | null;
   nearDist: number;
   farDist: number;
   shadow: boolean;
@@ -87,8 +89,10 @@ const ico = (detail: number): Float32Array => {
  * A lumpy blob: an icosahedron with each corner pushed in or out (the same corner always by the same amount, so
  * faces still meet), squashed, shaded dark underneath and light on top. `flat`: cut off below (a cloud's base).
  */
+/** While building the middle-distance copies: every blob at the lowest detail (shortcut: one flag, not a parameter through every model). */
+let LOW = false;
 function blob(m: Mesher, c: V, r: number, o: { squash?: number; detail?: number; seed: number; colour: RGB; top?: RGB; jag?: number; t?: number; flat?: number }): void {
-  const p = ico(o.detail ?? 1);
+  const p = ico(LOW ? 0 : o.detail ?? 1);
   const jag = o.jag ?? 0.3;
   const sq = o.squash ?? 1;
   const top = o.top ?? shade(o.colour, 1.3);
@@ -702,7 +706,7 @@ function flower(v: number, far = false): THREE.BufferGeometry {
     const top: V = [Math.cos(a) * d * 1.4, hgt, Math.sin(a) * d * 1.4];
     prism(m, [Math.cos(a) * d, -0.005, Math.sin(a) * d], top, 0.0025, 0.002, 3, stem, i, 1);
     if (shape === 0) {
-      const pr = 0.02, n = 8;
+      const pr = 0.02, n = LOW ? 5 : 8;
       for (let k = 0; k < n; k++) {
         const p0 = (k / n) * Math.PI * 2, p1 = ((k + 0.7) / n) * Math.PI * 2;
         const tipA: V = [top[0] + Math.cos(p0) * pr, top[1] + 0.006, top[2] + Math.sin(p0) * pr];
@@ -779,7 +783,15 @@ function rock(v: number, big: boolean, far: boolean): THREE.BufferGeometry {
 export function buildModels(): Model[] {
   const out: Model[] = [];
   const add = (kind: Kind, make: (v: number, far: boolean) => THREE.BufferGeometry, nearDist: number, farDist: number, shadow: boolean, hasFar = true): void => {
-    for (let v = 0; v < VARIANTS[kind]; v++) out.push({ kind, variant: v, near: make(v, false), far: hasFar ? make(v, true) : null, nearDist, farDist, shadow });
+    for (let v = 0; v < VARIANTS[kind]; v++) {
+      const near = make(v, false);
+      LOW = true;
+      let mid: THREE.BufferGeometry | null = make(v, false);
+      LOW = false;
+      // Only worth a bucket of its own if clearly lighter.
+      if (mid.attributes.position!.count > near.attributes.position!.count * 0.8) mid = null;
+      out.push({ kind, variant: v, near, mid, far: hasFar ? make(v, true) : null, nearDist, farDist, shadow });
+    }
   };
   // Distances from the camera, which hovers about 10 units over the ground.
   add('pine', pine, 13, 38, true);
@@ -792,10 +804,10 @@ export function buildModels(): Model[] {
   add('willow', willow, 13, 38, true);
   add('baobab', baobab, 13, 38, true);
   add('jungle', jungle, 13, 38, true);
-  add('bush', bush, 13.5, 26, false);
-  add('cactus', cactus, 13.5, 26, true);
-    add('succulent', succulent, 13.5, 26, false);
-  add('broadleaf', broadleaf, 13.5, 26, false);
+  add('bush', bush, 13.5, 36, false);
+  add('cactus', cactus, 13.5, 36, true);
+  add('succulent', succulent, 13.5, 32, false);
+  add('broadleaf', broadleaf, 13.5, 32, false);
 add('moss', (v) => moss(v), 13, 13, false, false);
   add('lily', (v) => lily(v), 13, 13, false, false);
   // Small things: full detail up close, a lighter copy a little further, then they shrink away.
@@ -804,7 +816,7 @@ add('moss', (v) => moss(v), 13, 13, false, false);
   add('reeds', (v) => reeds(v), 14, 14, false, false);
   add('flower', (v, far) => flower(v, far), 8.5, 13, false);
   add('fern', (v) => fern(v), 13.5, 13.5, false, false);
-  add('rock', (v, far) => rock(v, false, far), 12, 22, true);
+  add('rock', (v, far) => rock(v, false, far), 12, 32, true);
   add('boulder', (v, far) => rock(v, true, far), 15, 40, true);
   add('cypress', cypress, 13, 36, true);
   add('lavender', lavender, 8.5, 13, false);
